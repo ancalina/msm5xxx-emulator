@@ -12,7 +12,8 @@ from msm5xxx_emulator.detection.registry import device_domain
 chipset_confidence = device_domain('identity.chipset').chipset_confidence
 def detect_chipset(image, model):
     if device_domain('external_bus.observations')._high_ram_controller_boot(image):
-        return 'MSM5xxx'
+        # This selects the compatible model family, not a silicon identification.
+        return 'MSM5000'
     return device_domain('identity.chipset').detect_chipset(image, model)
 detect_model = device_domain('identity.model').detect_model
 _embedded_model_scores = device_domain('identity.model').embedded_model_scores

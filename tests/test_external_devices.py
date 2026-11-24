@@ -420,10 +420,10 @@ class ExternalDeviceDetectionTests(unittest.TestCase):
         image = bytearray(_external_cs0a_reset_image())
         put32(image, 0x40, _arm_ldr_literal(13, 0x40, 0x240))
         put32(image, 0x240, 0x143F0000)
-        image[0x300:0x30b] = b'mclk_5000.c'
-        self.assertEqual(detect_chipset(bytes(image), ''), 'MSM5xxx')
-        put32(image, 0x240, 0x01000000)
+        image[0x300:0x30b] = b'mclk_5105.c'
         self.assertEqual(detect_chipset(bytes(image), ''), 'MSM5000')
+        put32(image, 0x240, 0x01000000)
+        self.assertEqual(detect_chipset(bytes(image), ''), 'MSM5105')
 
     def test_boot_gpio_bit9_rejects_base_writeback_and_unreachable_reader(self) -> None:
         for instruction in (0xC601, 0xBA0E, 0xE7FE):
