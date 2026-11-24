@@ -464,6 +464,23 @@ class ExternalDeviceDetectionTests(unittest.TestCase):
         self.assertEqual(
             plan["machine_properties"]["external-ram-size"], 0x00200000)
 
+    def test_reset_banked_stacks_extend_the_tested_ram(self) -> None:
+        image = bytearray(_ram_readback_image(
+            independent_terminal_helper=False, extent=0x001FFFFF))
+        for index, mode in enumerate((0xD7, 0xDB, 0xDF, 0xD3)):
+            pc, literal = 0x80 + index * 8, 0x300 + index * 4
+            put32(image, pc, 0xE321F000 | mode, _arm_ldr_literal(13, pc + 4, literal))
+            put32(image, literal, 0x143EF000 + index * 0x100)
+        profile, reason = detect_external_ram(bytes(image))
+        self.assertEqual(reason, 'accepted')
+        self.assertEqual(profile['ram_test']['extent'], 0x001FFFFF)
+        self.assertEqual(profile['ram_test']['size'], 0x003F0000)
+        plan, reason = detect_external_bus(bytes(image), ram_base=0x01000000, ram_size=0x800000)
+        self.assertEqual(reason, 'accepted')
+        self.assertEqual(plan['machine_properties']['external-ram-size'], 0x003F0000)
+        put32(image, 0x80, 0xE321F0D3)
+        self.assertEqual(detect_external_ram(bytes(image))[0]['ram_test']['size'], 0x00200000)
+
     def test_reset_command_preamble_and_sixteen_mib_bank(self) -> None:
         image = bytearray(_ram_readback_image(independent_terminal_helper=False))
         body, table, entry = 0x1000, 0xF98, 0xFC4

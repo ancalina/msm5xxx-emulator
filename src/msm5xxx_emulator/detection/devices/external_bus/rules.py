@@ -189,6 +189,9 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
         test = ram_test["ram_test"]
         ram = {"base": test["base"], "size": test["size"], "source": "readback-test", "evidence":[test] + _ram_reset_guards(image, {test["entry"] | 1, test["entry"],
             test["body"] | 1, test["body"]})}
+    if ram is not None and ram_test is not None:
+        for instruction, literal, _ in ram_test["ram_test"].get("stack_sites", []):
+            ram["evidence"].extend(({"span": [instruction, 4]}, {"span": [literal, 4]}))
     ram_allocation = None
     allocation_rejection = None
     if ram is not None:

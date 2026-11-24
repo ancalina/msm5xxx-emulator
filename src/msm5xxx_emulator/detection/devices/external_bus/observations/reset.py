@@ -359,6 +359,39 @@ def _cs_ctrl_sites(image: bytes) -> list[int]:
                 sites.append(load)
     return sites
 
+def _reset_banked_stacks(image: bytes, base: int) -> list[tuple[int, int, int]]:
+    """Find the reset sequence that initializes all four banked stacks."""
+    import struct
+    if len(image) < 8:
+        return []
+    vector = struct.unpack_from('<I', image, 0)[0]
+    if vector & 0xFF000000 != 0xEA000000:
+        return []
+    delta = (vector & 0xFFFFFF) << 2
+    if delta & 0x2000000:
+        delta -= 0x4000000
+    reset = 8 + delta
+    if reset < 0 or reset & 3 or reset >= min(len(image) - 32, 0x10000):
+        return []
+    found = []
+    for pc in range(reset, min(reset + 0x400, len(image) - 32), 4):
+        sites = []
+        for index, mode in enumerate((0xD7, 0xDB, 0xDF, 0xD3)):
+            at = pc + 8 * index
+            mode_word, load = struct.unpack_from('<2I', image, at)
+            if mode_word != 0xE321F000 | mode or load & 0xFFFFF000 != 0xE59FD000:
+                break
+            literal = at + 12 + (load & 0xFFF)
+            if literal > len(image) - 4:
+                break
+            stack = struct.unpack_from('<I', image, literal)[0]
+            if not base < stack <= base + 0x1000000:
+                break
+            sites.append((at + 4, literal, stack))
+        if len(sites) == 4:
+            found.append(sites)
+    return found[0] if len(found) == 1 else []
+
 def detect_external_ram(image: bytes) -> tuple[dict | None, str]:
     """Reset-linked 0x14000000 readback test.
 
@@ -421,7 +454,10 @@ def detect_external_ram(image: bytes) -> tuple[dict | None, str]:
         size = (extent + PAGE) & ~(PAGE - 1)
         linked = entry in called or (entry == position and _reset_copy_covers_upper_half(image, called, base, size))
         if linked:
-            ram_hits.append({ "kind": "ram-test", "table": table, "entry": entry, "body": position, "base": base, "extent": extent, "size": size, })
+            stacks = _reset_banked_stacks(image, base)
+            if stacks:
+                size = max(size, (max(stack for _, _, stack in stacks) - base + PAGE - 1) & ~(PAGE - 1))
+            ram_hits.append({ "kind": "ram-test", "table": table, "entry": entry, "body": position, "base": base, "extent": extent, "size": size, "stack_sites": stacks, })
     if len(ram_hits) > 1:
         return None, "external-ram-ram-test-ambiguous"
     if len(ram_hits) == 1:
