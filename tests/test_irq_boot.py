@@ -40,6 +40,15 @@ class IrqBootTest(unittest.TestCase):
         struct.pack_into('<I', image, 0x190, 0)
         self.assertIsNone(constructor_stack_page(bytes(image)))
 
+    def test_straight_line_reset_blx_requires_armv5(self):
+        image = bytearray(0x200)
+        struct.pack_into('<I', image, 0, 0xEA000006)
+        struct.pack_into('<3I', image, 0x20, 0xE3A01000, 0xE59F0014, 0xE12FFF30)
+        struct.pack_into('<I', image, 0x40, 0xFFFF0801)
+        self.assertTrue(requires_armv5(bytes(image)))
+        struct.pack_into('<I', image, 0x20, 0xEA000000)
+        self.assertFalse(requires_armv5(bytes(image)))
+
     def test_repeated_arm_blx_immediate_calls_require_linked_targets(self):
         image = bytearray(0x200)
         for start in (0x40, 0x54):

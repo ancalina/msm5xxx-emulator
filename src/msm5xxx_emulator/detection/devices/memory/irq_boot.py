@@ -23,6 +23,31 @@ def requires_armv5(image: bytes) -> bool:
             if not constructor & 3:
                 return True
             constructor = image.find(signature, constructor + 1)
+    # shortcut: only straight-line reset code is followed; upgrade for linked branches.
+    if len(image) >= 8:
+        vector = struct.unpack_from('<I', image, 0)[0]
+        if vector & 0xFF000000 == 0xEA000000:
+            delta = (vector & 0xFFFFFF) << 2
+            if delta & 0x2000000:
+                delta -= 0x4000000
+            start = 8 + delta
+            if 0 <= start < min(len(image) - 8, 0x10000) and not start & 3:
+                for pc in range(start, min(start + 0x400, len(image) - 4), 4):
+                    word = struct.unpack_from('<I', image, pc)[0]
+                    if word == 0xE12FFF30 and pc >= start + 4:
+                        load = struct.unpack_from('<I', image, pc - 4)[0]
+                        if load & 0xFFFFF000 == 0xE59F0000:
+                            literal = pc + 4 + (load & 0xFFF)
+                            if literal <= len(image) - 4:
+                                target = struct.unpack_from('<I', image, literal)[0]
+                                if target & 1:
+                                    return True
+                        break
+                    if (word >> 28 != 0xE or word & 0x0E000000 == 0x0A000000
+                            or word & 0x0FFFFFF0 in (0x012FFF10, 0x012FFF30)
+                            or word & 0x0C000000 in (0, 0x04000000) and
+                            (word >> 12) & 15 == 15):
+                        break
     # shortcut: only early boot wrappers are scanned; upgrade when later code is linked to reset.
     limit = min(len(image), 0x10000)
     prefix = b'\x00\x40\x2d\xe9'
