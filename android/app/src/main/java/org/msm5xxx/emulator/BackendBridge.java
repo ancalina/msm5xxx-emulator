@@ -77,8 +77,7 @@ final class BackendBridge {
             String reject = envelope.isNull("reject_reason")
                     ? null : envelope.getString("reject_reason");
             if (!validProfile(profile)
-                    || accepted != ("firmware".equals(profile.getString("image_kind"))
-                    && !"MSM6050".equals(profile.getString("chipset")))
+                    || accepted != "firmware".equals(profile.getString("image_kind"))
                     || accepted != (reject == null)) {
                 return Detection.failure("Detector result validation failed.");
             }

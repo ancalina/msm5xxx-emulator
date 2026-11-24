@@ -2,8 +2,6 @@
 
 def detect_chipset(image: bytes, model: str) -> str:
     lowered = image.lower()
-    if b"msm6050" in lowered:
-        return "MSM6050"
     if (b"clkrgm_5500.c" in lowered or b"boothw_5500.c" in lowered or b"dmddown_5500.c" in lowered):
         return "MSM5500"
     if b"mclk_5105.c" in lowered:
@@ -23,7 +21,7 @@ def detect_chipset(image: bytes, model: str) -> str:
 def chipset_confidence(image: bytes, chipset: str) -> str:
     lowered = image.lower()
     markers = { "MSM5500": (b"clkrgm_5500.c", b"boothw_5500.c", b"dmddown_5500.c"), "MSM5105": (b"mclk_5105.c",), "MSM5100": (b"clkrgm_5100.c", b"boothw_510x.c"),
-        "MSM5000": (b"mclk_5000.c",), "MSM6050": (b"msm6050",), }
+        "MSM5000": (b"mclk_5000.c",) , }
     if chipset in markers and any(marker in lowered for marker in markers[chipset]):
         return "high"
     return "medium" if chipset != "MSM5xxx" else "unknown"

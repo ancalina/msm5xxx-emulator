@@ -109,9 +109,6 @@ class DeviceStateMixin:
             )
         if not 32 <= config.width <= 1024 or not 32 <= config.height <= 1024:
             raise ValueError("screen dimensions must be in 32..1024")
-        if config.chipset not in (
-                "MSM5000", "MSM5100", "MSM5105", "MSM5500", "MSM5xxx"):
-            raise ValueError(f"unsupported chipset: {config.chipset}")
         if not 0 <= config.load_address < ADDRESS_SPACE:
             raise ValueError("flash load address outside 32-bit address space")
         if not 0 < config.flash_size <= MAX_FLASH_SIZE:

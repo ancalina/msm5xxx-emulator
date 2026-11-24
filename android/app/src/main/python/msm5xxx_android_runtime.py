@@ -115,9 +115,6 @@ def detect_profile(firmware_path):
     if config.image_kind != "firmware":
         accepted = False
         reject_reason = config.image_kind
-    elif config.chipset == "MSM6050":
-        accepted = False
-        reject_reason = "chipset outside MSM5000/MSM5100/MSM5500 scope"
     else:
         accepted = True
         reject_reason = None

@@ -7,8 +7,6 @@ def configuration_fields(layout, drivers, storage):
 def note_support(chipset, confidence, detection_notes):
     if confidence == "unknown":
         detection_notes.append("no generation-specific clock/boot BSP marker")
-    if chipset == "MSM6050":
-        detection_notes.append("MSM6050 is outside the supported 5000/5100/5500 scope")
 
 import re
 

@@ -103,8 +103,7 @@ def profile(path: Path) -> dict[str, object]:
         "verified_model": config.verified_model,
         "chipset": config.chipset,
         "confidence": config.chipset_confidence,
-        "accepted_firmware": (config.image_kind == "firmware"
-                              and config.chipset != "MSM6050"),
+        "accepted_firmware": (config.image_kind == "firmware"),
         "image_kind": config.image_kind,
         "dump_status": config.dump_status,
         "image_offset": config.image_offset,
