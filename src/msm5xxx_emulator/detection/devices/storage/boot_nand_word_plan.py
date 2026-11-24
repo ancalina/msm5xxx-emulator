@@ -6,6 +6,7 @@ from msm5xxx_emulator.detection.capabilities import (
 )
 from msm5xxx_emulator.detection.facts import facts_for
 from .boot_nand_word_windows import find_word_windows
+from .boot_nand_fixed_windows import find_fixed_row_main_windows
 from .boot_nand_projection import word_claims
 
 REQUIRES = {
@@ -21,8 +22,13 @@ def _empty():
 
 def _windows(profile, original):
     if profile.get('selection_kind') == 'fixed-row':
-        return {'windows': profile.get('control_windows', []),
-                'evidence': profile.get('control_evidence', [])}
+        windows = list(profile.get('control_windows', []))
+        evidence = list(profile.get('control_evidence', []))
+        main = find_fixed_row_main_windows(original)
+        if main is not None:
+            windows.extend(main['windows'])
+            evidence.extend(main['evidence'])
+        return {'windows': windows, 'evidence': evidence}
     source, size = profile['stage_source'], profile['stage_size']
     stage = facts_for(original[source:source + size])
     vectors = stage.vectors()
