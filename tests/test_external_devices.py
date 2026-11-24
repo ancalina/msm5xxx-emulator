@@ -416,7 +416,7 @@ class ExternalDeviceDetectionTests(unittest.TestCase):
                 self.assertIsNone(detect_external_cs0a(bytes(changed))[0])
 
     def test_high_ram_controller_identity_uses_reset_evidence(self) -> None:
-        from msm5xxx_emulator.detection.devices.identity.chipset import detect_chipset
+        from msm5xxx_emulator.detection import detect_chipset
         image = bytearray(_external_cs0a_reset_image())
         put32(image, 0x40, _arm_ldr_literal(13, 0x40, 0x240))
         put32(image, 0x240, 0x143F0000)
