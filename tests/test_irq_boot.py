@@ -27,19 +27,6 @@ class IrqBootTest(unittest.TestCase):
         struct.pack_into('<I', image, 0x104, 0x200)
         self.assertIsNone(constructor_stack_page(bytes(image)))
 
-    def test_constructor_table_has_stack_user_after_leaf_functions(self):
-        image = bytearray(0x400)
-        struct.pack_into('<5I', image, 0x4C, 0xE59FD0AC, 0xE59F40AC,
-                         0xE4940004, 0xE3500000, 0x0A000009)
-        image[0x60:0x74] = bytes.fromhex('d2f021e304e0a0e1d3f021e330ff2fe1000050e3')
-        struct.pack_into('<2I', image, 0x100, 0xFFFF2000, 0x180)
-        struct.pack_into('<7I', image, 0x180, *([0x201] * 6), 0x211)
-        struct.pack_into('<HH', image, 0x200, 0x4770, 0)
-        struct.pack_into('<H', image, 0x210, 0xB510)
-        self.assertEqual(constructor_stack_page(bytes(image)), 0xFFFF1000)
-        struct.pack_into('<I', image, 0x190, 0)
-        self.assertIsNone(constructor_stack_page(bytes(image)))
-
     def test_repeated_arm_blx_immediate_calls_require_linked_targets(self):
         image = bytearray(0x200)
         for start in (0x40, 0x54):

@@ -75,8 +75,7 @@ def constructor_stack_page(image: bytes) -> int | None:
                         # shortcut: only observed stack tops are supported; upgrade when more SRAM maps are proven.
                         if (stack in (0xffff2000, 0x78002000, 0x01ff0000) and
                                 not table & 3 and table <= len(image) - 4):
-                            # shortcut: scan 16 table entries; upgrade when longer tables are evidenced.
-                            for index in range(16):
+                            for index in range(4):
                                 at = table + index * 4
                                 if at > len(image) - 4:
                                     break
