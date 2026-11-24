@@ -41,7 +41,7 @@ def _high_ram_controller_boot(image: bytes) -> bool:
         end = _thumb_reset_function_end(image, start)
         if end is not None and any(item['thumb'] and item['operation'] == 'write' and
                                    0x0A000080 <= item['address'] < 0x0A000100 and
-                                   start <= item['load'] < end for item in accesses):
+                                   start <= item['load'] <= item['use'] < end for item in accesses):
             return True
     return False
 
