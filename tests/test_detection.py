@@ -1013,6 +1013,10 @@ class DetectionTests(unittest.TestCase):
         self.assertEqual(chipset, "MSM5100")
         self.assertEqual(chipset_confidence(image, chipset), "high")
 
+    def test_unverified_chipset_text_does_not_select_a_generation(self) -> None:
+        self.assertEqual(detect_chipset(b"generic firmware MSM6050", "generic"),
+                         detect_chipset(b"generic firmware", "generic"))
+
     def test_model_name_alone_does_not_assign_chipset(self) -> None:
         self.assertEqual(detect_chipset(b"generic firmware", "SPH-X9000"),
                          "MSM5xxx")
