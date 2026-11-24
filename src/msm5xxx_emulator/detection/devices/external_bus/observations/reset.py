@@ -199,7 +199,31 @@ def _ram_command_entry(image: bytes, position: int, table: int, called: set[int]
         literal = entry + offset + 8 + (word & 0xFFF)
         if literal + 4 > len(image) or _u32(image, literal) != table + field:
             return None
-    if _u32(image, table + 24) != _u32(image, table) + _u32(image, table + 4) - 1:
+    address = _u32(image, table + 24)
+    span = address + 2 - _u32(image, table)
+    if span < 0x200000 or span > 0x1000000 or span & (span - 1):
+        return None
+    return entry
+
+def _ram_byte_command_entry(image: bytes, position: int, table: int, called: set[int]) -> int | None:
+    entry = position - 56
+    if entry not in called or entry < 0 or table + 32 > len(image):
+        return None
+    from . import _u32
+    fixed = {4: 0xE5900000, 8: 0xE5901000, 12: 0xE5901000,
+             16: 0xE5901000, 24: 0xE5911000, 28: 0xE0800001,
+             32: 0xE5901000, 36: 0xE5901000, 40: 0xE3A01000,
+             44: 0xE5C01000, 48: 0xE3A01003, 52: 0xE5C01000}
+    if any(_u32(image, entry + offset) != word for offset, word in fixed.items()):
+        return None
+    for offset, field, register in ((0, 0, 0), (20, 28, 1)):
+        word = _u32(image, entry + offset)
+        if word & 0xFFFFF000 != 0xE59F0000 | register << 12:
+            return None
+        literal = entry + offset + 8 + (word & 0xFFF)
+        if literal + 4 > len(image) or _u32(image, literal) != table + field:
+            return None
+    if _u32(image, table + 28) > _u32(image, table + 4):
         return None
     return entry
 
@@ -375,6 +399,9 @@ def detect_external_ram(image: bytes) -> tuple[dict | None, str]:
                 continue
             else:
                 entry = position if position in called else position - 20 if position - 20 in called else position
+                byte_entry = _ram_byte_command_entry(image, position, table, called)
+                if byte_entry is not None:
+                    entry = byte_entry
             layout = (table, entry)
         table, entry = layout
         base, extent, stride, word, half, byte = struct.unpack_from("<6I", image, table)
