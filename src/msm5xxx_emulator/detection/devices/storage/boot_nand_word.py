@@ -15,13 +15,13 @@ from .boot_nand_word_helpers import (
     _fixed_row_installer,
     _word_poll,
     _operation,
-    _input_profile,
     _uart_source,
     _stack_setup,
 )
 
 REQUIRES = {
     'find_dram_command_profile': ('memory.dram_commands', 'find_dram_command_profile'),
+    'find_word_boot_presence': ('external_bus.boot_presence', 'find_word_boot_presence'),
 }
 
 
@@ -69,7 +69,7 @@ def find_boot_nand_word(image: bytes):
     callback_reset = _stack_setup(stage_facts, stage_reset)
     if callback_reset is None:
         return None
-    input_evidence = _input_profile(stage_facts, stage_reset, metadata_source)
+    input_evidence = find_word_boot_presence(stage_facts, stage_reset, metadata_source)
     low_references = stage_facts.reset_references(vectors[0][1], limit_address=len(stage))
     uart = _uart_source(stage_facts, low_references)
 

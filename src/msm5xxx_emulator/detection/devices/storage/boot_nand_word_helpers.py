@@ -475,38 +475,6 @@ def _operation(facts, pointer, command):
     return function
 
 
-def _input_profile(stage_facts, reset, source):
-    instructions = {pc.address: stage_facts.decode(pc) for pc in reset.instructions}
-    for access in reset.accesses:
-        if (access.operation, access.address, access.width) != ('read', 0x48000050, 4):
-            continue
-        pc = access.instruction.address
-        load = instructions.get(pc)
-        shifts = [instructions.get(pc + 2), instructions.get(pc + 4)]
-        compare = instructions.get(pc + 6)
-        branch = instructions.get(pc + 8)
-        if (load is None or load.id != a.ARM_INS_LDR
-                or shifts[0] is None or shifts[0].id != a.ARM_INS_LSL
-                or shifts[1] is None or shifts[1].id != a.ARM_INS_LSR
-                or shifts[0].operands[2].imm != 27 or shifts[1].operands[2].imm != 27
-                or shifts[0].operands[0].reg != shifts[0].operands[1].reg
-                or shifts[1].operands[0].reg != shifts[0].operands[0].reg
-                or compare is None or compare.id != a.ARM_INS_CMP
-                or compare.operands[1].type != a.ARM_OP_IMM or compare.operands[1].imm != 31
-                or branch is None or branch.id != a.ARM_INS_B
-                or branch.cc != a.ARM_CC_EQ):
-            continue
-        if not any(use.operation == 'write' and 0x48000000 <= use.address < 0x48000050
-                   and use.instruction.address < access.instruction.address
-                   for use in reset.accesses):
-            continue
-        return {'span': [source + min(pc.address for pc in reset.instructions),
-                         max(pc.address + stage_facts.decode(pc).size
-                             for pc in reset.instructions)
-                         - min(pc.address for pc in reset.instructions)]}
-    return None
-
-
 def _uart_source(stage_facts, references):
     for entry in references.entries:
         if entry not in references.calls or entry.isa != 'thumb':
