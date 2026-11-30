@@ -490,7 +490,7 @@ static void run_io_thread(MSM5xxxMAHwBridge *b)
         }
         if (horizon < b->origin_ns ||
             !mhw_ns_frame(horizon - b->origin_ns, b->rate, &target) ||
-            target < b->generated || target - b->generated > PCM_CAPACITY) {
+            target < b->generated) {
             lock(b);
             fail_locked(b, "helper fell behind the guest audio timeline");
             unlock(b);
@@ -516,10 +516,12 @@ static void run_io_thread(MSM5xxxMAHwBridge *b)
                 goto failure;
             }
             lock(b);
+            /* Chip time must keep advancing while nothing is played (silent
+             * boot, gated output); keep only the newest queued frames. */
             if (frames > PCM_CAPACITY - b->pcm_count) {
-                fail_locked(b, "helper PCM queue overflow; using built-in renderer");
-                unlock(b);
-                goto failure;
+                unsigned drop = frames - (PCM_CAPACITY - b->pcm_count);
+                b->pcm_head = (b->pcm_head + drop) % PCM_CAPACITY;
+                b->pcm_count -= drop;
             }
             for (unsigned i = 0; i < frames; i++) {
                 unsigned slot = (b->pcm_head + b->pcm_count + i) % PCM_CAPACITY;
