@@ -4,7 +4,13 @@
 #endif
 #include "msm5xxx-ma-hw-bridge.h"
 #include "msm5xxx-ma-hw-protocol.h"
+#if defined(__ANDROID__) || defined(MSM5XXX_MA7_NATIVE)
+#include "msm5xxx-ma7-native.h"
+#include "msm5xxx-ma7-hw-translate.h"
+#define MA7_NATIVE_ENABLED 1
+#endif
 #include <errno.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -31,14 +37,22 @@ extern char **environ;
 #define START_TIMEOUT_MS 5000u
 
 struct MSM5xxxMAHwBridge {
-    char *helper, *dll, *wine;
+    char *helper, *dll, *wine, *native_fallback, *ma5_rom;
     unsigned rate, generation;
     uint64_t origin_ns, horizon_ns, generated, consumed;
     uint32_t sequence;
     uint8_t events[MHW_MAX_EVENTS][MHW_EVENT_BYTES];
     unsigned event_count, pcm_head, pcm_count;
     int16_t pcm[PCM_CAPACITY][2];
-    bool stop, ready, failed, thread_started;
+    bool stop, ready, failed, thread_started, native_ma7;
+#ifdef MA7_NATIVE_ENABLED
+    MSM5xxxMA7Native *native;
+    MSM5xxxMA7HwTranslate translator;
+    uint64_t native_frames, native_calls, native_generated, native_idle_frames;
+    uint64_t native_cpu_ns, native_report_ns, native_report_count;
+    unsigned resample_phase;
+    int64_t resample_left, resample_right;
+#endif
     char error[128];
 #ifdef _WIN32
     CRITICAL_SECTION lock;
@@ -446,8 +460,180 @@ static bool request(MSM5xxxMAHwBridge *b, uint32_t op,
     return true;
 }
 
+#ifdef MA7_NATIVE_ENABLED
+/* Keep the MA-7 engine at 48 kHz (its native DSP rate), while preserving the
+ * existing transport rate. Integer area resampling has no heap allocation or
+ * drift. It is a small low-pass approximation, not a band-limited converter. */
+static void native_store(MSM5xxxMAHwBridge *b, const int16_t *pcm, unsigned count)
+{
+    lock(b);
+    if (b->failed || b->stop) { unlock(b); return; }
+    for (unsigned i = 0; i < count; i++) {
+        unsigned left = b->rate;
+        while (left) {
+            unsigned part = left < 48000u - b->resample_phase ? left : 48000u - b->resample_phase;
+            b->resample_left += (int64_t)pcm[2 * i] * part;
+            b->resample_right += (int64_t)pcm[2 * i + 1] * part;
+            b->resample_phase += part;
+            left -= part;
+            if (b->resample_phase == 48000u) {
+                if (b->pcm_count == PCM_CAPACITY) {
+                    b->pcm_head = (b->pcm_head + 1) % PCM_CAPACITY;
+                    b->pcm_count--;
+                }
+                unsigned at = (b->pcm_head + b->pcm_count++) % PCM_CAPACITY;
+                b->pcm[at][0] = (int16_t)(b->resample_left / 48000);
+                b->pcm[at][1] = (int16_t)(b->resample_right / 48000);
+                b->resample_phase = 0;
+                b->resample_left = b->resample_right = 0;
+                b->generated++;
+            }
+        }
+    }
+    unlock(b);
+}
+
+static bool native_render_until(MSM5xxxMAHwBridge *b, uint64_t ns, bool idle)
+{
+    uint64_t target;
+    int16_t pcm[480 * 2];
+    if (ns < b->origin_ns || !mhw_ns_frame(ns - b->origin_ns, 48000, &target) || target < b->native_frames) {
+        msm5xxx_ma_hw_disable(b, "MA-7 translated clock moved backwards");
+        return false;
+    }
+    while (b->native_frames < target && !stopped(b)) {
+        uint64_t remain = target - b->native_frames;
+        unsigned frames = remain > 480 ? 480 : (unsigned)remain;
+        if (idle) {
+            /* Translator has no active/releasing voices, sample streams, or
+             * queued chip commands; native timers/sequencers remain disabled.
+             * The authoritative guest device clock continues independently. */
+            memset(pcm, 0, frames * 4);
+            b->native_idle_frames += frames;
+        } else {
+            uint64_t started = milliseconds();
+            struct timespec cpu_before, cpu_after;
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_before);
+            if (!msm5xxx_ma7_native_generate(b->native, pcm, frames) ||
+                milliseconds() - started > REQUEST_TIMEOUT_MS) {
+                msm5xxx_ma_hw_disable(b, "MA-7 render failed or exceeded its deadline");
+                return false;
+            }
+            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &cpu_after);
+            b->native_cpu_ns += (uint64_t)(cpu_after.tv_sec - cpu_before.tv_sec) * UINT64_C(1000000000)
+                             + cpu_after.tv_nsec - cpu_before.tv_nsec;
+            b->native_calls++; b->native_generated += frames;
+        }
+        native_store(b, pcm, frames);
+        b->native_frames += frames;
+    }
+    return !stopped(b);
+}
+
+static void native_emit(void *opaque, uint64_t ns, unsigned port, unsigned value)
+{
+    MSM5xxxMAHwBridge *b = opaque;
+    if (native_render_until(b, ns, false) && !msm5xxx_ma7_native_write(b->native, port, value))
+        msm5xxx_ma_hw_disable(b, "MA-7 translator emitted an invalid register write");
+}
+
+static void native_report(MSM5xxxMAHwBridge *b, uint64_t ns, bool final)
+{
+    MSM5xxxMA7HwTranslate *t = &b->translator;
+    uint64_t count = t->unsupported + t->approximations + t->invalid;
+    if (!final && (count == b->native_report_count || ns < b->native_report_ns)) return;
+    fprintf(stderr, "MA-7 mapping: notes=%" PRIu64 "/%" PRIu64
+        " approximations=%" PRIu64 " unsupported=%" PRIu64 " invalid=%" PRIu64
+        " missing_voice=%" PRIu64 " missing_samples=%" PRIu64
+        " native_calls=%" PRIu64 " native_frames=%" PRIu64
+        " idle_frames=%" PRIu64 " generate_cpu_ns=%" PRIu64 "\n",
+        t->note_on, t->note_off, t->approximations, t->unsupported, t->invalid,
+        t->missing_voice, t->missing_samples, b->native_calls, b->native_generated,
+        b->native_idle_frames, b->native_cpu_ns);
+    b->native_report_count = count;
+    b->native_report_ns = ns > UINT64_MAX - UINT64_C(1000000000) ? UINT64_MAX : ns + UINT64_C(1000000000);
+}
+
+static void run_native_thread(MSM5xxxMAHwBridge *b)
+{
+#ifdef __ANDROID__
+    pthread_setname_np(pthread_self(), "msm5-ma7");
+#endif
+    uint8_t queued[MHW_MAX_EVENTS][MHW_EVENT_BYTES];
+    char error[128];
+    b->native = msm5xxx_ma7_native_open(b->dll, 48000, error, sizeof(error));
+    if (!b->native && *b->native_fallback && strcmp(b->dll, b->native_fallback)) {
+        fprintf(stderr, "MA-7 import could not load (%s); trying packaged library\n", error);
+        b->native = msm5xxx_ma7_native_open(b->native_fallback, 48000, error, sizeof(error));
+    }
+    if (!b->native) {
+        msm5xxx_ma_hw_disable(b, error);
+        return;
+    }
+    msm5xxx_ma7_hw_translate_init(&b->translator, native_emit, b);
+    if (*b->ma5_rom) {
+        uint8_t rom[0x4000];
+        FILE *input = fopen(b->ma5_rom, "rb");
+        bool valid = input && fread(rom, 1, sizeof(rom), input) == sizeof(rom) && fgetc(input) == EOF;
+        if (input) fclose(input);
+        if (!valid || !msm5xxx_ma7_hw_translate_set_rom(&b->translator, rom, sizeof(rom))) {
+            msm5xxx_ma_hw_disable(b, "MA-5 voice ROM must contain exactly 16384 bytes");
+            goto done;
+        }
+    }
+    if (!msm5xxx_ma7_hw_translate_start(&b->translator, b->origin_ns)) {
+        msm5xxx_ma_hw_disable(b, "MA-7 translator initialization failed");
+        goto done;
+    }
+    lock(b);
+    b->ready = !b->stop && !b->failed;
+    unlock(b);
+    while (!stopped(b)) {
+        uint64_t horizon;
+        unsigned count;
+        lock(b);
+        while (!b->stop && !b->failed && !b->event_count && b->horizon_ns == b->origin_ns)
+            pthread_cond_wait(&b->changed, &b->lock);
+        horizon = b->horizon_ns;
+        count = b->event_count;
+        memcpy(queued, b->events, count * MHW_EVENT_BYTES);
+        b->event_count = 0;
+        unlock(b);
+        if (stopped(b)) break;
+        for (unsigned i = 0; i < count && !stopped(b); i++) {
+            uint8_t *e = queued[i];
+            uint64_t ns = mhw_get_u64(e);
+            if (!msm5xxx_ma7_hw_translate_advance(&b->translator, ns) ||
+                !msm5xxx_ma7_hw_translate_bus(&b->translator, ns,
+                    mhw_get_u32(e + 8), e[16], mhw_get_u32(e + 12), e[17] == 'W')) {
+                msm5xxx_ma_hw_disable(b, "MA-7 input stream translation failed");
+                break;
+            }
+        }
+        if (!stopped(b) && (!msm5xxx_ma7_hw_translate_advance(&b->translator, horizon) ||
+            !native_render_until(b, horizon, msm5xxx_ma7_hw_translate_can_idle(&b->translator)))) {
+            msm5xxx_ma_hw_disable(b, "MA-7 scheduled stream translation failed");
+            break;
+        }
+        native_report(b, horizon, false);
+        lock(b);
+        while (!b->stop && !b->failed && !b->event_count && b->horizon_ns == horizon)
+            pthread_cond_wait(&b->changed, &b->lock);
+        unlock(b);
+    }
+done:
+    native_report(b, b->origin_ns, true);
+    /* The native library owns global state. Dispose it on its calling thread. */
+    msm5xxx_ma7_native_close(b->native);
+    b->native = NULL;
+}
+#endif
+
 static void run_io_thread(MSM5xxxMAHwBridge *b)
 {
+#ifdef MA7_NATIVE_ENABLED
+    if (b->native_ma7) { run_native_thread(b); return; }
+#endif
     uint8_t queued[MHW_MAX_EVENTS][MHW_EVENT_BYTES];
     uint8_t payload[4 + MHW_MAX_BATCH * MHW_EVENT_BYTES];
     uint8_t reply[24 + MHW_MAX_FRAMES * 4];
@@ -578,9 +764,10 @@ static void *io_thread(void *opaque)
 }
 #endif
 
-MSM5xxxMAHwBridge *msm5xxx_ma_hw_new(const char *helper, const char *dll,
+static MSM5xxxMAHwBridge *new_backend(const char *helper, const char *dll,
                                    const char *wine, unsigned rate,
-                                   unsigned generation, uint64_t origin_ns)
+                                   unsigned generation, uint64_t origin_ns, bool native_ma7,
+                                   const char *native_fallback, const char *ma5_rom)
 {
     MSM5xxxMAHwBridge *b;
     if (!helper || !*helper || !dll || !*dll || !rate ||
@@ -594,14 +781,19 @@ MSM5xxxMAHwBridge *msm5xxx_ma_hw_new(const char *helper, const char *dll,
     b->helper = strdup(helper);
     b->dll = strdup(dll);
     b->wine = strdup(wine ? wine : "");
-    if (!b->helper || !b->dll || !b->wine) {
+    b->native_fallback = strdup(native_fallback ? native_fallback : "");
+    b->ma5_rom = strdup(ma5_rom ? ma5_rom : "");
+    if (!b->helper || !b->dll || !b->wine || !b->native_fallback || !b->ma5_rom) {
         free(b->helper);
         free(b->dll);
         free(b->wine);
+        free(b->native_fallback);
+        free(b->ma5_rom);
         free(b);
         return NULL;
     }
     b->rate = rate;
+    b->native_ma7 = native_ma7;
     b->generation = generation;
     b->origin_ns = b->horizon_ns = origin_ns;
 #ifdef _WIN32
@@ -621,6 +813,27 @@ MSM5xxxMAHwBridge *msm5xxx_ma_hw_new(const char *helper, const char *dll,
         b->thread_started = true;
     }
     return b;
+}
+
+MSM5xxxMAHwBridge *msm5xxx_ma_hw_new(const char *helper, const char *dll,
+                                   const char *wine, unsigned rate,
+                                   unsigned generation, uint64_t origin_ns)
+{
+    return new_backend(helper, dll, wine, rate, generation, origin_ns, false, NULL, NULL);
+}
+
+MSM5xxxMAHwBridge *msm5xxx_ma_hw_new_ma7(const char *library, const char *packaged_fallback,
+                                       const char *ma5_rom, unsigned output_rate,
+                                       uint64_t origin_ns)
+{
+#ifdef MA7_NATIVE_ENABLED
+    if (output_rate < 8000 || output_rate > 48000) return NULL;
+    return new_backend("native-ma7", library, "", output_rate, 5, origin_ns, true, packaged_fallback, ma5_rom);
+#else
+    (void)library; (void)packaged_fallback; (void)ma5_rom;
+    (void)output_rate; (void)origin_ns;
+    return NULL;
+#endif
 }
 
 void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b)
@@ -648,6 +861,8 @@ void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b)
     free(b->helper);
     free(b->dll);
     free(b->wine);
+    free(b->native_fallback);
+    free(b->ma5_rom);
     free(b);
 }
 

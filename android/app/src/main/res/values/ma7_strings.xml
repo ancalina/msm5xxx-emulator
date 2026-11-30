@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ma7_title">MA-7 audio</string>
+    <string name="ma7_enabled">Use MA-7 sound library</string>
+    <string name="ma7_description">Uses your imported sound library from the next session. The built-in renderer is used if loading fails.</string>
+    <string name="ma7_import">Import libM7_EmuSmw7.so</string>
+    <string name="ma7_importing">Checking sound library…</string>
+    <string name="ma7_imported">Sound library imported. Applies to the next session.</string>
+    <string name="ma7_import_failed">Unable to import sound library</string>
+    <string name="ma7_rom_import">Import MA-5 voices</string>
+    <string name="ma7_rom_description">Optional: select a 16 KiB voice ROM or a supported M5_EmuHw.dll to preserve older instrument presets.</string>
+    <string name="ma7_rom_imported">MA-5 voices imported. Applies to the next session.</string>
+</resources>

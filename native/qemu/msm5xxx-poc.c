@@ -881,7 +881,7 @@ struct MSM5xxxPOCMachineState {
     uint64_t ma5_clki_hz;
     uint64_t ma5_target_rate_hz;
     char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll;
-    char *ma_hw_helper, *ma_hw_wine;
+    char *ma_hw_helper, *ma_hw_wine, *ma7_hw_so, *ma7_hw_fallback_so, *ma7_ma5_rom;
     MSM5xxxMAHwBridge *ma_hw;
     MSM5xxxMAHwTranslate ma_hw_translate;
     MSM5xxxMA2HwTranslate ma2_hw_translate;
@@ -6264,14 +6264,15 @@ static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s)
     if (s->audio_synth_lock_initialized) {
         qemu_mutex_unlock(&s->audio_synth_lock);
     }
-    if (!dll || !*dll) {
+    bool native_ma7 = s->ma7_hw_so && *s->ma7_hw_so;
+    if (!native_ma7 && (!dll || !*dll)) {
         return;
     }
     if (!s->audio_enabled || !s->audio_pcm_enabled || s->tone_enabled ||
         !s->audio_synth_lock_initialized ||
         (s->audio_ma5 && !s->ma5_pcm_initialized) ||
-        !s->ma_hw_helper || !*s->ma_hw_helper) {
-        warn_report("MA hardware audio needs an active native renderer and ma-hw-helper; using built-in audio");
+        (!native_ma7 && (!s->ma_hw_helper || !*s->ma_hw_helper))) {
+        warn_report("MA hardware audio needs an active PCM fallback and backend; using built-in audio");
         return;
     }
 #ifndef _WIN32
@@ -6279,11 +6280,13 @@ static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s)
 #endif
     s->ma_hw_reported = false;
     qemu_mutex_lock(&s->audio_synth_lock);
-    s->ma_hw = msm5xxx_ma_hw_new(s->ma_hw_helper, dll, wine,
-        MSM5XXX_AUDIO_SAMPLE_RATE, 5, now);
+    s->ma_hw = native_ma7 ?
+        msm5xxx_ma_hw_new_ma7(s->ma7_hw_so, s->ma7_hw_fallback_so,
+                                s->ma7_ma5_rom, MSM5XXX_AUDIO_SAMPLE_RATE, now) :
+        msm5xxx_ma_hw_new(s->ma_hw_helper, dll, wine, MSM5XXX_AUDIO_SAMPLE_RATE, 5, now);
     qemu_mutex_unlock(&s->audio_synth_lock);
     if (!s->ma_hw) {
-        warn_report("MA hardware audio helper unavailable; using built-in audio");
+        warn_report("MA hardware audio backend unavailable; using built-in audio");
         return;
     }
     if (s->audio_ma2 || s->audio_ma3) {
@@ -21074,6 +21077,9 @@ MA_HW_PATH_PROPERTY(ma3_hw_dll)
 MA_HW_PATH_PROPERTY(ma5_hw_dll)
 MA_HW_PATH_PROPERTY(ma_hw_helper)
 MA_HW_PATH_PROPERTY(ma_hw_wine)
+MA_HW_PATH_PROPERTY(ma7_hw_so)
+MA_HW_PATH_PROPERTY(ma7_hw_fallback_so)
+MA_HW_PATH_PROPERTY(ma7_ma5_rom)
 #undef MA_HW_PATH_PROPERTY
 
 static bool msm5xxx_poc_get_sbi(Object *obj, Error **errp)
@@ -25695,6 +25701,17 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_ma5_hw_dll);
     object_class_property_set_description(
         oc, "ma5-hw-dll", "Optional MA5 hardware audio DLL path");
+    object_class_property_add_str(oc, "ma7-hw-so",
+                                  msm5xxx_poc_get_ma7_hw_so,
+                                  msm5xxx_poc_set_ma7_hw_so);
+    object_class_property_set_description(
+        oc, "ma7-hw-so", "Path to a user-owned aarch64 MA-7 native audio library");
+    object_class_property_add_str(oc, "ma7-hw-fallback-so",
+                                  msm5xxx_poc_get_ma7_hw_fallback_so,
+                                  msm5xxx_poc_set_ma7_hw_fallback_so);
+    object_class_property_add_str(oc, "ma7-ma5-rom",
+                                  msm5xxx_poc_get_ma7_ma5_rom,
+                                  msm5xxx_poc_set_ma7_ma5_rom);
     object_class_property_add_str(oc, "ma-hw-helper",
                                   msm5xxx_poc_get_ma_hw_helper,
                                   msm5xxx_poc_set_ma_hw_helper);
@@ -26186,6 +26203,9 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     g_free(s->ma5_hw_dll);
     g_free(s->ma_hw_helper);
     g_free(s->ma_hw_wine);
+    g_free(s->ma7_hw_so);
+    g_free(s->ma7_hw_fallback_so);
+    g_free(s->ma7_ma5_rom);
     if (s->mdsp_mailbox && s->signal_memory_realized) {
         qemu_unregister_reset(msm5xxx_poc_mdsp_reset, s);
     }

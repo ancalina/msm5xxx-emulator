@@ -6,6 +6,11 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withContext
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
@@ -33,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -80,6 +86,46 @@ class SettingsActivity : ComponentActivity() {
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
         val iconError = stringResource(R.string.app_icon_error)
+        var importingMa7 by remember { mutableStateOf(false) }
+        var ma7Enabled by remember { mutableStateOf(preferences.getBoolean("ma7_enabled", false)) }
+        DisposableEffect(preferences) {
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == "ma7_enabled") ma7Enabled = preferences.getBoolean("ma7_enabled", false)
+            }
+            preferences.registerOnSharedPreferenceChangeListener(listener)
+            ma7Enabled = preferences.getBoolean("ma7_enabled", false)
+            onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val importContext = applicationContext
+        val ma7Imported = stringResource(R.string.ma7_imported)
+        val ma7Picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                importingMa7 = true
+                try {
+                    withContext(Dispatchers.IO) { Ma7Library.importFile(importContext, uri) }
+                    ma7Enabled = true
+                    snackbar.showSnackbar(ma7Imported)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    snackbar.showSnackbar(error.message ?: getString(R.string.ma7_import_failed))
+                } finally { importingMa7 = false }
+            }
+        }
+        val romImported = stringResource(R.string.ma7_rom_imported)
+        val romPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) scope.launch {
+                importingMa7 = true
+                try {
+                    withContext(Dispatchers.IO) { Ma7Library.importVoiceRom(importContext, uri) }
+                    snackbar.showSnackbar(romImported)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    snackbar.showSnackbar(error.message ?: getString(R.string.ma7_import_failed))
+                } finally { importingMa7 = false }
+            }
+        }
         Scaffold(topBar = {
             TopAppBar(title = { Text(stringResource(R.string.settings_title)) }, navigationIcon = {
                 IconButton(onClick = { finish() }) {
@@ -138,6 +184,25 @@ class SettingsActivity : ComponentActivity() {
                 PreferenceSwitch(preferences, "experimental_rex", false, R.string.experimental_rex)
                 PreferenceSwitch(preferences, "keep_running_background", false, R.string.keep_running_background)
 
+                SectionTitle(R.string.ma7_title)
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.ma7_enabled)) },
+                    supportingContent = { Text(stringResource(R.string.ma7_description)) },
+                    trailingContent = { Switch(checked = ma7Enabled, onCheckedChange = null) },
+                    modifier = Modifier.toggleable(value = ma7Enabled, role = Role.Switch) {
+                        ma7Enabled = it
+                        preferences.edit().putBoolean("ma7_enabled", it).apply()
+                    }
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(if (importingMa7) R.string.ma7_importing else R.string.ma7_import)) },
+                    modifier = Modifier.clickable(enabled = !importingMa7) { ma7Picker.launch(arrayOf("*/*")) }
+                )
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.ma7_rom_import)) },
+                    supportingContent = { Text(stringResource(R.string.ma7_rom_description)) },
+                    modifier = Modifier.clickable(enabled = !importingMa7) { romPicker.launch(arrayOf("*/*")) }
+                )
                 UpdatesUi(this@SettingsActivity, settings = true)
 
                 SectionTitle(R.string.ui_language)

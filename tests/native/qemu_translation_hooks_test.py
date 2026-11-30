@@ -84,6 +84,7 @@ typedef struct MSM5xxxPOCMachineState {
     bool tone_enabled, audio_synth_lock_initialized, ma5_pcm_initialized;
     bool ma_hw_reported, ma_hw_output_started, audio_pcm_failed;
     const char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll, *ma_hw_helper, *ma_hw_wine;
+    const char *ma7_hw_so, *ma7_hw_fallback_so, *ma7_ma5_rom;
     const char *audio_stream_chardev;
     void *audio_voice;
     int audio_synth_lock, audio_core_lock;
@@ -134,6 +135,13 @@ MSM5xxxMAHwBridge *msm5xxx_ma_hw_new(const char *helper, const char *dll,
     b->origin = b->last_bus = b->horizon = ns;
     b->rate = rate; b->generation = generation;
     snprintf(b->dll, sizeof(b->dll), "%s", dll); return b;
+}
+MSM5xxxMAHwBridge *msm5xxx_ma_hw_new_ma7(const char *library, const char *fallback,
+    const char *rom, unsigned rate, uint64_t ns) {
+    assert(library && !strcmp(library, "MA7.so"));
+    assert(fallback && !strcmp(fallback, "packaged.so"));
+    assert(rom && !strcmp(rom, "voices.bin"));
+    return msm5xxx_ma_hw_new("native", library, "", rate, 5, ns);
 }
 void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b) { free(b); }
 void msm5xxx_ma_hw_bus(MSM5xxxMAHwBridge *b, uint64_t ns,
@@ -229,6 +237,17 @@ static void reset_tests(void) {
         clock_ns = 2000;
         msm5xxx_poc_ma_hw_reset(&s); passive();
         assert(s.ma_hw->origin == 2000 && s.ma_hw_horizon_ns == 2000);
+        cleanup();
+    }
+    for (unsigned i = 0; i < 3; i++) {
+        unsigned g = generations[i]; setup(g); snapshot();
+        s.ma7_hw_so = "MA7.so"; s.ma7_hw_fallback_so = "packaged.so";
+        s.ma7_ma5_rom = "voices.bin"; s.ma_hw_helper = NULL;
+        s.ma2_hw_dll = s.ma3_hw_dll = s.ma5_hw_dll = NULL;
+        msm5xxx_poc_ma_hw_reset(&s); passive();
+        assert(s.ma_hw && !strcmp(s.ma_hw->dll, "MA7.so"));
+        assert(s.ma_hw->generation == 5 && s.ma_hw->rate == MSM5XXX_AUDIO_SAMPLE_RATE);
+        assert(s.ma_hw_translate.initialized == (g != 5));
         cleanup();
     }
     setup(3); s.ma3_hw_dll = ""; snapshot(); unsigned count = new_calls;
@@ -354,7 +373,7 @@ static void adpcm_retrigger_test(void) {
 }
 int main(void) {
     reset_tests(); horizon_tests(); ma3_hook_tests(); ma2_hook_tests(); adpcm_retrigger_test();
-    puts("QEMU extracted-hook checks passed: generation 5, passive source models, "
+    puts("QEMU extracted-hook checks passed: MA7 native selection without helper, generation 5, passive source models, "
          "source timer/model horizon, monotonic audio, original native timestamps, "
          "translation failure fallback, ADPCM retrigger FIFO ordering, MA5-only raw bus guards.");
     return 0;

@@ -55,6 +55,7 @@ android {
             res.srcDir "$buildDir/generated/chip-icons/res"
             assets.srcDir "$rootDir/build/generated/python-assets"
             jniLibs.srcDir "$rootDir/build/generated/jniLibs"
+            jniLibs.srcDir "$rootDir/build/generated/ma7-jniLibs"
         }
     }
 
@@ -91,3 +92,12 @@ def generateAppIcons = tasks.register("generateAppIcons", Exec) {
     outputs.upToDateWhen { false }
 }
 tasks.named("preBuild").configure { dependsOn generateAppIcons }
+
+// Optional user-owned native code is staged only for an explicit private build.
+// It is never downloaded and is not part of the source distribution.
+def prepareMa7Library = tasks.register("prepareMa7Library", Exec) {
+    workingDir rootProject.projectDir
+    commandLine "python3", "prepare_ma7_library.py"
+    outputs.upToDateWhen { false }
+}
+tasks.named("preBuild").configure { dependsOn prepareMa7Library }

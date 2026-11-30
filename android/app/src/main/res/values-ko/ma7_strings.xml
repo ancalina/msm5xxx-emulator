@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ma7_title">MA-7 오디오</string>
+    <string name="ma7_enabled">MA-7 음원 라이브러리 사용</string>
+    <string name="ma7_description">다음 실행부터 가져온 음원 라이브러리를 사용합니다. 불러오지 못하면 기본 렌더러로 재생합니다.</string>
+    <string name="ma7_import">libM7_EmuSmw7.so 가져오기</string>
+    <string name="ma7_importing">음원 라이브러리 확인 중…</string>
+    <string name="ma7_imported">음원 라이브러리를 가져왔습니다. 다음 실행부터 적용됩니다.</string>
+    <string name="ma7_import_failed">음원 라이브러리를 가져오지 못했습니다</string>
+    <string name="ma7_rom_import">MA-5 음색 가져오기</string>
+    <string name="ma7_rom_description">기존 악기 음색을 사용하려면 16 KiB 음색 ROM 또는 지원되는 M5_EmuHw.dll을 선택하세요.</string>
+    <string name="ma7_rom_imported">MA-5 음색을 가져왔습니다. 다음 실행부터 적용됩니다.</string>
+</resources>

@@ -65,6 +65,26 @@ final class PythonRuntime {
         }
     }
 
+    static synchronized String validateMa7Library(Context context, File library) throws IOException {
+        if (home == null) probe(context);
+        try {
+            JSONObject request = new JSONObject().put("path", library.getPath());
+            return nativeDetect("ma7-validate-v1:" + LibraryPolicy.asciiJson(request.toString()));
+        } catch (JSONException error) {
+            throw new IOException("invalid MA-7 validation request", error);
+        }
+    }
+
+    static synchronized String importMa5Rom(Context context, File input, File output) throws IOException {
+        if (home == null) probe(context);
+        try {
+            JSONObject request = new JSONObject().put("path", input.getPath()).put("destination", output.getPath());
+            return nativeDetect("ma7-rom-v1:" + LibraryPolicy.asciiJson(request.toString()));
+        } catch (JSONException error) {
+            throw new IOException("invalid MA-5 voice ROM request", error);
+        }
+    }
+
     static synchronized long librarySizeLimit(Context context, String name) throws IOException {
         if (home == null) probe(context);
         try {
@@ -101,6 +121,15 @@ final class PythonRuntime {
                 String edits = context.getSharedPreferences("detailed-settings", Context.MODE_PRIVATE)
                         .getString(identity, "{}");
                 request.put("settings", new JSONObject(edits));
+                File ma7 = Ma7Library.selected(context);
+                if (ma7 != null) {
+                    JSONObject audio = new JSONObject().put("ma7", ma7.getPath());
+                    File packaged = Ma7Library.packaged(context);
+                    if (packaged != null && !packaged.equals(ma7)) audio.put("ma7_fallback", packaged.getPath());
+                    File rom = Ma7Library.voiceRom(context);
+                    if (rom != null) audio.put("ma5_rom", rom.getPath());
+                    request.put("ma_hw_backend", audio);
+                }
                 File external = context.getExternalFilesDir(null);
                 if (external != null && new File(external, "autorun").isFile()) {
                     request.put("session_log", new File(external, "session.log").getPath());

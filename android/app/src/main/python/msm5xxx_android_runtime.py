@@ -108,6 +108,25 @@ def detect_cached(firmware):
 def detect_profile(firmware_path):
     # The existing JNI entry point accepts absolute paths for ordinary detection.
     # An explicit protocol prefix carries library requests without changing JNI.
+    if firmware_path.startswith("ma7-rom-v1:"):
+        import hashlib
+        from msm5xxx_emulator.qemu.ma_hw import extract_ma5_voice_rom
+        request = json.loads(firmware_path[len("ma7-rom-v1:"):])
+        if not isinstance(request, dict) or set(request) != {"path", "destination"} or not all(isinstance(v, str) for v in request.values()):
+            raise ValueError("invalid MA-5 ROM import request")
+        rom = extract_ma5_voice_rom(request["path"])
+        destination = Path(request["destination"])
+        destination.write_bytes(rom)
+        destination.chmod(0o400)
+        return _json({"schema": 1, "sha256": hashlib.sha256(rom).hexdigest()})
+    if firmware_path.startswith("ma7-validate-v1:"):
+        import hashlib
+        from msm5xxx_emulator.qemu.ma_hw import validate_ma7_library
+        request = json.loads(firmware_path[len("ma7-validate-v1:"):])
+        if not isinstance(request, dict) or set(request) != {"path"} or not isinstance(request["path"], str):
+            raise ValueError("invalid MA-7 validation request")
+        path = validate_ma7_library(request["path"])
+        return _json({"schema": 1, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
     if firmware_path.startswith("library-v1:"):
         return library_describe(firmware_path[len("library-v1:"):])
     config = detect_cached(Path(firmware_path))
@@ -188,7 +207,7 @@ def start_session(request_json):
     request = json.loads(request_json)
     required = {"experimental_rex", "firmware", "profile", "qemu", "state"}
     if (not isinstance(request, dict) or not required <= request.keys()
-            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "session_log", "settings"}):
+            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "session_log", "settings", "ma_hw_backend"}):
         raise ValueError("invalid session request")
     virtual_network = request.get("virtual_network", False)
     if type(virtual_network) is not bool:
@@ -220,6 +239,7 @@ def start_session(request_json):
         sys.stderr = open(_session_log, "a", buffering=1)
     transport = Transport(
         qemu, firmware, state, experimental_rex, config=config,
+        ma_hw_backend=request.get("ma_hw_backend", {}),
         audio_stream=True, virtual_cell=virtual_cell_scenario(virtual_network, host_time=request.get("network_host_time", True),
                                           start_time=request.get("network_start_time")),
     )

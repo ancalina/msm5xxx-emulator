@@ -126,7 +126,7 @@ cd "$BUILD"
     --disable-install-blobs \
     --extra-cflags="$MAP_FLAGS" \
     --extra-cxxflags="$MAP_FLAGS" \
-    --extra-ldflags="-L$GLIB/lib -Wl,-z,max-page-size=16384" \
+    --extra-ldflags="-L$GLIB/lib -ldl -Wl,-z,max-page-size=16384" \
     --bindir=/usr/bin
 nice -n 15 ninja -C "$BUILD" -j1 qemu-system-arm
 
@@ -155,7 +155,7 @@ done
 
 needed=$("$TOOLCHAIN/llvm-readelf" -dW "$RUNTIME/libqemu-system-arm.so" \
     | awk '/\(NEEDED\)/ { gsub(/\[|\]/, "", $NF); print $NF }' | sort)
-expected=$(printf '%s\n' libc.so libglib-2.0.so libm.so libz.so | sort)
+expected=$(printf '%s\n' libc.so libdl.so libglib-2.0.so libm.so libz.so | sort)
 if [ "$needed" != "$expected" ]; then
     echo "unexpected QEMU Android dependency closure" >&2
     exit 1

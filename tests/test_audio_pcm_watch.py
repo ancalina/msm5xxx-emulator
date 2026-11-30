@@ -249,6 +249,7 @@ typedef struct {
     uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
     void *ma_hw_timer;
     char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll, *ma_hw_helper, *ma_hw_wine;
+    char *ma7_hw_so, *ma7_hw_fallback_so, *ma7_ma5_rom;
     bool uart_console_mapped;
     bool sbi_raw_input_registered;
     MSM5xxxSmallPageNand small_nand;
@@ -331,7 +332,7 @@ typedef struct {
     MSM5xxxMA2PCM ma2_pcm;
     void *ma3_audio_timer;
     uint32_t ma3_bus_log_count;
-    bool audio_ma3;
+    bool audio_ma2, audio_ma3;
     MSM5xxxMA3Audio ma3_audio;
     MSM5xxxMA3Renderer ma3_renderer;
     MSM5xxxMA3StreamEngine ma3_stream;
@@ -342,6 +343,7 @@ typedef struct {
     void *a80_timer;
     void *watchdog_timer;
 } MSM5xxxPOCMachineState;
+static void msm5xxx_poc_ma_hw_translation_log(MSM5xxxPOCMachineState *s) { (void)s; }
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 static MSM5xxxPOCMachineState s;

@@ -1145,7 +1145,7 @@ class Transport:
                     machine += "," + hw_properties
                     self.audio_hw_status = "configured"
                     self.config.detection_notes.append(
-                        "QEMU optional MA hardware audio configured; helper failures retain native PCM")
+                        "QEMU optional MA hardware audio configured; backend failures retain native PCM")
             except (OSError, ValueError) as error:
                 self.audio_hw_status = "fallback"
                 self.audio_hw_reject_reason = str(error)

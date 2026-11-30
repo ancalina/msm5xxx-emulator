@@ -133,3 +133,9 @@ Pass `-PreleaseVersion=0.2.0 -PreleaseVersionCode=20001` to Gradle for the stabl
 the default candidate is `0.2.0-rc` / `20000`. Publish exactly one APK whose name contains
 `arm64`; GitHub supplies the asset digest. APKs signed with a different key cannot update
 the installed app. [Local test feed](tests/update/README.md).
+
+## Optional MA-7 sound library
+
+See [MA-7 Android audio](../docs/ma7-android-audio.md) for importing the owner’s
+`libM7_EmuSmw7.so`, optional MA-5 voices, the native backend, private APK loading
+fallback, resource limits and verification commands. Native QEMU must be rebuilt.
