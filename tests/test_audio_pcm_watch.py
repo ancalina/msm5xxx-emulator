@@ -359,11 +359,19 @@ static int responses[16];
 static unsigned response_count, response_index;
 static uint8_t written_bytes[4 * MSM5XXX_POC_AUDIO_PACKET_SIZE];
 static size_t written_length;
-static bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b) { assert(!b); return false; }
-static size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *b) { assert(!b); return 0; }
+static struct MSM5xxxMAHwBridge { size_t available, consumed; bool ready; } fake_hw;
+static bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b) { return b && b->ready; }
+static size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *b) {
+    return b ? b->available : 0;
+}
 static size_t msm5xxx_ma_hw_read(MSM5xxxMAHwBridge *b, int16_t *pcm,
                                  size_t frames, uint64_t *first) {
-    assert(!b); (void)pcm; (void)frames; (void)first; return 0;
+    assert(b == &fake_hw && b->available >= frames && synth_held);
+    *first = b->consumed;
+    for (size_t i = 0; i < frames * 2; i++) pcm[i] = 1234;
+    b->available -= frames;
+    b->consumed += frames;
+    return frames;
 }
 static void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *b, const char *reason) {
     assert(!b && reason);
@@ -638,6 +646,38 @@ int main(void) {
     responses[0] = -1; response_count = 1;
     assert(flush() == 0 && !s.audio_pcm_watch && s.audio_pcm_length);
     assert(flush() == 1 && written_length == sizeof(packet)); /* Old timer retry. */
+    setup();
+    s.ma_hw = &fake_hw;
+    fake_hw.available = MSM5XXX_AUDIO_TARGET_FRAMES;
+    fake_hw.consumed = 0;
+    fake_hw.ready = true;
+    s.audio_output_started = false;
+    s.audio_stream_reset_epoch = 7;
+    qemu_mutex_lock(&s.audio_core_lock);
+    msm5xxx_poc_audio_pcm_prepare(&s);
+    assert(s.audio_pcm_length == sizeof(packet) && s.audio_pcm_packet[8] == 7 &&
+           s.audio_pcm_packet[16] == 1 && s.audio_pcm_packet[24] == 0 &&
+           s.audio_pcm_packet[32] == 0xd2 && s.audio_pcm_packet[33] == 4);
+    s.audio_pcm_length = 0;
+    msm5xxx_poc_audio_pcm_prepare(&s);
+    assert(s.audio_pcm_packet[8] == 7 && s.audio_pcm_packet[16] == 2 &&
+           s.audio_pcm_packet[24] == 0xb9 && s.audio_pcm_packet[25] == 1 &&
+           fake_hw.consumed == 2 * MSM5XXX_AUDIO_CHUNK_FRAMES);
+    fake_hw.ready = false;
+    s.audio_output_started = true;
+    s.audio_synth.ring_count = MSM5XXX_AUDIO_CHUNK_FRAMES;
+    s.audio_pcm_length = 0;
+    msm5xxx_poc_audio_pcm_prepare(&s);
+    assert(s.audio_pcm_packet[8] == 8 && s.audio_pcm_packet[16] == 1 &&
+           s.audio_pcm_packet[24] == 0);
+    fake_hw.ready = true;
+    s.audio_pcm_length = 0;
+    msm5xxx_poc_audio_pcm_prepare(&s);
+    assert(s.audio_pcm_packet[8] == 9 && s.audio_pcm_packet[16] == 1 &&
+           s.audio_pcm_packet[24] == 0 &&
+           fake_hw.consumed == 3 * MSM5XXX_AUDIO_CHUNK_FRAMES);
+    qemu_mutex_unlock(&s.audio_core_lock);
+
     setup();
     int16_t ma5_packet_storage[512 * 2], ma5_input[500 * 2];
     assert(msm5xxx_ma5_pcm_output_init(&s.ma5_pcm_output, ma5_packet_storage, 512) ==

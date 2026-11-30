@@ -6027,7 +6027,8 @@ static void msm5xxx_poc_audio_pcm_prepare(MSM5xxxPOCMachineState *s)
         if (hardware != s->ma_hw_stream_source ||
             (!hardware && epoch != s->ma_hw_source_epoch) ||
             !s->ma_hw_sequence) {
-            s->ma_hw_epoch = MAX(s->ma_hw_epoch + 1, epoch + 1);
+            s->ma_hw_epoch = MAX(s->audio_stream_reset_epoch,
+                                 MAX(s->ma_hw_epoch + 1, epoch + 1));
             s->ma_hw_sequence = 0;
             s->ma_hw_frame = 0;
             s->ma_hw_stream_source = hardware;

@@ -66,6 +66,7 @@ typedef struct {
     MSM5xxxMAHwBridge *ma_hw;
     bool ma_hw_output_started, ma_hw_stream_source;
     uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
+    uint64_t audio_stream_reset_epoch;
     MSM5xxxTone tone;
     QemuMutex audio_core_lock, audio_synth_lock;
     MSM5xxxMA5PCMOutput ma5_pcm_output;
