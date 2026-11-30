@@ -131,8 +131,7 @@ def ma_hw_machine_properties(value: object, generation: str | None) -> str:
     settings = validate_ma_hw_settings(value)
     if generation not in settings:
         return ""
-    if generation != "ma5":
-        raise ValueError("MA-2/MA-3 require a verified generation-specific hardware backend")
+    # Legacy models translate their decoded state to the same MA-5 interface.
     # QEMU keyval escapes a literal comma by doubling it; no shell is involved.
     def escaped(text: str) -> str:
         return text.replace(",", ",,")

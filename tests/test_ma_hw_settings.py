@@ -99,10 +99,14 @@ class MAHardwareSettingsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Wine"):
                 hw.validate_ma_hw_settings({"helper": str(self.helper), "ma5": str(self.dll)})
 
-    def test_unsupported_generation_and_missing_file(self):
+    def test_translated_generations_and_missing_file(self):
         with patch.object(hw.sys, "platform", "win32"):
-            with self.assertRaisesRegex(ValueError, "generation-specific"):
-                hw.ma_hw_machine_properties({"helper": str(self.helper), "ma2": str(self.dll)}, "ma2")
+            for generation in ("ma2", "ma3"):
+                settings = {"helper": str(self.helper), generation: str(self.dll)}
+                properties = hw.ma_hw_machine_properties(settings, generation)
+                self.assertIn(generation + "-hw-dll=", properties)
+                self.assertIn("test,, hardware.dll", properties)
+                self.assertEqual(hw.ma_hw_machine_properties(settings, "ma5"), "")
         self.dll.unlink()
         with self.assertRaises(ValueError):
             hw.validate_hw_dll(str(self.dll))

@@ -51,6 +51,12 @@ MA5_PCM_OUTPUT_HEADER="$ROOT/msm5xxx-ma5-pcm-output.h"
 MA_HW_CORE="$ROOT/msm5xxx-ma-hw-bridge.c"
 MA_HW_HEADER="$ROOT/msm5xxx-ma-hw-bridge.h"
 MA_HW_PROTOCOL="$ROOT/msm5xxx-ma-hw-protocol.h"
+MA_HW_TRANSLATE_CORE="$ROOT/msm5xxx-ma-hw-translate.c"
+MA_HW_TRANSLATE_HEADER="$ROOT/msm5xxx-ma-hw-translate.h"
+MA2_HW_TRANSLATE_CORE="$ROOT/msm5xxx-ma2-hw-translate.c"
+MA2_HW_TRANSLATE_HEADER="$ROOT/msm5xxx-ma2-hw-translate.h"
+MA3_HW_TRANSLATE_CORE="$ROOT/msm5xxx-ma3-hw-translate.c"
+MA3_HW_TRANSLATE_HEADER="$ROOT/msm5xxx-ma3-hw-translate.h"
 SMALL_NAND_CORE="$ROOT/msm5xxx-small-page-nand.c"
 SPI_NV_CORE="$ROOT/msm5xxx-spi-nv.c"
 SMALL_NAND_HEADER="$ROOT/msm5xxx-small-page-nand.h"
@@ -101,6 +107,12 @@ for file in "$ARCHIVE" "$PATCH" "$CFI02_PATCH" "$CFI01_SHARP_PCR_PATCH" "$CFI01_
         "$MA5_PCM_QUEUE_HEADER" "$MA5_RATECONV_CORE" "$MA5_RATECONV_HEADER" \
         "$MA5_PCM_OUTPUT_CORE" "$MA5_PCM_OUTPUT_HEADER" \
         "$MA_HW_CORE" "$MA_HW_HEADER" "$MA_HW_PROTOCOL" \
+        "$MA_HW_TRANSLATE_CORE" \
+        "$MA_HW_TRANSLATE_HEADER" \
+        "$MA2_HW_TRANSLATE_CORE" \
+        "$MA2_HW_TRANSLATE_HEADER" \
+        "$MA3_HW_TRANSLATE_CORE" \
+        "$MA3_HW_TRANSLATE_HEADER" \
         "$SMALL_NAND_CORE" "$SMALL_NAND_HEADER" \
         "$BOOT_NAND_CORE" "$BOOT_NAND_HEADER" \
         "$TIMER_IRQ_CORE" "$TIMER_IRQ_HEADER" \
@@ -148,6 +160,12 @@ MSM5XXX_MA5_PCM_OUTPUT_HEADER_SHA256=$(sha256 "$MA5_PCM_OUTPUT_HEADER")
 MSM5XXX_MA_HW_CORE_SHA256=$(sha256 "$MA_HW_CORE")
 MSM5XXX_MA_HW_HEADER_SHA256=$(sha256 "$MA_HW_HEADER")
 MSM5XXX_MA_HW_PROTOCOL_SHA256=$(sha256 "$MA_HW_PROTOCOL")
+MSM5XXX_MA_HW_TRANSLATE_CORE_SHA256=$(sha256 "$MA_HW_TRANSLATE_CORE")
+MSM5XXX_MA_HW_TRANSLATE_HEADER_SHA256=$(sha256 "$MA_HW_TRANSLATE_HEADER")
+MSM5XXX_MA2_HW_TRANSLATE_CORE_SHA256=$(sha256 "$MA2_HW_TRANSLATE_CORE")
+MSM5XXX_MA2_HW_TRANSLATE_HEADER_SHA256=$(sha256 "$MA2_HW_TRANSLATE_HEADER")
+MSM5XXX_MA3_HW_TRANSLATE_CORE_SHA256=$(sha256 "$MA3_HW_TRANSLATE_CORE")
+MSM5XXX_MA3_HW_TRANSLATE_HEADER_SHA256=$(sha256 "$MA3_HW_TRANSLATE_HEADER")
 MSM5XXX_SMALL_NAND_CORE_SHA256=$(sha256 "$SMALL_NAND_CORE")
 MSM5XXX_BOOT_NAND_CORE_SHA256=$(sha256 "$BOOT_NAND_CORE")
 MSM5XXX_BOOT_NAND_HEADER_SHA256=$(sha256 "$BOOT_NAND_HEADER")
@@ -212,6 +230,12 @@ check_sha256 "$MSM5XXX_MA5_PCM_OUTPUT_HEADER_SHA256" "$MA5_PCM_OUTPUT_HEADER"
 check_sha256 "$MSM5XXX_MA_HW_CORE_SHA256" "$MA_HW_CORE"
 check_sha256 "$MSM5XXX_MA_HW_HEADER_SHA256" "$MA_HW_HEADER"
 check_sha256 "$MSM5XXX_MA_HW_PROTOCOL_SHA256" "$MA_HW_PROTOCOL"
+check_sha256 "$MSM5XXX_MA_HW_TRANSLATE_CORE_SHA256" "$MA_HW_TRANSLATE_CORE"
+check_sha256 "$MSM5XXX_MA_HW_TRANSLATE_HEADER_SHA256" "$MA_HW_TRANSLATE_HEADER"
+check_sha256 "$MSM5XXX_MA2_HW_TRANSLATE_CORE_SHA256" "$MA2_HW_TRANSLATE_CORE"
+check_sha256 "$MSM5XXX_MA2_HW_TRANSLATE_HEADER_SHA256" "$MA2_HW_TRANSLATE_HEADER"
+check_sha256 "$MSM5XXX_MA3_HW_TRANSLATE_CORE_SHA256" "$MA3_HW_TRANSLATE_CORE"
+check_sha256 "$MSM5XXX_MA3_HW_TRANSLATE_HEADER_SHA256" "$MA3_HW_TRANSLATE_HEADER"
 check_sha256 "$MSM5XXX_SMALL_NAND_CORE_SHA256" "$SMALL_NAND_CORE"
 check_sha256 "$MSM5XXX_BOOT_NAND_CORE_SHA256" "$BOOT_NAND_CORE"
 check_sha256 "$MSM5XXX_BOOT_NAND_HEADER_SHA256" "$BOOT_NAND_HEADER"
@@ -280,6 +304,12 @@ cp "$MA5_PCM_OUTPUT_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma5-pcm-output.h"
 cp "$MA_HW_CORE" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.c"
 cp "$MA_HW_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.h"
 cp "$MA_HW_PROTOCOL" "$OUTPUT/hw/arm/msm5xxx-ma-hw-protocol.h"
+cp "$MA_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.c"
+cp "$MA_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.h"
+cp "$MA2_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.c"
+cp "$MA2_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.h"
+cp "$MA3_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.c"
+cp "$MA3_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.h"
 cp "$SMALL_NAND_CORE" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.c"
 cp "$BOOT_NAND_CORE" "$OUTPUT/hw/arm/msm5xxx-boot-nand.c"
 cp "$BOOT_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-nand.h"
@@ -301,9 +331,9 @@ cp "$TONE_HEADER" "$OUTPUT/hw/arm/msm5xxx-tone.h"
     cat "$OUTPUT/hw/arm/meson.build"
 } > "$OUTPUT/hw/arm/meson.build.msm5xxx"
 mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
-printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
-test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
 cmp "$MACHINE" "$OUTPUT/hw/arm/msm5xxx-poc.c"
 cmp "$AUDIO_REQUEST_CORE" "$OUTPUT/hw/arm/msm5xxx-audio-request.c"
 cmp "$MA2_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-audio.c"
@@ -338,6 +368,12 @@ cmp "$MA5_PCM_OUTPUT_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma5-pcm-output.h"
 cmp "$MA_HW_CORE" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.c"
 cmp "$MA_HW_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.h"
 cmp "$MA_HW_PROTOCOL" "$OUTPUT/hw/arm/msm5xxx-ma-hw-protocol.h"
+cmp "$MA_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.c"
+cmp "$MA_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.h"
+cmp "$MA2_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.c"
+cmp "$MA2_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.h"
+cmp "$MA3_HW_TRANSLATE_CORE" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.c"
+cmp "$MA3_HW_TRANSLATE_HEADER" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.h"
 cmp "$SMALL_NAND_CORE" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.c"
 cmp "$BOOT_NAND_CORE" "$OUTPUT/hw/arm/msm5xxx-boot-nand.c"
 cmp "$BOOT_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-nand.h"
@@ -388,6 +424,12 @@ check_sha256 "$MSM5XXX_MA5_PCM_OUTPUT_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma5
 check_sha256 "$MSM5XXX_MA_HW_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.c"
 check_sha256 "$MSM5XXX_MA_HW_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma-hw-bridge.h"
 check_sha256 "$MSM5XXX_MA_HW_PROTOCOL_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma-hw-protocol.h"
+check_sha256 "$MSM5XXX_MA_HW_TRANSLATE_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.c"
+check_sha256 "$MSM5XXX_MA_HW_TRANSLATE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma-hw-translate.h"
+check_sha256 "$MSM5XXX_MA2_HW_TRANSLATE_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.c"
+check_sha256 "$MSM5XXX_MA2_HW_TRANSLATE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma2-hw-translate.h"
+check_sha256 "$MSM5XXX_MA3_HW_TRANSLATE_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.c"
+check_sha256 "$MSM5XXX_MA3_HW_TRANSLATE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-ma3-hw-translate.h"
 check_sha256 "$MSM5XXX_SMALL_NAND_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.c"
 check_sha256 "$MSM5XXX_BOOT_NAND_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-boot-nand.c"
 check_sha256 "$MSM5XXX_BOOT_NAND_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-boot-nand.h"
@@ -451,6 +493,12 @@ MSM5XXX_MA5_PCM_OUTPUT_HEADER_SHA256=$MSM5XXX_MA5_PCM_OUTPUT_HEADER_SHA256
 MSM5XXX_MA_HW_CORE_SHA256=$MSM5XXX_MA_HW_CORE_SHA256
 MSM5XXX_MA_HW_HEADER_SHA256=$MSM5XXX_MA_HW_HEADER_SHA256
 MSM5XXX_MA_HW_PROTOCOL_SHA256=$MSM5XXX_MA_HW_PROTOCOL_SHA256
+MSM5XXX_MA_HW_TRANSLATE_CORE_SHA256=$MSM5XXX_MA_HW_TRANSLATE_CORE_SHA256
+MSM5XXX_MA_HW_TRANSLATE_HEADER_SHA256=$MSM5XXX_MA_HW_TRANSLATE_HEADER_SHA256
+MSM5XXX_MA2_HW_TRANSLATE_CORE_SHA256=$MSM5XXX_MA2_HW_TRANSLATE_CORE_SHA256
+MSM5XXX_MA2_HW_TRANSLATE_HEADER_SHA256=$MSM5XXX_MA2_HW_TRANSLATE_HEADER_SHA256
+MSM5XXX_MA3_HW_TRANSLATE_CORE_SHA256=$MSM5XXX_MA3_HW_TRANSLATE_CORE_SHA256
+MSM5XXX_MA3_HW_TRANSLATE_HEADER_SHA256=$MSM5XXX_MA3_HW_TRANSLATE_HEADER_SHA256
 MSM5XXX_SMALL_NAND_CORE_SHA256=$MSM5XXX_SMALL_NAND_CORE_SHA256
 MSM5XXX_BOOT_NAND_CORE_SHA256=$MSM5XXX_BOOT_NAND_CORE_SHA256
 MSM5XXX_BOOT_NAND_HEADER_SHA256=$MSM5XXX_BOOT_NAND_HEADER_SHA256

@@ -60,6 +60,9 @@
 #include "msm5xxx-ma5-wt-engine.h"
 #include "msm5xxx-ma5-pcm-output.h"
 #include "msm5xxx-ma-hw-bridge.h"
+#include "msm5xxx-ma-hw-translate.h"
+#include "msm5xxx-ma2-hw-translate.h"
+#include "msm5xxx-ma3-hw-translate.h"
 
 #include "msm5xxx-ma2-audio.h"
 #include "msm5xxx-ma3-audio.h"
@@ -880,6 +883,11 @@ struct MSM5xxxPOCMachineState {
     char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll;
     char *ma_hw_helper, *ma_hw_wine;
     MSM5xxxMAHwBridge *ma_hw;
+    MSM5xxxMAHwTranslate ma_hw_translate;
+    MSM5xxxMA2HwTranslate ma2_hw_translate;
+    MSM5xxxMA3HwTranslate ma3_hw_translate;
+    uint64_t ma_hw_horizon_ns, ma_hw_retimed, ma_hw_max_late_ns;
+    uint64_t ma_hw_counters_logged;
     QEMUTimer *ma_hw_timer;
     bool ma_hw_reported, ma_hw_stream_source, ma_hw_output_started;
     uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
@@ -6134,15 +6142,78 @@ static gboolean msm5xxx_poc_audio_pcm_writable(void *unused,
     return G_SOURCE_REMOVE;
 }
 
+static void msm5xxx_poc_ma_hw_emit(void *opaque, uint64_t ns,
+    unsigned offset, unsigned size, unsigned value, bool write)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_ma_hw_bus(s->ma_hw, ns, offset, size, value, write);
+}
+
+/* A starved legacy FIFO can decode an old cursor after audio has been emitted.
+ * Only the optional audio copy is clamped; source state and IRQs are untouched. */
+static uint64_t msm5xxx_poc_ma_hw_time(MSM5xxxPOCMachineState *s, uint64_t ns)
+{
+    uint64_t floor = MAX(s->ma_hw_horizon_ns, s->ma_hw_translate.last_ns);
+    if (ns < floor) {
+        s->ma_hw_retimed++;
+        s->ma_hw_max_late_ns = MAX(s->ma_hw_max_late_ns, floor - ns);
+        ns = floor;
+    }
+    return ns;
+}
+
+static void msm5xxx_poc_ma_hw_translation_result(MSM5xxxPOCMachineState *s,
+                                                bool ok)
+{
+    if (!ok) {
+        s->ma_hw_translate.failed = true;
+        msm5xxx_ma_hw_disable(s->ma_hw, "MA translated audio command rejected");
+    }
+}
+
+static void msm5xxx_poc_ma_hw_translation_log(MSM5xxxPOCMachineState *s)
+{
+    const MSM5xxxMAHwTranslate *t = &s->ma_hw_translate;
+    uint64_t count = t->note_on + t->note_off + t->unsupported +
+                     t->approximations + s->ma_hw_retimed + t->invalid;
+    if (count != s->ma_hw_counters_logged) {
+        qemu_log_mask(LOG_UNIMP,
+            "MA%u->MA5 notes=%" PRIu64 " off=%" PRIu64
+            " voices=%" PRIu64 " unsupported=%" PRIu64
+            " approximations=%" PRIu64 " invalid=%" PRIu64
+            " retimed=%" PRIu64 " max_late_ns=%" PRIu64 "\n",
+            s->audio_ma3 ? 3u : 2u, t->note_on, t->note_off,
+            t->voice_uploads, t->unsupported, t->approximations, t->invalid,
+            s->ma_hw_retimed, s->ma_hw_max_late_ns);
+        s->ma_hw_counters_logged = count;
+    }
+}
+
 /* Publish only guest time already reached. The I/O thread cannot render beyond
  * this horizon, so later guest writes never get placed into emitted audio. */
 static void msm5xxx_poc_ma_hw_tick(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    uint64_t horizon = now, deadline;
     char message[128];
 
-    msm5xxx_ma_hw_advance(s->ma_hw, now);
+    if (s->audio_ma2 || s->audio_ma3) {
+        QEMUTimer *timer = s->audio_ma3 ? s->ma3_audio_timer : s->ma2_audio_timer;
+        /* A same-time source timer may not have run yet. Do not advance the
+         * guest model from this optional sink's timer. */
+        if (timer && timer_pending(timer)) {
+            horizon = MIN(horizon, timer_expire_time_ns(timer));
+        }
+        if ((s->audio_ma3 && msm5xxx_ma3_next_deadline(&s->ma3_audio, &deadline)) ||
+            (s->audio_ma2 && msm5xxx_ma2_scheduler_next_deadline(&s->ma2_audio, &deadline))) {
+            horizon = MIN(horizon, deadline);
+        }
+        horizon = MAX(horizon, MAX(s->ma_hw_horizon_ns, s->ma_hw_translate.last_ns));
+        msm5xxx_poc_ma_hw_translation_log(s);
+    }
+    s->ma_hw_horizon_ns = horizon;
+    msm5xxx_ma_hw_advance(s->ma_hw, horizon);
     msm5xxx_ma_hw_error(s->ma_hw, message, sizeof(message));
     if (*message) {
         if (!s->ma_hw_reported) {
@@ -6185,6 +6256,11 @@ static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s)
     s->ma_hw = NULL;
     s->ma_hw_sequence = 0;
     s->ma_hw_output_started = false;
+    s->ma_hw_horizon_ns = now;
+    s->ma_hw_retimed = s->ma_hw_max_late_ns = s->ma_hw_counters_logged = 0;
+    msm5xxx_ma_hw_translate_init(&s->ma_hw_translate, msm5xxx_poc_ma_hw_emit, s);
+    msm5xxx_ma2_hw_init(&s->ma2_hw_translate, &s->ma_hw_translate);
+    msm5xxx_ma3_hw_translate_init(&s->ma3_hw_translate, &s->ma_hw_translate);
     if (s->audio_synth_lock_initialized) {
         qemu_mutex_unlock(&s->audio_synth_lock);
     }
@@ -6204,11 +6280,15 @@ static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s)
     s->ma_hw_reported = false;
     qemu_mutex_lock(&s->audio_synth_lock);
     s->ma_hw = msm5xxx_ma_hw_new(s->ma_hw_helper, dll, wine,
-        MSM5XXX_AUDIO_SAMPLE_RATE, s->audio_ma5 ? 5 : s->audio_ma3 ? 3 : 2, now);
+        MSM5XXX_AUDIO_SAMPLE_RATE, 5, now);
     qemu_mutex_unlock(&s->audio_synth_lock);
     if (!s->ma_hw) {
         warn_report("MA hardware audio helper unavailable; using built-in audio");
         return;
+    }
+    if (s->audio_ma2 || s->audio_ma3) {
+        msm5xxx_poc_ma_hw_translation_result(s,
+            msm5xxx_ma_hw_translate_start(&s->ma_hw_translate, now));
     }
     if (!s->ma_hw_timer) {
         s->ma_hw_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
@@ -6390,6 +6470,14 @@ static bool msm5xxx_poc_ma2_synth_output(MSM5xxxPOCMachineState *s,
             &s->audio_synth, timestamp_ns);
     }
     if (!msm5xxx_poc_ma2_pcm_advance(s, timestamp_ns)) return false;
+    /* Snapshot a new ADPCM gate only after the previous gate consumed its
+     * samples through this event. Translation never consumes the source FIFO. */
+    if (s->ma_hw && !s->ma_hw_translate.failed) {
+        MSM5xxxMA2Output translated = *output;
+        translated.timestamp_ns = msm5xxx_poc_ma_hw_time(s, output->timestamp_ns);
+        msm5xxx_poc_ma_hw_translation_result(s,
+            msm5xxx_ma2_hw_output(&s->ma2_hw_translate, &s->ma2_audio, &translated));
+    }
     if (output->stream == MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE) {
         if (output->kind == MSM5XXX_MA2_OUTPUT_EVENT &&
             output->event.kind == MSM5XXX_MA2_COMPACT_WAVE) {
@@ -6483,6 +6571,11 @@ static bool msm5xxx_poc_ma2_direct_update(MSM5xxxPOCMachineState *s,
         event.kind = MSM5XXX_AUDIO_EVENT_CONTROL;
     }
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    if (s->ma_hw && !s->ma_hw_translate.failed) {
+        msm5xxx_poc_ma_hw_translation_result(s,
+            msm5xxx_ma2_hw_direct(&s->ma2_hw_translate, &s->ma2_audio,
+                msm5xxx_poc_ma_hw_time(s, now), index, prior_key));
+    }
     now = msm5xxx_audio_synth_clamp_event_timestamp(&s->audio_synth, now);
     return msm5xxx_audio_synth_event(&s->audio_synth, now, &event);
 }
@@ -7093,6 +7186,13 @@ static void msm5xxx_poc_ma3_pcm_advance(MSM5xxxPOCMachineState *s, uint64_t now)
 static void msm5xxx_poc_ma3_operation(MSM5xxxPOCMachineState *s,
                                       const MSM5xxxMA3Operation *op)
 {
+    if (s->ma_hw && !s->ma_hw_translate.failed) {
+        MSM5xxxMA3Operation translated = *op;
+        translated.timestamp_ns = msm5xxx_poc_ma_hw_time(s, op->timestamp_ns);
+        msm5xxx_poc_ma_hw_translation_result(s,
+            msm5xxx_ma3_hw_translate_operation(&s->ma3_hw_translate,
+                &s->ma3_audio, &translated));
+    }
     qemu_log_mask(LOG_UNIMP, "MA3 register %03x=%02x time=%" PRIu64 "\n",
                   op->address, op->value, op->timestamp_ns);
     if (s->audio_pcm_enabled && s->audio_synth_lock_initialized) {
@@ -7203,8 +7303,10 @@ static MemTxResult msm5xxx_poc_audio_opaque_read(
         }
         return MEMTX_ERROR;
     }
-    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                       offset, size, 0, false);
+    if (s->audio_ma5) {
+        msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                           offset, size, 0, false);
+    }
     if (s->audio_ma3) {
         uint8_t result = 0;
         bool ok;
@@ -7320,8 +7422,10 @@ static MemTxResult msm5xxx_poc_audio_opaque_write(
         }
         return MEMTX_ERROR;
     }
-    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                       offset, size, value, true);
+    if (s->audio_ma5) {
+        msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                           offset, size, value, true);
+    }
     if (s->audio_ma3) {
         MSM5xxxMA3Operation op;
         uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -7338,6 +7442,12 @@ static MemTxResult msm5xxx_poc_audio_opaque_write(
             msm5xxx_ma3_data_write(&s->ma3_audio, value, now);
         while (msm5xxx_ma3_pop_operation(&s->ma3_audio, &op)) {
             msm5xxx_poc_ma3_operation(s, &op);
+        }
+        if (ok && s->ma_hw && !s->ma_hw_translate.failed) {
+            msm5xxx_poc_ma_hw_translation_result(s,
+                msm5xxx_ma3_hw_translate_after_write(&s->ma3_hw_translate,
+                    &s->ma3_audio, msm5xxx_poc_ma_hw_time(s, now),
+                    offset == 0, value));
         }
         if (s->ma3_audio_timer) {
             timer_mod_ns(s->ma3_audio_timer, now + 1);
@@ -7566,8 +7676,10 @@ static bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     if (!native_site) {
         return false;
     }
-    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                       offset, size, value, true);
+    if (s->audio_ma5) {
+        msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                           offset, size, value, true);
+    }
     s->audio_backing[offset] = value;
     qemu_mutex_lock(&s->audio_core_lock);
     if (s->audio_ma2) {
@@ -7622,6 +7734,13 @@ static bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
             }
 
             accepted = msm5xxx_ma2_data_write(&s->ma2_audio, value);
+            if (accepted && s->ma_hw && !s->ma_hw_translate.failed) {
+                msm5xxx_poc_ma_hw_translation_result(s,
+                    msm5xxx_ma2_hw_after_write(&s->ma2_hw_translate,
+                        &s->ma2_audio, msm5xxx_poc_ma_hw_time(s,
+                            qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)),
+                        selected_page, selected_index, value, selected_control));
+            }
             if (accepted && direct_register && s->audio_pcm_enabled) {
                 qemu_mutex_lock(&s->audio_synth_lock);
                 accepted = msm5xxx_poc_ma2_direct_update(s, selected_index, prior_key);
@@ -7739,8 +7858,10 @@ static bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
         !msm5xxx_poc_audio_site_owned(s, false, offset, pc)) {
         return false;
     }
-    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                       offset, size, 0, false);
+    if (s->audio_ma5) {
+        msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                           offset, size, 0, false);
+    }
     qemu_mutex_lock(&s->audio_core_lock);
     if (s->ma2_audio.page == MSM5XXX_MA2_PAGE_REG0 &&
         s->ma2_audio.index == MSM5XXX_MA2_STATUS1) {
@@ -26043,6 +26164,9 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->ma_hw && (s->audio_ma2 || s->audio_ma3)) {
+        msm5xxx_poc_ma_hw_translation_log(s);
+    }
     if (s->ma_hw_timer) {
         timer_free(s->ma_hw_timer);
     }
