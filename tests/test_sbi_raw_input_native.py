@@ -54,7 +54,7 @@ typedef struct {
     ARMCPU *cpu;uint32_t primary_nor_size;
 ''' + fields + r'''
 } MSM5xxxPOCMachineState;
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc) {
+static G_GNUC_UNUSED bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc) {
     *pc=s->cpu->parent.pc;
     return in_vcpu && current_cpu==CPU(s->cpu);
 }

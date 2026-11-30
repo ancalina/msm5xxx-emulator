@@ -743,6 +743,7 @@ struct MSM5xxxPOCMachineState {
     bool ready_uart_rx_empty_enabled;
     uint32_t ready_control_pc_offset;
     uint8_t ready_status_backing;
+    uint8_t ready_uart_csr;
     uint8_t ready_pulse_backing;
     uint8_t ready_control_backing;
     MSM5xxxPOCReadyPollStatus ready_poll_status;
@@ -2627,6 +2628,15 @@ static void msm5xxx_poc_ready_status_write(void *opaque, hwaddr offset,
 
     if (offset || size != 1) {
         msm5xxx_poc_ready_reject(s);
+        return;
+    }
+    if (s->ready_status_mask == 8 &&
+        (s->ready_status_address == 0x030007b4 ||
+         s->ready_status_address == 0x03000f14)) {
+        /* Observed UART layouts: write CSR and read SR are distinct aliases.
+         * Keep the provisional ready protocol, but never turn baud selection
+         * bits into receive-ready/error status at another caller PC. */
+        s->ready_uart_csr = value;
         return;
     }
     s->ready_status_backing = value;
@@ -7781,7 +7791,10 @@ static bool msm5xxx_poc_rex_irq_handler_pc(MSM5xxxPOCMachineState *s)
 
 static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s)
 {
-    if (!s->rex_irq_c80 || (s->legacy_cdma && msm5xxx_poc_legacy_gate(s))) {
+    /* W1C status/ACK semantics belong to the configured controller, not the
+     * caller's PC or installed route; read-consume keeps its admission rules. */
+    if (!s->rex_irq_read_consume || !s->rex_irq_c80 ||
+        (s->legacy_cdma && msm5xxx_poc_legacy_gate(s))) {
         return true;
     }
     if (!s->rex_irq_route_active) {
@@ -11334,7 +11347,6 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = opaque;
     bool became_candidate = false;
     bool first_event;
-    uint32_t repeat_pc;
 
     if (offset + size > MSM5XXX_POC_SBI_SIZE) {
         return;
@@ -11349,11 +11361,11 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     first_event = offset == bootstrap_offsets[0] &&
                   size == bootstrap_sizes[0] &&
                   value == bootstrap_values[0];
-    if (s->sbi_bootstrap_only && s->sbi_bootstrap_repeat && first_event &&
-        msm5xxx_poc_mmio_access_pc(s, &repeat_pc) &&
-        repeat_pc == s->sbi_bootstrap_repeat_pc &&
+    if (s->sbi_bootstrap_only && first_event &&
         s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED) {
-        /* A closed second boot stage must replay the entire typed protocol. */
+        /* An already established controller can replay the same supported
+         * initialization from any caller. Full typed replay and validation
+         * remain mandatory; this does not admit other slave transactions. */
         s->sbi_status = MSM5XXX_POC_SBI_OBSERVING;
         s->sbi_bootstrap_phase = s->sbi_validation_phase = 0;
         s->sbi_control = 0;
@@ -15289,6 +15301,7 @@ static void msm5xxx_poc_reset(void *opaque)
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
     s->ready_status_backing = 0;
+    s->ready_uart_csr = 0;
     s->ready_pulse_backing = 0;
     s->ready_control_backing = 0;
     s->ready_poll_status = s->ready_poll_enabled ?
@@ -21165,6 +21178,8 @@ static char *msm5xxx_poc_get_sbi_bootstrap_repeat(Object *obj, Error **errp)
 static void msm5xxx_poc_set_sbi_bootstrap_repeat(Object *obj, const char *value,
                                                Error **errp)
 {
+    /* Retained for cached machine-property compatibility and provenance.
+     * The supported repeated protocol is revalidated without a PC gate. */
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     unsigned long pc;
     const char *end;

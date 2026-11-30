@@ -35,7 +35,7 @@ typedef struct {
 ''' + fields + r'''
 } MSM5xxxPOCMachineState;
 static uint32_t test_pc;
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc) {
+static G_GNUC_UNUSED bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc) {
     (void)s; *pc=test_pc; return true;
 }
 /* This fixture verifies the legacy modes with raw-input capability disabled. */
@@ -110,13 +110,14 @@ int main(void) {
     s=fresh(true);s.sbi_bootstrap_repeat=true;accept(&s);
     write_at(&s,4,0x086a,2);
     assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
+    /* Replay of the first bootstrap write is caller-independent. */
     s=fresh(true);s.sbi_bootstrap_repeat=true;s.sbi_bootstrap_repeat_pc=0x102;
     accept(&s);write_at(&s,0,0x45,1);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
-    write_at(&s,0,0x45,1);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
-    /* Default: no post-validation writes, including status itself. */
-    for(unsigned i=0;i<6;i++) {
+    assert(s.sbi_status==MSM5XXX_POC_SBI_OBSERVING && s.sbi_validation_phase==0);
+    s=fresh(true);accept(&s);write_at(&s,0,0x45,1);
+    assert(s.sbi_status==MSM5XXX_POC_SBI_OBSERVING && s.sbi_validation_phase==0);
+    /* Default: no other post-validation writes, including status itself. */
+    for(unsigned i=1;i<6;i++) {
         s=fresh(true);accept(&s);
         write_at(&s,offsets[i],values[i],sizes[i]);
         assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED && !s.sbi_board_adc_responses);

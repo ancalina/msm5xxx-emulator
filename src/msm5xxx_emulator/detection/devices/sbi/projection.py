@@ -53,7 +53,7 @@ def bootstrap_property(config, *, original=None, loaded=None):
     return ('sbi=on,' + raw, None) if raw else ('sbi=on,sbi-bootstrap-only=on', reason)
 
 def repeat_property(image, config, *, selected=None):
-    """Bind a repeated bootstrap to its proved byte-write site and ARM stage."""
+    """Retain a proved repeat site as provenance, not native access admission."""
     size = getattr(config, 'flash_size', None)
     if (type(getattr(config, 'load_address', None)) is not int or config.load_address != 0 or type(size) is not int or not 0 < size <= 0x02000000 or (selected
         if selected is not None else bootstrap_property(config)[0]) != 'sbi=on,sbi-bootstrap-only=on'):
@@ -128,7 +128,9 @@ def runtime_fragment(original, loaded, config):
     notes = []
     if selected is not None and repeat is not None:
         fragment += f',sbi-bootstrap-repeat={repeat}'
-        notes.append('QEMU source-closed repeated SBI bootstrap enabled at its write PC; ' 'full revalidation required, later general SBI transfers unqualified')
+        notes.append('QEMU repeated SBI bootstrap site retained as provenance; '
+                     'native replay requires full revalidation without a PC gate, '
+                     'later general SBI transfers remain unqualified')
     if reason is not None:
         fallback = 'bootstrap-only retained' if selected else 'native fallback retained'
         notes.append(f'QEMU SBI bridge rejected: {reason}; {fallback}')
