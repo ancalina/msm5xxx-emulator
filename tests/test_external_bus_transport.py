@@ -304,6 +304,23 @@ class ExternalBusTransportTests(unittest.TestCase):
         self.assertEqual(ram["size"], 0x3000)
         self.assertEqual(ram["allocation"], [0x14000000, 0x3000])
 
+    def test_linker_extent_overrides_bank_but_covers_reset_stacks(self) -> None:
+        image = _ram_readback_image(independent_terminal_helper=False)
+        linker = {"ram_windows": [{"base": 0x14000000, "size": 0x300000}],
+                  "regions": [], "reset": {"offset": 0x20}}
+        with patch.object(external_bus, "detect_linker_memory_map",
+                          return_value=(linker, "accepted")):
+            plan, _ = detect_external_bus(image)
+            self.assertEqual(plan["machine_properties"]["external-ram-size"], 0x300000)
+            image = bytearray(image)
+            for index, mode in enumerate((0xD7, 0xDB, 0xDF, 0xD3)):
+                pc, literal = 0x80 + index * 8, 0x300 + index * 4
+                put32(image, pc, 0xE321F000 | mode,
+                      0xE59FD000 | (literal - pc - 12))
+                put32(image, literal, 0x143EF000 + index * 0x100)
+            plan, _ = detect_external_bus(bytes(image))
+            self.assertEqual(plan["machine_properties"]["external-ram-size"], 0x3F0000)
+
     def test_readback_bank_allocation_is_exported_before_transport(self) -> None:
         image = _ram_readback_image(independent_terminal_helper=False)
         plan, _ = detect_external_bus(image, ram_base=0x14000000, ram_size=0x400000)

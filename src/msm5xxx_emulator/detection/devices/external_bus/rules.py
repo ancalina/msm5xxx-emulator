@@ -163,7 +163,10 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
         start = 0x14000000
         end = max(window["base"] + window["size"] for window in linker_windows)
         if ram_test is not None:
-            end = max(end, ram_test["ram_test"]["base"] + ram_test["ram_test"]["size"])
+            # The readback descriptor can declare a larger bank than the linker uses.
+            stacks = ram_test["ram_test"].get("stack_sites", [])
+            if stacks:
+                end = max(end, *(stack for _, _, stack in stacks))
         size = max(0x1000, (end - start + 0xFFF) & ~0xFFF)
         source_evidence = [{"span":[region["evidence"]["table_offset"], 20], "kind": region.get("kind"), "exec": region.get("exec"), "size": region.get("size")}
             for region in linker.get("regions",[]) if start <= region.get("exec", -1) < region.get("exec", -1) + region.get("size", 0) <= end and isinstance(region.get("evidence",
