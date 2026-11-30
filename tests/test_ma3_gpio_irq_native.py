@@ -27,6 +27,8 @@ class MA3GPIOIRQNativeTests(unittest.TestCase):
             function("msm5xxx_poc_ma3_gpio_irq_rex_profile_valid"),
             function("msm5xxx_poc_ma3_gpio_irq_latch"),
             function("msm5xxx_poc_ma3_gpio_irq_w1c"),
+            function("msm5xxx_poc_ma3_gpio_irq_read"),
+            function("msm5xxx_poc_ma3_gpio_irq_write"),
         ))
         harness = r'''#include <assert.h>
 #include <stdbool.h>
@@ -38,6 +40,23 @@ enum {
     MA3G_CALLBACK, MA3G_PARENT_MASK, MA3G_STATUS, MA3G_ENABLE,
     MA3G_COUNT
 };
+typedef uint64_t hwaddr;
+typedef struct {
+    uint8_t rex_irq_backing[0x50];
+    uint16_t rex_irq_pending[3], ma3_gpio_pending[3], ma3_parent_pending;
+    uint32_t ma3_gpio_acks, ma3_parent_acks;
+    unsigned rex_irq_bank_count;
+} MSM5xxxPOCMachineState;
+static uint64_t msm5xxx_poc_backing_read(uint8_t *data, hwaddr offset, unsigned size) {
+    uint64_t result = 0;
+    for (unsigned i = 0; i < size; i++) result |= (uint64_t)data[offset + i] << (i * 8);
+    return result;
+}
+static void msm5xxx_poc_ma3_gpio_irq_update(MSM5xxxPOCMachineState *s) {(void)s;}
+static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) {(void)s;}
+static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s) {(void)s;}
+#define LOG_GUEST_ERROR 1
+#define qemu_log_mask(...) ((void)0)
 ''' + helpers + r'''
 int main(void) {
     uint32_t route[MA3G_COUNT] = {
@@ -62,28 +81,33 @@ int main(void) {
         true, true, 0x03000c80, 0x03000c94, 0x0200,
         0x01000000, 0x001d3954, 0x01293f0c, 0x00161bfc,
         0x188, 0x0100b8e0, 0x000b7898, 2));
-    assert(!msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
+    assert(msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
         true, false, 0x03000c80, 0x03000c94, 0x0200,
         0x01000000, 0x001d3954, 0x01293f0c, 0x00161bfc,
         0x188, 0x0100b8e0, 0x000b7898, 3));
 
+    assert(!msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
+        true, false, 0x03000c80, 0x03000c94, 0x0200,
+        0x01200000, 0x001d3954, 0x01293f0c, 0x00161bfc,
+        0x188, 0x0100b8e0, 0x000b7898, 3));
+
     /* Unqualified and disabled sources cannot assert either interrupt. */
     assert(!msm5xxx_poc_ma3_gpio_irq_latch(true, false, &callback_seen,
-                                            &gpio, &parent, &rex, 0x80));
+                                            &gpio, &parent, &rex, 0x80, 0x80));
     assert(!gpio && !parent && !rex && !callback_seen);
     assert(!msm5xxx_poc_ma3_gpio_irq_latch(true, true, &callback_seen,
-                                            &gpio, &parent, &rex, 0));
+                                            &gpio, &parent, &rex, 0, 0x80));
     assert(!gpio && !parent && !rex && !callback_seen);
 
     /* A qualified edge with the line enabled raises GPIO and C80 masks. */
     assert(!msm5xxx_poc_ma3_gpio_irq_latch(false, true, &callback_seen,
-                                            &gpio, &parent, &rex, 0x80));
+                                            &gpio, &parent, &rex, 0x80, 0x80));
     assert(!callback_seen);
     assert(msm5xxx_poc_ma3_gpio_irq_latch(true, true, &callback_seen,
-                                           &gpio, &parent, &rex, 0x80));
+                                           &gpio, &parent, &rex, 0x80, 0x80));
     assert(gpio == 0x80 && parent == 0x2000 && rex == 0x2000);
     assert(!msm5xxx_poc_ma3_gpio_irq_latch(true, true, &callback_seen,
-                                            &gpio, &parent, &rex, 0x80));
+                                            &gpio, &parent, &rex, 0x80, 0x80));
 
     /* GPIO C8C and parent C84 acknowledge separate latched status banks. */
     assert(msm5xxx_poc_ma3_gpio_irq_w1c(&gpio, 0x80));
@@ -92,6 +116,26 @@ int main(void) {
     assert(msm5xxx_poc_ma3_gpio_irq_w1c(&parent, 0x2000));
     assert(!parent && !rex);
     assert(!msm5xxx_poc_ma3_gpio_irq_w1c(&gpio, 0x80));
+    callback_seen = false;
+    assert(msm5xxx_poc_ma3_gpio_irq_latch(true, true, &callback_seen,
+                                           &gpio, &parent, &rex, 1, 1));
+    assert(gpio == 1 && parent == 0x2000 && rex == 0x2000);
+    MSM5xxxPOCMachineState state = { .rex_irq_bank_count = 3 };
+    state.rex_irq_backing[0x30] = 0xfe; /* GPIO polarity, not parent pending. */
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 0x30, 2) == 0);
+    state.rex_irq_pending[2] = 0x1234;
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 0x30, 2) == 0x1234);
+    msm5xxx_poc_ma3_gpio_irq_write(&state, 0x4c, 0x1200, 2);
+    assert(state.rex_irq_pending[2] == 0x34);
+    assert(state.rex_irq_backing[0x30] == 0xfe);
+    state.ma3_gpio_pending[0] = 1;
+    state.rex_irq_pending[1] = state.ma3_parent_pending = 0x2000;
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 8, 2) == 1);
+    msm5xxx_poc_ma3_gpio_irq_write(&state, 8, 1, 2);
+    assert(state.ma3_gpio_pending[0] == 0 && state.ma3_parent_pending == 0x2000);
+    msm5xxx_poc_ma3_gpio_irq_write(&state, 4, 0x2000, 2);
+    assert(!state.ma3_parent_pending && !state.rex_irq_pending[1]);
+    assert(state.ma3_gpio_acks == 1 && state.ma3_parent_acks == 1);
     return 0;
 }
 '''

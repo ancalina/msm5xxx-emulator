@@ -74,17 +74,29 @@ def qemu_audio_irq_property(audio: object, config: FirmwareConfig) -> tuple[str 
     return 'audio-irq-route=' + ':'.join(f'{value:x}' for value in fields) + suffix, None
 
 def qemu_ma3_gpio_irq_property(image: bytes, config: object, audio: object,) -> tuple[str | None, str | None]:
-    """Serialize the statically closed SC GPIO23-to-parent route for native checks."""
-    if (not isinstance(audio, dict) or not fields_match(audio, (('family', 'ma3'), ('grammar', 'ma3-indexed-v1'), ('static_status', 'accepted')))):
+    """Serialize the code-linked MA3 GPIO-to-C80 parent route."""
+    if (not isinstance(audio, dict) or audio.get('family') != 'ma3' or
+            audio.get('grammar') not in ('ma3-indexed-v1', 'ma3-readback-v1') or
+            audio.get('static_status') != 'accepted'):
         return None, "ma3-audio-profile-unverified"
-    if (getattr(config, "chipset", None) != "MSM5100" or getattr(config, "flash_size", None) != 0x01000000 or getattr(config, "ram_base", None) != 0x01000000 or
-        getattr(config, "ram_size", None) != 0x00800000):
+    if (getattr(config, "ram_base", None) != 0x01000000 or
+            getattr(config, "ram_size", None) != 0x00800000):
         return None, "ma3-ram-profile-unverified"
-    candidate = find_ma3_gpio_irq_candidate(image)
+    candidate = find_ma3_gpio_irq_candidate(
+        image, getattr(config, 'rex_static_controller_candidate', None))
     fields = candidate.get("fields") if candidate.get("status") == "candidate" else None
-    if (candidate.get("profile") != "ma3-sc-gpio23-v1" or not isinstance(fields, list) or len(fields) != 11 or fields !=[0x17, 0x1D, 0x0100B914, 0x0129E278,
-        0x0100B584, 0x00161F69, 0x00161BFC, 0x0009BB71, 0x2000, 0x03000C84, 0x03000C98]):
-        return None, str(candidate.get("reject_reason") or "ma3-irq-route-unverified")
+    if not isinstance(fields, list) or len(fields) != 11:
+        return None, ("ma3-audio-profile-unverified" if audio.get("grammar") != "ma3-indexed-v1" else
+                      str(candidate.get("reject_reason") or "ma3-irq-route-unverified"))
+    # shortcut: retain RAM-base vectors, qualify other placements after a native boot check.
+    vector_copy = candidate.get('vector_copy')
+    if not isinstance(vector_copy, list) or len(vector_copy) != 3 or vector_copy[1] != config.ram_base:
+        return None, "ma3-audio-profile-unverified"
+    start, end = config.ram_base, config.ram_base + config.ram_size
+    if (any(type(v) is not int for v in fields) or
+            any(not start <= fields[i] <= end - size or fields[i] & 3
+                for i, size in ((2, 72), (3, 192), (4, (fields[1] + 1) * 28)))):
+        return None, "ma3-route-mapping-unverified"
     return "ma3-gpio-irq=" + ":".join(f"{value:x}" for value in fields), None
 
 def qemu_audio_packet_property(image: bytes, config: object, audio: object) -> tuple[str | None, str | None]:

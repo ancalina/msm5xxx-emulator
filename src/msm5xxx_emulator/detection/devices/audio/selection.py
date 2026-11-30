@@ -88,7 +88,7 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
                 irq_property, irq_reject = projection.qemu_ma3_gpio_irq_property(detector_image, config, audio)
                 if irq_property is not None:
                     properties.append(irq_property)
-                    notes.append("QEMU MA3 GPIO23 route enabled with linked parent, " "dispatcher, and reset-copy evidence; native RAM gates remain active")
+                    notes.append("QEMU MA3 GPIO route enabled with linked parent and " "dispatcher registration; native RAM gates remain active")
                 else:
                     notes.append(
                         f"QEMU MA3 GPIO IRQ route rejected: {irq_reject}; audio transport retained")

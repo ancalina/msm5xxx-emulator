@@ -4157,21 +4157,12 @@ static uint16_t msm5xxx_poc_ma3_gpio_irq_guest16(uint32_t address)
 
 static bool msm5xxx_poc_ma3_gpio_irq_route_values_valid(const uint32_t *r)
 {
-    static const uint32_t fixed[MA3G_COUNT] = {
-        [MA3G_PIN] = 23,
-        [MA3G_PARENT_INDEX] = 29,
-        [MA3G_TABLE] = 0x0100b914,
-        [MA3G_CALLBACKS] = 0x0129e278,
-        [MA3G_PARENT_TABLE] = 0x0100b584,
-        [MA3G_GPIO_DISPATCH] = 0x00161f69,
-        [MA3G_PARENT_DISPATCH] = 0x00161bfc,
-        [MA3G_CALLBACK] = 0x0009bb71,
-        [MA3G_PARENT_MASK] = 0x2000,
-        [MA3G_STATUS] = 0x03000c84,
-        [MA3G_ENABLE] = 0x03000c98,
-    };
-
-    return r && !memcmp(r, fixed, sizeof(fixed));
+    return r && r[MA3G_PIN] < 48 && r[MA3G_PARENT_INDEX] < 44 &&
+           !(r[MA3G_TABLE] & 3) && !(r[MA3G_CALLBACKS] & 3) &&
+           !(r[MA3G_PARENT_TABLE] & 3) &&
+           (r[MA3G_GPIO_DISPATCH] & 1) && !(r[MA3G_PARENT_DISPATCH] & 1) &&
+           (r[MA3G_CALLBACK] & 1) && r[MA3G_PARENT_MASK] == 0x2000 &&
+           r[MA3G_STATUS] == 0x03000c84 && r[MA3G_ENABLE] == 0x03000c98;
 }
 
 static bool msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
@@ -4181,11 +4172,11 @@ static bool msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
     uint32_t callback, uint8_t banks)
 {
     return c80 && !copied && status == 0x03000c80 &&
-           enable == 0x03000c94 && mask == 0x0200 &&
-           vector == 0x01000000 && wrapper == 0x001d3954 &&
-           handler_slot == 0x01293f0c && handler == 0x00161bfc &&
-           handler_size == 0x188 && callback_slot == 0x0100b8e0 &&
-           callback == 0x000b7898 && banks == 2;
+           enable == status + 0x14 && mask == 0x0200 &&
+           vector == 0x01000000 && wrapper && !(wrapper & 3) &&
+           handler_slot && !(handler_slot & 3) && handler && !(handler & 1) &&
+           handler_size && callback_slot && !(callback_slot & 3) &&
+           callback && !(callback & 1) && (banks == 2 || banks == 3);
 }
 
 static bool msm5xxx_poc_ma3_gpio_irq_latch(bool chip_level, bool qualified,
@@ -4193,17 +4184,17 @@ static bool msm5xxx_poc_ma3_gpio_irq_latch(bool chip_level, bool qualified,
                                             uint16_t *gpio_pending,
                                             uint16_t *parent_pending,
                                             uint16_t *rex_pending,
-                                            uint16_t gpio_enable)
+                                            uint16_t gpio_enable, uint16_t bit)
 {
     if (!chip_level) {
         *callback_seen = false;
         return false;
     }
-    if (*callback_seen || !qualified || !(gpio_enable & 0x0080)) {
+    if (*callback_seen || !qualified || !(gpio_enable & bit)) {
         return false;
     }
     *callback_seen = true;
-    *gpio_pending |= 0x0080;
+    *gpio_pending |= bit;
     *parent_pending |= 0x2000;
     *rex_pending |= 0x2000;
     return true;
@@ -4217,30 +4208,16 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
     return acknowledged;
 }
 
-/* Validates the one firmware-proven GPIO parent route used by this MA3 path. */
+/* Validate the code-linked GPIO route against the live guest tables. */
 static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
 {
     const uint32_t *r = s->ma3_gpio_irq_route;
-    static const uint32_t fixed[MA3G_COUNT] = {
-        [MA3G_PIN] = 23,
-        [MA3G_PARENT_INDEX] = 29,
-        [MA3G_TABLE] = 0x0100b914,
-        [MA3G_CALLBACKS] = 0x0129e278,
-        [MA3G_PARENT_TABLE] = 0x0100b584,
-        [MA3G_GPIO_DISPATCH] = 0x00161f69,
-        [MA3G_PARENT_DISPATCH] = 0x00161bfc,
-        [MA3G_CALLBACK] = 0x0009bb71,
-        [MA3G_PARENT_MASK] = 0x2000,
-        [MA3G_STATUS] = 0x03000c84,
-        [MA3G_ENABLE] = 0x03000c98,
-    };
-    static const uint32_t bank1[4] = {
-        0x03000c8c, 0x03000ca8, 0x03000cb4, 0x03000750,
-    };
     uint32_t descriptor = r[MA3G_PARENT_TABLE] +
                           r[MA3G_PARENT_INDEX] * 28;
-    uint32_t row = r[MA3G_TABLE] + 24;
-    uint16_t bit = 0x0080;
+    unsigned bank = r[MA3G_PIN] / 16;
+    uint32_t row = r[MA3G_TABLE] + bank * 24;
+    uint16_t bit = 1U << (r[MA3G_PIN] % 16);
+    uint32_t enable_cache, mask_cache;
     uint16_t cache_enable, cache_polarity, cache_trigger;
     uint16_t hw_enable, hw_polarity, hw_trigger;
     uint32_t callback;
@@ -4265,63 +4242,62 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     }
     if (!msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_TABLE], 72, 4) ||
         !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_CALLBACKS], 48 * 4, 4) ||
-        !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_PARENT_TABLE], 31 * 28, 4)) {
-        return 2;
-    }
-    /* The relocated copy contains both descriptor tables and the bank rows. */
-    if (r[MA3G_TABLE] < s->rex_irq_vector_target ||
-        r[MA3G_TABLE] + 72 > s->rex_irq_vector_target + 0x29538 ||
-        r[MA3G_PARENT_TABLE] + 31 * 28 >
-            s->rex_irq_vector_target + 0x29538) {
+        !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_PARENT_TABLE], (r[MA3G_PARENT_INDEX] + 1) * 28, 4)) {
         return 2;
     }
     {
-        uint32_t row29[7];
-        cpu_physical_memory_read(descriptor, row29, sizeof(row29));
+        uint32_t parent_row[7];
+        cpu_physical_memory_read(descriptor, parent_row, sizeof(parent_row));
         for (unsigned i = 0; i < 7; i++) {
-            row29[i] = le32_to_cpu(row29[i]);
+            parent_row[i] = le32_to_cpu(parent_row[i]);
         }
-        if (row29[0] != 0x03000c84 || row29[1] != 0x03000c98 ||
-            row29[2] != 0x2000 || row29[3] != 0x0100b57a ||
-            row29[4] != 0x0100b580 || row29[5] != fixed[MA3G_GPIO_DISPATCH] ||
-            row29[6] != 0) {
+        if (parent_row[0] != 0x03000c84 || parent_row[1] != 0x03000c98 ||
+            parent_row[2] != 0x2000 || !msm5xxx_poc_ma3_gpio_irq_ram(s, parent_row[3], 2, 2) ||
+            !msm5xxx_poc_ma3_gpio_irq_ram(s, parent_row[4], 2, 2) ||
+            parent_row[5] != r[MA3G_GPIO_DISPATCH] ||
+            parent_row[6] != 0) {
             return 3;
         }
+        enable_cache = parent_row[3];
+        mask_cache = parent_row[4];
     }
+    const uint32_t ports[4] = {0x03000c88 + bank * 4,
+        0x03000ca4 + bank * 4, 0x03000cb0 + bank * 4, 0x0300074c + bank * 4};
     for (unsigned i = 0; i < 4; i++) {
-        if (msm5xxx_poc_guest_u32(row + 4 * i) != bank1[i]) {
+        if (msm5xxx_poc_guest_u32(row + 4 * i) != ports[i]) {
             return 4;
         }
     }
     if (msm5xxx_poc_guest_u32(s->rex_irq_handler_slot) !=
-            (fixed[MA3G_PARENT_DISPATCH] | 1)) {
+            (r[MA3G_PARENT_DISPATCH] | 1)) {
         return 5;
     }
-    callback = msm5xxx_poc_guest_u32(r[MA3G_CALLBACKS] + 23 * 4);
+    callback = msm5xxx_poc_guest_u32(r[MA3G_CALLBACKS] + r[MA3G_PIN] * 4);
     if (qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu)) {
         CPUClass *cc = CPU_GET_CLASS(current_cpu);
         pc = cc->get_pc(current_cpu) & ~1U;
     }
-    in_callback = pc >= 0x0009bb70 && pc < 0x0009bb92;
-    if (callback != (fixed[MA3G_CALLBACK] | 1) &&
+    in_callback = pc >= (r[MA3G_CALLBACK] & ~1U) &&
+                  pc < (r[MA3G_CALLBACK] & ~1U) + 0x22;
+    if (callback != (r[MA3G_CALLBACK] | 1) &&
         !(callback == 0 && in_callback)) {
         return 6;
     }
     cache_enable = msm5xxx_poc_ma3_gpio_irq_guest16(row + 16);
     cache_polarity = msm5xxx_poc_ma3_gpio_irq_guest16(row + 18);
     cache_trigger = msm5xxx_poc_ma3_gpio_irq_guest16(row + 20);
-    hw_enable = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x28, 2);
-    hw_polarity = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x34, 2);
+    hw_enable = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x24 + bank * 4, 2);
+    hw_polarity = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x30 + bank * 4, 2);
     hw_trigger = msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
-                                          0x750, 2);
+                                          0x74c + bank * 4, 2);
     if (!(cache_enable & bit) || !(hw_enable & bit) ||
         ((cache_enable ^ hw_enable) & bit) ||
         (cache_polarity & bit) || (hw_polarity & bit) ||
         ((cache_trigger ^ hw_trigger) & bit)) {
         return 7;
     }
-    if (!(msm5xxx_poc_ma3_gpio_irq_guest16(0x0100b57a) & 0x2000) ||
-        !(msm5xxx_poc_ma3_gpio_irq_guest16(0x0100b580) & 0x2000) ||
+    if (!(msm5xxx_poc_ma3_gpio_irq_guest16(enable_cache) & 0x2000) ||
+        !(msm5xxx_poc_ma3_gpio_irq_guest16(mask_cache) & 0x2000) ||
         !(msm5xxx_poc_backing_read(s->rex_irq_backing, 0x18, 2) & 0x2000)) {
         return 8;
     }
@@ -4331,6 +4307,8 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
 static void msm5xxx_poc_ma3_gpio_irq_update(MSM5xxxPOCMachineState *s)
 {
     unsigned status;
+    unsigned bank = s->ma3_gpio_irq_route[MA3G_PIN] / 16;
+    uint16_t bit = 1U << (s->ma3_gpio_irq_route[MA3G_PIN] % 16);
     bool parent;
     bool chip_level;
 
@@ -4346,9 +4324,9 @@ static void msm5xxx_poc_ma3_gpio_irq_update(MSM5xxxPOCMachineState *s)
     chip_level = msm5xxx_ma3_irq_line_level(&s->ma3_audio);
     msm5xxx_poc_ma3_gpio_irq_latch(
         chip_level, s->ma3_gpio_irq_qualified,
-        &s->ma3_gpio_irq_callback_seen, &s->ma3_gpio_pending[1],
+        &s->ma3_gpio_irq_callback_seen, &s->ma3_gpio_pending[bank],
         &s->ma3_parent_pending, &s->rex_irq_pending[1],
-        msm5xxx_poc_backing_read(s->rex_irq_backing, 0x28, 2));
+        msm5xxx_poc_backing_read(s->rex_irq_backing, 0x24 + bank * 4, 2), bit);
     parent = s->ma3_gpio_irq_qualified && s->rex_irq_route_active &&
              (s->ma3_parent_pending & 0x2000) &&
              (msm5xxx_poc_backing_read(s->rex_irq_backing, 0x18, 2) & 0x2000);
@@ -4356,8 +4334,10 @@ static void msm5xxx_poc_ma3_gpio_irq_update(MSM5xxxPOCMachineState *s)
         s->ma3_gpio_irq_assertions++;
         if (s->ma3_gpio_irq_assertions <= 16) {
             qemu_log_mask(LOG_GUEST_ERROR,
-                          "MA3 GPIO IRQ parent assert=%u pin=23 mask=0x2000\n",
-                          s->ma3_gpio_irq_assertions);
+                          "MA3 GPIO IRQ parent assert=%u pin=%u mask=0x2000 ns=%" PRId64 "\n",
+                          s->ma3_gpio_irq_assertions,
+                          s->ma3_gpio_irq_route[MA3G_PIN],
+                          qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
         }
     }
     s->ma3_gpio_irq_level = parent;
@@ -4382,6 +4362,9 @@ static uint64_t msm5xxx_poc_ma3_gpio_irq_read(MSM5xxxPOCMachineState *s,
             pending = s->rex_irq_pending[bank];
             base = bank * 4;
             shift = (byte - base) * 8;
+        } else if (s->rex_irq_bank_count == 3 && byte >= 0x30 && byte < 0x32) {
+            pending = s->rex_irq_pending[2];
+            shift = (byte - 0x30) * 8;
         } else {
             for (bank = 0; bank < 3; bank++) {
                 base = 8 + bank * 4;
@@ -4427,6 +4410,11 @@ static void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
             }
             continue;
         }
+        if (s->rex_irq_bank_count == 3 && byte >= 0x4c && byte < 0x4e) {
+            msm5xxx_poc_ma3_gpio_irq_w1c(&s->rex_irq_pending[2],
+                                        incoming << ((byte - 0x4c) * 8));
+            continue;
+        }
         for (bank = 0; bank < 3; bank++) {
             base = 8 + bank * 4;
             if (byte >= base && byte < base + 2) {
@@ -4445,8 +4433,11 @@ static void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
     }
     if ((gpio_acks != s->ma3_gpio_acks || parent_acks != s->ma3_parent_acks) &&
         s->ma3_gpio_acks + s->ma3_parent_acks <= 32) {
-        qemu_log_mask(LOG_GUEST_ERROR, "MA3 GPIO IRQ ACK gpio=%u parent=%u\n",
-                      s->ma3_gpio_acks, s->ma3_parent_acks);
+        qemu_log_mask(LOG_GUEST_ERROR,
+                      "MA3 GPIO IRQ ACK gpio=%u parent=%u pc=%x ns=%" PRId64 "\n",
+                      s->ma3_gpio_acks, s->ma3_parent_acks,
+                      (uint32_t)CPU_GET_CLASS(CPU(s->cpu))->get_pc(CPU(s->cpu)),
+                      qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
     }
     msm5xxx_poc_ma3_gpio_irq_update(s);
     msm5xxx_poc_rex_irq_update(s);
@@ -19419,7 +19410,7 @@ static void msm5xxx_poc_init(MachineState *machine)
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000758 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
                  0x0300074c)) {
-            error_report("ma3-gpio-irq requires the confirmed SC C80/MA3 route and exclusive GPIO trigger aperture");
+            error_report("ma3-gpio-irq requires the C80/MA3 route and exclusive GPIO trigger aperture");
             exit(EXIT_FAILURE);
         }
         s->rex_irq_controller_size = MAX(s->rex_irq_controller_size, 0x3a);
@@ -21013,19 +21004,6 @@ static char *msm5xxx_poc_get_ma3_gpio_irq(Object *obj, Error **errp)
 static void msm5xxx_poc_set_ma3_gpio_irq(Object *obj, const char *value,
                                           Error **errp)
 {
-    static const uint32_t expected[MA3G_COUNT] = {
-        [MA3G_PIN] = 23,
-        [MA3G_PARENT_INDEX] = 29,
-        [MA3G_TABLE] = 0x0100b914,
-        [MA3G_CALLBACKS] = 0x0129e278,
-        [MA3G_PARENT_TABLE] = 0x0100b584,
-        [MA3G_GPIO_DISPATCH] = 0x00161f69,
-        [MA3G_PARENT_DISPATCH] = 0x00161bfc,
-        [MA3G_CALLBACK] = 0x0009bb71,
-        [MA3G_PARENT_MASK] = 0x2000,
-        [MA3G_STATUS] = 0x03000c84,
-        [MA3G_ENABLE] = 0x03000c98,
-    };
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     g_auto(GStrv) parts = g_strsplit(value ? value : "", ":", -1);
     uint32_t route[MA3G_COUNT];
@@ -21046,8 +21024,8 @@ static void msm5xxx_poc_set_ma3_gpio_irq(Object *obj, const char *value,
         }
         route[i] = number;
     }
-    if (memcmp(route, expected, sizeof(route))) {
-        error_setg(errp, "ma3-gpio-irq is outside the confirmed SC route");
+    if (!msm5xxx_poc_ma3_gpio_irq_route_values_valid(route)) {
+        error_setg(errp, "ma3-gpio-irq is outside the C80 GPIO route");
         return;
     }
     memcpy(s->ma3_gpio_irq_route, route, sizeof(route));
