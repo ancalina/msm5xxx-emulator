@@ -17,6 +17,7 @@ from collections import deque
 from dataclasses import asdict
 
 from .gdb_remote import Remote
+from .ma_hw import ma_hw_machine_properties
 from msm5xxx_emulator.core import FirmwareConfig
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.registry import device_domain
@@ -655,7 +656,8 @@ class Transport:
                  experimental_ma5_target_rate_hz: int | None = None,
                  experimental_ma5_irq: bool = False,
                  experimental_ma5_pcm_output: bool = False,
-                 launcher=None) -> None:
+                 launcher=None,
+                 ma_hw_backend: dict[str, str] | None = None) -> None:
         if type(experimental_ma5_irq) is not bool:
             raise ValueError("invalid experimental MA5 IRQ setting")
         if type(experimental_ma5_pcm_output) is not bool:
@@ -843,6 +845,8 @@ class Transport:
         self.audio_native = False
         self.audio_native_ma5_pcm = False
         self.audio_native_ma3_pcm = False
+        self.audio_hw_status = "disabled"
+        self.audio_hw_reject_reason: str | None = None
         self._audio_lock = threading.RLock()
         self._audio_ready = threading.Condition(self._audio_lock)
         self.native_audio_packets: deque[bytes] = deque(maxlen=4)
@@ -1132,6 +1136,21 @@ class Transport:
                         "dsound" if sys.platform == "win32" else "alsa"
                     )
                     machine += ",audiodev=msm5xxx"
+        if ma_hw_backend is not None and ma_hw_backend != {}:
+            try:
+                hw_properties = ma_hw_machine_properties(ma_hw_backend, audio_family)
+                if hw_properties:
+                    if not audio_pcm or not (self.audio_native or self.audio_stream_enabled):
+                        raise ValueError("MA hardware audio requires an enabled native PCM fallback")
+                    machine += "," + hw_properties
+                    self.audio_hw_status = "configured"
+                    self.config.detection_notes.append(
+                        "QEMU optional MA hardware audio configured; helper failures retain native PCM")
+            except (OSError, ValueError) as error:
+                self.audio_hw_status = "fallback"
+                self.audio_hw_reject_reason = str(error)
+                self.config.detection_notes.append(
+                    f"QEMU MA hardware audio disabled: {error}; native PCM retained")
         if audio is not None and not self.audio_stream_enabled:
             static_status = audio.get("static_status")
             if static_status == "accepted":

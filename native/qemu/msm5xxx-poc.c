@@ -59,6 +59,7 @@
 #include "msm5xxx-boot-status-nor.h"
 #include "msm5xxx-ma5-wt-engine.h"
 #include "msm5xxx-ma5-pcm-output.h"
+#include "msm5xxx-ma-hw-bridge.h"
 
 #include "msm5xxx-ma2-audio.h"
 #include "msm5xxx-ma3-audio.h"
@@ -876,6 +877,12 @@ struct MSM5xxxPOCMachineState {
     uint64_t ma5_byte_ns;
     uint64_t ma5_clki_hz;
     uint64_t ma5_target_rate_hz;
+    char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll;
+    char *ma_hw_helper, *ma_hw_wine;
+    MSM5xxxMAHwBridge *ma_hw;
+    QEMUTimer *ma_hw_timer;
+    bool ma_hw_reported, ma_hw_stream_source, ma_hw_output_started;
+    uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
     bool ma5_pcm_output_enabled;
     bool ma5_pcm_output_failed;
     bool ma5_pcm_output_reported;
@@ -1356,7 +1363,23 @@ static void msm5xxx_poc_board_status_stream_write(MSM5xxxPOCMachineState *s)
 static void msm5xxx_poc_audio_stream_status(MSM5xxxPOCMachineState *s)
 {
     uint8_t status = s->audio_stream_status_pending;
+    bool hardware = s->ma_hw_output_started && msm5xxx_ma_hw_ready(s->ma_hw);
 
+    /* The fallback renderer may reset its private queue while the hardware
+     * stream continues. Such output-only notifications do not reset that
+     * stream. Guest readback and interrupt state are never modified here. */
+    if (hardware && ((status == MSM5XXX_POC_AUDIO_STATUS_RESET &&
+                      s->ma_hw_sequence) ||
+                    (status == MSM5XXX_POC_AUDIO_STATUS_REJECTED &&
+                     s->ma5_pcm_output_failed && !s->ma5_device.reject))) {
+        s->audio_stream_status_pending = 0;
+        return;
+    }
+    if (s->ma_hw && status == MSM5XXX_POC_AUDIO_STATUS_RESET &&
+        !s->ma_hw_sequence) {
+        s->audio_stream_reset_epoch = MAX(s->ma_hw_epoch + 1,
+                                           s->audio_stream_reset_epoch);
+    }
     if (!status || !s->lcd_trace_buffer) {
         return;
     }
@@ -5874,6 +5897,18 @@ static void msm5xxx_poc_audio_backend_callback(void *opaque, int available)
                         NULL, NULL, NULL);
                 }
             }
+            /* Consume the fallback queue as usual so its renderer stays current. */
+            if (msm5xxx_ma_hw_ready(s->ma_hw) &&
+                (s->ma_hw_output_started ||
+                 msm5xxx_ma_hw_available(s->ma_hw) >= MSM5XXX_AUDIO_TARGET_FRAMES)) {
+                size_t provided = msm5xxx_ma_hw_read(s->ma_hw,
+                    &s->audio_backend_pcm[0][0], MSM5XXX_AUDIO_CHUNK_FRAMES, NULL);
+                if (provided == MSM5XXX_AUDIO_CHUNK_FRAMES) {
+                    frames = provided;
+                    s->ma_hw_output_started = true;
+                }
+                /* On underrun read() leaves the native chunk intact. */
+            }
             qemu_mutex_unlock(&s->audio_synth_lock);
             memset(&s->audio_backend_pcm[frames], 0,
                    (MSM5XXX_AUDIO_CHUNK_FRAMES - frames) *
@@ -5904,13 +5939,40 @@ static void msm5xxx_poc_audio_pcm_prepare(MSM5xxxPOCMachineState *s)
     uint64_t start_frame;
     size_t frame;
     MSM5xxxMA5PCMMetadata metadata;
+    bool hardware = msm5xxx_ma_hw_ready(s->ma_hw) &&
+        (s->ma_hw_output_started ||
+         msm5xxx_ma_hw_available(s->ma_hw) >= MSM5XXX_AUDIO_TARGET_FRAMES);
 
     if (s->audio_pcm_length || !s->audio_stream_chardev ||
-        s->audio_stream_rejected || !s->audio_output_started) {
+        (!hardware && (s->audio_stream_rejected || !s->audio_output_started))) {
         return;
     }
     qemu_mutex_lock(&s->audio_synth_lock);
-    if (s->tone_enabled) {
+    if (hardware) {
+        int16_t discarded[MSM5XXX_AUDIO_CHUNK_FRAMES][2];
+        size_t available = msm5xxx_ma_hw_available(s->ma_hw);
+        if (available < MSM5XXX_AUDIO_CHUNK_FRAMES ||
+            msm5xxx_ma_hw_read(s->ma_hw, &pcm[0][0],
+                MSM5XXX_AUDIO_CHUNK_FRAMES, &start_frame) !=
+                MSM5XXX_AUDIO_CHUNK_FRAMES) {
+            qemu_mutex_unlock(&s->audio_synth_lock);
+            return;
+        }
+        /* Draining never advances the authoritative chip model or its IRQs. */
+        if (s->ma5_pcm_initialized && !s->ma5_pcm_output_failed) {
+            size_t provided;
+            msm5xxx_ma5_pcm_output_read(&s->ma5_pcm_output,
+                &discarded[0][0], MIN(MSM5XXX_AUDIO_CHUNK_FRAMES,
+                s->ma5_pcm_output.queue.count), &provided, &metadata);
+        } else if (!s->ma5_pcm_initialized) {
+            msm5xxx_audio_synth_read(&s->audio_synth, discarded,
+                MIN(MSM5XXX_AUDIO_CHUNK_FRAMES, s->audio_synth.ring_count),
+                NULL, NULL, NULL);
+        }
+        s->ma_hw_output_started = true;
+        epoch = 0;
+        sequence = 0;
+    } else if (s->tone_enabled) {
         MSM5xxxToneMetadata metadata;
         size_t provided;
 
@@ -5950,6 +6012,23 @@ static void msm5xxx_poc_audio_pcm_prepare(MSM5xxxPOCMachineState *s)
         msm5xxx_audio_synth_read(&s->audio_synth, pcm,
                                  MSM5XXX_AUDIO_CHUNK_FRAMES,
                                  &epoch, &sequence, &start_frame);
+    }
+    if (s->ma_hw) {
+        /* Source changes have different time origins. Give each a fresh stream
+         * epoch; the receiver must never concatenate two unrelated timelines. */
+        if (hardware != s->ma_hw_stream_source ||
+            (!hardware && epoch != s->ma_hw_source_epoch) ||
+            !s->ma_hw_sequence) {
+            s->ma_hw_epoch = MAX(s->ma_hw_epoch + 1, epoch + 1);
+            s->ma_hw_sequence = 0;
+            s->ma_hw_frame = 0;
+            s->ma_hw_stream_source = hardware;
+            s->ma_hw_source_epoch = epoch;
+        }
+        epoch = s->ma_hw_epoch;
+        sequence = ++s->ma_hw_sequence;
+        start_frame = s->ma_hw_frame;
+        s->ma_hw_frame += MSM5XXX_AUDIO_CHUNK_FRAMES;
     }
     qemu_mutex_unlock(&s->audio_synth_lock);
 
@@ -6027,6 +6106,7 @@ static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s)
                 return 0;
             }
             msm5xxx_poc_audio_pcm_cancel_watch(s);
+            msm5xxx_ma_hw_disable(s->ma_hw, "MA audio output stream failed");
             return -1;
         }
         s->audio_pcm_length = 0u;
@@ -6044,6 +6124,7 @@ static gboolean msm5xxx_poc_audio_pcm_writable(void *unused,
     s->audio_pcm_watch = 0;
     if (condition & (G_IO_HUP | G_IO_ERR | G_IO_NVAL)) {
         s->audio_pcm_failed = true;
+        msm5xxx_ma_hw_disable(s->ma_hw, "MA audio output stream closed");
     } else if (!s->audio_stream_rejected && !s->audio_pcm_failed &&
                s->audio_pcm_length &&
                msm5xxx_poc_audio_pcm_flush(s) < 0) {
@@ -6051,6 +6132,89 @@ static gboolean msm5xxx_poc_audio_pcm_writable(void *unused,
     }
     qemu_mutex_unlock(&s->audio_core_lock);
     return G_SOURCE_REMOVE;
+}
+
+/* Publish only guest time already reached. The I/O thread cannot render beyond
+ * this horizon, so later guest writes never get placed into emitted audio. */
+static void msm5xxx_poc_ma_hw_tick(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    char message[128];
+
+    msm5xxx_ma_hw_advance(s->ma_hw, now);
+    msm5xxx_ma_hw_error(s->ma_hw, message, sizeof(message));
+    if (*message) {
+        if (!s->ma_hw_reported) {
+            warn_report("MA hardware audio: %s", message);
+            s->ma_hw_reported = true;
+        }
+        return;
+    }
+    if (msm5xxx_ma_hw_ready(s->ma_hw)) {
+        if (s->audio_voice &&
+            msm5xxx_ma_hw_available(s->ma_hw) >= MSM5XXX_AUDIO_TARGET_FRAMES) {
+            AUD_set_active_out(s->audio_voice, true);
+        }
+        if (s->audio_stream_chardev && !s->audio_pcm_failed) {
+            qemu_mutex_lock(&s->audio_core_lock);
+            if (msm5xxx_poc_audio_pcm_flush(s) < 0) {
+                s->audio_pcm_failed = true;
+                msm5xxx_ma_hw_disable(s->ma_hw, "MA audio output stream failed");
+            }
+            qemu_mutex_unlock(&s->audio_core_lock);
+        }
+    }
+    timer_mod_ns(s->ma_hw_timer, now + 10000000u);
+}
+
+static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s)
+{
+    const char *dll = s->audio_ma5 ? s->ma5_hw_dll :
+                      s->audio_ma3 ? s->ma3_hw_dll : s->ma2_hw_dll;
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    const char *wine = "";
+
+    if (s->ma_hw_timer) {
+        timer_del(s->ma_hw_timer);
+    }
+    if (s->audio_synth_lock_initialized) {
+        qemu_mutex_lock(&s->audio_synth_lock);
+    }
+    msm5xxx_ma_hw_free(s->ma_hw);
+    s->ma_hw = NULL;
+    s->ma_hw_sequence = 0;
+    s->ma_hw_output_started = false;
+    if (s->audio_synth_lock_initialized) {
+        qemu_mutex_unlock(&s->audio_synth_lock);
+    }
+    if (!dll || !*dll) {
+        return;
+    }
+    if (!s->audio_enabled || !s->audio_pcm_enabled || s->tone_enabled ||
+        !s->audio_synth_lock_initialized ||
+        (s->audio_ma5 && !s->ma5_pcm_initialized) ||
+        !s->ma_hw_helper || !*s->ma_hw_helper) {
+        warn_report("MA hardware audio needs an active native renderer and ma-hw-helper; using built-in audio");
+        return;
+    }
+#ifndef _WIN32
+    wine = s->ma_hw_wine && *s->ma_hw_wine ? s->ma_hw_wine : "wine";
+#endif
+    s->ma_hw_reported = false;
+    qemu_mutex_lock(&s->audio_synth_lock);
+    s->ma_hw = msm5xxx_ma_hw_new(s->ma_hw_helper, dll, wine,
+        MSM5XXX_AUDIO_SAMPLE_RATE, s->audio_ma5 ? 5 : s->audio_ma3 ? 3 : 2, now);
+    qemu_mutex_unlock(&s->audio_synth_lock);
+    if (!s->ma_hw) {
+        warn_report("MA hardware audio helper unavailable; using built-in audio");
+        return;
+    }
+    if (!s->ma_hw_timer) {
+        s->ma_hw_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                      msm5xxx_poc_ma_hw_tick, s);
+    }
+    timer_mod_ns(s->ma_hw_timer, now + 10000000u);
 }
 
 static bool msm5xxx_poc_ma2_timbre(const MSM5xxxPOCMachineState *s,
@@ -6773,13 +6937,15 @@ static void msm5xxx_poc_ma5_audio_tick(void *opaque)
     bool activate_output = false;
 
     if (s->ma5_pcm_resync_pending && s->ma5_pcm_initialized) {
-        msm5xxx_poc_audio_pcm_cancel_watch(s);
-        s->audio_pcm_length = 0;
-        s->audio_pcm_offset = 0;
-        s->audio_backend_pcm_length = 0;
-        s->audio_backend_pcm_offset = 0;
-        if (s->audio_voice) {
-            AUD_set_active_out(s->audio_voice, false);
+        if (!s->ma_hw_output_started || !msm5xxx_ma_hw_ready(s->ma_hw)) {
+            msm5xxx_poc_audio_pcm_cancel_watch(s);
+            s->audio_pcm_length = 0;
+            s->audio_pcm_offset = 0;
+            s->audio_backend_pcm_length = 0;
+            s->audio_backend_pcm_offset = 0;
+            if (s->audio_voice) {
+                AUD_set_active_out(s->audio_voice, false);
+            }
         }
         qemu_mutex_lock(&s->audio_synth_lock);
         if (msm5xxx_ma5_pcm_output_reset(&s->ma5_pcm_output) ==
@@ -6839,7 +7005,8 @@ static void msm5xxx_poc_ma5_audio_tick(void *opaque)
         warn_report("experimental MA5 PCM output stopped; MA5 device state continues");
         s->ma5_pcm_output_reported = true;
         s->audio_stream_status_pending = MSM5XXX_POC_AUDIO_STATUS_REJECTED;
-        if (s->audio_voice) {
+        if (s->audio_voice &&
+            !(s->ma_hw_output_started && msm5xxx_ma_hw_ready(s->ma_hw))) {
             AUD_set_active_out(s->audio_voice, false);
         }
     }
@@ -7036,6 +7203,8 @@ static MemTxResult msm5xxx_poc_audio_opaque_read(
         }
         return MEMTX_ERROR;
     }
+    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                       offset, size, 0, false);
     if (s->audio_ma3) {
         uint8_t result = 0;
         bool ok;
@@ -7151,6 +7320,8 @@ static MemTxResult msm5xxx_poc_audio_opaque_write(
         }
         return MEMTX_ERROR;
     }
+    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                       offset, size, value, true);
     if (s->audio_ma3) {
         MSM5xxxMA3Operation op;
         uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -7395,6 +7566,8 @@ static bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     if (!native_site) {
         return false;
     }
+    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                       offset, size, value, true);
     s->audio_backing[offset] = value;
     qemu_mutex_lock(&s->audio_core_lock);
     if (s->audio_ma2) {
@@ -7566,6 +7739,8 @@ static bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
         !msm5xxx_poc_audio_site_owned(s, false, offset, pc)) {
         return false;
     }
+    msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
+                       offset, size, 0, false);
     qemu_mutex_lock(&s->audio_core_lock);
     if (s->ma2_audio.page == MSM5XXX_MA2_PAGE_REG0 &&
         s->ma2_audio.index == MSM5XXX_MA2_STATUS1) {
@@ -13259,6 +13434,7 @@ static void msm5xxx_poc_audio_reset(void *opaque)
     if (core_locked) {
         qemu_mutex_unlock(&s->audio_core_lock);
     }
+    msm5xxx_poc_ma_hw_reset(s);
     msm5xxx_poc_audio_stream_status(s);
 }
 
@@ -20761,6 +20937,24 @@ static void msm5xxx_poc_init(MachineState *machine)
     }
 }
 
+#define MA_HW_PATH_PROPERTY(field) \
+static char *msm5xxx_poc_get_##field(Object *obj, Error **errp) \
+{ \
+    return g_strdup(MSM5XXX_POC_MACHINE(obj)->field); \
+} \
+static void msm5xxx_poc_set_##field(Object *obj, const char *value, Error **errp) \
+{ \
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj); \
+    g_free(s->field); \
+    s->field = g_strdup(value); \
+}
+MA_HW_PATH_PROPERTY(ma2_hw_dll)
+MA_HW_PATH_PROPERTY(ma3_hw_dll)
+MA_HW_PATH_PROPERTY(ma5_hw_dll)
+MA_HW_PATH_PROPERTY(ma_hw_helper)
+MA_HW_PATH_PROPERTY(ma_hw_wine)
+#undef MA_HW_PATH_PROPERTY
+
 static bool msm5xxx_poc_get_sbi(Object *obj, Error **errp)
 {
     return MSM5XXX_POC_MACHINE(obj)->sbi_enabled;
@@ -25365,6 +25559,31 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_audio_stream_chardev);
     object_class_property_set_description(
         oc, "audio-stream-chardev", "Stream native M5P2 PCM chunks");
+    object_class_property_add_str(oc, "ma2-hw-dll",
+                                  msm5xxx_poc_get_ma2_hw_dll,
+                                  msm5xxx_poc_set_ma2_hw_dll);
+    object_class_property_set_description(
+        oc, "ma2-hw-dll", "Optional MA2 hardware audio DLL path");
+    object_class_property_add_str(oc, "ma3-hw-dll",
+                                  msm5xxx_poc_get_ma3_hw_dll,
+                                  msm5xxx_poc_set_ma3_hw_dll);
+    object_class_property_set_description(
+        oc, "ma3-hw-dll", "Optional MA3 hardware audio DLL path");
+    object_class_property_add_str(oc, "ma5-hw-dll",
+                                  msm5xxx_poc_get_ma5_hw_dll,
+                                  msm5xxx_poc_set_ma5_hw_dll);
+    object_class_property_set_description(
+        oc, "ma5-hw-dll", "Optional MA5 hardware audio DLL path");
+    object_class_property_add_str(oc, "ma-hw-helper",
+                                  msm5xxx_poc_get_ma_hw_helper,
+                                  msm5xxx_poc_set_ma_hw_helper);
+    object_class_property_set_description(
+        oc, "ma-hw-helper", "Path to the isolated 32-bit MA audio helper");
+    object_class_property_add_str(oc, "ma-hw-wine",
+                                  msm5xxx_poc_get_ma_hw_wine,
+                                  msm5xxx_poc_set_ma_hw_wine);
+    object_class_property_set_description(
+        oc, "ma-hw-wine", "Wine executable for the MA helper on non-Windows hosts");
     object_class_property_add_bool(oc, "audio-pcm",
                                    msm5xxx_poc_get_audio_pcm,
                                    msm5xxx_poc_set_audio_pcm);
@@ -25824,6 +26043,25 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->ma_hw_timer) {
+        timer_free(s->ma_hw_timer);
+    }
+    if (s->audio_voice) {
+        AUD_set_active_out(s->audio_voice, false);
+    }
+    if (s->audio_synth_lock_initialized) {
+        qemu_mutex_lock(&s->audio_synth_lock);
+    }
+    msm5xxx_ma_hw_free(s->ma_hw);
+    s->ma_hw = NULL;
+    if (s->audio_synth_lock_initialized) {
+        qemu_mutex_unlock(&s->audio_synth_lock);
+    }
+    g_free(s->ma2_hw_dll);
+    g_free(s->ma3_hw_dll);
+    g_free(s->ma5_hw_dll);
+    g_free(s->ma_hw_helper);
+    g_free(s->ma_hw_wine);
     if (s->mdsp_mailbox && s->signal_memory_realized) {
         qemu_unregister_reset(msm5xxx_poc_mdsp_reset, s);
     }

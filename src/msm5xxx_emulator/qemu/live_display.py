@@ -26,6 +26,7 @@ from ..gui.library_view import choose_from_library
 from ..gui.worker import _prepared_profile_matches
 from .virtual_cell import virtual_cell_scenario
 from ..backend.profile import parse_network_start_time  # noqa: F401
+from ..backend.session import setting as app_setting
 
 
 
@@ -406,6 +407,7 @@ class LiveWindow(Window):
             transport = Transport(
                 self.qemu, requested_firmware, self.state_dir if self.persistent_state_enabled else None,
                 self.experimental_c80, config=config,
+                ma_hw_backend=app_setting("ma_hw_backend"),
                 virtual_cell=virtual_cell_scenario(
                     self.virtual_network_enabled, host_time=self.network_host_time_enabled,
                     start_time=parse_network_start_time(getattr(self, "network_start_time", ""))),
@@ -434,6 +436,7 @@ class LiveWindow(Window):
                 transport = Transport(
                     self.qemu, self.firmware, self.state_dir if self.persistent_state_enabled else None,
                     self.experimental_c80, config=rollback,
+                    ma_hw_backend=app_setting("ma_hw_backend"),
                     virtual_cell=virtual_cell_scenario(
                         self.virtual_network_enabled, host_time=self.network_host_time_enabled,
                         start_time=parse_network_start_time(getattr(self, "network_start_time", ""))),

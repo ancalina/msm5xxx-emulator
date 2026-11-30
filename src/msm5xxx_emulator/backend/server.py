@@ -83,6 +83,12 @@ class Backend:
     def settings_set(self, key: str, value) -> None:
         if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]):
             raise Failure("invalid_setting", key)
+        if key == "ma_hw_backend":
+            from ..qemu.ma_hw import validate_ma_hw_settings
+            try:
+                value = validate_ma_hw_settings(value)
+            except (OSError, ValueError) as error:
+                raise Failure("invalid_setting", str(error)) from None
         if key == "network_start_time":
             try:
                 parse_network_start_time(value)

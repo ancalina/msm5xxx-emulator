@@ -34,6 +34,7 @@ def drain_harness(source, baseline=False):
 #include "msm5xxx-ma5-wt-engine.h"
 #include "msm5xxx-tone.h"
 #define MIN(a,b) ((a) < (b) ? (a) : (b))
+#define MAX(a,b) ((a) > (b) ? (a) : (b))
 #define QEMU_CLOCK_VIRTUAL 0
 #define G_IO_OUT 1u
 #define G_IO_HUP 2u
@@ -48,12 +49,23 @@ typedef int CharFrontend;
 typedef uint64_t hwaddr;
 typedef gboolean (*FEWatchFunc)(void *, GIOCondition, void *);
 typedef struct { bool pending; uint64_t expiry; } QEMUTimer;
+/* Only the helper boundary is modeled here. NULL preserves the original
+ * disabled-backend cases; production packet and fallback code is extracted. */
+typedef struct {
+    bool ready;
+    size_t frames;
+    uint64_t consumed;
+    int16_t sample;
+} MSM5xxxMAHwBridge;
 ''' + constants + r'''
 typedef struct {
     bool ma5_pcm_initialized, ma5_pcm_output_failed, ma5_pcm_resync_pending;
     bool audio_core_lock_initialized, audio_synth_lock_initialized;
     bool audio_pcm_failed, audio_stream_rejected, audio_output_started;
     bool tone_enabled;
+    MSM5xxxMAHwBridge *ma_hw;
+    bool ma_hw_output_started, ma_hw_stream_source;
+    uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
     MSM5xxxTone tone;
     QemuMutex audio_core_lock, audio_synth_lock;
     MSM5xxxMA5PCMOutput ma5_pcm_output;
@@ -80,6 +92,30 @@ static uint8_t wire[120 * MSM5XXX_POC_AUDIO_PACKET_SIZE];
 static size_t wire_length, peak_queue;
 static uint64_t now;
 static int16_t storage[MSM5XXX_AUDIO_MAX_FRAMES * 2], input[256 * 2];
+static bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b) {
+    return b && b->ready;
+}
+static size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *b) {
+    return b ? b->frames : 0;
+}
+static void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *b, const char *reason) {
+    assert(reason);
+    if (b) { b->ready=false; b->frames=0; }
+}
+static size_t msm5xxx_ma_hw_read(MSM5xxxMAHwBridge *b, int16_t *pcm,
+                                size_t frames, uint64_t *first) {
+    assert(core_held && synth_held);
+    if (!b || !b->ready) return 0;
+    if (frames>b->frames) {
+        if (b->consumed) msm5xxx_ma_hw_disable(b,"underrun");
+        return 0;
+    }
+    if (first) *first=b->consumed;
+    for (size_t i=0;i<frames;i++) {
+        pcm[i*2]=b->sample; pcm[i*2+1]=-b->sample;
+    }
+    b->frames-=frames; b->consumed+=frames; return frames;
+}
 static void qemu_mutex_lock(QemuMutex *lock) {
     if (lock == &s.audio_core_lock) { assert(!core_held && !synth_held); core_held=1; }
     else { assert(lock == &s.audio_synth_lock && !synth_held);
@@ -248,6 +284,51 @@ int main(void) {
     assert(!emit(0,256) && !writes);
     s.audio_core_lock_initialized=false; assert(!emit(0,256));
 
+    /* A source failure must finish an already-partially-written hardware
+     * packet before switching to a new, contiguous native stream epoch. */
+    setup();
+    MSM5xxxMAHwBridge hardware={true,MSM5XXX_AUDIO_TARGET_FRAMES,0,2000};
+    s.ma_hw=&hardware;
+    responses[0]=17; responses[1]=-1; response_count=2;
+    qemu_mutex_lock(&s.audio_core_lock);
+    assert(msm5xxx_poc_audio_pcm_flush(&s)==0);
+    qemu_mutex_unlock(&s.audio_core_lock);
+    assert(wire_length==17 && s.audio_pcm_offset==17 && active_watch);
+    assert(s.ma_hw_output_started && s.ma_hw_stream_source);
+    memcpy(pending,s.audio_pcm_packet,sizeof(pending));
+    assert(le(pending+8,8)==1 && le(pending+16,8)==1 && le(pending+24,8)==0);
+    blocked=true;
+    msm5xxx_ma_hw_disable(&hardware,"test helper failure");
+    feed(0,3840);
+    assert(s.audio_output_started && s.audio_pcm_offset==17);
+    assert(!memcmp(pending,s.audio_pcm_packet,sizeof(pending)));
+    blocked=false; fire(G_IO_OUT);
+    assert(wire_length==9*MSM5XXX_POC_AUDIO_PACKET_SIZE);
+    assert(!memcmp(wire,pending,sizeof(pending)));
+    for (size_t i=0;i<9;i++) {
+        const uint8_t *p=wire+i*MSM5XXX_POC_AUDIO_PACKET_SIZE;
+        assert(!memcmp(p,"M5P2",4) && le(p+4,4)==2);
+        assert(le(p+8,8)==(i ? 2u : 1u));
+        assert(le(p+16,8)==(i ? i : 1u));
+        assert(le(p+24,8)==(i ? (i-1)*441 : 0));
+        for (unsigned j=0;j<441;j++) {
+            int16_t sample=i ? 1000 : 2000;
+            assert(le(p+32+j*4,2)==(uint16_t)sample);
+            assert(le(p+34+j*4,2)==(uint16_t)-sample);
+        }
+    }
+    assert(!s.ma_hw_stream_source && s.ma_hw_epoch==2 && s.ma_hw_sequence==8);
+    assert(!active_watch && !s.audio_pcm_length && !s.audio_pcm_failed);
+    puts("hardware handoff: retained partial packet, new fallback epoch, contiguous frames: PASS");
+
+    /* A newly initialized helper cannot replace valid native PCM until its
+     * startup buffer reaches the existing target. */
+    setup(); hardware=(MSM5xxxMAHwBridge){true,441,0,2000}; s.ma_hw=&hardware;
+    feed(0,3840);
+    assert(wire_length==8*MSM5XXX_POC_AUDIO_PACKET_SIZE);
+    assert(!s.ma_hw_output_started && !s.ma_hw_stream_source);
+    assert(!hardware.consumed && le(wire+32,2)==1000);
+
     setup(); MA5WTEngine *engine=ma5_wt_engine_new(0,reset_emit,&s);
     assert(engine && !callbacks);
     qemu_mutex_lock(&s.audio_core_lock);
@@ -310,6 +391,7 @@ class MA5PCMDrainNativeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(result.stderr, '')
             self.assertIn('44100 contiguous frames, peak=3528 dropped=0', result.stdout)
+            self.assertIn('hardware handoff: retained partial packet, new fallback epoch, contiguous frames: PASS', result.stdout)
 
 
 if __name__ == '__main__':

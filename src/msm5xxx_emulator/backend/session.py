@@ -21,7 +21,8 @@ from msm5xxx_emulator.detection.registry import device_domain
 STATE_ROOT = device_domain('storage.configuration').DEFAULT_STATE_ROOT
 LAST_CONFIG = STATE_ROOT / "last_config.json"
 DEFAULTS = {"persistent_state": True, "virtual_network": False, "network_host_time": True,
-            "network_start_time": "", "experimental_rex": False, "ui_language": "auto", "check_updates_on_start": True}
+            "network_start_time": "", "experimental_rex": False, "ui_language": "auto", "check_updates_on_start": True,
+            "ma_hw_backend": {}}
 
 
 def saved_settings() -> dict:
@@ -83,6 +84,7 @@ class Session:
         transport = Transport(
             self.qemu, self.firmware, STATE_ROOT / "qemu-state" if setting("persistent_state") else None,
             setting("experimental_rex"), config=config,
+            ma_hw_backend=setting("ma_hw_backend"),
             virtual_cell=virtual_cell_scenario(setting("virtual_network"), host_time=setting("network_host_time"),
                                                start_time=parse_network_start_time(setting("network_start_time"))))
         self._stop = threading.Event()

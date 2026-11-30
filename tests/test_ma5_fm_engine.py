@@ -350,20 +350,6 @@ int main(void) {
         assert(nonzero==0);
         ma5_wt_engine_free(e);
     }
-    const uint8_t ambiguous_bo[]={0,2,3};
-    for (unsigned b=0;b<sizeof(ambiguous_bo);b++) {
-        voice[0]=(uint8_t)(0x78|ambiguous_bo[b]);
-        emitted=nonzero=0;
-        e=ma5_wt_engine_new(0,emit,NULL);
-        assert(e);
-        start_uploaded_voice(e,voice);
-        status=ma5_wt_engine_status(e);
-        assert(status.fm_admitted==0 && status.fm_skipped==1);
-        assert(status.fm_skip_descriptor==1);
-        ma5_wt_engine_advance(e,100000000);
-        assert(nonzero==0);
-        ma5_wt_engine_free(e);
-    }
     const uint8_t dynamic_ids[]={15,23,31};
     const unsigned dynamic_ports[]={465,467,469};
     for (unsigned w=0;w<sizeof(dynamic_ids);w++) {
@@ -581,7 +567,118 @@ int main(void) {
 """
 
 
+LIVE_SLOT_HARNESS = HARNESS.split("int main(void) {")[0] + r"""
+#include "msm5xxx-ma5-wt-engine.c"
+
+static FMVoice configured(unsigned bo, unsigned block) {
+    uint8_t voice[30]={0x79,0x41,
+        0x03,0x84,0xf2,0x21,0x00,0x13,0x00,
+        0x03,0x84,0xf2,0x21,0x00,0x13,0x00};
+    voice[0]=(uint8_t)(0x78u|bo);
+    emitted=nonzero=0;
+    MA5WTEngine *e=ma5_wt_engine_new(0,emit,NULL);
+    assert(e);
+    start_uploaded_voice(e,voice);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,3,(uint8_t)((block<<3)|7u),50000);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,4,4,50000);
+    assert(ma5_wt_engine_status(e).active==1);
+    assert(ma5_wt_engine_status(e).fm_admitted==1);
+    assert(ma5_wt_engine_status(e).fm_skipped==0);
+    FMVoice result=e->fm[0];
+    ma5_wt_engine_free(e);
+    return result;
+}
+
+int main(void) {
+    /* BO is an octave offset, with clamping shared by phase, EG and detune. */
+    for (unsigned bo=0;bo<4;bo++) for (unsigned block=0;block<8;block++) {
+        int octave=(int)block+1-(int)bo;
+        if (octave<0) octave=0;
+        if (octave>7) octave=7;
+        FMVoice actual=configured(bo,block);
+        FMVoice reference=configured(1,(unsigned)octave);
+        for (unsigned i=0;i<2;i++) {
+            assert(actual.base_phase_step[i]==reference.base_phase_step[i]);
+            assert(actual.base_gain[i]==reference.base_gain[i]);
+            assert(memcmp(&actual.op[i],&reference.op[i],sizeof(actual.op[i]))==0);
+        }
+    }
+    const uint8_t voice[30]={0x79,0x41,
+        0x00,0xf0,0xf0,0x20,0x00,0x10,0x00,
+        0x00,0xf0,0xf0,0x20,0x00,0x10,0x00};
+    emitted=nonzero=0;
+    MA5WTEngine *e=ma5_wt_engine_new(0,emit,NULL);
+    assert(e);
+    start_uploaded_voice(e,voice);
+    ma5_wt_engine_advance(e,10000000);
+    assert(nonzero>100);
+    FMVoice before=e->fm[0];
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,2,0,10000000);
+    assert(memcmp(e->fm[0].op,before.op,sizeof(before.op))==0);
+    assert(e->fm[0].side[0]<before.side[0]);
+    nonzero=0;
+    ma5_wt_engine_advance(e,60000000);
+    assert(e->fm[0].active);
+    assert(e->fm[0].op[0].phase!=before.op[0].phase);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,2,0x7c,60000000);
+    before=e->fm[0];
+    /* The high byte stages the pitch; only the low byte latches the pair. */
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,3,0x27,60000000);
+    assert(memcmp(e->fm[0].op,before.op,sizeof(before.op))==0);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,4,4,60000000);
+    for (unsigned i=0;i<2;i++) {
+        assert(e->fm[0].base_phase_step[i]==2u*before.base_phase_step[i]);
+        assert(e->fm[0].op[i].phase==before.op[i].phase);
+        assert(e->fm[0].op[i].level==before.op[i].level);
+        assert(e->fm[0].op[i].env_state==before.op[i].env_state);
+    }
+    assert(memcmp(e->fm[0].history,before.history,sizeof(before.history))==0);
+    nonzero=0;
+    ma5_wt_engine_advance(e,70000000);
+    assert(nonzero>100);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,5,0,70000000);
+    assert(e->fm[0].op[0].env_state==1);
+    before=e->fm[0];
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,4,5,70000000);
+    assert(e->fm[0].op[0].env_state==1);
+    assert(e->fm[0].op[0].phase==before.op[0].phase);
+    assert(e->fm[0].op[0].level==before.op[0].level);
+    MA5WTStatus status=ma5_wt_engine_status(e);
+    assert(status.fm_admitted==1 && status.fm_skipped==0 && status.active==1);
+    /* Unsupported pitch mode still closes the voice when the pair latches. */
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,3,0x67,70000000);
+    assert(e->fm[0].active);
+    commit(e,MSM5XXX_MA5_COMMIT_CONTROL,4,5,70000000);
+    status=ma5_wt_engine_status(e);
+    assert(status.active==0 && status.fm_skip_control==1);
+    ma5_wt_engine_free(e);
+    return 0;
+}
+"""
+
+
 class MA5FMEngineTests(unittest.TestCase):
+    def test_base_octave_and_live_slot_volume_pitch(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ma5-live-slot-") as directory:
+            root = Path(directory)
+            source = root / "live-slot.c"
+            binary = root / "live-slot"
+            source.write_text(textwrap.dedent(LIVE_SLOT_HARNESS), encoding="utf-8")
+            compile_result = subprocess.run(
+                [
+                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-pedantic", "-fsanitize=undefined",
+                    "-fno-sanitize-recover=all", f"-I{CORE}", str(source),
+                    str(CORE / "msm5xxx-ma5-gain.c"),
+                    str(CORE / "msm5xxx-ma5-fm-voice.c"),
+                    str(CORE / "msm5xxx-ma5-operator.c"),
+                    str(CORE / "msm5xxx-ma5-waveform.c"), "-lm", "-o", str(binary),
+                ], capture_output=True, text=True,
+            )
+            self.assertEqual(compile_result.returncode, 0, compile_result.stderr)
+            run_result = subprocess.run([str(binary)], capture_output=True, text=True)
+            self.assertEqual(run_result.returncode, 0, run_result.stderr)
+
     def test_lfo_vibrato_am_and_live_channel_modulation(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ma5-fm-lfo-") as directory:
             root = Path(directory)

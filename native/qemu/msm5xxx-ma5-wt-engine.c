@@ -234,18 +234,14 @@ static void fm_descriptor(MA5WTEngine *e, FMVoice *v, unsigned base)
     v->descriptor_skip = MA5_WT_SKIP_NONE;
 }
 
-static bool fm_phase_step(unsigned fnum, unsigned block, unsigned octave,
+static bool fm_phase_step(unsigned fnum, unsigned octave,
                           unsigned multiplier, uint32_t bend_q16,
                           uint32_t *step)
 {
-    int shift = (int)block - (int)octave + 13;
+    unsigned shift = octave + 12u;
     uint64_t value = fnum;
-    if (shift >= 0) {
-        if (shift >= 32 || value > (UINT32_MAX >> shift)) return false;
-        value <<= shift;
-    } else {
-        value >>= (unsigned)-shift;
-    }
+    if (shift >= 32 || value > (UINT32_MAX >> shift)) return false;
+    value <<= shift;
     value = multiplier ? value * fm_multiplier[multiplier & 15u] : value / 2u;
     value = (value * bend_q16) >> 16;
     if (!value || value > UINT32_MAX) return false;
@@ -318,7 +314,8 @@ static void fm_history(FMVoice *v, unsigned op, int32_t output)
     v->history[pair][0] = output;
 }
 
-static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
+static MA5WTSkip fm_configure(MA5WTEngine *e, FMVoice *v, unsigned slot,
+                                bool key_on)
 {
     unsigned base = fm_slot_base(slot);
     unsigned channel = e->c[base + 5] & 15u;
@@ -344,18 +341,17 @@ static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
         d->pan_enable || d->pan_off) {
         return MA5_WT_SKIP_DESCRIPTOR;
     }
-    /* Manual and ROM descriptor mapping both make raw BO=1 neutral; the
-     * other raw values disagree, so keep those descriptors on native fallback. */
-    if (d->base_octave != 1u) return MA5_WT_SKIP_DESCRIPTOR;
     unsigned fnum = ((unsigned)(e->c[base + 3] & 7u) << 7) |
                     e->c[base + 4];
     unsigned block = (e->c[base + 3] >> 3) & 7u;
-    unsigned octave = block;
+    /* BO offsets are +1, 0, -1, -2; clamp before pitch, KSL and detune. */
+    int adjusted = (int)block + 1 - (int)d->base_octave;
+    unsigned octave = adjusted < 0 ? 0u : adjusted > 7 ? 7u : (unsigned)adjusted;
     unsigned key_scale = 2u * octave + (fnum >> 9);
     static const uint8_t key_class[16] = {
         0,0,0,0,0,0,0,1,2,3,3,3,3,3,3,3
     };
-    unsigned detune_key = 4u * block + key_class[(fnum >> 6) & 15u];
+    unsigned detune_key = 4u * octave + key_class[(fnum >> 6) & 15u];
     uint32_t bend_q16 = bend_factor_q16(e->c[bend], e->c[bend + 1]);
 
     for (unsigned i = 0; i < d->operator_count; i++) {
@@ -368,12 +364,12 @@ static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
             return MA5_WT_SKIP_DESCRIPTOR;
         }
         if (p->detune == 0u) {
-            if (!fm_phase_step(fnum, block, d->base_octave, p->multiplier,
+            if (!fm_phase_step(fnum, octave, p->multiplier,
                                bend_q16, &step)) {
                 return MA5_WT_SKIP_DESCRIPTOR;
             }
         } else {
-            if (!fm_phase_step(fnum, block, d->base_octave, 1u,
+            if (!fm_phase_step(fnum, octave, 1u,
                                bend_q16, &step)) {
                 return MA5_WT_SKIP_DESCRIPTOR;
             }
@@ -389,8 +385,8 @@ static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
                                                fnum >> 6, octave);
         uint32_t gain = (e->gain.tl[p->total_level] * (uint32_t)ksl) >> 15;
         v->op[i] = (MSM5xxxMA5Operator){
-            .env_state = 2,
-            .phase = 0,
+            .env_state = key_on ? 2u : v->op[i].env_state,
+            .phase = key_on ? 0u : v->op[i].phase,
             .phase_step = step,
             .attack = msm5xxx_ma5_fm_attack_step(p->attack_rate, rate_offset,
                                                   MA5_WT_RATE),
@@ -398,9 +394,10 @@ static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
             .sr_mul = eg_rate_q30(p->sustain_rate, rate_offset),
             .rr_mul = eg_rate_q30(p->release_rate, rate_offset),
             .sustain_level = e->gain.sl[p->sustain_level],
-            .level = 0,
-            .released_use_sr = p->sustain &&
-                               (e->c[224 + channel] & 0x10u),
+            .level = key_on ? 0u : v->op[i].level,
+            .released_use_sr = key_on ? p->sustain &&
+                               (e->c[224 + channel] & 0x10u) :
+                               v->op[i].released_use_sr,
             .gain = gain,
         };
         v->base_phase_step[i] = step;
@@ -414,10 +411,12 @@ static MA5WTSkip fm_start(MA5WTEngine *e, FMVoice *v, unsigned slot)
     }
     v->muted = !!(e->c[base + 5] & 0x20u);
     v->active = true;
-    v->pending_edges = 0;
-    memset(v->history, 0, sizeof(v->history));
+    if (key_on) {
+        v->pending_edges = 0;
+        memset(v->history, 0, sizeof(v->history));
+        e->stats.fm_admitted++;
+    }
     fm_side_gain(e, v, base);
-    e->stats.fm_admitted++;
     return MA5_WT_SKIP_NONE;
 }
 
@@ -527,13 +526,20 @@ static void apply_fm_control(MA5WTEngine *e, unsigned address, uint8_t value,
     unsigned field = address - base;
     FMVoice *v = &e->fm[slot];
 
-    if (field < 5u && v->active && (!known || old != value)) {
+    if (field < 2u && v->active && (!known || old != value)) {
         fm_skip(e,v,MA5_WT_SKIP_MUTATION);
     }
     if (field == 0u && (!known || old != value)) v->descriptor_ok = false;
     if (field == 1u) fm_descriptor(e,v,base);
     if (field == 3u && (!known || old != value)) v->pitch_ok = false;
-    if (field == 4u) v->pitch_ok = e->ck[base + 3];
+    if (field == 2u && v->active) fm_side_gain(e,v,base);
+    if (field == 4u) {
+        v->pitch_ok = e->ck[base + 3];
+        if (v->active) {
+            MA5WTSkip reason = fm_configure(e,v,slot,false);
+            if (reason != MA5_WT_SKIP_NONE) fm_skip(e,v,reason);
+        }
+    }
     if (field != 5u) return;
 
     if (v->active && (value & 15u) != v->channel) {
@@ -560,7 +566,7 @@ static void apply_fm_control(MA5WTEngine *e, unsigned address, uint8_t value,
     }
     if (rise) {
         MA5WTSkip reason = !v->pitch_ok ? MA5_WT_SKIP_CONTROL :
-                           fm_start(e,v,slot);
+                           fm_configure(e,v,slot,true);
         if (reason != MA5_WT_SKIP_NONE) {
             fm_skip(e,v,reason);
             return;
