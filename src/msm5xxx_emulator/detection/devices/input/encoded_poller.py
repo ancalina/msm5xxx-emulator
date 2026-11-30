@@ -399,7 +399,8 @@ def _inline_aux_dispatch(facts, gate, producer):
 
 
 def _candidate_precheck(facts, literal, descriptor):
-    ins = facts.decode(literal.instruction)
+    # Probes run for every RAM literal in the image; retaining them costs GBs.
+    ins = facts.decode(literal.instruction, cache=False)
     if (ins is None or ins.id != a.ARM_INS_LDR or len(ins.operands) != 2
             or ins.operands[0].type != a.ARM_OP_REG
             or ins.operands[1].type != a.ARM_OP_MEM
@@ -409,7 +410,7 @@ def _candidate_precheck(facts, literal, descriptor):
     base = ins.operands[0].reg
     for pc in range(literal.instruction.address + ins.size,
                     literal.instruction.address + 36, 2):
-        use = facts.decode(CodeAddress(pc, "thumb"))
+        use = facts.decode(CodeAddress(pc, "thumb"), cache=False)
         if (use is not None and use.id == a.ARM_INS_LDR
                 and len(use.operands) == 2
                 and use.operands[1].type == a.ARM_OP_MEM
@@ -424,7 +425,7 @@ def _candidate_precheck(facts, literal, descriptor):
     seen = set()
     for pc in range(literal.instruction.address + ins.size,
                     literal.instruction.address + 36, 2):
-        use = facts.decode(CodeAddress(pc, "thumb"))
+        use = facts.decode(CodeAddress(pc, "thumb"), cache=False)
         if (use is not None and use.id == a.ARM_INS_LDR
                 and len(use.operands) == 2
                 and use.operands[1].type == a.ARM_OP_MEM
