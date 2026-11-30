@@ -398,17 +398,17 @@ def session_audio():
     metadata = getattr(_session.config, "audio_transport", None)
     tone_metadata = getattr(_session.config, "tone_generator", None)
     transport = getattr(_session.decoder, "audio_transport", None)
-    accepted_ma2 = (isinstance(metadata, dict)
-                    and metadata.get("family") == "ma2"
-                    and metadata.get("static_status") == "accepted"
-                    and getattr(transport, "family", None) == "ma2"
-                    and getattr(transport, "static_status", None) == "accepted")
+    accepted_legacy = (isinstance(metadata, dict)
+                       and metadata.get("family") in ("ma2", "ma3")
+                       and metadata.get("static_status") == "accepted"
+                       and getattr(transport, "family", None) == metadata.get("family")
+                       and getattr(transport, "static_status", None) == "accepted")
     native_ma5 = (getattr(_session, "audio_native", False) is True
                   and getattr(_session, "audio_native_ma5_pcm", False) is True
                   and _session.audio_stream_status == "native")
     accepted_tone = (isinstance(tone_metadata, dict)
                      and tone_metadata.get("static_status") == "accepted")
-    if (not (accepted_ma2 or native_ma5 or accepted_tone)
+    if (not (accepted_legacy or native_ma5 or accepted_tone)
             or not _session.audio_stream_enabled
             or _session.audio_stream_status == "rejected"
             or not callable(getattr(_session, "take_native_audio", None))):

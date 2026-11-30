@@ -1253,7 +1253,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
                 "qemu-audio-status-shape",
             )
 
-    def test_android_audio_only_exposes_accepted_ma2_pcm(self) -> None:
+    def test_android_audio_only_exposes_accepted_legacy_pcm(self) -> None:
         spec = importlib.util.spec_from_file_location(
             "msm5xxx_android_audio_test", ANDROID_RUNTIME
         )
@@ -1308,6 +1308,10 @@ class QEMUAudioTransportTests(unittest.TestCase):
             self.assertEqual(runtime.session_audio(), packet)
             self.assertEqual(audio_timeouts, [0.02])
             metadata["family"] = "ma5"
+            self.assertEqual(runtime.session_audio(), b"")
+            metadata["family"] = transport.family = "ma3"
+            self.assertEqual(runtime.session_audio(), packet)
+            transport.family = "ma2"
             self.assertEqual(runtime.session_audio(), b"")
             metadata["family"] = "ma2"
             runtime._session.audio_stream_status = "rejected"
