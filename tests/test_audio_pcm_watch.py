@@ -27,8 +27,12 @@ class AudioPCMWatchTests(unittest.TestCase):
 static uint64_t now, scheduled;
 static unsigned cancels, warnings, read_logs;
 typedef struct MA5WTEngine MA5WTEngine;
+typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
+static bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b) { assert(!b); return false; }
 typedef struct { unsigned active; uint64_t timeline_gaps; } MA5WTStatus;
 typedef struct {
+    MSM5xxxMAHwBridge *ma_hw;
+    bool ma_hw_output_started;
     void *ma5_audio_timer;
     int audio_core_lock;
     MSM5xxxMA5Device ma5_device;
@@ -234,9 +238,17 @@ typedef unsigned GIOCondition;
 #define QEMU_CLOCK_VIRTUAL 0
 typedef int QemuMutex;
 typedef int CharFrontend;
+#define MAX(a,b) ((a) > (b) ? (a) : (b))
+#define MIN(a,b) ((a) < (b) ? (a) : (b))
 typedef gboolean (*FEWatchFunc)(void *, GIOCondition, void *);
+typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
 ''' + constants + r'''
 typedef struct {
+    MSM5xxxMAHwBridge *ma_hw;
+    bool ma_hw_output_started, ma_hw_stream_source;
+    uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
+    void *ma_hw_timer;
+    char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll, *ma_hw_helper, *ma_hw_wine;
     bool uart_console_mapped;
     bool sbi_raw_input_registered;
     MSM5xxxSmallPageNand small_nand;
@@ -334,6 +346,7 @@ typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 static MSM5xxxPOCMachineState s;
 static unsigned core_held, synth_held;
+static bool lifecycle_lock;
 static guint active_watch, next_watch;
 static unsigned additions, removals, write_calls;
 static unsigned timer_frees, description_frees;
@@ -344,13 +357,30 @@ static int responses[16];
 static unsigned response_count, response_index;
 static uint8_t written_bytes[4 * MSM5XXX_POC_AUDIO_PACKET_SIZE];
 static size_t written_length;
+static bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b) { assert(!b); return false; }
+static size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *b) { assert(!b); return 0; }
+static size_t msm5xxx_ma_hw_read(MSM5xxxMAHwBridge *b, int16_t *pcm,
+                                 size_t frames, uint64_t *first) {
+    assert(!b); (void)pcm; (void)frames; (void)first; return 0;
+}
+static void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *b, const char *reason) {
+    assert(!b && reason);
+}
+static void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b) { assert(!b); }
 static void qemu_mutex_lock(QemuMutex *lock) {
-    if (lock == &s.audio_core_lock) { assert(!core_held); core_held = 1; }
-    else { assert(lock == &s.audio_synth_lock && core_held && !synth_held); synth_held = 1; }
+    if (lock == &s.audio_core_lock) { assert(!core_held && !synth_held); core_held = 1; }
+    else { assert(lock == &s.audio_synth_lock && (core_held || lifecycle_lock) && !synth_held); synth_held = 1; }
 }
 static void qemu_mutex_unlock(QemuMutex *lock) {
     if (lock == &s.audio_core_lock) { assert(core_held && !synth_held); core_held = 0; }
     else { assert(lock == &s.audio_synth_lock && synth_held); synth_held = 0; }
+}
+static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *state) {
+    assert(!state->ma_hw && !core_held);
+    lifecycle_lock = true;
+    qemu_mutex_lock(&state->audio_synth_lock);
+    qemu_mutex_unlock(&state->audio_synth_lock);
+    lifecycle_lock = false;
 }
 static gboolean g_source_remove(guint id) {
     assert(id && active_watch == id); active_watch = 0; removals++; return true;
@@ -582,7 +612,9 @@ int main(void) {
     s.legacy_decoder_description = "legacy-decoder";
     s.search2_probe_description = "probe";
     s.search2_virtual_description = "virtual";
+    lifecycle_lock = true;
     msm5xxx_poc_instance_finalize(&s);
+    lifecycle_lock = false;
     assert(!active_watch && !s.audio_pcm_watch && removals == 1);
     assert(timer_frees == 7 && description_frees == 12);
 
@@ -648,7 +680,9 @@ int main(void) {
     assert(!s.ma3_gpio_irq_qualified && !s.ma3_gpio_irq_level &&
            !s.ma3_gpio_irq_callback_seen);
     assert(s.rex_irq_pending[1] == 0x4000);
+    lifecycle_lock = true;
     msm5xxx_poc_instance_finalize(&s);
+    lifecycle_lock = false;
     return 0;
 }
 '''

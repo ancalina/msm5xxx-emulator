@@ -211,11 +211,13 @@ class BridgeTests(unittest.TestCase):
             self.wait_for(lambda: bool(self.error(b)))
             self.assertFalse(self.lib.msm5xxx_ma_hw_ready(b))
 
-    def test_far_ahead_guest_fails_without_unbounded_generation(self):
+    def test_far_ahead_guest_keeps_only_newest_frames(self):
         b = self.create()
-        self.lib.msm5xxx_ma_hw_advance(b, 110_000_000_000)
-        self.wait_for(lambda: bool(self.error(b)))
-        self.assertIn("behind", self.error(b))
+        start = time.monotonic()
+        self.lib.msm5xxx_ma_hw_advance(b, 13_000_000_000)
+        self.assertLess(time.monotonic() - start, 0.05)
+        self.wait_for(lambda: self.lib.msm5xxx_ma_hw_available(b) == 65536, timeout=10)
+        self.assertEqual(self.error(b), "")
 
     def test_no_wall_time_generation_while_guest_paused(self):
         b = self.create()

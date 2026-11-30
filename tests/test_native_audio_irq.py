@@ -33,8 +33,16 @@ static CPUClass test_class = {.get_pc=get_pc};
 #define CPU(cpu) (cpu)
 #define CPU_GET_CLASS(cpu) (&test_class)
 #define MSM5XXX_POC_AUDIO_STATUS_REJECTED 3
+#define QEMU_CLOCK_VIRTUAL 0
+typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
+static uint64_t qemu_clock_get_ns(int clock) { assert(clock == 0); return 0; }
+static void msm5xxx_ma_hw_bus(MSM5xxxMAHwBridge *b, uint64_t now,
+                              hwaddr offset, unsigned size, uint64_t value, bool write) {
+    assert(!b); (void)now; (void)offset; (void)size; (void)value; (void)write;
+}
 static bool qemu_in_vcpu_thread(void) { return true; }
 typedef struct {
+    MSM5xxxMAHwBridge *ma_hw;
     uint32_t audio_irq_route[10], ram_base, ram_size, audio_base;
     uint32_t audio_irq_gate_status, audio_irq_assertions;
     uint32_t rex_irq_status_address, rex_irq_enable_address;

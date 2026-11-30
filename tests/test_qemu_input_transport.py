@@ -2019,6 +2019,8 @@ class QEMUInputTransportTests(unittest.TestCase):
                                return_value=False), \
              mock.patch.object(MODULE, "detect_profile",
                                return_value=(config, {"width": 128})) as detect, \
+             mock.patch.object(MODULE, "app_setting",
+                               return_value={"enabled": "test"}) as setting, \
              mock.patch.object(MODULE, "Transport",
                                side_effect=create_transport) as transport, \
              mock.patch.object(MODULE.threading, "Thread",
@@ -2026,9 +2028,10 @@ class QEMUInputTransportTests(unittest.TestCase):
             window._restart()
 
         detect.assert_called_once_with(firmware, {"width": 128})
+        setting.assert_called_once_with("ma_hw_backend")
         transport.assert_called_once_with(
             window.qemu, firmware, window.state_dir, True, config=config,
-            virtual_cell=None,
+            ma_hw_backend={"enabled": "test"}, virtual_cell=None,
         )
         self.assertEqual(
             events, ["interrupt", "join", "close", "create", "start"]
