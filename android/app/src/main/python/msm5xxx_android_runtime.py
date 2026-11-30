@@ -209,7 +209,8 @@ def start_session(request_json):
     if not firmware.is_file() or not qemu.is_file():
         raise ValueError("session file unavailable")
     config = detect_cached(firmware)
-    if config.diagnostic_config() != expected:
+    # The profile made a JSON round trip through the app; tuples come back as lists.
+    if json.loads(json.dumps(config.diagnostic_config())) != expected:
         raise ValueError("selected profile no longer matches firmware")
     config = _apply_settings(firmware, config, request.get("settings", {}))
     if state is not None:
