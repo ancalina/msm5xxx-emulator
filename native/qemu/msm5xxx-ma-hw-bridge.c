@@ -415,6 +415,14 @@ static bool request(MSM5xxxMAHwBridge *b, uint32_t op,
     if (!transfer(b, header, sizeof(header), true, deadline) ||
         !transfer(b, (void *)payload, length, true, deadline) ||
         !transfer(b, header, 4, false, deadline)) {
+        char message[96];
+        snprintf(message, sizeof(message),
+                 "helper did not answer opcode %u (timeout or EOF)", op);
+        lock(b);
+        if (!b->stop) {
+            fail_locked(b, message);
+        }
+        unlock(b);
         return false;
     }
     size = mhw_get_u32(header);
