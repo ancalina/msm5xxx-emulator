@@ -1,7 +1,7 @@
 """Fast/slow decoder equivalence on synthetic bus traffic, without a CPU."""
 import random
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import test_lcd_geometry as fixtures
 from msm5xxx_emulator.devices.display.page_panel import PagePanel
@@ -122,6 +122,18 @@ class LCDFastpathTests(unittest.TestCase):
                     delattr(fast, name)
                 else:
                     setattr(fast, name, old)
+
+    def test_optional_observer_binding_and_replacement_remain_visible(self):
+        fast, _slow = self.pair()
+        address = 0x02800000
+        fast._lcd_write(None, 0, address, 2, 0xb0, None)
+        first, second = Mock(), Mock()
+        fast._lcd_packed2_panel = first
+        fast._lcd_write(None, 0, address, 2, 0xb1, None)
+        fast._lcd_packed2_panel = second
+        fast._lcd_write(None, 0, address, 2, 0xb2, None)
+        first.write.assert_called_once_with(address, 2, 0xb1)
+        second.write.assert_called_once_with(address, 2, 0xb2)
 
     def test_page_translation_matches_scalar_at_extreme_biases(self):
         rng = random.Random(0)

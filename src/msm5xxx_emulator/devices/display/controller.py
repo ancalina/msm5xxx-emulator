@@ -5,6 +5,39 @@ from ...core.constants import LCD_MEMORY_WRITE_COMMANDS
 
 
 class DisplayControllerMixin:
+    # Optional observers may be bound after construction. Immutable defaults
+    # keep the hot router cheap without caching or hiding a later binding.
+    _lcd_fast_write = None
+    _lcd_source_cursor_command = None
+    _lcd_secondary_panel = None
+    _lcd_legacy_panel = None
+    _lcd_source_window_panel = None
+    _lcd_mux_page_panel = None
+    _lcd_gpio_serial_panel = None
+    _lcd_boot_page_panel = None
+    _lcd_rgb565_boot_panel = None
+    _lcd_bytepair565_panel = None
+    _lcd_packed_cursor12_panel = None
+    _lcd_packed2_panel = None
+    _lcd_split18_panel = None
+    _lcd_split565_panel = None
+    _lcd_fa_direct_panel = None
+    _lcd_indexed_byte_panel = None
+    _lcd_segmented_panel = None
+    _lcd_cursor_panel = None
+    _lcd_packed12_panel = None
+    _lcd_window_panel = None
+    _lcd_paired_state_ports = None
+    _lcd_primary_page_port = None
+    _lcd_mixed_primary_power_port = None
+    _lcd_mixed_primary_power_candidate = None
+    _lcd_page_source_profile = None
+    _lcd_selector_reacquire_index = None
+    _lcd_source_packed_cursor = False
+    _lcd_packed_window2 = False
+    _lcd_b0_source_page = False
+    _lcd_page_qualified = False
+
     def _pixel(self, index: int, value: int) -> None:
         if not 0 <= index < self.config.width * self.config.height:
             return
@@ -1033,7 +1066,7 @@ class DisplayControllerMixin:
             return
         self.lcd_writes += 1
         self.lcd_port_writes[(address, size)] += 1
-        source_cursor = getattr(self, "_lcd_source_packed_cursor", False)
+        source_cursor = self._lcd_source_packed_cursor
         if source_cursor and size == 2 and self._lcd_protocol == "parallel-2":
             if address == 0x02000000:
                 self._lcd_source_cursor_command = value
@@ -1041,11 +1074,11 @@ class DisplayControllerMixin:
                     source_cursor.coordinate(0, 0, self._lcd_x, self._lcd_y,
                                              (self.config.width, self.config.height))
             elif address == 0x02000002:
-                command = getattr(self, "_lcd_source_cursor_command", None)
+                command = self._lcd_source_cursor_command
                 if command in (1, 2, 3):
                     source_cursor.coordinate(command, value, self._lcd_x, self._lcd_y,
                                              (self.config.width, self.config.height))
-        fast = getattr(self, "_lcd_fast_write", None)
+        fast = self._lcd_fast_write
         if fast is not None:
             port, width, write = fast
             if address == port and size == width and write(address, size, value):
@@ -1064,14 +1097,14 @@ class DisplayControllerMixin:
         the binding before processing the event. Admitted observers retain the
         complete path, since they can independently own the same aperture.
         """
-        if getattr(getattr(self, "_lcd_b0_source_page", None), "disable_fast", False):
+        if getattr(self._lcd_b0_source_page, "disable_fast", False):
             return
-        panel = getattr(self, "_lcd_secondary_panel", None)
+        panel = self._lcd_secondary_panel
         if getattr(panel, "gpio_raster", False):
             return
         parallel_data = ((address, size) == (0x02800002, 2)
                          and getattr(self, "_lcd_protocol", None) == "parallel-2")
-        page_data = (getattr(self, "_lcd_page_qualified", False) and size in (1, 2)
+        page_data = (self._lcd_page_qualified and size in (1, 2)
                      and getattr(self, "_lcd_page_port", None) in (0x02000000, 0x02800000)
                      and address == self._lcd_page_port + 4)
         secondary_data = (panel is not None and panel.committed
@@ -1087,7 +1120,7 @@ class DisplayControllerMixin:
                 "_lcd_segmented_panel", "_lcd_cursor_panel", "_lcd_packed12_panel",
                 "_lcd_window_panel")):
             return
-        if getattr(self, "_lcd_paired_state_ports", None):
+        if self._lcd_paired_state_ports:
             return
         if panel is not None:
             if (getattr(panel, "source_profile", None) is None
@@ -1098,7 +1131,7 @@ class DisplayControllerMixin:
         # Source-bound page dialects have additional icon/overflow/argument
         # rules. Keep their admission and rejection handling in the full router.
         if (getattr(self, "_lcd_odd_page_state", {}).get("profile")
-                or getattr(self, "_lcd_page_source_profile", None)):
+                or self._lcd_page_source_profile):
             return
         # A held candidate may consume or replay even a data-port event.
         # Bind only after its interruption has completed in the slow path.
@@ -1110,7 +1143,7 @@ class DisplayControllerMixin:
                 "_lcd_028_rgb332_probe", "_lcd_028_rgb332_mode_pending",
                 "_lcd_window_rgb565_header", "_lcd_window_rgb565_window")):
             return
-        if getattr(self, "_lcd_selector_reacquire_index", None) is not None:
+        if self._lcd_selector_reacquire_index is not None:
             return
         if page_data:
             self._lcd_fast_write = (address, size, self._lcd_page_feed_data)
@@ -1150,7 +1183,7 @@ class DisplayControllerMixin:
 
     def _lcd_write_slow(self, uc: object, access: int, address: int, size: int,
                         value: int, user_data: object) -> None:
-        panel = getattr(self, "_lcd_secondary_panel", None)
+        panel = self._lcd_secondary_panel
         if getattr(panel, "gpio_raster", False):
             if address == panel.port:
                 with self._display_lock:
@@ -1159,7 +1192,7 @@ class DisplayControllerMixin:
                     if panel.sequence != previous:
                         self._lcd_secondary_reason = "complete-copied-gpio-raster"
                 return
-        observer = getattr(self, "_lcd_packed_window2", False)
+        observer = self._lcd_packed_window2
         if observer:
             completed = observer.write(address, size, value)
             if completed is not None:
@@ -1174,7 +1207,7 @@ class DisplayControllerMixin:
                     self._publish_frame()
             if observer.window is not None or completed is not None:
                 return
-        page = getattr(self, "_lcd_b0_source_page", False)
+        page = self._lcd_b0_source_page
         if page:
             consumed, frame = page.write(address, size, value)
             if frame is not None:
@@ -1188,58 +1221,59 @@ class DisplayControllerMixin:
                     self._publish_frame()
             if consumed:
                 return
-        if self._lcd_legacy_write(address, size, value):
+        if self._lcd_legacy_panel is not None and self._lcd_legacy_write(address, size, value):
             return
-        if self._lcd_source_window_write(address, size, value):
+        if self._lcd_source_window_panel is not None and self._lcd_source_window_write(address, size, value):
             return
-        if self._lcd_source_mux_write(address, size, value):
+        if self._lcd_mux_page_panel is not None and self._lcd_source_mux_write(address, size, value):
             return
-        if self._lcd_source_gpio_write(address, size, value):
+        if self._lcd_gpio_serial_panel is not None and self._lcd_source_gpio_write(address, size, value):
             return
-        if self._lcd_source_boot_page_write(address, size, value):
+        if self._lcd_boot_page_panel is not None and self._lcd_source_boot_page_write(address, size, value):
             return
-        if self._lcd_source_rgb565_boot_write(address, size, value):
+        if self._lcd_rgb565_boot_panel is not None and self._lcd_source_rgb565_boot_write(address, size, value):
             return
-        if self._lcd_source_bytepair565_write(address, size, value):
+        if self._lcd_bytepair565_panel is not None and self._lcd_source_bytepair565_write(address, size, value):
             return
         if self._lcd_shifted_boot_write(address, size, value):
             return
         self._lcd_observe_shifted_orientation(address, size, value)
         self._lcd_packed_window_observe(address, size, value)
         with self._display_lock:
-            for name in ("_lcd_packed_cursor12_panel", "_lcd_packed2_panel", "_lcd_split18_panel", "_lcd_split565_panel", "_lcd_fa_direct_panel"):
-                panel = getattr(self, name, None)
+            for panel in (self._lcd_packed_cursor12_panel, self._lcd_packed2_panel,
+                          self._lcd_split18_panel, self._lcd_split565_panel,
+                          self._lcd_fa_direct_panel):
                 if panel is not None:
                     panel.write(address, size, value)
-        indexed = getattr(self, "_lcd_indexed_byte_panel", None)
+        indexed = self._lcd_indexed_byte_panel
         if indexed is not None:
             with self._display_lock:
                 indexed.write(address, size, value)
-        segmented = getattr(self, "_lcd_segmented_panel", None)
+        segmented = self._lcd_segmented_panel
         if segmented is not None:
             with self._display_lock:
                 segmented.write(address, size, value)
-        cursor_panel = getattr(self, "_lcd_cursor_panel", None)
+        cursor_panel = self._lcd_cursor_panel
         if cursor_panel is not None:
             with self._display_lock:
                 cursor_panel.write(address, size, value)
-        packed12 = getattr(self, "_lcd_packed12_panel", None)
+        packed12 = self._lcd_packed12_panel
         if packed12 is not None:
             with self._display_lock:
                 packed12.write(address, size, value)
-        window = getattr(self, "_lcd_window_panel", None)
+        window = self._lcd_window_panel
         if window is not None:
             with self._display_lock:
                 window.write(address, size, value)
         # Continue native routing even after qualification, preserving fallback.
         self._lcd_observe_paired_state(address, size, value)
-        panel = getattr(self, "_lcd_secondary_panel", None)
+        panel = self._lcd_secondary_panel
         if getattr(panel, "gpio_raster", False):
             panel = None
-        primary_port = getattr(self, "_lcd_primary_page_port", None)
-        mixed_port = getattr(self, "_lcd_mixed_primary_power_port", None)
+        primary_port = self._lcd_primary_page_port
+        mixed_port = self._lcd_mixed_primary_power_port
         if mixed_port is not None and panel is not None and panel.committed and panel.rejection is None:
-            previous = getattr(self, "_lcd_mixed_primary_power_candidate", None)
+            previous = self._lcd_mixed_primary_power_candidate
             if address == mixed_port and size == 2 and 0 <= value <= 255:
                 if (previous, value) == (0xAE, 0x95):
                     self._lcd_primary_enabled = False
@@ -1248,10 +1282,10 @@ class DisplayControllerMixin:
                 self._lcd_mixed_primary_power_candidate = value if value in (0xAE, 0x94) else None
             else:
                 self._lcd_mixed_primary_power_candidate = None
-        if (not getattr(self, "_lcd_paired_state_ports", None)
+        if (not self._lcd_paired_state_ports
                 and primary_port is not None and panel is not None and panel.committed
                 and panel.rejection is None
-                and getattr(self, "_lcd_page_qualified", False)):
+                and self._lcd_page_qualified):
             commands = self._lcd_primary_power_commands
             if address == primary_port and size in (1, 2) and 0 <= value <= 255:
                 if self._lcd_primary_power_argument:
