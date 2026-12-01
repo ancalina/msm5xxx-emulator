@@ -457,7 +457,19 @@ def detect_external_ram(image: bytes) -> tuple[dict | None, str]:
             stacks = _reset_banked_stacks(image, base)
             if stacks:
                 size = max(size, (max(stack for _, _, stack in stacks) - base + PAGE - 1) & ~(PAGE - 1))
-            ram_hits.append({ "kind": "ram-test", "table": table, "entry": entry, "body": position, "base": base, "extent": extent, "size": size, "stack_sites": stacks, })
+            hit = { "kind": "ram-test", "table": table, "entry": entry, "body": position, "base": base, "extent": extent, "size": size, "stack_sites": stacks, }
+            # shortcut: only this linear final-word write is bounded; extend for
+            # another proven reset-linked probe that reaches beyond the linker.
+            tail = struct.unpack_from("<16I", image, position + 0x3C)
+            if (tail[1] & 0xFFFFF000 == 0xE59F3000 and
+                    tail[12] & 0xFFFFF000 == 0xE59F1000 and
+                    tail[:1] + tail[2:12] + tail[13:] == (
+                        0xE3A02001, 0xE5933000, 0xE5C32000, 0xE3A02000,
+                        0xE5C32000, 0xE3A0100F, 0xE5C01000, 0xE3A010AA,
+                        0xE5C01001, 0xE3A01055, 0xE5C01002, 0xE5911000,
+                        0xE0811000, 0xE5011003)):
+                hit["access_end"] = base + extent + 1
+            ram_hits.append(hit)
     if len(ram_hits) > 1:
         return None, "external-ram-ram-test-ambiguous"
     if len(ram_hits) == 1:

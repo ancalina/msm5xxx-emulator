@@ -321,6 +321,30 @@ class ExternalBusTransportTests(unittest.TestCase):
             plan, _ = detect_external_bus(bytes(image))
             self.assertEqual(plan["machine_properties"]["external-ram-size"], 0x3F0000)
 
+    def test_reachable_final_word_write_extends_linker_ram(self) -> None:
+        image = bytearray(_ram_readback_image(independent_terminal_helper=False))
+        body = 0x1000
+        watchdog = int.from_bytes(image[body + 0x40:body + 0x44], "little") | 0x3000
+        extent = int.from_bytes(image[body + 0x6C:body + 0x70], "little") | 0x1000
+        put32(image, body + 0x3C,
+              0xE3A02001, watchdog, 0xE5933000, 0xE5C32000,
+              0xE3A02000, 0xE5C32000, 0xE3A0100F, 0xE5C01000,
+              0xE3A010AA, 0xE5C01001, 0xE3A01055, 0xE5C01002,
+              extent, 0xE5911000, 0xE0811000, 0xE5011003)
+        linker = {"ram_windows": [{"base": 0x14000000, "size": 0x300000}],
+                  "regions": [], "reset": {"offset": 0x20}}
+        with patch.object(external_bus, "detect_linker_memory_map",
+                          return_value=(linker, "accepted")):
+            plan, _ = detect_external_bus(bytes(image))
+            self.assertEqual(plan["machine_properties"]["external-ram-size"], 0x800000)
+            wire, reason = qemu_external_bus_property(plan, bytes(image), None, None)
+            self.assertIsNone(reason)
+            self.assertIn("external-ram-size=8388608", wire)
+            # A changed address calculation no longer proves the final-word bound.
+            put32(image, body + 0x74, 0xE0811002)
+            plan, _ = detect_external_bus(bytes(image))
+            self.assertEqual(plan["machine_properties"]["external-ram-size"], 0x300000)
+
     def test_readback_bank_allocation_is_exported_before_transport(self) -> None:
         image = _ram_readback_image(independent_terminal_helper=False)
         plan, _ = detect_external_bus(image, ram_base=0x14000000, ram_size=0x400000)

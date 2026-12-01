@@ -163,6 +163,8 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
         start = 0x14000000
         end = max(window["base"] + window["size"] for window in linker_windows)
         if ram_test is not None:
+            # A declared bank is insufficient; a closed reset access can reach farther.
+            end = max(end, ram_test["ram_test"].get("access_end", end))
             # The readback descriptor can declare a larger bank than the linker uses.
             stacks = ram_test["ram_test"].get("stack_sites", [])
             if stacks:
