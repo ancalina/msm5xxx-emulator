@@ -29,9 +29,10 @@ host process. It is not required for live QEMU mode. Leave it unset during
 normal live use and performance measurements of the QEMU-side path.
 
 ```sh
+mkdir -p build
 cc -std=c11 -O3 -Wall -Wextra -Werror -pedantic -fPIC -shared \
-  native/qemu/msm5xxx-display-fast.c -o /tmp/libdisplay-fast.so
-MSM5XXX_DISPLAY_FAST_LIB=/tmp/libdisplay-fast.so \
+  native/qemu/msm5xxx-display-fast.c -o build/libdisplay-fast.so
+MSM5XXX_DISPLAY_FAST_LIB="$PWD/build/libdisplay-fast.so" \
 MSM5XXX_DISPLAY_FAST_VERIFY=1 PYTHONPATH=src python /path/to/replay.py
 ```
 
@@ -39,8 +40,7 @@ MSM5XXX_DISPLAY_FAST_VERIFY=1 PYTHONPATH=src python /path/to/replay.py
 native prefix, compares framebuffer, counters, cursors and both display APIs,
 and raises at the first checked differing state field/primary byte with the
 end-of-prefix logical record position. Secondary differences name the field.
-This verification mode adds deliberate overhead. The supplied
-`result/equivalence/compare.py` additionally runs independent original and
+This verification mode adds deliberate overhead. The private comparison harness additionally runs independent original and
 candidate interpreters and compares every primary publication and every batch
 snapshot, including Python fallback. The live synthetic integration harness
 mirrors the canonical guest writes and actual received telemetry in Python.
@@ -149,27 +149,111 @@ the frame. Whole unsent messages are discarded. A partially received seed
 envelope is drained across reset and its stale anchor cannot acquire state.
 This preserves stream framing without applying a stale execution plan.
 
-## Verification and current limits
+## Verification and rollout
 
-Synthetic differential tests cover page bitplanes, direct/GRAM cursors,
-secondary page state, control and telemetry handoff, partial transfers,
-rejection, frame timing and malformed packets. Bridge tests compile the real C
-bridge against GLib/zlib, use minimal QEMU chardev-registration stubs, and run
-ASan/UBSan. A separate generated ARM guest tests the actual built QEMU,
-compressed socket messages and Python decoder against a reference at every
-logical publication boundary. See the result reports for executed counts and
-the exact source/build hashes.
+The strict firmware-backed gate uses pristine `dev` at `642d826` and separate
+original/candidate interpreters. It preserves recorded batch boundaries and
+compares every primary publication, both display snapshots, geometry, protocol
+labels, sequence counters, LCD totals and reconstructed per-port totals.
+Firmware and recordings remain private analysis inputs outside the repository.
 
-The supplied corpus lacks the original firmware files required by all 268
-constructors. It also has empty/truncated/trailing recordings and one missing
-memory-mapped framebuffer seed. Runtime-only original/candidate comparison is
-useful regression evidence, but it does not recreate source-specific geometry
-or source-bound secondary admission. Native mode remains opt-in until those
-source-complete replays and target-device measurements are available.
+| Strict constructor comparison | Recordings |
+| --- | ---: |
+| Complete byte-identical replay | 260 |
+| Byte-identical available prefix; incomplete recording | 4 |
+| Empty recording, no positive replay evidence | 4 |
+| Candidate-only differences | 0 |
 
-The implementation avoids a full protocol port because the measurements show
-dispatch overhead dominates, most protocol decisions are rare, and broader
-ownership would require evidence unavailable from this input. Small page runs
-can cost more to seed and serialize than their raw records; compression reduces
-traffic but cannot guarantee CPU savings for every pattern. Measure the actual
-firmware and host before choosing native mode as a default.
+The gate compared 383,776 batches and 58,393 individual primary publications.
+The C engine consumed 120,806 records in 598 runs across 16 recordings.
+All 268 primary firmware files were available. Two recordings are truncated;
+two contain bytes outside their recorded batch lists. Their missing boundaries
+remain input gaps; no batch list was shortened to manufacture a pass.
+
+Pristine constructor replay matches 225 recorded primary outputs and disagrees
+with 35. Full transport initialization is required to distinguish omitted live
+source bindings from real disagreements in the existing decoder. It executes
+normal source admission and stops before guest launch. Recorded geometry and
+pixel hashes never authorize a device or native path.
+
+Of the 35 constructor disagreements, 32 come from missing transport bindings
+in the supplied harness. Full initialization restores their recorded output.
+Three remain real baseline disagreements: normal admission rejects unclosed
+GPIO serial/boot-page sources; each has one fewer primary publication. Both original and candidate produce the same rejection and every
+available pixel/counter state. Those admission rules are preserved.
+
+The complete strict comparison was repeated after rebasing onto `7114de2`.
+All 260 complete replays and four usable prefixes remain byte-identical;
+four empty inputs remain without positive evidence. There are zero candidate
+mismatches or blocked comparisons. Full initialization matches 257 recorded
+outputs and retains the same three baseline disagreements. Every classification
+is unchanged after the rebase. Initialized replay compares 62,280 primary
+publications and 151 secondary events across 383,776 batches.
+
+After rebasing onto `7114de2`, the complete suite passes: 2,637 tests under a
+6 GiB Python address-space limit, including 484 environment/fixture skips, plus
+two ASan/UBSan tests separately. ASan needs a larger virtual shadow mapping;
+its two small tests pass without that virtual-address restriction. The new
+regression test verifies that native raw fallback
+retains the existing 256-record replay chunks and GIL yield checks. The patched
+monolith also passes the mechanical splitter's parsing step, producing 12 C
+files (36,562 lines after the rebase). Native engines and bridge logic remain
+in separate files.
+
+A Linux x86-64 QEMU 10.2.1 build used the existing pinned-DTC build script.
+The standalone engine also builds as C11 with strict warnings. Synthetic suites
+cover bitplanes, direct/GRAM cursors, secondary state and power, publication
+boundaries, malformed/compressed packets, partial transfers and reset.
+Real synthetic ARM guests also pass GRAM and secondary-display scenarios with
+native disabled, native enabled, and fragmented native packets. Every primary
+publication, secondary publication, telemetry snapshot and final state matches
+a fresh pristine process replaying the same reconstructed stream.
+
+Twenty display-heavy firmware images ran for 120 seconds per mode on the
+rebased `7114de2` build. All 20 have comparable results, zero losses, and no new
+errors or rejections. Nine have differing wall-clock checkpoints from animation,
+fading or boot progress. E430's static/blank classification changes while its
+final pixels are identical. The initial 642d826-based gate had the inverse
+classification change on that image, also with identical final pixels. Six
+additional off/on captures on that initial base cover the classification change,
+a fading image and a black-frame checkpoint; all reproduce pristine decoding
+exactly for their own streams. On the rebased build, one real firmware consumed
+9,926 native records in one packet and retained equal checkpoints. These
+elapsed-time comparisons do not assert identical guest scheduling.
+
+### Live decoder CPU
+
+These 60-second boot samples compare pristine `7114de2` with the rebased patch
+using the original cProfile-enabled measurement method on an i7-8700K under
+WSL2. Percentages are one core's Python decoder CPU;
+they include profiling overhead and exclude GUI CPU. The same patched QEMU
+binary is used throughout, with native execution disabled for the pristine and
+stage-1 conditions.
+
+| Firmware | Pristine | Stage 1, native off | Native on |
+| --- | ---: | ---: | ---: |
+| x4000 | 34.22% | 28.28% | 30.43% |
+| SCH-E140 | 9.62% | 7.43% | 7.60% |
+
+The x4000 samples processed 480,984 / 643,455 / 643,940 LCD writes; E140 processed
+187,011 / 186,954 / 186,954. Equal wall time does not imply equal guest work.
+Neither target consumed native pixel records, so these samples cover the
+Python dispatch and transport paths. Packed2 has no exclusive live C ownership.
+Five uninstrumented 60-second samples per condition, after a 10-second warmup,
+give these median decoder CPU percentages:
+
+| Firmware | Pristine | Stage 1, native off | Native on |
+| --- | ---: | ---: | ---: |
+| x4000 | 15.06% | 12.75% | 12.99% |
+| SCH-E140 | 1.52% | 1.52% | 1.42% |
+
+Mode order alternates between samples. Source replays ran concurrently; host
+scheduling and guest work vary between samples. Raw instruction/write counts and per-write costs are retained with the private
+measurements. Neither target used native pixel records in any sample. The
+native-on/off spread therefore does not demonstrate a C pixel-engine gain.
+
+Keep native mode opt-in on desktop and Android. Packed2 remains an independent
+observer beside the generic decoder. Short secondary runs can cost more to
+seed and return than their raw writes, and ARM/Android performance is unmeasured.
+A default change requires representative end-to-end gains, preserved publication
+semantics, and target-device measurements.

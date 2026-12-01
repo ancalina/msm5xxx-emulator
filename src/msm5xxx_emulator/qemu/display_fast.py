@@ -79,7 +79,7 @@ def seed_for(decoder):
         f[7:11] = [panel.page, panel.column, panel.count, int(panel.dirty)]
         f[16], f[20] = panel.bias, 1
         # flush() renders every page, including pending writes on another page.
-        # shortcut: full secondary state costs more for short runs; use deltas
+        # shortcut: full secondary state costs more for short runs, use deltas
         # when live measurements justify preserving all dirty pages that way.
         body = bytes(panel.ram) + panel.frame
     elif name == '_lcd_fast_parallel_data':
