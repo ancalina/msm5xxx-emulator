@@ -46,6 +46,7 @@ class MA5NativeIRQTests(unittest.TestCase):
 #include <stddef.h>
 #include <string.h>
 #include "msm5xxx-ma5-audio.h"
+#include "msm5xxx-irq.h"
 #define G_N_ELEMENTS(x) (sizeof(x) / sizeof((x)[0]))
 #define MACHINE(s) (s)
 #define LOG_GUEST_ERROR 1
@@ -67,7 +68,7 @@ typedef struct {
     bool a80_irq_level, boot_events_irq_level;
     bool rex_irq_level, irq_level;
     unsigned rex_irq_assertions;
-    void *cpu_irq;
+    void *cpu_irq, *cpu_fiq;
     MemoryRegion msm;
     MSM5xxxMA5Device ma5_device;
 } MSM5xxxPOCMachineState;
@@ -199,6 +200,6 @@ int main(void) {
             c.write_text(harness)
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                             "-fsanitize=undefined", "-fno-sanitize-recover=all",
-                            "-I" + str(native), str(c), str(native / "msm5xxx-ma5-audio.c"),
+                            "-I" + str(native), str(c), str(native / "msm5xxx-ma5-audio.c"), str(native / "msm5xxx-irq.c"),
                             "-o", str(binary)], check=True, capture_output=True, text=True)
             subprocess.run([str(binary)], check=True, capture_output=True, text=True)

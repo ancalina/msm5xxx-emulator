@@ -26,6 +26,7 @@ class LegacyC80NativeTests(unittest.TestCase):
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
 typedef struct CPUState { bool running; struct {bool can_do_io;} neg; } CPUState;
 typedef struct {uint32_t (*get_pc)(CPUState *);} CPUClass;
@@ -54,7 +55,6 @@ static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) {(void)s;}
 static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s) {(void)s;}
 static void msm5xxx_poc_ma2_irq_update(MSM5xxxPOCMachineState *s) {(void)s;}
 static const hwaddr msm5xxx_poc_rex_irq_status_offsets[] = {0,4,0x30};
-static const hwaddr msm5xxx_poc_rex_irq_clear_offsets[] = {0,4,0x4c};
 '''
         harness += '\n'.join(extract(x) for x in (
             'msm5xxx_poc_rex_irq_handler_pc(',
@@ -81,5 +81,6 @@ int main(void) {
             path = Path(directory)
             (path / 'test.c').write_text(harness)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(native), str(native / 'msm5xxx-irq.c'),
                             str(path / 'test.c'), '-o', str(path / 'test')], check=True)
             subprocess.run([str(path / 'test')], check=True)

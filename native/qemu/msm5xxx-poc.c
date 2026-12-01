@@ -55,6 +55,7 @@
 #include "msm5xxx-boot-nand.h"
 #include "msm5xxx-boot-control.h"
 #include "msm5xxx-boot-lcd-ports.h"
+#include "msm5xxx-irq.h"
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
@@ -655,6 +656,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion matrix_input_encoded_row;
     MemoryRegion mmio;
     qemu_irq cpu_irq;
+    qemu_irq cpu_fiq;
     uint32_t value;
     uint64_t reads;
     uint64_t writes;
@@ -8150,26 +8152,18 @@ static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
     bool level = (!s->rex_irq_c80 || s->rex_irq_route_active) &&
                  enabled & s->rex_irq_pending[0];
 
-    /* The legacy two-bank W1C controller has paired enable halfwords. */
-    if (!s->rex_irq_c80 && !s->rex_irq_read_consume &&
-        s->rex_irq_bank_count == 2 &&
-        s->rex_irq_status_address == 0x03000620 && offset == 8) {
-        uint16_t second_enabled = msm5xxx_poc_backing_read(
-            s->rex_irq_backing, offset + 4, 2
-        );
+    unsigned family_enable;
+    bool family = !s->rex_irq_read_consume &&
+        msm5xxx_irq_layout(s->rex_irq_status_address, s->rex_irq_bank_count,
+                           &family_enable) && family_enable == offset;
 
-        level |= (second_enabled & s->rex_irq_pending[1]) != 0;
+    if (family) {
+        level = msm5xxx_irq_level(s->rex_irq_status_address,
+            s->rex_irq_bank_count, s->rex_irq_backing, s->rex_irq_pending, false);
     }
-
-    /* The C80 two-bank controller routes GPIO group 0 on line 29. */
-    if (s->rex_irq_c80 && s->rex_irq_route_active &&
-        !s->rex_irq_read_consume && s->rex_irq_bank_count == 2 &&
-        s->rex_irq_status_address == 0x03000c80 && offset == 0x14) {
-        uint16_t second_enabled = msm5xxx_poc_backing_read(
-            s->rex_irq_backing, offset + 4, 2
-        );
-        level |= (second_enabled & s->rex_irq_pending[1] & 0x2000) != 0;
-    }
+    qemu_set_irq(s->cpu_fiq, family && msm5xxx_irq_level(
+        s->rex_irq_status_address, s->rex_irq_bank_count,
+        s->rex_irq_backing, s->rex_irq_pending, true));
 
     level |= s->ma5_irq_configured && s->ma5_irq_qualified &&
              s->rex_irq_route_active && s->ma5_irq_level;
@@ -8232,10 +8226,6 @@ static void msm5xxx_poc_rex_irq_tick(void *opaque)
 
 static const hwaddr msm5xxx_poc_rex_irq_status_offsets[] = {
     0, 4, 0x30,
-};
-
-static const hwaddr msm5xxx_poc_rex_irq_clear_offsets[] = {
-    0, 4, 0x4c,
 };
 
 static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
@@ -8363,20 +8353,8 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
     for (i = 0; i < size; i++) {
         hwaddr byte = offset + i;
         uint8_t incoming = value >> (i * 8);
-        unsigned bank;
-        bool clear = false;
-
-        for (bank = 0; bank < s->rex_irq_bank_count; bank++) {
-            hwaddr status = msm5xxx_poc_rex_irq_clear_offsets[bank];
-
-            if (byte >= status && byte < status + 2) {
-                s->rex_irq_pending[bank] &=
-                    ~((uint16_t)incoming << ((byte - status) * 8));
-                clear = true;
-                break;
-            }
-        }
-        if (!clear) {
+        if (!msm5xxx_irq_ack_byte(s->rex_irq_pending, s->rex_irq_bank_count,
+                                  byte, incoming)) {
             s->rex_irq_backing[byte] = incoming;
         }
     }
@@ -18323,6 +18301,7 @@ static void msm5xxx_poc_init(MachineState *machine)
     }
     s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
+    s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
     if (s->pause_timer_enabled &&
         (icount_enabled() != ICOUNT_PRECISE ||
@@ -19894,6 +19873,12 @@ static void msm5xxx_poc_init(MachineState *machine)
                 error_report("SV130 IRQ requires exclusive arm and bounded ROM source");
                 exit(EXIT_FAILURE);
             }
+        }
+        if (!s->rex_irq_read_consume &&
+            s->rex_irq_status_address == 0x03000620 &&
+            s->rex_irq_enable_address == 0x03000628) {
+            /* Include the source-backed FIQ mask halfwords at 638/63c. */
+            s->rex_irq_controller_size = MAX(s->rex_irq_controller_size, 0x1e);
         }
         s->rex_irq_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                         msm5xxx_poc_rex_irq_tick, s);

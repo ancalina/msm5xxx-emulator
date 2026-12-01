@@ -16,6 +16,7 @@ class NativeIRQLevelTests(unittest.TestCase):
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
 typedef struct {
     uint32_t rex_irq_enable_address, rex_irq_status_address;
@@ -27,7 +28,7 @@ typedef struct {
     bool ma5_irq_configured, ma5_irq_qualified, ma5_irq_level;
     bool ma3_gpio_irq_configured, ma3_gpio_irq_qualified;
     unsigned rex_irq_assertions;
-    bool *cpu_irq;
+    bool *cpu_irq, *cpu_fiq;
 } MSM5xxxPOCMachineState;
 static uint16_t msm5xxx_poc_backing_read(uint8_t *b, hwaddr o, unsigned n) {
     assert(n == 2 && o + n <= 0x60);
@@ -36,11 +37,11 @@ static uint16_t msm5xxx_poc_backing_read(uint8_t *b, hwaddr o, unsigned n) {
 static void qemu_set_irq(bool *irq, bool level) { *irq = level; }
 ''' + source[start:end] + r'''
 int main(void) {
-    bool cpu = false;
+    bool cpu = false, fiq = false;
     MSM5xxxPOCMachineState s = {
         .rex_irq_status_address = 0x03000620,
         .rex_irq_enable_address = 0x03000628,
-        .rex_irq_bank_count = 2, .cpu_irq = &cpu,
+        .rex_irq_bank_count = 2, .cpu_irq = &cpu, .cpu_fiq = &fiq,
     };
     s.rex_irq_pending[1] = 2;
     msm5xxx_poc_rex_irq_update(&s);
@@ -57,16 +58,22 @@ int main(void) {
     msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
     s.rex_irq_pending[1] = 2; s.rex_irq_backing[12] = 4;
     msm5xxx_poc_rex_irq_update(&s); assert(!cpu); /* No cross-bit enable. */
+    s.rex_irq_backing[0x1c] = 2;
+    msm5xxx_poc_rex_irq_update(&s); assert(fiq && !cpu);
+    s.rex_irq_pending[1] = 0;
+    msm5xxx_poc_rex_irq_update(&s); assert(!fiq);
+    s.rex_irq_pending[1] = 2;
+    s.rex_irq_backing[0x1c] = 0;
     s.rex_irq_backing[12] = 2; s.rex_irq_read_consume = true;
     msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
     s.rex_irq_read_consume = false; s.rex_irq_c80 = true;
-    msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
+    msm5xxx_poc_rex_irq_update(&s); assert(cpu); /* Layout owns bank eligibility. */
     s.rex_irq_c80 = false; s.rex_irq_status_address = 0x03000c80;
     s.rex_irq_enable_address = 0x03000c88;
     msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
     s.rex_irq_c80 = true; s.rex_irq_enable_address = 0x03000c94;
     s.rex_irq_pending[1] = 0x2000; s.rex_irq_backing[0x19] = 0x20;
-    msm5xxx_poc_rex_irq_update(&s); assert(!cpu); /* Route not yet installed. */
+    msm5xxx_poc_rex_irq_update(&s); assert(cpu); /* Register eligibility is independent of route admission. */
     s.rex_irq_route_active = true;
     msm5xxx_poc_rex_irq_update(&s); assert(cpu);
     s.rex_irq_backing[0x19] = 0;
@@ -78,6 +85,12 @@ int main(void) {
     msm5xxx_poc_rex_irq_update(&s); assert(cpu); /* SV130 bank 0 tick. */
     s.rex_irq_pending[0] = 0;
     msm5xxx_poc_rex_irq_update(&s); assert(!cpu); /* Tick acknowledged. */
+    s.rex_irq_pending[2] = 0x40;
+    msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
+    s.rex_irq_backing[0x44] = 0x40;
+    msm5xxx_poc_rex_irq_update(&s); assert(cpu);
+    s.rex_irq_pending[2] = 0;
+    msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
     s.rex_irq_route_active = false;
     s.irq_level = true;
     msm5xxx_poc_rex_irq_update(&s); assert(cpu && !s.rex_irq_level);
@@ -103,6 +116,8 @@ int main(void) {
             path = Path(directory)
             (path / 'check.c').write_text(harness)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(Path(__file__).resolve().parents[1] / 'native/qemu'),
+                            str(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-irq.c'),
                             str(path / 'check.c'), '-o', str(path / 'check')], check=True)
             subprocess.run([str(path / 'check')], check=True)
 

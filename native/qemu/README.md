@@ -172,3 +172,13 @@ advance a poll counter. Other register bits retain their previous backing.
 No chip IDs, received samples, or media bytes are supplied. Settling is modeled
 at transaction completion; a timed analog PLL is outside this consumer contract.
 `check_rf_synth_native.py QEMU` verifies the MMIO adapter without firmware.
+
+The signature-selected W1C interrupt layouts use `msm5xxx-irq.c` for masked
+pending aggregation and byte-wise acknowledgement. The 620 and FB0 layouts
+have two banks; C80 has two or three. The third C80 status halfword is CB0,
+its clear halfword is CCC, and its enable halfword is CC4. All banks contribute
+to CPU IRQ independently of the handler PC or software route admission.
+The 620 layout additionally exposes the source-backed FIQ masks at 638/63c.
+Later-family FIQ decode and physical level re-latching remain unresolved;
+existing producers retain their evidence-based admission rules. Zero masks
+and pending at machine reset are emulator seeds, not measured silicon values.

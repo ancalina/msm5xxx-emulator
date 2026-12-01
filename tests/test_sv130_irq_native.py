@@ -108,6 +108,7 @@ int main(void) {
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
 typedef struct {
     uint32_t rex_irq_status_address,rex_irq_enable_address,rex_irq_controller_size;
@@ -118,7 +119,7 @@ typedef struct {
     bool a80_irq_level, boot_events_irq_level;
     bool rex_irq_level,irq_level,ma5_irq_configured,ma5_irq_qualified,ma5_irq_level;
     bool ma3_gpio_irq_configured,ma3_gpio_irq_qualified;
-    bool sd810_fold_irq_enabled; bool *cpu_irq; unsigned rex_irq_assertions,rex_irq_acks;
+    bool sd810_fold_irq_enabled; bool *cpu_irq, *cpu_fiq; unsigned rex_irq_assertions,rex_irq_acks;
 } MSM5xxxPOCMachineState;
 static bool msm5xxx_poc_rex_irq_handler_pc(MSM5xxxPOCMachineState *s) {(void)s;return true;}
 static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s) {(void)s;return true;}
@@ -138,11 +139,11 @@ static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s) {(void)s;}
                                                    'msm5xxx_poc_fold_gpio_ack',
                                                    'msm5xxx_poc_rex_irq_write')) + r'''
 int main(void) {
-    bool cpu=false;
+    bool cpu=false, fiq=false;
     MSM5xxxPOCMachineState s={.rex_irq_status_address=0x03000c80,
         .rex_irq_enable_address=0x03000c94,.rex_irq_controller_size=0x4a,
         .rex_irq_bank_count=3,.rex_irq_mask=0x200,.rex_irq_c80=true,
-        .rex_irq_route_active=true,.cpu_irq=&cpu};
+        .rex_irq_route_active=true,.cpu_irq=&cpu,.cpu_fiq=&fiq};
     s.rex_irq_pending[0]=0x200;
     msm5xxx_poc_rex_irq_update(&s);assert(!cpu);
     msm5xxx_poc_rex_irq_write(&s,0x14,0x200,2);assert(cpu);
@@ -156,5 +157,6 @@ int main(void) {
             path = Path(directory)
             (path / 'check.c').write_text(code)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(native), str(native / 'msm5xxx-irq.c'),
                             str(path / 'check.c'), '-o', str(path / 'check')], check=True)
             subprocess.run([str(path / 'check')], check=True)
