@@ -57,6 +57,7 @@
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
 #include "msm5xxx-boot-status-nor.h"
+#include "msm5xxx-display-bridge.h"
 #include "msm5xxx-ma5-wt-engine.h"
 #include "msm5xxx-ma5-pcm-output.h"
 #include "msm5xxx-ma-hw-bridge.h"
@@ -698,6 +699,8 @@ struct MSM5xxxPOCMachineState {
     char *input_chardev;
     CharFrontend input_chr;
     GByteArray *lcd_trace_buffer;
+    bool display_native;
+    MSM5xxxDisplayBridge *display_bridge;
     QEMUTimer *lcd_trace_timer;
     bool uart2_tx_ready_enabled;
     uint32_t uart2_tx_ready_pc;
@@ -1275,14 +1278,18 @@ static bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
 {
     uint8_t record[MSM5XXX_POC_LCD_STREAM_RECORD_SIZE] = { kind, size };
 
-    if (s->lcd_trace_buffer->len + sizeof(record) >
-        (s->boot_nand_word ? 8u : 1u) * MSM5XXX_POC_LCD_STREAM_SIZE) {
-        s->lcd_trace_overflow = true;
-        return false;
-    }
     msm5xxx_poc_backing_write(record, 4, address, 4);
     msm5xxx_poc_backing_write(record, 8, value, 4);
     msm5xxx_poc_backing_write(record, 12, auxiliary, 4);
+    if (msm5xxx_display_bridge_record(s->display_bridge, record)) {
+        return true;
+    }
+    if (s->lcd_trace_buffer->len + sizeof(record) >
+        (s->boot_nand_word ? 8u : 1u) * MSM5XXX_POC_LCD_STREAM_SIZE +
+        (s->display_bridge ? MSM5XXX_DISPLAY_MAX_MESSAGE : 0)) {
+        s->lcd_trace_overflow = true;
+        return false;
+    }
     g_byte_array_append(s->lcd_trace_buffer, record, sizeof(record));
     return true;
 }
@@ -1472,11 +1479,13 @@ static void msm5xxx_poc_lcd_trace_flush(void *opaque)
         s->ready_poll_reads, s->ready_poll_responses
     );
     msm5xxx_poc_audio_pcm_telemetry(s);
+    msm5xxx_display_bridge_checkpoint(s->display_bridge);
     if (s->lcd_trace_buffer->len) {
         written = qemu_chr_fe_write(&s->lcd_trace_chr,
                                     s->lcd_trace_buffer->data,
                                     s->lcd_trace_buffer->len);
         if (written > 0) {
+            msm5xxx_display_bridge_sent(s->display_bridge, written);
             g_byte_array_remove_range(s->lcd_trace_buffer, 0, written);
             msm5xxx_poc_audio_stream_status(s);
         }
@@ -15589,12 +15598,13 @@ static void msm5xxx_poc_reset(void *opaque)
     s->uart2_tx_ready_backing = 0;
     memset(s->lcd_reads, 0, sizeof(s->lcd_reads));
     memset(s->lcd_writes, 0, sizeof(s->lcd_writes));
+    msm5xxx_display_bridge_reset(s->display_bridge);
     s->lcd_trace_overflow = false;
     s->lcd_trace_count = 0;
     if (s->lcd_trace_backing) {
         memset(s->lcd_trace_backing, 0, MSM5XXX_POC_LCD_TRACE_SIZE);
     }
-    if (s->lcd_trace_buffer) {
+    if (s->lcd_trace_buffer && !s->display_bridge) {
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
     s->ready_status_backing = 0;
@@ -20046,6 +20056,10 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
         qemu_chr_fe_init(&s->lcd_trace_chr, chr, &error_fatal);
         s->lcd_trace_buffer = g_byte_array_sized_new(4096);
+        if (s->display_native) {
+            s->display_bridge = msm5xxx_display_bridge_new(
+                &s->lcd_trace_chr, s->lcd_trace_buffer);
+        }
         s->lcd_trace_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL,
                                           msm5xxx_poc_lcd_trace_flush, s);
         timer_mod(s->lcd_trace_timer,
@@ -21606,6 +21620,16 @@ static void msm5xxx_poc_set_upper_x16_nor(Object *obj, bool value,
                                           Error **errp)
 {
     MSM5XXX_POC_MACHINE(obj)->upper_x16_nor_enabled = value;
+}
+
+static bool msm5xxx_poc_get_display_native(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->display_native;
+}
+
+static void msm5xxx_poc_set_display_native(Object *obj, bool value, Error **errp)
+{
+    MSM5XXX_POC_MACHINE(obj)->display_native = value;
 }
 
 static bool msm5xxx_poc_get_lcd_trace(Object *obj, Error **errp)
@@ -25668,6 +25692,9 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_direct_lcd);
     object_class_property_set_description(oc, "direct-lcd",
         "Source-qualified 176x220 raw VRAM and ASIC register backing; SPI RX unmodeled");
+    object_class_property_add_bool(oc, "display-native",
+                                  msm5xxx_poc_get_display_native,
+                                  msm5xxx_poc_set_display_native);
     object_class_property_add_bool(oc, "lcd-trace", msm5xxx_poc_get_lcd_trace,
                                    msm5xxx_poc_set_lcd_trace);
     object_class_property_set_description(

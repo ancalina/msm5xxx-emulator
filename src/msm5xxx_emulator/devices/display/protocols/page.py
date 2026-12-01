@@ -479,6 +479,19 @@ class PageProtocolMixin:
         if (self.config.width, self.config.height) != (
                 self._lcd_page_width, self._lcd_page_height):
             return False
+        native = getattr(self, "_lcd_native_page_row", None)
+        self._lcd_native_page_row = None
+        if native is not None:
+            page, width, height, count, pixels, changed = native
+            if (page == self._lcd_page_current
+                    and (width, height) == (self.config.width, self.config.height)
+                    and count == self._lcd_page_data_count):
+                start = page * width * 24
+                # Another aperture may have touched these pixels since the
+                # native run. Publication compares at the original flush.
+                changed = self.framebuffer[start:start + len(pixels)] != pixels
+                self.framebuffer[start:start + len(pixels)] = pixels
+                return changed
         changed = False
         for column in range(self._lcd_page_width):
             changed |= self._lcd_page_render_column(self._lcd_page_current, column)
@@ -655,6 +668,7 @@ class PageProtocolMixin:
 
     def _lcd_page_feed_data(self, address: int, size: int, value: int) -> bool:
         """Record page-RAM data and consume it once the grammar is proven."""
+        self._lcd_native_page_row = None
         profile = getattr(self, "_lcd_page_source_profile", None)
         data_port = profile["data_port"] if profile else (
             self._lcd_page_port + 4 if self._lcd_page_port is not None else None)

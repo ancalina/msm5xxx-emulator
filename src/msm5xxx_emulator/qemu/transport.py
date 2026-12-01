@@ -867,6 +867,14 @@ class Transport:
         if getattr(self.config, "native_nand_profile", None) is not None:
             decoder_options["native_nand"] = True
         self.decoder = QemuDecoder(self.config, **decoder_options)
+        self.display_native = os.environ.get("MSM5XXX_DISPLAY_NATIVE", "0") == "1"
+        self._display_local = None
+        if os.environ.get("MSM5XXX_DISPLAY_FAST_LIB"):
+            from .display_fast import LocalDisplayFast
+            self._display_local = LocalDisplayFast()
+        if self.display_native:
+            from .display_fast import NativeDisplayWire
+            self._display_wire = NativeDisplayWire(self)
         if self.config.load_address != 0:
             raise ValueError("QEMU PoC requires NOR=0")
         try:
@@ -921,6 +929,8 @@ class Transport:
             "msm5xxx-poc,lcd-trace-chardev=lcd,input-chardev=input,"
             f"memory-profile={memory_profile}"
         )
+        if self.display_native:
+            machine += ",display-native=on"
         secondary_gpio_property = device_domain('display.secondary_gpio_raster').loaded_property(
             detector_image, self.decoder.image, self.config, self.decoder._lcd_secondary_panel is not None)
         if secondary_gpio_property is not None:
@@ -2872,6 +2882,15 @@ class Transport:
         records are infrequent and retain their existing validation boundaries.
         The caller releases the view before resizing its receive buffer.
         """
+        if not hasattr(self, "_display_local"):
+            self._display_local = None
+            if os.environ.get("MSM5XXX_DISPLAY_FAST_LIB"):
+                from .display_fast import LocalDisplayFast
+                self._display_local = LocalDisplayFast()
+        local = self._display_local
+        if local is not None:
+            local.replay(self, records)
+            return
         decoder = self.decoder
         offset = 0
         for kind, size, address, value, _tail in _LCD_RECORD.iter_unpack(records):
@@ -3083,8 +3102,11 @@ class Transport:
                             self._terminate_process()
                         return
                     pending.extend(chunk)
-                    complete = len(pending) // RECORD_SIZE * RECORD_SIZE
-                    self._replay_batch(pending, complete)
+                    if stream is self.lcd_socket and getattr(self, "display_native", False):
+                        self._display_wire.feed(pending)
+                    else:
+                        complete = len(pending) // RECORD_SIZE * RECORD_SIZE
+                        self._replay_batch(pending, complete)
         finally:
             stop.set()
             if audio_worker is not None:

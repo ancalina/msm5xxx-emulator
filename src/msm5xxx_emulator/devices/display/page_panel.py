@@ -33,6 +33,7 @@ class PagePanel:
         self.argument = False
         self.dirty = False
         self.frame = bytes(96 * 64 * 3)
+        self._native_frame = None
         self.rejection: str | None = None
         self.pending: list[tuple[int, int, int]] = []
 
@@ -58,6 +59,7 @@ class PagePanel:
             if self.column is None or self.page < 0 or self.column >= 256:
                 self.rejection = "data without bounded page/column"
                 return False
+            self._native_frame = None
             self.ram[self.page * 256 + self.column] = value
             self.column += 1
             self.count += 1
@@ -102,6 +104,13 @@ class PagePanel:
 
     def flush(self) -> None:
         if self.bias is None or not self.dirty:
+            return
+        native = self._native_frame
+        self._native_frame = None
+        if native is not None and native[0] == self.bias and native[1] == self.ram:
+            self.frame = native[2]
+            self.sequence += 1
+            self.dirty = False
             return
         # Experimental raw page-RAM view: orientation/optical polarity still
         # require panel evidence. Power state is exposed separately, never
