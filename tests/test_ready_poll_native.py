@@ -79,7 +79,8 @@ typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 ''' + '\n'.join(function(name) for name in (
             'msm5xxx_poc_ready_reject', 'msm5xxx_poc_ready_site_for_pc',
-            'msm5xxx_poc_ready_status_read', 'msm5xxx_poc_ready_pulse_write',
+            'msm5xxx_poc_ready_status_read', 'msm5xxx_poc_ready_status_write',
+            'msm5xxx_poc_ready_pulse_write',
             'msm5xxx_poc_get_ready_poll_sites', 'msm5xxx_poc_set_ready_poll_sites')) + r'''
 static ARMCPU cpu;
 static MSM5xxxPOCMachineState fresh(void) {
@@ -221,6 +222,22 @@ int main(void) {
     memcpy(&before, &s, sizeof(before)); error = NULL;
     msm5xxx_poc_set_ready_poll_sites(&s, legacy, &error);
     assert(error && memcmp(&before, &s, sizeof(before)) == 0);
+    for (unsigned layout = 0; layout < 2; layout++) {
+        s = fresh(); configure(&s, legacy);
+        s.ready_status_address = layout ? 0x03000f14 : 0x030007b4;
+        uint64_t before = read_at(&s, 0x333);
+        for (unsigned index = 0; index < 3; index++) {
+            const uint8_t csr[] = {0x99, 0xff, 0};
+            cpu.parent.pc = 0x444; /* Outside every qualified ready helper. */
+            msm5xxx_poc_ready_status_write(&s, 0, csr[index], 1);
+            assert(s.ready_uart_csr == csr[index]);
+            assert(read_at(&s, 0x333) == before);
+        }
+    }
+    s = fresh(); configure(&s, legacy);
+    s.ready_status_address = 0x03000720;
+    msm5xxx_poc_ready_status_write(&s, 0, 0x55, 1);
+    assert(s.ready_status_backing == 0x55); /* Non-UART fallback stays owned. */
     puts("ready-poll actual-C: legacy/heterogeneous/atomic/phase/UART PASS");
     return 0;
 }
