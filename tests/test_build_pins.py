@@ -25,6 +25,8 @@ class BuildPinTests(unittest.TestCase):
                 else:
                     self.assertNotIn(pin, pins)
                     self.assertIn(f'{pin}=$(sha256 "${var}")', stage)
+                    if var.startswith('RF_SYNTH_'):
+                        self.assertIn(f'{pin}=${pin}', stage)
 
     def test_ios_patch_pin(self) -> None:
         pins = (NATIVE / "qemu_build_inputs.env").read_text()

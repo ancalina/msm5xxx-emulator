@@ -1376,6 +1376,8 @@ class Transport:
             machine += ',' + signal_property
             self.config.detection_notes.append(
                 'source-linked upload-table memory apertures enabled')
+        machine += device_domain('baseband.rf_synth').machine_properties(
+            detector_image, primary_seed)
         boot_rules = device_domain('dmd.boot_rules')
         mdsp_profile = boot_rules.find_mdsp_master_profile(
             detector_image, code_limit=self.config.flash_size)

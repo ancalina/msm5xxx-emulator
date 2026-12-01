@@ -73,6 +73,7 @@
 #include "msm5xxx-audio-synth.h"
 #include "msm5xxx-audio-request.h"
 #include "msm5xxx-tone.h"
+#include "msm5xxx-rf-synth-device.h"
 
 #define TYPE_MSM5XXX_POC_MACHINE MACHINE_TYPE_NAME("msm5xxx-poc")
 OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxxPOCMachineState, MSM5XXX_POC_MACHINE)
@@ -300,6 +301,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion boot_low_ram, boot_high_ram, boot_control[16], boot_keys;
     MemoryRegion boot_presence, boot_nand_region, boot_events_region;
     bool boot_status_nor;
+    bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
@@ -17985,6 +17987,7 @@ EXTERNAL_U32_PROPERTY(boot_wake_input, boot_wake_input, UINT8_MAX,
                       "boot-wake-input must be a source-bound GPIO mask before realization")
 EXTERNAL_BOOL_PROPERTY(byte_dcs_lcd, byte_dcs_lcd)
 EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)
+EXTERNAL_BOOL_PROPERTY(serial_rf_synth, serial_rf_synth)
 EXTERNAL_BOOL_PROPERTY(boot_w18, boot_w18)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_clock, boot_legacy_clock)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_map, boot_legacy_map)
@@ -21101,6 +21104,13 @@ static void msm5xxx_poc_init(MachineState *machine)
                 exit(EXIT_FAILURE);
             }
         }
+    }
+    if (s->serial_rf_synth) {
+        if (!s->memory_profile_enabled || !s->external_cs09_enabled) {
+            error_report("serial-rf-synth requires MSM and external GPIO backing");
+            exit(EXIT_FAILURE);
+        }
+        msm5xxx_rf_synth_create(&s->msm, &s->external_cs09);
     }
     if (s->memory_profile_enabled) {
         qemu_register_reset(msm5xxx_poc_reset, s);
@@ -25555,6 +25565,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",
         msm5xxx_poc_get_boot_legacy_clock, msm5xxx_poc_set_boot_legacy_clock);
+    object_class_property_add_bool(oc, "serial-rf-synth",
+        msm5xxx_poc_get_serial_rf_synth, msm5xxx_poc_set_serial_rf_synth);
     object_class_property_add_bool(oc, "boot-status-nor",
         msm5xxx_poc_get_boot_status_nor, msm5xxx_poc_set_boot_status_nor);
     object_class_property_add_bool(oc, "boot-w18",

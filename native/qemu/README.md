@@ -158,3 +158,17 @@ poll, clear/read-array, four-byte program and address-unlock consumers plus
 supplied sector bytes. Erase takes 1 ms of virtual time. Reset preserves
 committed private media; migration is unsupported. No physical IDs or missing
 media are supplied. T4NVZV02's different 0x60/0xd0 bus is not admitted.
+
+`serial-rf-synth` models the external GPIO serial synthesizer selected by a
+matched bank-2 pin initializer, slave-4 writer, GPIO port table, and bit-zero
+lock consumer. GPIO
+`09000008` uses active-low select `100`, clock `200`, and data `400`; the input
+is `03000730` bit zero. All three pins must be outputs in `09000000`. A frame has a start clock and three MSB-first octets,
+each followed by a turnaround clock. Only complete slave `44` writes commit.
+The lock input resets low, stays low while unprogrammed or disabled, and rises
+when the enabled PLL has received its ordered `12`/`13`/`14` divider fields.
+Control register `0a` bit `10` enables it; bit `80` inhibits it. Reads never
+advance a poll counter. Other register bits retain their previous backing.
+No chip IDs, received samples, or media bytes are supplied. Settling is modeled
+at transaction completion; a timed analog PLL is outside this consumer contract.
+`check_rf_synth_native.py QEMU` verifies the MMIO adapter without firmware.
