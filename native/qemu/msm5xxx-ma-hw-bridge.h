@@ -26,6 +26,8 @@ void msm5xxx_ma_hw_advance(MSM5xxxMAHwBridge *bridge, uint64_t time_ns);
 void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *bridge, const char *reason);
 bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *bridge);
 size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *bridge);
+uint64_t msm5xxx_ma_hw_dropped(MSM5xxxMAHwBridge *bridge);
+uint64_t msm5xxx_ma_hw_coalesced(MSM5xxxMAHwBridge *bridge);
 size_t msm5xxx_ma_hw_read(MSM5xxxMAHwBridge *bridge, int16_t *stereo,
                          size_t frames, uint64_t *first_frame);
 /* Empty while starting/running; stable diagnostic after a terminal failure. */

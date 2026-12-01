@@ -176,6 +176,7 @@ AUDIO_PCM_TELEMETRY = 7
 AUDIO_TIMING_TELEMETRY = 8
 AUDIO_REJECT_TELEMETRY = 9
 BOARD_STATUS_TELEMETRY = 10
+AUDIO_DROP_TELEMETRY = 11
 AUDIO_STATUS_OVERFLOW = 1
 AUDIO_STATUS_RESET = 2
 AUDIO_STATUS_REJECTED = 3
@@ -832,6 +833,9 @@ class Transport:
         self.audio_stream_status = "disabled"
         self.audio_stream_reject_reason: str | None = None
         self.audio_stream_dropped = 0
+        self.audio_wave_trace_dropped = 0
+        self.audio_hardware_events_dropped = 0
+        self.audio_hardware_horizons_coalesced = 0
         self.audio_pcm_underflow_frames = 0
         self.audio_pcm_overflow_frames = 0
         self.audio_pcm_epoch = 0
@@ -2826,6 +2830,9 @@ class Transport:
                 self.audio_stream_seen = False
                 self.audio_stream_order = 0
                 self.audio_stream_dropped = 0
+                self.audio_wave_trace_dropped = 0
+                self.audio_hardware_events_dropped = 0
+                self.audio_hardware_horizons_coalesced = 0
                 self.audio_stream_reject_reason = None
                 self.audio_pcm_underflow_frames = 0
                 self.audio_pcm_overflow_frames = 0
@@ -2961,6 +2968,11 @@ class Transport:
                 self.audio_timing_max_lateness_ns = int.from_bytes(
                     record[12:16], "little"
                 )
+        elif record[0] == AUDIO_DROP_TELEMETRY:
+            with self._audio_lock:
+                self.audio_wave_trace_dropped = int.from_bytes(record[4:8], "little")
+                self.audio_hardware_events_dropped = int.from_bytes(record[8:12], "little")
+                self.audio_hardware_horizons_coalesced = int.from_bytes(record[12:16], "little")
         elif record[0] == AUDIO_REJECT_TELEMETRY:
             pc, order, packed = struct.unpack_from("<III", record, 4)
             if self.audio_stream_enabled and record[2:4] == b"\0\0" and order:

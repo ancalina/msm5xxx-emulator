@@ -25,6 +25,7 @@ TRANSPORT_SOURCE = Path(__file__).parents[1] / "src/msm5xxx_emulator/qemu/transp
 from msm5xxx_emulator.qemu.transport import (  # noqa: E402
     AUDIO_PACKET_BYTES, AUDIO_SOCKET_SEND_BUFFER,
     AUDIO_PCM_TELEMETRY, AUDIO_REJECT_TELEMETRY, AUDIO_STATUS,
+    AUDIO_DROP_TELEMETRY,
     AUDIO_STATUS_NATIVE, AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_REJECTED,
     AUDIO_STATUS_RESET, AUDIO_TIMING_TELEMETRY,
     AUDIO_WRITE, LCD_WRITE, TELEMETRY, Transport,
@@ -1071,6 +1072,13 @@ class QEMUAudioTransportTests(unittest.TestCase):
             transport.audio_timing_snapshot(),
             (4, 2, 3_000_000),
         )
+        wave_telemetry = bytearray(16)
+        wave_telemetry[0] = AUDIO_DROP_TELEMETRY
+        struct.pack_into('<III', wave_telemetry, 4, 1234, 5, 6)
+        transport._replay_record(wave_telemetry)
+        self.assertEqual(transport.audio_wave_trace_dropped, 1234)
+        self.assertEqual(transport.audio_hardware_events_dropped, 5)
+        self.assertEqual(transport.audio_hardware_horizons_coalesced, 6)
 
     def test_reset_flushes_old_epoch_and_restarts_write_order(self) -> None:
         owner = AudioMixin()

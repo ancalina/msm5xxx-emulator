@@ -128,6 +128,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 #define MSM5XXX_POC_AUDIO_TIMING_TELEMETRY 8
 #define MSM5XXX_POC_AUDIO_REJECT_TELEMETRY 9
 #define MSM5XXX_POC_BOARD_STATUS_TELEMETRY 10
+#define MSM5XXX_POC_AUDIO_DROP_TELEMETRY 11
 #define MSM5XXX_POC_HOST_BOARD_STATUS 0x81
 #define MSM5XXX_POC_AUDIO_STATUS_OVERFLOW 1
 #define MSM5XXX_POC_AUDIO_STATUS_RESET 2
@@ -951,6 +952,7 @@ struct MSM5xxxPOCMachineState {
     bool audio_sites_enabled;
     uint32_t audio_stream_order;
     uint32_t audio_stream_dropped;
+    uint32_t audio_wave_trace_dropped;
     uint32_t audio_stream_reject_code;
     uint64_t audio_stream_reset_epoch;
     uint8_t audio_stream_status_pending;
@@ -1426,6 +1428,8 @@ static void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s)
     uint32_t late_events;
     uint32_t collapsed_events;
     uint32_t max_lateness_ns;
+    uint64_t hardware_dropped;
+    uint64_t hardware_coalesced;
 
     if (!s->lcd_trace_buffer || !s->audio_synth_lock_initialized) {
         return;
@@ -1452,6 +1456,8 @@ static void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s)
                        UINT32_MAX : s->audio_synth.collapsed_events;
     max_lateness_ns = s->audio_synth.max_lateness_ns > UINT32_MAX ?
                       UINT32_MAX : s->audio_synth.max_lateness_ns;
+    hardware_dropped = msm5xxx_ma_hw_dropped(s->ma_hw);
+    hardware_coalesced = msm5xxx_ma_hw_coalesced(s->ma_hw);
     qemu_mutex_unlock(&s->audio_synth_lock);
     msm5xxx_poc_lcd_stream_append(
         s, MSM5XXX_POC_AUDIO_PCM_TELEMETRY, 0,
@@ -1461,6 +1467,13 @@ static void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s)
         s, MSM5XXX_POC_AUDIO_TIMING_TELEMETRY, 0,
         late_events, collapsed_events, max_lateness_ns
     );
+    if (s->audio_wave_trace_dropped || hardware_dropped || hardware_coalesced) {
+        msm5xxx_poc_lcd_stream_append(
+            s, MSM5XXX_POC_AUDIO_DROP_TELEMETRY, 0,
+            s->audio_wave_trace_dropped, MIN(hardware_dropped, UINT32_MAX),
+            MIN(hardware_coalesced, UINT32_MAX)
+        );
+    }
 }
 
 static void msm5xxx_poc_lcd_trace_flush(void *opaque)
@@ -7820,6 +7833,18 @@ static bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
         msm5xxx_poc_ma2_audio_kick(s);
         msm5xxx_poc_ma2_irq_update(s);
     }
+    /* Native PCM already consumes these bytes. Mirroring each one through
+     * the LCD channel only updates the optional Python diagnostic shadow. */
+    if (accepted && s->audio_ma2 && s->audio_pcm_enabled &&
+        s->audio_stream_chardev && offset == s->audio_data_offset &&
+        selected_page == MSM5XXX_MA2_PAGE_REG0 &&
+        selected_index == MSM5XXX_MA2_ADPCM_WAVE_DATA &&
+        !s->audio_stream_rejected) {
+        if (s->audio_wave_trace_dropped != UINT32_MAX) {
+            s->audio_wave_trace_dropped++;
+        }
+        return true;
+    }
     s->audio_stream_started = true;
     s->audio_stream_order++;
     if (reject_telemetry && s->lcd_trace_buffer) {
@@ -13545,6 +13570,7 @@ static void msm5xxx_poc_audio_reset(void *opaque)
     s->audio_readback_rejection_reported = false;
     s->audio_stream_order = 0;
     s->audio_stream_dropped = 0;
+    s->audio_wave_trace_dropped = 0;
     s->audio_stream_reject_code = 0;
     s->audio_stream_started = false;
     s->audio_stream_rejected = false;

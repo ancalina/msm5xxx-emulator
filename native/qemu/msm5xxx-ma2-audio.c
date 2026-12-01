@@ -417,6 +417,12 @@ ma2_write_page1(MSM5xxxMA2Audio *audio, uint8_t index, uint8_t value)
         audio->soft_reset_mask = (uint8_t)(value & 0xe0u);
         audio->repeat_flags = (uint8_t)(value & 0x18u);
         audio->register_shadow[1][index] = value;
+        if ((value & MSM5XXX_MA2_ADPCM_SOFT_RESET) != 0u) {
+            memset(&audio->sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE], 0,
+                   sizeof(audio->sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE]));
+            memset(&audio->adpcm_gate, 0, sizeof(audio->adpcm_gate));
+            audio->gend_status &= (uint8_t)~0x30u;
+        }
         if ((value & MSM5XXX_MA2_FM_SOFT_RESET) != 0u) {
             memset(audio->fm_gate, 0, sizeof(audio->fm_gate));
             for (size_t channel = 0; channel < MSM5XXX_MA2_FM_CHANNEL_COUNT;

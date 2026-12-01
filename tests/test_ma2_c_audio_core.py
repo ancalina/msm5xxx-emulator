@@ -231,6 +231,55 @@ class TestMA2CAudioCore(unittest.TestCase):
                            check=True)
             subprocess.run([str(path / "check")], check=True)
 
+    def test_adpcm_soft_reset_clears_finished_playback_only(self):
+        repo = Path(__file__).resolve().parents[1]
+        code = r"""
+#include <assert.h>
+#include "msm5xxx-ma2-audio.c"
+int main(void) {
+    MSM5xxxMA2Audio a;
+    MSM5xxxMA2Output out;
+    msm5xxx_ma2_reset(&a);
+    a.sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE].ended = true;
+    a.sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE].parser.length = 2;
+    a.adpcm_gate.active = true;
+    a.gend_status = 0x3f;
+    a.fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE] = 3;
+    a.sequence[0].ended = true;
+    a.page = MSM5XXX_MA2_PAGE_REG1;
+    a.index = MSM5XXX_MA2_FIFO_CONTROL;
+    assert(msm5xxx_ma2_data_write(&a, MSM5XXX_MA2_ADPCM_SOFT_RESET));
+    assert(!a.sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE].ended);
+    assert(!a.sequence[MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE].parser.length);
+    assert(!a.adpcm_gate.active && a.gend_status == 0x0f);
+    assert(a.fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE] == 3);
+    assert(a.sequence[0].ended);
+    a.control = MSM5XXX_MA2_ADPCM_START;
+    a.page = MSM5XXX_MA2_PAGE_REG0;
+    a.index = MSM5XXX_MA2_ADPCM_SEQ_DATA;
+    assert(msm5xxx_ma2_data_write(&a, 0));
+    assert(msm5xxx_ma2_data_write(&a, 1));
+    assert(msm5xxx_ma2_data_write(&a, 3));
+    assert(msm5xxx_ma2_scheduler_step(&a, 0, &out));
+    assert(out.kind == MSM5XXX_MA2_OUTPUT_EVENT && a.adpcm_gate.active);
+    assert(!(a.gend_status & 0x30));
+    assert(msm5xxx_ma2_scheduler_step(&a, 3000000, &out));
+    assert(out.kind == MSM5XXX_MA2_OUTPUT_GATE_OFF);
+    for (unsigned i = 0; i < 4; i++) assert(msm5xxx_ma2_data_write(&a, 0));
+    assert(msm5xxx_ma2_scheduler_step(&a, 3000000, &out));
+    assert(out.kind == MSM5XXX_MA2_OUTPUT_END && (a.gend_status & 0x10));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'check.c').write_text(code)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', str(repo / 'native/qemu'),
+                            str(path / 'check.c'), '-o', str(path / 'check')],
+                           check=True)
+            subprocess.run([str(path / 'check')], check=True)
+
     def test_sequence_reset_restarts_ended_streams_without_flushing_fifo(self):
         repo = Path(__file__).resolve().parents[1]
         code = r"""

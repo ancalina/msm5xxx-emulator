@@ -324,6 +324,7 @@ typedef struct {
     uint8_t audio_stream_status_pending;
     unsigned audio_backend_pcm_length, audio_backend_pcm_offset;
     unsigned audio_stream_order, audio_stream_dropped, audio_stream_reject_code;
+    unsigned audio_wave_trace_dropped;
     unsigned audio_irq_gate_status, audio_irq_assertions;
     uint64_t audio_stream_reset_epoch, ma2_audio_events;
     uint64_t ma2_audio_gate_offs, ma2_audio_ends;

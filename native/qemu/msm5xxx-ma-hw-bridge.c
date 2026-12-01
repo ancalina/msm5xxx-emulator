@@ -11,6 +11,7 @@
 #endif
 #include <errno.h>
 #include <inttypes.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,12 +40,20 @@ extern char **environ;
 struct MSM5xxxMAHwBridge {
     char *helper, *dll, *wine, *native_fallback, *ma5_rom;
     unsigned rate, generation;
-    uint64_t origin_ns, horizon_ns, generated, consumed;
+    uint64_t origin_ns, generated, consumed;
+    /* shortcut: the version wraps after 2^63 updates; widen for longer sessions. */
+    _Atomic uint64_t horizon_ns, event_version;
     uint32_t sequence;
     uint8_t events[MHW_MAX_EVENTS][MHW_EVENT_BYTES];
-    unsigned event_count, pcm_head, pcm_count;
+    _Atomic unsigned event_head, event_tail, pcm_count;
+    atomic_flag event_producer;
+    _Atomic uint64_t dropped_events, coalesced_horizons;
+    _Atomic unsigned input_failure_reason;
+    _Atomic bool input_failed, input_closed;
+    unsigned pcm_head;
     int16_t pcm[PCM_CAPACITY][2];
-    bool stop, ready, failed, thread_started, native_ma7;
+    _Atomic bool stop, ready, failed;
+    bool thread_started, native_ma7;
 #ifdef MA7_NATIVE_ENABLED
     MSM5xxxMA7Native *native;
     MSM5xxxMA7HwTranslate translator;
@@ -56,14 +65,12 @@ struct MSM5xxxMAHwBridge {
     char error[128];
 #ifdef _WIN32
     CRITICAL_SECTION lock;
-    CONDITION_VARIABLE changed;
-    HANDLE thread, process, pipe;
+    HANDLE thread, process, pipe, notification;
 #else
     pthread_mutex_t lock;
-    pthread_cond_t changed;
     pthread_t thread;
     pid_t pid;
-    int input, output;
+    int input, output, notify_read, notify_write;
 #endif
 };
 
@@ -85,13 +92,121 @@ static void unlock(MSM5xxxMAHwBridge *b)
 #endif
 }
 
+static bool try_lock(MSM5xxxMAHwBridge *b)
+{
+#ifdef _WIN32
+    return TryEnterCriticalSection(&b->lock) != 0;
+#else
+    return pthread_mutex_trylock(&b->lock) == 0;
+#endif
+}
+
+static bool notification_init(MSM5xxxMAHwBridge *b)
+{
+#ifdef _WIN32
+    b->notification = CreateEvent(NULL, FALSE, FALSE, NULL);
+    return b->notification != NULL;
+#else
+    int fds[2];
+    if (pipe(fds) < 0) return false;
+    for (unsigned i = 0; i < 2; i++) {
+        int flags = fcntl(fds[i], F_GETFL);
+        if (flags < 0 || fcntl(fds[i], F_SETFL, flags | O_NONBLOCK) < 0 ||
+            fcntl(fds[i], F_SETFD, FD_CLOEXEC) < 0) {
+            close(fds[0]);
+            close(fds[1]);
+            return false;
+        }
+    }
+    b->notify_read = fds[0];
+    b->notify_write = fds[1];
+    return true;
+#endif
+}
+
+static void notification_close(MSM5xxxMAHwBridge *b)
+{
+#ifdef _WIN32
+    CloseHandle(b->notification);
+#else
+    close(b->notify_read);
+    close(b->notify_write);
+#endif
+}
+
 static void wake(MSM5xxxMAHwBridge *b)
 {
 #ifdef _WIN32
-    WakeConditionVariable(&b->changed);
+    SetEvent(b->notification);
 #else
-    pthread_cond_signal(&b->changed);
+    const uint8_t value = 1;
+    ssize_t written = write(b->notify_write, &value, sizeof(value));
+    (void)written;
 #endif
+}
+
+/* shortcut: retry a lost notification after 100 ms; replace when all wake APIs report interruption. */
+static void wait_changed(MSM5xxxMAHwBridge *b)
+{
+    unlock(b);
+#ifdef _WIN32
+    WaitForSingleObject(b->notification, 100);
+#else
+    struct pollfd fd = {b->notify_read, POLLIN, 0};
+    if (poll(&fd, 1, 100) > 0 && (fd.revents & POLLIN)) {
+        uint8_t bytes[256];
+        ssize_t received = read(b->notify_read, bytes, sizeof(bytes));
+        (void)received;
+    }
+#endif
+    lock(b);
+}
+
+static bool events_pending(MSM5xxxMAHwBridge *b)
+{
+    return atomic_load_explicit(&b->event_head, memory_order_relaxed) !=
+           atomic_load_explicit(&b->event_tail, memory_order_acquire);
+}
+
+static bool take_events(MSM5xxxMAHwBridge *b,
+                        uint8_t queued[MHW_MAX_EVENTS][MHW_EVENT_BYTES],
+                        uint64_t *horizon, unsigned *taken)
+{
+    uint64_t version = atomic_load(&b->event_version);
+    unsigned head = atomic_load_explicit(&b->event_head, memory_order_relaxed);
+    unsigned tail, count;
+
+    if (version & 1u) return false;
+    *horizon = atomic_load(&b->horizon_ns);
+    tail = atomic_load(&b->event_tail);
+    if (version != atomic_load(&b->event_version)) {
+        return false;
+    }
+    count = tail - head;
+
+    for (unsigned i = 0; i < count; i++) {
+        memcpy(queued[i], b->events[(head + i) % MHW_MAX_EVENTS], MHW_EVENT_BYTES);
+    }
+    if (count) {
+        uint64_t last = mhw_get_u64(queued[count - 1]);
+        if (last > *horizon) *horizon = last;
+    }
+    atomic_store_explicit(&b->event_head, tail, memory_order_release);
+    *taken = count;
+    return true;
+}
+
+enum { INPUT_LATE = 1, INPUT_FULL, INPUT_INVALID, INPUT_DISABLED };
+
+static void fail_input(MSM5xxxMAHwBridge *b, unsigned reason, bool dropped)
+{
+    unsigned unset = 0;
+    if (dropped) {
+        atomic_fetch_add_explicit(&b->dropped_events, 1, memory_order_relaxed);
+    }
+    atomic_compare_exchange_strong(&b->input_failure_reason, &unset, reason);
+    atomic_store_explicit(&b->input_failed, true, memory_order_release);
+    wake(b);
 }
 
 static void fail_locked(MSM5xxxMAHwBridge *b, const char *message)
@@ -100,6 +215,7 @@ static void fail_locked(MSM5xxxMAHwBridge *b, const char *message)
         snprintf(b->error, sizeof(b->error), "%s", message);
     }
     b->failed = true;
+    atomic_store(&b->input_closed, true);
     b->ready = false;
     b->pcm_count = 0;
     wake(b);
@@ -108,6 +224,7 @@ static void fail_locked(MSM5xxxMAHwBridge *b, const char *message)
 static bool stopped(MSM5xxxMAHwBridge *b)
 {
     bool stop;
+    if (atomic_load(&b->input_failed)) return true;
     lock(b);
     stop = b->stop || b->failed;
     unlock(b);
@@ -592,12 +709,14 @@ static void run_native_thread(MSM5xxxMAHwBridge *b)
         uint64_t horizon;
         unsigned count;
         lock(b);
-        while (!b->stop && !b->failed && !b->event_count && b->horizon_ns == b->origin_ns)
-            pthread_cond_wait(&b->changed, &b->lock);
-        horizon = b->horizon_ns;
-        count = b->event_count;
-        memcpy(queued, b->events, count * MHW_EVENT_BYTES);
-        b->event_count = 0;
+        while (!b->stop && !b->failed && !atomic_load(&b->input_failed) &&
+               !events_pending(b) && b->horizon_ns == b->origin_ns)
+            wait_changed(b);
+        if (!take_events(b, queued, &horizon, &count)) {
+            wait_changed(b);
+            unlock(b);
+            continue;
+        }
         unlock(b);
         if (stopped(b)) break;
         for (unsigned i = 0; i < count && !stopped(b); i++) {
@@ -617,8 +736,9 @@ static void run_native_thread(MSM5xxxMAHwBridge *b)
         }
         native_report(b, horizon, false);
         lock(b);
-        while (!b->stop && !b->failed && !b->event_count && b->horizon_ns == horizon)
-            pthread_cond_wait(&b->changed, &b->lock);
+        while (!b->stop && !b->failed && !atomic_load(&b->input_failed) &&
+               !events_pending(b) && b->horizon_ns == horizon)
+            wait_changed(b);
         unlock(b);
     }
 done:
@@ -666,18 +786,15 @@ static void run_io_thread(MSM5xxxMAHwBridge *b)
         uint64_t horizon, target;
         unsigned count;
         lock(b);
-        while (!b->stop && !b->failed && !b->event_count &&
-               b->horizon_ns == b->origin_ns) {
-#ifdef _WIN32
-            SleepConditionVariableCS(&b->changed, &b->lock, INFINITE);
-#else
-            pthread_cond_wait(&b->changed, &b->lock);
-#endif
+        while (!b->stop && !b->failed && !atomic_load(&b->input_failed) &&
+               !events_pending(b) && b->horizon_ns == b->origin_ns) {
+            wait_changed(b);
         }
-        horizon = b->horizon_ns;
-        count = b->event_count;
-        memcpy(queued, b->events, count * MHW_EVENT_BYTES);
-        b->event_count = 0;
+        if (!take_events(b, queued, &horizon, &count)) {
+            wait_changed(b);
+            unlock(b);
+            continue;
+        }
         unlock(b);
         if (stopped(b)) {
             break;
@@ -729,13 +846,9 @@ static void run_io_thread(MSM5xxxMAHwBridge *b)
         } while (b->generated < target && !stopped(b));
         lock(b);
         /* Wait for a new horizon/event; no busy loop while the guest is paused. */
-        while (!b->stop && !b->failed && !b->event_count &&
-               b->horizon_ns == horizon) {
-#ifdef _WIN32
-            SleepConditionVariableCS(&b->changed, &b->lock, INFINITE);
-#else
-            pthread_cond_wait(&b->changed, &b->lock);
-#endif
+        while (!b->stop && !b->failed && !atomic_load(&b->input_failed) &&
+               !events_pending(b) && b->horizon_ns == horizon) {
+            wait_changed(b);
         }
         unlock(b);
     }
@@ -778,6 +891,31 @@ static MSM5xxxMAHwBridge *new_backend(const char *helper, const char *dll,
     if (!b) {
         return NULL;
     }
+    atomic_init(&b->horizon_ns, origin_ns);
+    atomic_init(&b->event_head, 0);
+    atomic_init(&b->event_tail, 0);
+    atomic_init(&b->event_version, 0);
+    atomic_init(&b->pcm_count, 0);
+    atomic_init(&b->dropped_events, 0);
+    atomic_init(&b->coalesced_horizons, 0);
+    atomic_init(&b->input_failure_reason, 0);
+    atomic_init(&b->input_failed, false);
+    atomic_init(&b->input_closed, false);
+    atomic_init(&b->stop, false);
+    atomic_init(&b->ready, false);
+    atomic_init(&b->failed, false);
+    b->event_producer = (atomic_flag)ATOMIC_FLAG_INIT;
+    if (!atomic_is_lock_free(&b->horizon_ns) ||
+        !atomic_is_lock_free(&b->event_head) ||
+        !atomic_is_lock_free(&b->dropped_events) ||
+        !atomic_is_lock_free(&b->input_failed)) {
+        free(b);
+        return NULL;
+    }
+    if (!notification_init(b)) {
+        free(b);
+        return NULL;
+    }
     b->helper = strdup(helper);
     b->dll = strdup(dll);
     b->wine = strdup(wine ? wine : "");
@@ -789,22 +927,21 @@ static MSM5xxxMAHwBridge *new_backend(const char *helper, const char *dll,
         free(b->wine);
         free(b->native_fallback);
         free(b->ma5_rom);
+        notification_close(b);
         free(b);
         return NULL;
     }
     b->rate = rate;
     b->native_ma7 = native_ma7;
     b->generation = generation;
-    b->origin_ns = b->horizon_ns = origin_ns;
+    b->origin_ns = origin_ns;
 #ifdef _WIN32
     InitializeCriticalSection(&b->lock);
-    InitializeConditionVariable(&b->changed);
     b->pipe = INVALID_HANDLE_VALUE;
     b->thread = CreateThread(NULL, 0, io_thread, b, 0, NULL);
     if (!b->thread) {
 #else
     pthread_mutex_init(&b->lock, NULL);
-    pthread_cond_init(&b->changed, NULL);
     b->input = b->output = -1;
     if (pthread_create(&b->thread, NULL, io_thread, b)) {
 #endif
@@ -841,6 +978,7 @@ void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b)
     if (!b) {
         return;
     }
+    atomic_store(&b->input_closed, true);
     lock(b);
     b->stop = true;
     wake(b);
@@ -855,9 +993,9 @@ void msm5xxx_ma_hw_free(MSM5xxxMAHwBridge *b)
     if (b->thread_started) {
         pthread_join(b->thread, NULL);
     }
-    pthread_cond_destroy(&b->changed);
     pthread_mutex_destroy(&b->lock);
 #endif
+    notification_close(b);
     free(b->helper);
     free(b->dll);
     free(b->wine);
@@ -871,21 +1009,31 @@ void msm5xxx_ma_hw_bus(MSM5xxxMAHwBridge *b, uint64_t time_ns,
                        bool write)
 {
     uint8_t *event;
+    unsigned head, tail;
     if (!b) {
         return;
     }
-    lock(b);
-    if (b->failed || b->stop) {
-        unlock(b);
+    if (atomic_load(&b->input_failed) || atomic_load(&b->input_closed)) {
+        /* shortcut: the 64-bit drop count wraps; widen if a session can drop 2^64 events. */
+        atomic_fetch_add_explicit(&b->dropped_events, 1, memory_order_relaxed);
         return;
     }
-    if (time_ns < b->horizon_ns || b->event_count == MHW_MAX_EVENTS ||
+    if (atomic_flag_test_and_set_explicit(&b->event_producer, memory_order_acquire)) {
+        fail_input(b, INPUT_FULL, true);
+        return;
+    }
+    atomic_fetch_add(&b->event_version, 1);
+    head = atomic_load_explicit(&b->event_head, memory_order_acquire);
+    tail = atomic_load_explicit(&b->event_tail, memory_order_relaxed);
+    if (time_ns < b->horizon_ns || tail - head == MHW_MAX_EVENTS ||
         size != 1 || value > 255 || (offset != 0 && offset != 2 && offset != 128)) {
-        fail_locked(b, "invalid, late, or overflowing MA bus mirror event");
-        unlock(b);
+        fail_input(b, time_ns < b->horizon_ns ? INPUT_LATE :
+                   tail - head == MHW_MAX_EVENTS ? INPUT_FULL : INPUT_INVALID, true);
+        atomic_fetch_add(&b->event_version, 1);
+        atomic_flag_clear_explicit(&b->event_producer, memory_order_release);
         return;
     }
-    event = b->events[b->event_count++];
+    event = b->events[tail % MHW_MAX_EVENTS];
     mhw_put_u64(event, time_ns);
     /* The board may wire the data-address pin at +2 or +0x80. The helper
      * protocol uses the canonical MA5 +0x80 port after device routing. */
@@ -894,9 +1042,11 @@ void msm5xxx_ma_hw_bus(MSM5xxxMAHwBridge *b, uint64_t time_ns,
     event[16] = size;
     event[17] = write ? 'W' : 'R';
     event[18] = event[19] = 0;
+    atomic_store(&b->event_tail, tail + 1);
     b->horizon_ns = time_ns;
+    atomic_fetch_add(&b->event_version, 1);
+    atomic_flag_clear_explicit(&b->event_producer, memory_order_release);
     wake(b);
-    unlock(b);
 }
 
 void msm5xxx_ma_hw_advance(MSM5xxxMAHwBridge *b, uint64_t time_ns)
@@ -904,20 +1054,26 @@ void msm5xxx_ma_hw_advance(MSM5xxxMAHwBridge *b, uint64_t time_ns)
     if (!b) {
         return;
     }
-    lock(b);
-    if (time_ns < b->horizon_ns) {
-        fail_locked(b, "MA hardware audio clock moved backwards");
-    } else {
-        b->horizon_ns = time_ns;
-        wake(b);
+    if (atomic_load(&b->input_closed) || atomic_load(&b->input_failed)) return;
+    if (atomic_flag_test_and_set_explicit(&b->event_producer, memory_order_acquire)) {
+        atomic_fetch_add_explicit(&b->coalesced_horizons, 1, memory_order_relaxed);
+        return;
     }
-    unlock(b);
+    atomic_fetch_add(&b->event_version, 1);
+    if (time_ns < b->horizon_ns) fail_input(b, INPUT_LATE, false);
+    else b->horizon_ns = time_ns;
+    atomic_fetch_add(&b->event_version, 1);
+    atomic_flag_clear_explicit(&b->event_producer, memory_order_release);
+    wake(b);
 }
 
 void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *b, const char *reason)
 {
     if (b) {
-        lock(b);
+        if (!try_lock(b)) {
+            fail_input(b, INPUT_DISABLED, false);
+            return;
+        }
         fail_locked(b, reason ? reason : "MA hardware audio disabled");
         unlock(b);
     }
@@ -925,32 +1081,30 @@ void msm5xxx_ma_hw_disable(MSM5xxxMAHwBridge *b, const char *reason)
 
 bool msm5xxx_ma_hw_ready(MSM5xxxMAHwBridge *b)
 {
-    bool ready = false;
-    if (b) {
-        lock(b);
-        ready = b->ready && !b->failed && !b->stop;
-        unlock(b);
-    }
-    return ready;
+    return b && b->ready && !b->failed && !b->stop &&
+           !atomic_load(&b->input_failed);
 }
 
 size_t msm5xxx_ma_hw_available(MSM5xxxMAHwBridge *b)
 {
-    size_t n = 0;
-    if (b) {
-        lock(b);
-        n = b->pcm_count;
-        unlock(b);
-    }
-    return n;
+    return b && !atomic_load(&b->input_failed) ? atomic_load(&b->pcm_count) : 0;
+}
+
+uint64_t msm5xxx_ma_hw_dropped(MSM5xxxMAHwBridge *b)
+{
+    return b ? atomic_load(&b->dropped_events) : 0;
+}
+
+uint64_t msm5xxx_ma_hw_coalesced(MSM5xxxMAHwBridge *b)
+{
+    return b ? atomic_load(&b->coalesced_horizons) : 0;
 }
 
 size_t msm5xxx_ma_hw_read(MSM5xxxMAHwBridge *b, int16_t *stereo,
                          size_t frames, uint64_t *first_frame)
 {
     size_t n = 0;
-    if (b && stereo) {
-        lock(b);
+    if (b && stereo && !atomic_load(&b->input_failed) && try_lock(b)) {
         if (b->ready && !b->failed && !b->stop) {
             /* An output deadline cannot move the chip clock forward. Once
              * playback began, abandon an underrunning helper instead of
@@ -985,8 +1139,14 @@ void msm5xxx_ma_hw_error(MSM5xxxMAHwBridge *b, char *out, size_t capacity)
         return;
     }
     *out = 0;
-    if (b) {
-        lock(b);
+    if (b && atomic_load(&b->input_failed)) {
+        unsigned reason = atomic_load(&b->input_failure_reason);
+        const char *detail = reason == INPUT_LATE ? "late" :
+                             reason == INPUT_FULL ? "full or contended" :
+                             reason == INPUT_INVALID ? "invalid" : "disabled";
+        snprintf(out, capacity, "MA hardware input %s; dropped=%" PRIu64
+                 "; using built-in renderer", detail, atomic_load(&b->dropped_events));
+    } else if (b && try_lock(b)) {
         snprintf(out, capacity, "%s", b->error);
         unlock(b);
     }

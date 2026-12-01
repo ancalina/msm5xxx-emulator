@@ -120,6 +120,103 @@ class BridgeTests(unittest.TestCase):
         self.addCleanup(self.lib.msm5xxx_ma_hw_free, b)
         return b
 
+    def test_bus_does_not_wait_for_renderer_lock(self):
+        code = r'''
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <limits.h>
+#include "msm5xxx-ma-hw-bridge.c"
+static MSM5xxxMAHwBridge b;
+static atomic_bool done;
+static void *write_event(void *unused) {
+    (void)unused;
+    msm5xxx_ma_hw_bus(&b, 100, 0, 1, 5, true);
+    atomic_store(&done, true);
+    return NULL;
+}
+static void *write_many(void *unused) {
+    (void)unused;
+    for (unsigned i = 0; i < 4096; i++) {
+        msm5xxx_ma_hw_bus(&b, 1000 + i, 2, 1, i & 255, true);
+    }
+    atomic_store(&done, true);
+    return NULL;
+}
+int main(void) {
+    pthread_t thread;
+    struct timespec delay = {0, 1000000};
+    uint8_t queued[MHW_MAX_EVENTS][MHW_EVENT_BYTES];
+    uint64_t horizon = 0;
+    unsigned taken = 0;
+    int16_t pcm[2];
+    bool completed;
+    pthread_mutex_init(&b.lock, NULL);
+    assert(notification_init(&b));
+    uint8_t fill[4096] = {0};
+    while (write(b.notify_write, fill, sizeof(fill)) > 0) {}
+    assert(errno == EAGAIN);
+    atomic_flag_clear(&b.event_producer);
+    lock(&b);
+    b.ready = true;
+    assert(msm5xxx_ma_hw_ready(&b));
+    assert(msm5xxx_ma_hw_read(&b, pcm, 1, NULL) == 0);
+    assert(!pthread_create(&thread, NULL, write_event, NULL));
+    for (unsigned i = 0; i < 250 && !atomic_load(&done); i++) nanosleep(&delay, NULL);
+    completed = atomic_load(&done);
+    unlock(&b);
+    assert(!pthread_join(thread, NULL));
+    assert(completed);
+    msm5xxx_ma_hw_bus(&b, 101, 2, 1, 7, true);
+    atomic_store(&b.event_version, 5);
+    assert(!take_events(&b, queued, &horizon, &taken));
+    assert(atomic_load(&b.event_head) == 0);
+    atomic_store(&b.event_version, 6);
+    assert(take_events(&b, queued, &horizon, &taken) && taken == 2 && horizon == 101);
+    assert(mhw_get_u64(queued[0]) == 100 && mhw_get_u32(queued[0] + 12) == 5);
+    assert(mhw_get_u64(queued[1]) == 101 && mhw_get_u32(queued[1] + 12) == 7);
+    assert(!atomic_flag_test_and_set(&b.event_producer));
+    msm5xxx_ma_hw_advance(&b, 102);
+    assert(msm5xxx_ma_hw_coalesced(&b) == 1 && b.horizon_ns == 101);
+    atomic_flag_clear(&b.event_producer);
+    atomic_store(&b.event_head, 0);
+    atomic_store(&b.event_tail, MHW_MAX_EVENTS);
+    msm5xxx_ma_hw_bus(&b, 102, 0, 1, 1, true);
+    assert(atomic_load(&b.input_failed) && msm5xxx_ma_hw_dropped(&b) == 1);
+    msm5xxx_ma_hw_bus(&b, 103, 0, 1, 1, true);
+    assert(msm5xxx_ma_hw_dropped(&b) == 2);
+    atomic_store(&b.input_failed, false);
+    atomic_store(&b.input_failure_reason, 0);
+    atomic_store(&b.dropped_events, 0);
+    atomic_store(&b.event_head, UINT_MAX - 2048u);
+    atomic_store(&b.event_tail, UINT_MAX - 2048u);
+    atomic_store(&b.horizon_ns, 0);
+    atomic_store(&b.event_version, 0);
+    atomic_store(&done, false);
+    assert(!pthread_create(&thread, NULL, write_many, NULL));
+    unsigned received = 0;
+    while (!atomic_load(&done) || events_pending(&b)) {
+        if (!take_events(&b, queued, &horizon, &taken)) continue;
+        for (unsigned i = 0; i < taken; i++, received++) {
+            assert(mhw_get_u64(queued[i]) == 1000u + received);
+            assert(mhw_get_u32(queued[i] + 12) == (received & 255u));
+            assert(mhw_get_u64(queued[i]) <= horizon);
+        }
+    }
+    assert(!pthread_join(thread, NULL));
+    assert(received == 4096 && !atomic_load(&b.input_failed));
+    notification_close(&b);
+    pthread_mutex_destroy(&b.lock);
+    return 0;
+}
+'''
+        source = self.directory / 'contended.c'
+        binary = self.directory / 'contended'
+        source.write_text(code)
+        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                        '-pthread', '-I', str(NATIVE), str(source), '-o', str(binary)],
+                       check=True, capture_output=True)
+        subprocess.run([str(binary)], check=True, timeout=5)
+
     def error(self, b):
         buf = C.create_string_buffer(128)
         self.lib.msm5xxx_ma_hw_error(b, buf, len(buf))
