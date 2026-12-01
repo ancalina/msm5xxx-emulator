@@ -188,6 +188,22 @@ class DisplayFastTests(unittest.TestCase):
         self.assertEqual(state(a),state(b));self.assertEqual(wire.records,57)
         self.assertFalse(pending)
 
+    def test_wire_raw_fallback_preserves_bounded_replay(self):
+        a, b = transport(), transport()
+        data = record(0x02800002, 0x7e0) * 1025
+        chunks = []
+        replay = b._replay_records
+        def tracked(records):
+            chunks.append(len(records))
+            replay(records)
+        b._replay_records = tracked
+        pending = bytearray(data)
+        NativeDisplayWire(b).feed(pending)
+        a._replay_batch(bytearray(data), len(data))
+        self.assertEqual(chunks, [4096] * 4 + [16])
+        self.assertEqual(state(a), state(b))
+        self.assertFalse(pending)
+
 
 if __name__ == '__main__':
     unittest.main()

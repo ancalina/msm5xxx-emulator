@@ -382,8 +382,9 @@ class NativeDisplayWire:
                 end = used + 16
                 while len(pending) - end >= 16 and pending[end] not in (RESULT, CHECKPOINT):
                     end += 16
-                with memoryview(pending)[used:end] as records:
-                    self.transport._replay_records(records)
+                # Retain the transport's bounded GIL ownership and yield checks.
+                records = pending[used:end]
+                self.transport._replay_batch(records, len(records))
                 used = end
         if used:
             del pending[:used]
