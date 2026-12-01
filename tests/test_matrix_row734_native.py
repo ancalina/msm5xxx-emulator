@@ -1,4 +1,5 @@
 """Exercise the extracted native row734 plane; no QEMU guest is launched."""
+from native_source import read_native_source
 from pathlib import Path
 import re
 import subprocess
@@ -32,8 +33,8 @@ def compile_and_run(code):
 
 class MatrixRow734Tests(unittest.TestCase):
     def source(self):
-        return (Path(__file__).resolve().parents[1] /
-                "native/qemu/msm5xxx-poc.c").read_text()
+        return read_native_source(Path(__file__).resolve().parents[1] /
+                "native/qemu/msm5xxx-poc.c")
 
     def test_actual_combiner_all_rows_senses_and_invalid_drives(self):
         helper = native_function(self.source(), "msm5xxx_poc_row734_sense")

@@ -1,4 +1,5 @@
 """Synthetic electrical and resource tests for the native matrix wiring."""
+from native_source import read_native_source
 import os
 from pathlib import Path
 import re
@@ -27,7 +28,7 @@ def _function(source, name):
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "C compiler unavailable")
 class MatrixWireNativeTests(unittest.TestCase):
     def test_electrical_contacts_and_independent_gpio_owners(self):
-        source = SOURCE.read_text()
+        source = read_native_source(SOURCE)
         sensing = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "matrix_wire_register", "matrix_wire_field_count_valid", "matrix_wire_site",
             "matrix_wire_registers", "matrix_wire_backing_read", "matrix_wire_board_shared", "matrix_halfword_backing_read",

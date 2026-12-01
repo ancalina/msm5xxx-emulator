@@ -1,4 +1,5 @@
 """Actual passive register callbacks: bounds, backing, widths and captured data."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 
 class Lcd029NativeTests(unittest.TestCase):
     def test_register_backing_and_actual_bus_records(self):
-        source=(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c').read_text()
+        source=read_native_source(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c')
         at=source.index('static uint64_t msm5xxx_poc_lcd029_read(')
         end=source.index('static const MemoryRegionOps msm5xxx_poc_lcd029_ops',at)
         code=r'''

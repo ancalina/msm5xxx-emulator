@@ -1,4 +1,5 @@
 """Synthetic electrical tests for the external keypad latch plane."""
+from native_source import read_native_source
 import os
 from pathlib import Path
 import shutil
@@ -15,7 +16,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c"
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "C compiler unavailable")
 class ExternalMatrixNativeTests(unittest.TestCase):
     def test_two_latch_rows_five_senses_and_unrelated_bits(self):
-        source = SOURCE.read_text()
+        source = read_native_source(SOURCE)
         functions = "\n".join(_function(source, "msm5xxx_poc_" + name)
             for name in ("matrix_external_word_address", "matrix_external_read",
                          "matrix_external_write"))

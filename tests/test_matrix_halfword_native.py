@@ -1,4 +1,5 @@
 """Exercise the native active-low matrix combiner independently of QEMU."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -6,8 +7,8 @@ from pathlib import Path
 
 class MatrixHalfwordTests(unittest.TestCase):
     def test_row_selection_release_and_shared_bits(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  "native/qemu/msm5xxx-poc.c").read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  "native/qemu/msm5xxx-poc.c")
         start = source.index("static uint16_t msm5xxx_poc_halfword_sense(")
         end = source.index("/* Temporary electrical approximation", start)
         harness = "#include <stdint.h>\n#include <stdbool.h>\n#include <assert.h>\n" + source[start:end] + r"""
@@ -45,8 +46,8 @@ int main(void) {
             subprocess.run([str(path / "check")], check=True)
 
     def test_low5_native_read_host_and_property_gates(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  "native/qemu/msm5xxx-poc.c").read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  "native/qemu/msm5xxx-poc.c")
         def section(first, last):
             start = source.index(first)
             return source[start:source.index(last, start)]

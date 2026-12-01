@@ -1,4 +1,5 @@
 """Compile actual SBI state helpers; read-only status precision, no VM."""
+from native_source import read_native_source
 import re
 import shlex
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 class SBIStatusNativeTests(unittest.TestCase):
     def test_bootstrap_status_poll_and_full_mode_boundaries(self):
         repo=Path(__file__).resolve().parents[1]
-        source=(repo/'native/qemu/msm5xxx-poc.c').read_text()
+        source=read_native_source(repo/'native/qemu/msm5xxx-poc.c')
         def function(name):
             match=re.search(r'^static [^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
             self.assertIsNotNone(match,name)

@@ -1,4 +1,5 @@
 """Compile the actual adapter and public NOR core with synthetic memory owners."""
+from native_source import read_native_source
 from pathlib import Path
 import re
 import subprocess
@@ -22,7 +23,7 @@ class ProtectedNorNativeTests(unittest.TestCase):
     def test_source_ownership_commit_boundaries_and_legacy_mode(self):
         root = Path(__file__).resolve().parents[1]
         native = root / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
         names = ("msm5xxx_poc_boot_storage_hex", "msm5xxx_poc_protected_owned_read",
                  "msm5xxx_poc_protected_source_bounds", "msm5xxx_poc_protected_source_check",
                  "msm5xxx_poc_protected_persist", "msm5xxx_poc_protected_sync",

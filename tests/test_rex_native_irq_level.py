@@ -1,4 +1,5 @@
 """Compile the real native IRQ combiner; isolate only its QEMU dependencies."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from pathlib import Path
 
 class NativeIRQLevelTests(unittest.TestCase):
     def test_both_banks_masking_ack_and_other_controller_fallback(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
         start = source.index('static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)\n{')
         end = source.index('\nstatic ', start + 1)
         harness = r'''

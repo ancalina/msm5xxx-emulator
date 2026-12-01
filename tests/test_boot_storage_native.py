@@ -1,4 +1,5 @@
 """Actual native boot-read and SPI geometry guards, without a QEMU guest."""
+from native_source import read_native_source
 import re
 import shlex
 import subprocess
@@ -11,7 +12,7 @@ class BootStorageNativeTests(unittest.TestCase):
     def test_actual_c_guest_scope_geometry_pending_write_and_properties(self):
         repo = Path(__file__).resolve().parents[1]
         native = repo / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
 
         def function(name, text=source):
             match = re.search(r'^static [^;{}]*\b' + re.escape(name) +

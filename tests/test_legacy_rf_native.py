@@ -1,4 +1,5 @@
 """Exercise the serial tune transaction and retune invalidation."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 class LegacyRfNativeTests(unittest.TestCase):
     def test_tuning(self):
         native=Path(__file__).resolve().parents[1]/'native/qemu'
-        source=(native/'msm5xxx-poc.c').read_text()
+        source=read_native_source(native/'msm5xxx-poc.c')
         start=source.index('static uint64_t msm5xxx_poc_legacy_rf_read(')
         end=source.index('static void msm5xxx_poc_legacy_decoder_tick(',start)
         harness=r'''

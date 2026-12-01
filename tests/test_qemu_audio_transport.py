@@ -1,5 +1,6 @@
 """QEMU MA2 sideband-to-PCM check."""
 from __future__ import annotations
+from native_source import read_native_source
 
 from pathlib import Path
 import ast
@@ -768,7 +769,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertNotIn('qemu_prefix=("/system/bin/nice"', android_runtime)
         self.assertNotIn("icount_shift=", android_runtime)
         self.assertIn('f"shift={icount_shift},align=on,sleep=on"', source)
-        machine = (NATIVE / "msm5xxx-poc.c").read_text(encoding="utf-8")
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c", encoding="utf-8")
         synth_header = (NATIVE / "msm5xxx-audio-synth.h").read_text(
             encoding="utf-8")
         self.assertIn("MSM5XXX_AUDIO_TARGET_FRAMES", machine)

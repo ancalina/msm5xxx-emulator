@@ -1,4 +1,5 @@
 """Compile the shared GPIO read and independent peer input implementations."""
+from native_source import read_native_source
 from pathlib import Path
 import re
 import subprocess
@@ -8,7 +9,7 @@ import unittest
 
 class BoardSharedNativeTests(unittest.TestCase):
     def test_shared_ready_and_peer_pins(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         def function(name):
             match = re.search(r'^static [^\n]*(?:\n[^\n]*)?\b' + name + r'\(', source, re.M)
             at = source.index('{', match.end())
@@ -69,7 +70,7 @@ int main(void) {
             subprocess.run([str(root / 'check')], check=True)
 
     def test_dc0_start_transition_asserts_controller_pending(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         start = source.index('static void msm5xxx_poc_dc0_write(')
         end = source.index('\nstatic const MemoryRegionOps msm5xxx_poc_dc0_ops', start)
         code = r'''
@@ -110,7 +111,7 @@ int main(void) {
             subprocess.run([str(root / 'check')], check=True)
 
     def test_matrix_property_can_precede_matrix_configuration(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         start = source.index('static bool msm5xxx_poc_get_matrix_electrical(')
         end = source.index('static bool msm5xxx_poc_get_sharp_nv_wp_high(', start)
         code = r'''

@@ -1,4 +1,5 @@
 """Exercise legacy decoded FIFO selection and interrupt cadence."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -21,7 +22,7 @@ def packet(kind, length):
 class LegacyDecoderNativeTests(unittest.TestCase):
     def test_fifo_and_roll(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native/'msm5xxx-poc.c').read_text()
+        source = read_native_source(native/'msm5xxx-poc.c')
         start = source.index('static void msm5xxx_poc_legacy_decoder_tick(')
         end = source.index('static uint64_t msm5xxx_poc_sbi_read(', start)
         code = source[start:end]

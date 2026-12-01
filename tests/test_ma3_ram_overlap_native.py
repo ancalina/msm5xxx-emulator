@@ -1,4 +1,5 @@
 """Exercise MA3 RAM-overlap dispatch and RAM fallback with QEMU stubs."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class MA3RAMOverlapNativeTests(unittest.TestCase):
     def test_owned_bytes_and_ram_fallback_across_unaligned_ranges(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
 
         def function(name):
             match = re.search(r"^static [^;\n]*\b" + name +

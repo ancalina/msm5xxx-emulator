@@ -1,4 +1,5 @@
 """Actual native callback/packet/timer helpers, with only QEMU I/O modeled."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -368,7 +369,7 @@ NATIVE_SOURCES = (
 class MA5PCMDrainNativeTests(unittest.TestCase):
     def test_callback_drains_bursts_and_keeps_backpressure_bounded(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        machine = (native / 'msm5xxx-poc.c').read_text()
+        machine = read_native_source(native / 'msm5xxx-poc.c')
         # Reset holds core, but its engine operation must never reenter emit.
         reset = native_function(machine, 'msm5xxx_poc_audio_reset')
         self.assertIn('ma5_wt_engine_reset(', reset)

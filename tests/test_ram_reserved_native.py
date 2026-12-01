@@ -1,4 +1,5 @@
 """Compile actual reservation handlers; alias calls are recorded, not QEMU-run."""
+from native_source import read_native_source
 import shlex
 import subprocess
 import tempfile
@@ -8,8 +9,8 @@ from pathlib import Path
 
 class RAMReservedNativeTests(unittest.TestCase):
     def test_property_final_range_and_alias_offsets(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             start = source.index(name + '(')

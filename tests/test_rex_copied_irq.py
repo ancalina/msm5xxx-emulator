@@ -1,4 +1,5 @@
 """Exercise actual copied IRQ gate and passive halfword arm callbacks."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from pathlib import Path
 
 class CopiedIRQTests(unittest.TestCase):
     def test_property_parser_bounds_and_exclusive_owner(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
         at = source.index('static void msm5xxx_poc_set_rex_copied_c80(')
         end = source.index('\nstatic ', at + 1)
         code = r'''
@@ -71,8 +72,8 @@ int main(void) {
             subprocess.run([str(path/'check')],check=True)
 
     def test_live_copies_slots_arm_width_pc_and_backing(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
         def function(name):
             at = source.index(name)
             start = source.rfind('\nstatic ', 0, at) + 1

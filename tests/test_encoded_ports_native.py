@@ -1,4 +1,5 @@
 """Synthetic native checks for descriptor-linked encoded keypad ports."""
+from native_source import read_native_source
 import os
 from pathlib import Path
 import re
@@ -18,7 +19,7 @@ SOURCE = Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c"
                      "C compiler unavailable")
 class EncodedPortsNativeTests(unittest.TestCase):
     def test_encoded_port_values_gates_writeback_and_conflicts(self):
-        source = SOURCE.read_text()
+        source = read_native_source(SOURCE)
         values = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "matrix_halfword_backing_read", "matrix_encoded_read_gate", "encoded_port_value"))
         writing = _function(source, "msm5xxx_poc_matrix_encoded_row_write")
@@ -240,7 +241,7 @@ int main(void)
     def test_property_forms_round_trip_and_reject_invalid_sites(self):
         if not shutil.which("pkg-config"):
             self.skipTest("GLib metadata unavailable")
-        source = SOURCE.read_text()
+        source = read_native_source(SOURCE)
         functions = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "get_matrix_encoded_ports", "set_matrix_encoded_ports"))
         fields = sorted(set(re.findall(r"s->(\w+)", functions)))

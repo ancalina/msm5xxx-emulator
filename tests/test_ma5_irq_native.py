@@ -1,4 +1,5 @@
 """Actual class-local GPIO/SoC IRQ C with RAM and IRQ-line dependencies stubbed."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class MA5NativeIRQTests(unittest.TestCase):
     def test_live_gates_ack_layers_and_all_gpio_banks(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
 
         def function(name):
             match = re.search(r'^static [^;\n]*\b' + name + r'\([^;]*?\)\n\{',

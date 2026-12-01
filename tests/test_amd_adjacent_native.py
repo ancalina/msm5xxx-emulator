@@ -1,4 +1,5 @@
 """Actual CFI02 map admission preserves default containment and disjoint owners."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 
 class AMDAdjacentNativeTests(unittest.TestCase):
  def test_explicit_lower_bank_and_conflicts(self):
-  source=(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c').read_text()
+  source=read_native_source(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c')
   name='msm5xxx_poc_amd_mapping_valid';match=re.search(r'^static [^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
   self.assertIsNotNone(match);brace=source.index('{',match.end());depth=1;end=brace+1
   while depth:

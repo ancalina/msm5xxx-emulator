@@ -1,4 +1,5 @@
 """Exercise the SV130 byte arm and live copied-handler gate."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -9,7 +10,7 @@ from test_matrix_row734_native import native_function
 
 class SV130NativeIRQTest(unittest.TestCase):
     def test_arm_and_live_overlay_guard(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         code = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -97,7 +98,7 @@ int main(void) {
             subprocess.run([str(path / 'check')], check=True)
 
     def test_c80_tick_enable_status_and_ack(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         start = source.index('static const hwaddr msm5xxx_poc_rex_irq_status_offsets[]')
         end = source.index('static uint64_t msm5xxx_poc_rex_irq_read(', start)
         update_start = source.index('static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)\n{')

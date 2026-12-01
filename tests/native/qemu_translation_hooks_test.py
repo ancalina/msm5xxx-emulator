@@ -10,12 +10,17 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import tempfile
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from native_source import read_native_source
 
 
 ROOT = Path(__file__).resolve().parents[2]
 QEMU = ROOT / "native/qemu"
-SOURCE = (QEMU / "msm5xxx-poc.c").read_text()
+SOURCE = read_native_source(QEMU / "msm5xxx-poc.c")
 
 
 def function(name):

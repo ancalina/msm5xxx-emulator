@@ -1,3 +1,4 @@
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ from test_protected_nor_native import function
 
 class BootOutputNativeTest(unittest.TestCase):
     def test_writes_are_retained_and_reads_remain_unknown(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         harness = r'''
 #include <assert.h>
 #include <stdint.h>

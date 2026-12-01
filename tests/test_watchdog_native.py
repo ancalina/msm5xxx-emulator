@@ -1,4 +1,5 @@
 """Compile the actual watchdog timer/edge helpers; no QEMU or firmware run."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class WatchdogNativeTests(unittest.TestCase):
     def test_edges_timer_reset_and_shared_port(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(repo / 'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             match = re.search(r'^static [^\n]*\b' + name + r'\(', source, re.M)

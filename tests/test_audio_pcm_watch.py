@@ -1,4 +1,5 @@
 """Actual stream retry/prepare/reset C with QEMU dependencies stubbed; no guest."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class AudioPCMWatchTests(unittest.TestCase):
     def test_ma5_timer_consumes_without_followup_mmio(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
         helpers = source[source.index("static void msm5xxx_poc_ma5_sram_observe("):
                          source.index("static bool msm5xxx_poc_audio_site_owned(")]
         harness = r'''#include <assert.h>
@@ -183,7 +184,7 @@ int main(void) {
     def test_partial_packet_writable_and_lifecycle(self):
         repo = Path(__file__).resolve().parents[1]
         native = repo / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
 
         def function(name):
             match = re.search(r'^static [^;\n]*\b' + name +

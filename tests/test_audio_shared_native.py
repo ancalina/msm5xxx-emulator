@@ -1,5 +1,6 @@
 """Compile the production source-gated shared LCD/audio dispatch helpers."""
 from __future__ import annotations
+from native_source import read_native_source
 
 import os
 import re
@@ -12,7 +13,7 @@ from pathlib import Path
 class SharedAudioLCDNativeTests(unittest.TestCase):
     def test_ma2_shared_dispatch_and_lcd_fallbacks(self) -> None:
         native = Path(__file__).resolve().parents[1] / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text(encoding="utf-8")
+        source = read_native_source(native / "msm5xxx-poc.c", encoding="utf-8")
 
         def function(name: str) -> str:
             match = re.search(r"^static [^;\n]*\b" + name + r"\([^;]*?\)\n\{", source, re.M)

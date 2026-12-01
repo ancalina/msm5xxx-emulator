@@ -1,4 +1,5 @@
 """Compile actual packet ownership/controller/LCD callbacks; no guest or realize."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class AudioPacketNativeTests(unittest.TestCase):
     def test_owned_packet_and_foreign_lcd_fallback(self):
         core = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (core / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(core / 'msm5xxx-poc.c')
 
         def function(name):
             match = re.search(r'^static [^\n]*(?:\n[^\n]*)?\b' + name + r'\(', source, re.M)

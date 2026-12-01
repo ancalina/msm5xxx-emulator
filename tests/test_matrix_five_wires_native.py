@@ -1,4 +1,5 @@
 """Synthetic property parsing and ownership tests for five-column wiring."""
+from native_source import read_native_source
 import os
 from pathlib import Path
 import re
@@ -15,8 +16,8 @@ from test_matrix_wires_native import _function
                      "C compiler and GLib metadata required")
 class FiveWirePropertyTests(unittest.TestCase):
     def test_aliases_exclusivity_and_property_round_trip(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  "native/qemu/msm5xxx-poc.c").read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  "native/qemu/msm5xxx-poc.c")
         functions = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "matrix_wire_register", "matrix_wire_registers", "matrix_wire_field_count_valid",
             "format_matrix_halfword_wires", "get_matrix_halfword_wires",

@@ -1,4 +1,5 @@
 """Compile actual native property/arm handlers; no realize/reset/guest execution."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -8,8 +9,8 @@ from pathlib import Path
 
 class FB0NativeTimerTests(unittest.TestCase):
     def test_property_and_byte_two_arm(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             start = source.index(name + '(')

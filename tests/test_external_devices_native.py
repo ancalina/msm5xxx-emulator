@@ -1,4 +1,5 @@
 """Compile selected external-device callbacks from the machine source."""
+from native_source import read_native_source
 import re
 import shlex
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 class ExternalDeviceNativeTests(unittest.TestCase):
     def test_uart_gpio_lcd_and_status_callbacks(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(repo / 'native/qemu/msm5xxx-poc.c')
         self.assertIn('"external-lcd-18-data-offset", "uint32"', source)
         self.assertIn('"external-lcd-18-dcs"', source)
         self.assertIn('s->external_lcd_18_data_offset ?', source)

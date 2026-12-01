@@ -1,4 +1,5 @@
 """Compile actual shared wrappers, LCD fallback, and registration loop."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -22,7 +23,7 @@ def function(source, name):
 
 class SharedLCDTests(unittest.TestCase):
     def test_actual_wrappers_and_mapping(self):
-        source = SOURCE.read_text()
+        source = read_native_source(SOURCE)
         names = ('msm5xxx_poc_lcd_read', 'msm5xxx_poc_lcd_write',
                  'msm5xxx_poc_ma5_shared_lcd_port', 'msm5xxx_poc_ma5_shared_lcd_route',
                  'msm5xxx_poc_ma5_shared_lcd_read', 'msm5xxx_poc_ma5_shared_lcd_write')

@@ -1,4 +1,5 @@
 """Shared-register preservation and same-byte SDA/SCL in the actual native GPIO."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from pathlib import Path
 
 class SharedEEPROMGPIOTests(unittest.TestCase):
     def test_lines_direction_and_unrelated_register_bytes(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             start = source.index(name + '(')

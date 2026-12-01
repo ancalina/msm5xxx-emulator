@@ -1,4 +1,5 @@
 """Exercise the SD810 accessory input against its shared GPIO latch."""
+from native_source import read_native_source
 from pathlib import Path
 import unittest
 
@@ -7,7 +8,7 @@ from test_matrix_row734_native import native_function, compile_and_run
 
 class SD810AccessoryTests(unittest.TestCase):
     def test_disconnected_contact_preserves_latch_and_requires_descriptor(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         functions = ''.join(native_function(source, name) for name in (
             'msm5xxx_poc_sd810_accessory_read', 'msm5xxx_poc_sd810_accessory_write'))
         compile_and_run(r'''

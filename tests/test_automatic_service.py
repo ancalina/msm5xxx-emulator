@@ -1,4 +1,5 @@
 """Synthetic protocol vectors; neither firmware digits nor packet captures are fixtures."""
+from native_source import read_native_source
 import os
 import subprocess
 import tempfile
@@ -95,7 +96,7 @@ class AutomaticServiceTests(unittest.TestCase):
                ('schx150.bin','347057aeb9985579bb31c64e7fa20dc18486b7fb59aea82a682d4b10d9711de0'))
         if not all((fixtures/name).is_file() for name,_ in cases):self.skipTest('original packet/profile ROM fixtures unavailable')
         for name,digest in cases:self.assertEqual(hashlib.sha256((fixtures/name).read_bytes()).hexdigest(),digest)
-        source=(native/'msm5xxx-poc.c').read_text()
+        source=read_native_source(native/'msm5xxx-poc.c')
         harness='\n#include "msm5xxx-search2.h"\n#include <assert.h>\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n#define G_N_ELEMENTS(x) (sizeof(x)/sizeof((x)[0]))\ntypedef struct{uint64_t ram_size;} MachineState;\ntypedef struct{\n MachineState parent;uint32_t primary_nor_size,ram_base;uint32_t tx_init_route[7];uint64_t tx_frame_period_ns;\n bool traffic_service_enabled,traffic_service_request_valid,traffic_service_tx_seen;\n uint32_t traffic_service_route[4],traffic_service_reject_reason;\n uint8_t traffic_service_request_sequence,traffic_service_next_sequence,traffic_service_revision;\n uint16_t traffic_service_option;\n uint64_t traffic_service_requests,traffic_service_rejections,traffic_service_duplicates;\n bool decoder_traffic_frame_enabled,decoder_traffic_response_seen;\n uint8_t decoder_traffic_frame[24],tx_traffic_bytes[24],tx_traffic_length;\n bool tx_traffic_open;\n MSM5xxxTrafficResponse decoder_traffic_response;\n MSM5xxxAccess tx_access;\n} MSM5xxxPOCMachineState;\n#define MACHINE(s) (&(s)->parent)\nstatic uint8_t *rom,revision;static size_t rom_size;static unsigned reads;\nstatic uint16_t lduw_le_p(const uint8_t*p){return p[0]|((uint16_t)p[1]<<8);}\nstatic void cpu_physical_memory_read(uint32_t address,void*out,size_t size){\n reads++;\n if(address==0x13800ac&&size==1){*(uint8_t*)out=revision;return;}\n assert(address<=rom_size&&size<=rom_size-address);memcpy(out,rom+address,size);\n}\nstatic uint32_t msm5xxx_poc_guest_u32(uint32_t address){uint8_t b[4];cpu_physical_memory_read(address,b,4);return b[0]|((uint32_t)b[1]<<8)|((uint32_t)b[2]<<16)|((uint32_t)b[3]<<24);}\n'
         for marker in ['static bool msm5xxx_poc_class_literal(MSM5xxxPOCMachineState *s,', 'static bool msm5xxx_poc_decoder_bl(MSM5xxxPOCMachineState *s,\n', 'static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,', 'static void msm5xxx_poc_traffic_service_clear(', 'static bool msm5xxx_poc_traffic_service_addresses(', 'static bool msm5xxx_poc_traffic_service_layout(', 'static void msm5xxx_poc_traffic_service_request(']:
             start=source.index(marker);harness+=source[start:source.index('\n}',start)+2]+'\n'

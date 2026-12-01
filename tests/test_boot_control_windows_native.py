@@ -1,4 +1,5 @@
 """Compile native word control windows and UART reads with generated state."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +12,7 @@ from test_protected_nor_native import function
 class BootControlWindowsNativeTests(unittest.TestCase):
     def test_parser_reset_and_word_uart_mask(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
         code = r'''
 #include <assert.h>
 #include <stdbool.h>

@@ -1,4 +1,5 @@
 """Exercise the actual native descriptor adapter and live synthesis state."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ CORE = Path(__file__).resolve().parents[1] / 'native/qemu'
 
 class Sine2TimbreTests(unittest.TestCase):
     def test_descriptor_fallback_and_feedback_lifetime(self):
-        source = (CORE / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(CORE / 'msm5xxx-poc.c')
         start = source.index('static bool msm5xxx_poc_ma2_timbre(')
         adapter = source[start:source.index('\nstatic void ', start + 1)]
         code = r'''

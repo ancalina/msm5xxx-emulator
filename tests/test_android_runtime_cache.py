@@ -29,6 +29,7 @@ class AndroidRuntimeCacheTests(unittest.TestCase):
              tree / 'qemu-10.2.1-dsound-playback-only.patch',
                           tree / 'qemu-10.2.1-arm-legacy-alignment.patch',
                      tree / 'qemu-10.2.1-android-host.patch', tree / 'msm5xxx-poc.c',
+                     tree / 'msm5xxx-poc-input.c', tree / 'msm5xxx-poc-internal.h',
                      assets / 'os.py']
             files += [jni / name for name in ('libqemu-system-arm.so', 'libglib-2.0.so',
                       'libintl.so', 'libpython3.14.so', 'libc++_shared.so', 'libcapstone.so')]
@@ -47,6 +48,7 @@ class AndroidRuntimeCacheTests(unittest.TestCase):
                 settings.write_text('QEMU_VERSION=test\nMSM5XXX_TRANSPORT_SHA256=new\n')
                 cache.main('verify')
                 for p in (cache.ROOT / 'build_glib_android.sh', tree / 'msm5xxx-poc.c',
+                          tree / 'msm5xxx-poc-input.c', tree / 'msm5xxx-poc-internal.h',
                           tree / 'qemu-10.2.1-dsound-playback-only.patch',
                           tree / 'qemu-10.2.1-arm-legacy-alignment.patch',
                           jni / 'libqemu-system-arm.so', jni / 'libcapstone.so',

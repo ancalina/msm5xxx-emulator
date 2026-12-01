@@ -1,4 +1,5 @@
 """Consume-on-read ACKs only at the handler PC; other PCs peek pending."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -8,7 +9,7 @@ from pathlib import Path
 class RexConsumeHandlerPcNativeTests(unittest.TestCase):
     def test_handler_pc_consumes_other_pcs_peek(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
 
         def extract(name):
             at = source.index('static ', source.index(name) - 80)

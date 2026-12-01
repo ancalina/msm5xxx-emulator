@@ -1,4 +1,5 @@
 """Compile the actual bounded trace callback with its logging dependency stubbed."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -7,7 +8,7 @@ import unittest
 class TraceTests(unittest.TestCase):
     def test_actual_trace_bound_and_payload(self):
         root = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (root / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(root / 'msm5xxx-poc.c')
         begin = source.index('static void msm5xxx_poc_ma5_commit_trace(')
         body = source.index('{', begin)
         depth = 0

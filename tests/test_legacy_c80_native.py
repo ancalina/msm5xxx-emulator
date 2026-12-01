@@ -1,4 +1,5 @@
 """Exercise the native C80 status and W1C path independently of the CPU PC."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 class LegacyC80NativeTests(unittest.TestCase):
     def test_pending_enable_and_acknowledge(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
         def extract(name):
             at = source.index('static ', source.index(name) - 80)
             while name not in source[at:source.index('{', at)]:

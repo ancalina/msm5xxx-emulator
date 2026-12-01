@@ -1,4 +1,5 @@
 """Compile actual property, address-boundary and ready-pin helpers without QEMU."""
+from native_source import read_native_source
 from pathlib import Path
 import re
 import subprocess
@@ -9,7 +10,7 @@ import unittest
 class MiddleNandNativeTests(unittest.TestCase):
     def test_geometry_bounds_and_independent_gpio_bits(self):
         root = Path(__file__).resolve().parents[1]
-        source = (root / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(root / 'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             match = re.search(r'^static [^;{}]*\b' + name +

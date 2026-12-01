@@ -1,4 +1,5 @@
 """Compile the real search transport core; supply results, never RF assumptions."""
+from native_source import read_native_source
 from pathlib import Path
 import os
 import subprocess
@@ -11,7 +12,7 @@ from native_sanitizers import native_sanitizers
 class Search2NativeTests(unittest.TestCase):
     def test_machine_probe_gate_timer_irq_and_native_fallback(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
         start = source.index("static bool msm5xxx_poc_radio_irq_gate(")
         # Keep all coupled search/decoder callbacks, ending at their own final ops.
         last_ops = source.index("static const MemoryRegionOps msm5xxx_poc_decoder_init_ops = {", start)
@@ -1141,7 +1142,7 @@ static const uint8_t lengths[4]={33,19,9,9};
             self.skipTest("original encoder callback ROM fixtures unavailable")
         for name, expected in cases:
             self.assertEqual(hashlib.sha256((fixtures / name).read_bytes()).hexdigest(), expected)
-        source = (native / "msm5xxx-poc.c").read_text()
+        source = read_native_source(native / "msm5xxx-poc.c")
 
         def function(marker):
             start = source.index(marker)

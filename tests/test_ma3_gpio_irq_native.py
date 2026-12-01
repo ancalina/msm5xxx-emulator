@@ -1,4 +1,5 @@
 """Exercise the SC MA3 GPIO parent IRQ latch and W1C semantics in C."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ from pathlib import Path
 class MA3GPIOIRQNativeTests(unittest.TestCase):
     def test_route_admission_latch_and_independent_acknowledgements(self):
         source_path = Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c"
-        source = source_path.read_text(encoding="utf-8")
+        source = read_native_source(source_path, encoding="utf-8")
 
         def function(name):
             match = re.search(r"^static [^;\n]*\b" + name +

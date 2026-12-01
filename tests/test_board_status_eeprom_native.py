@@ -1,4 +1,5 @@
 """Execute actual native byte-overlay functions against a synthetic GPIO bus."""
+from native_source import read_native_source
 from pathlib import Path
 import unittest
 from test_matrix_row734_native import native_function, compile_and_run
@@ -6,7 +7,7 @@ from test_matrix_row734_native import native_function, compile_and_run
 
 class BoardStatusEEPROMTests(unittest.TestCase):
     def test_shared_clock_bus_and_lid_mask_are_independent(self):
-        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         functions = ''.join(native_function(source, name) for name in (
             'msm5xxx_poc_backing_read', 'msm5xxx_poc_backing_write',
             'msm5xxx_poc_board_status_input_read', 'msm5xxx_poc_board_status_input_write'))

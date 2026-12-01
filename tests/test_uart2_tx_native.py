@@ -1,4 +1,5 @@
 """Actual PC-bound TX sink readiness and property parser, without a VM."""
+from native_source import read_native_source
 import re
 import subprocess
 import tempfile
@@ -7,7 +8,7 @@ from pathlib import Path
 
 class UART2NativeTests(unittest.TestCase):
  def test_source_pc_width_foreign_backing_and_parser(self):
-  source=(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c').read_text()
+  source=read_native_source(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c')
   def function(name):
    match=re.search(r'^static [^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
    self.assertIsNotNone(match,name)

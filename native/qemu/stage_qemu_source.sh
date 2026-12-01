@@ -283,6 +283,12 @@ patch -p1 -d "$OUTPUT" < "$CFI01_W18_PATCH"
 patch -p1 -d "$OUTPUT" < "$DSOUND_PATCH"
 patch -p1 -d "$OUTPUT" < "$ARM_LEGACY_ALIGNMENT_PATCH"
 cp "$MACHINE" "$OUTPUT/hw/arm/msm5xxx-poc.c"
+# Both monolithic and mechanically split trees use this staging path on every host.
+for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-internal.h; do
+    [ -f "$file" ] || continue
+    cp "$file" "$OUTPUT/hw/arm/"
+    cmp "$file" "$OUTPUT/hw/arm/$(basename "$file")"
+done
 cp "$AUDIO_REQUEST_CORE" "$OUTPUT/hw/arm/msm5xxx-audio-request.c"
 cp "$MA2_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-audio.c"
 cp "$AUDIO_REQUEST_HEADER" "$OUTPUT/hw/arm/msm5xxx-audio-request.h"
@@ -350,6 +356,10 @@ mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
 printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
 test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+for file in "$ROOT"/msm5xxx-poc-*.c; do
+    [ -f "$file" ] || continue
+    printf "arm_common_ss.add(files('%s'))\n" "$(basename "$file")" >> "$OUTPUT/hw/arm/meson.build"
+done
 cmp "$MACHINE" "$OUTPUT/hw/arm/msm5xxx-poc.c"
 cmp "$AUDIO_REQUEST_CORE" "$OUTPUT/hw/arm/msm5xxx-audio-request.c"
 cmp "$MA2_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-audio.c"
@@ -543,3 +553,11 @@ MSM5XXX_SEARCH2_CORE_SHA256=$MSM5XXX_SEARCH2_CORE_SHA256
 MSM5XXX_SEARCH2_HEADER_SHA256=$MSM5XXX_SEARCH2_HEADER_SHA256
 MSM5XXX_TRANSPORT_SHA256=$MSM5XXX_TRANSPORT_SHA256
 EOF
+
+# Hash every split source/header as well as the machine entry point.
+for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-internal.h; do
+    [ -f "$file" ] || continue
+    digest=$(sha256 "$file")
+    check_sha256 "$digest" "$OUTPUT/hw/arm/$(basename "$file")"
+    printf 'MSM5XXX_SPLIT_SHA256_%s=%s\n' "$(basename "$file" | tr '.-' '__')" "$digest" >> "$OUTPUT/MSM5XXX_STAGING_INFO"
+done

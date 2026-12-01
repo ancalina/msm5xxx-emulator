@@ -1,4 +1,5 @@
 """Exercise legacy register widths, FIFO lifecycle, and pilot correlation."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 class LegacySearchNativeTests(unittest.TestCase):
     def test_registers_and_pilot(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
         start = source.index('static void msm5xxx_poc_legacy_search_start(')
         end = source.index('static bool msm5xxx_poc_radio_irq_gate(', start)
         code = source[start:end]

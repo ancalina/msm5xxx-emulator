@@ -1,5 +1,6 @@
 """Experimental QEMU matrix input packet checks."""
 from __future__ import annotations
+from native_source import read_native_source
 import msm5xxx_emulator.detection.plan as boot_plan
 
 import importlib.util
@@ -1510,7 +1511,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         }), (None, "unsupported-admission"))
 
     def test_uart_csr_write_does_not_leak_into_sr_readback(self) -> None:
-        source = (NATIVE / "msm5xxx-poc.c").read_text()
+        source = read_native_source(NATIVE / "msm5xxx-poc.c")
         start = source.index("static uint64_t msm5xxx_poc_ready_status_read")
         end = source.index("\nstatic ", start + 1)
         read_body = source[start:end]
@@ -1734,7 +1735,7 @@ class QEMUInputTransportTests(unittest.TestCase):
             (None, None),
         )
 
-        source = (NATIVE / "msm5xxx-poc.c").read_text()
+        source = read_native_source(NATIVE / "msm5xxx-poc.c")
         self.assertIn("qemu_in_vcpu_thread()", source)
         self.assertIn("msm5xxx_poc_dmd_5500_pc_is(s, 0x20)", source)
         self.assertIn("old == UINT16_MAX", source)
@@ -2299,7 +2300,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         )
 
     def test_raw_nand_main_backend_is_named_and_non_orphaned(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         start = machine.index(
             "s->raw_nand_blk = blk_by_name(MSM5XXX_POC_RAW_NAND_DRIVE)"
         )
@@ -2328,7 +2329,7 @@ class QEMUInputTransportTests(unittest.TestCase):
             )
 
     def test_eeprom_gpio_reset_preserves_shared_msm_backing(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         reset = machine[machine.index("static void msm5xxx_poc_reset"):
                         machine.index("static void msm5xxx_poc_init")]
 
@@ -2343,7 +2344,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         )
 
     def test_mapped_primary_nor_persists_upper_bank_and_aliases_intel(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         transport = TRANSPORT_SOURCE.read_text()
 
         self.assertIn("mapped-primary-x16-nor-upper", machine)
@@ -2352,7 +2353,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertIn("pflash_unit += 2", transport)
 
     def test_primary_nor_honors_suspend_write_descriptor_option(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         transport = TRANSPORT_SOURCE.read_text()
         start = machine.index("    if (s->primary_x16_nor_enabled) {")
         end = machine.index("    if (s->record_x16_nor_enabled) {", start)
@@ -2377,7 +2378,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertEqual(suspended.count('primary-x16-write-while-suspended=on'), 1)
 
     def test_record_nor_is_descriptor_gated_and_identity_fail_closed(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         transport = TRANSPORT_SOURCE.read_text()
         start = machine.index("    if (s->record_x16_nor_enabled) {")
         start = machine.index("    if (s->record_x16_nor_enabled) {", start + 1)
@@ -2417,7 +2418,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertIn("record_base + record_size != primary_profile[0]", owner)
 
     def test_secondary_nor_hides_power_of_two_backing_tail(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         transport = TRANSPORT_SOURCE.read_text()
         start = machine.index("    if (s->fujitsu_x16_nor_enabled) {")
         end = machine.index("    if (upper_nor_enabled) {", start)
@@ -2464,7 +2465,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         )
 
     def test_raw_nand_state_is_observable_without_ready_synthesis(self) -> None:
-        machine = (NATIVE / "msm5xxx-poc.c").read_text()
+        machine = read_native_source(NATIVE / "msm5xxx-poc.c")
         start = machine.index("    case 0xac:")
         end = machine.index("    default:", start)
         telemetry = machine[start:end]
@@ -2988,7 +2989,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertEqual(terminated, [True])
 
     def test_qemu_input_framing_survives_reset_and_reentry(self) -> None:
-        source = (NATIVE / "msm5xxx-poc.c").read_text()
+        source = read_native_source(NATIVE / "msm5xxx-poc.c")
         read_start = source.index("static void msm5xxx_poc_host_input_read")
         read_end = source.index("\nstatic ", read_start + 1)
         read_body = source[read_start:read_end]
@@ -3029,7 +3030,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         )
 
     def test_qemu_sbi_adc_status_poll_preserves_completed_phase(self) -> None:
-        source = (NATIVE / "msm5xxx-poc.c").read_text()
+        source = read_native_source(NATIVE / "msm5xxx-poc.c")
         read_start = source.index("static uint64_t msm5xxx_poc_sbi_read")
         read_end = source.index("\nstatic ", read_start + 1)
         read_body = source[read_start:read_end]
@@ -3436,7 +3437,7 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertIsNone(MODULE.c80_rex_irq_profile(config, True))
 
     def test_c80_machine_parser_consumes_optional_bank_count(self) -> None:
-        source = (NATIVE / "msm5xxx-poc.c").read_text()
+        source = read_native_source(NATIVE / "msm5xxx-poc.c")
         start = source.index("static void msm5xxx_poc_set_rex_static_c80")
         end = source.index("\nstatic ", start + 1)
         setter = source[start:end]

@@ -1,4 +1,5 @@
 """Compile actual ready-poll property/runtime helpers; no realize or guest."""
+from native_source import read_native_source
 import re
 import shlex
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 class ReadyPollNativeTests(unittest.TestCase):
     def test_site_parser_and_owned_runtime(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(repo / 'native/qemu/msm5xxx-poc.c')
 
         def function(name):
             match = re.search(r'^static [^\n]*(?:\n[^\n]*)?\b' + name + r'\(',

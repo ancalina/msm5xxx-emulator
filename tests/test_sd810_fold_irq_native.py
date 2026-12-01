@@ -1,4 +1,5 @@
 """Exercise the source-qualified SD810 GPIO edge latch."""
+from native_source import read_native_source
 import subprocess
 import tempfile
 import unittest
@@ -7,8 +8,8 @@ from pathlib import Path
 
 class SD810FoldIRQNativeTests(unittest.TestCase):
     def test_live_route_edge_polarity_and_ack(self):
-        source = (Path(__file__).resolve().parents[1] /
-                  'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                  'native/qemu/msm5xxx-poc.c')
         start = source.index('static void msm5xxx_poc_sd810_fold_edge(',
                              source.index('static uint32_t msm5xxx_poc_guest_u32(hwaddr address)\n{'))
         end = source.index('\nstatic ', start + 1)

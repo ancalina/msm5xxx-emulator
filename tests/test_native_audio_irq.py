@@ -1,4 +1,5 @@
 """Compile native route/status helpers with isolated guest-memory dependencies."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 class NativeAudioIRQTests(unittest.TestCase):
     def test_live_gate_threshold_mask_ack_and_peer_preservation(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / 'native/qemu/msm5xxx-poc.c').read_text()
+        source = read_native_source(repo / 'native/qemu/msm5xxx-poc.c')
         functions = []
         for signature in ('static bool msm5xxx_poc_ma2_irq_gate(',
                           'static uint8_t msm5xxx_poc_ma2_fifo_flags(',

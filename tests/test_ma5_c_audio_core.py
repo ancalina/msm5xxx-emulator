@@ -1,3 +1,4 @@
+from native_source import read_native_source
 import subprocess
 import os
 import tempfile
@@ -9,8 +10,8 @@ from pathlib import Path
 class TestMA5CAudioCore(unittest.TestCase):
     def test_qemu_maps_only_site_owned_ma5_boot_writes(self):
         repo = Path(__file__).resolve().parents[1]
-        machine = (repo / "native" / "qemu" /
-                   "msm5xxx-poc.c").read_text(encoding="utf-8")
+        machine = read_native_source(repo / "native" / "qemu" /
+                   "msm5xxx-poc.c", encoding="utf-8")
         launcher = (repo / "src/msm5xxx_emulator/qemu/transport.py").read_text(encoding="utf-8")
         selection = (repo / "src/msm5xxx_emulator/detection/devices/audio/selection.py").read_text(encoding="utf-8")
         projection = (repo / "src/msm5xxx_emulator/detection/devices/audio/transport_projection.py").read_text(encoding="utf-8")

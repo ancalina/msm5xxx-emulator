@@ -1,4 +1,5 @@
 """Cross-check native legacy admission against the original ROM signatures."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +12,7 @@ find_legacy_cdma_profile = device_domain('baseband.rules').find_legacy_cdma_prof
 class LegacyProfileNativeTests(unittest.TestCase):
     def test_rom_profiles_and_mutations(self):
         native=Path(__file__).resolve().parents[1]/'native/qemu'
-        source=(native/'msm5xxx-poc.c').read_text()
+        source=read_native_source(native/'msm5xxx-poc.c')
         def extract(name, after=0):
             at=source.index('static bool '+name+'(',after);start=source.index('{',at)
             depth=1;end=start+1

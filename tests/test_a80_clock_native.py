@@ -1,4 +1,5 @@
 """Native timer starts only after the complete channel configuration."""
+from native_source import read_native_source
 from pathlib import Path
 import subprocess
 import tempfile
@@ -11,7 +12,7 @@ from test_protected_nor_native import function
 class A80ClockNativeTests(unittest.TestCase):
     def test_mode_channel_reload_and_reset_transaction(self):
         native = Path(__file__).resolve().parents[1] / 'native/qemu'
-        source = (native / 'msm5xxx-poc.c').read_text()
+        source = read_native_source(native / 'msm5xxx-poc.c')
         code = r'''
 #include <assert.h>
 #include <stdint.h>

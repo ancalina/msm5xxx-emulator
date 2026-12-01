@@ -1,4 +1,5 @@
 """Synthetic source ownership and backing tests for the tone aperture."""
+from native_source import read_native_source
 import os
 from pathlib import Path
 import re
@@ -13,7 +14,7 @@ from test_matrix_wires_native import _function
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "C compiler unavailable")
 class ToneSourceNativeTests(unittest.TestCase):
     def test_owned_byte_stores_preserve_other_accesses_and_widths(self):
-        source = (Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c").read_text()
+        source = read_native_source(Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c")
         functions = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "tone_source_sites_valid", "tone_source_owns_write",
             "tone_source_read", "tone_source_write"))

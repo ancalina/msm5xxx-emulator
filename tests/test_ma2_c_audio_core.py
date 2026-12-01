@@ -1,3 +1,4 @@
+from native_source import read_native_source
 import subprocess
 import tempfile
 import textwrap
@@ -8,8 +9,8 @@ from pathlib import Path
 class TestMA2CAudioCore(unittest.TestCase):
     def test_qemu_bus_keeps_unowned_accesses_on_lcd_path(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / "native" / "qemu" /
-                  "msm5xxx-poc.c").read_text(encoding="utf-8")
+        source = read_native_source(repo / "native" / "qemu" /
+                  "msm5xxx-poc.c", encoding="utf-8")
         self.assertIn("static bool msm5xxx_poc_audio_read_owned", source)
         start = source.index("static uint64_t msm5xxx_poc_lcd_aperture_read")
         end = source.index("\nstatic ", start + 1)
@@ -171,8 +172,8 @@ class TestMA2CAudioCore(unittest.TestCase):
 
     def test_ma2_aperture_accepts_expanded_shared_lcd_addresses(self):
         repo = Path(__file__).resolve().parents[1]
-        source = (repo / "native" / "qemu" /
-                  "msm5xxx-poc.c").read_text(encoding="utf-8")
+        source = read_native_source(repo / "native" / "qemu" /
+                  "msm5xxx-poc.c", encoding="utf-8")
         start = source.index("static void msm5xxx_poc_set_audio_aperture(")
         end = source.index("\nstatic ", start + 1)
         setter = source[start:end]
