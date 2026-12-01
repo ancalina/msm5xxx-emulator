@@ -245,9 +245,9 @@ int main(void)
     puts("PASS all 8 FM algorithms retain 2/4 operator shape");
     start(); bus(0, 0, 1);
     for (unsigned i = 0; i < MSM5XXX_MA7_DELAY_CAPACITY; i++) { bus(0, 0x80, 0); }
-    assert(!msm5xxx_ma7_hw_translate_bus(&t, 0, 0x80, 1, 0, true));
-    assert(t.fifo_overflow == 1 && t.failed && t.delayed_count == 512);
-    puts("PASS source FIFO capacity failure is explicit (no silent drop)");
+    assert(msm5xxx_ma7_hw_translate_bus(&t, 0, 0x80, 1, 0, true));
+    assert(t.fifo_overflow == 1 && !t.failed && t.delayed_count == 512);
+    puts("PASS full source FIFO drops the byte like hardware and counts it");
 
     start();
     assert(target.extra[0][0] == 124 && target.extra[0][1] == 64);

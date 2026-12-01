@@ -745,7 +745,8 @@ bool msm5xxx_ma7_hw_translate_bus(MSM5xxxMA7HwTranslate *t, uint64_t ns,
     if (!offset) { t->index = value & 63; return true; }
     if (t->index == 1) {
         if (t->delayed_count == MSM5XXX_MA7_DELAY_CAPACITY) {
-            t->fifo_overflow++; return reject(t);
+            /* MA-5 hardware drops a byte written to a full delayed FIFO. */
+            t->fifo_overflow++; drain(t, ns); return !t->failed;
         }
         unsigned tail = (t->delayed_head + t->delayed_count) % MSM5XXX_MA7_DELAY_CAPACITY;
         t->delayed[tail] = value; t->delayed_count++; t->delayed_bytes++;
