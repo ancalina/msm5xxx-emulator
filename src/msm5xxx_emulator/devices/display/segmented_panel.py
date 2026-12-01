@@ -142,6 +142,7 @@ class SegmentedPanel:
         self.rectangles = 0
         self.reason = 'no complete raster'
         self.reinitialize_index = 0
+        self.reinitialize_frame = None
 
     def fail(self, reason):
         self.active = self.qualified = False
@@ -153,14 +154,21 @@ class SegmentedPanel:
         kind = 1
         if addr not in (self.port, self.port + 4):
             return
+        if (self.reinitialize_index == 0 and addr == self.port and size == 2
+                and value == REINITIALIZE[0] and self.active and self.enabled is True
+                and self.state in ('idle', 'complete', 'pixels')):
+            self.reinitialize_frame = self.scanout_snapshot()
         if addr == self.port and size == 2:
             self.reinitialize_index = (self.reinitialize_index + 1
                 if value == REINITIALIZE[self.reinitialize_index]
                 else int(value == REINITIALIZE[0]))
         else:
             self.reinitialize_index = 0
+        if self.reinitialize_index == 0:
+            self.reinitialize_frame = None
         if self.reinitialize_index == len(REINITIALIZE):
             self.reinitialize_index = 0
+            self.reinitialize_frame = None
             if self.ram:  # Only previously admitted complete RAM may be retained.
                 self.active = self.qualified = self.enabled = True
                 self.state, self.axes, self.args, self.payload = 'idle', {}, [], []
@@ -203,7 +211,8 @@ class SegmentedPanel:
                     self.qualified = self.enabled is not None
                 return
             following = {('idle', 0x50): 'off-pending', ('off-pending', 0x2d): 'off',
-                         ('off', 0x2c): 'on-pending', ('on-pending', 0x51): 'idle'}.get((self.state, value))
+                         ('off', 0x2c): 'on-pending', ('idle', 0x2c): 'on-pending',
+                         ('on-pending', 0x51): 'idle'}.get((self.state, value))
             if following:
                 self.state = following
                 self.qualified = following in ('idle', 'off')
@@ -211,7 +220,7 @@ class SegmentedPanel:
                     self.enabled = following == 'idle'
                 self.reason = 'paired control: ' + following
                 return
-            if self.state in ('idle', 'axes') and value in (0x42, 0x43):
+            if self.state in ('idle', 'axes', 'pixels') and value in (0x42, 0x43):
                 self.payload = []
                 self.axis, self.args, self.state = value, [], 'args'
                 self.qualified = False
@@ -237,8 +246,10 @@ class SegmentedPanel:
             self.reason = 'complete rectangle'
 
     def scanout_snapshot(self):
-        """Keep committed RAM visible during a valid, incomplete pixel transaction."""
-        if not self.active or self.enabled is None or self.state in ('off-pending', 'on-pending'):
+        """Keep committed RAM and power state visible during incomplete transactions."""
+        if self.reinitialize_frame is not None:
+            return self.reinitialize_frame
+        if not self.active or self.enabled is None:
             return None
         return (rgb565([self.ram[x, y] for y in ROWS for x in range(128)])
                 if self.enabled else bytes(128 * 128 * 3))

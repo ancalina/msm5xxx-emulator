@@ -71,6 +71,23 @@ class SegmentedPanelTests(unittest.TestCase):
         panel = replay(full() + setup)
         self.assertIsNotNone(panel.snapshot())
         self.assertEqual(panel.reason, 'complete paired-class reinitialization')
+        pending = replay(full())
+        retained = pending.scanout_snapshot()
+        for _, size, address, value in setup:
+            pending.write(address, size, value)
+            self.assertEqual(pending.scanout_snapshot(), retained)
+        pending = replay(full() + commands([0x43, 0, 1, 0x42, 6, 6]) + [(1, 2, DATA, 0xffff)])
+        retained = pending.scanout_snapshot()
+        for _, size, address, value in commands([0x43, 0, 0, 0x42, 6, 6]):
+            pending.write(address, size, value)
+            self.assertEqual(pending.scanout_snapshot(), retained)
+        pending.write(DATA, 2, 0xffff)
+        self.assertNotEqual(pending.scanout_snapshot(), retained)
+        pending = replay(full() + commands([0x43, 0, 1, 0x42, 6, 6]) + [(1, 2, DATA, 0xffff)])
+        retained = pending.scanout_snapshot()
+        for _, size, address, value in setup:
+            pending.write(address, size, value)
+            self.assertEqual(pending.scanout_snapshot(), retained)
         # A fresh rectangle updates retained RAM after setup, with no stale axes.
         for _, size, address, value in commands([0x43, 0, 0, 0x42, 6, 6]) + [(1, 2, DATA, 0xffff)]:
             panel.write(address, size, value)
@@ -79,7 +96,8 @@ class SegmentedPanelTests(unittest.TestCase):
             broken = setup.copy()
             broken[index] = (1, 2, PORT, 0x99)
             self.assertIsNone(replay(full() + broken).scanout_snapshot(), index)
-        for tail in (setup[:-1], setup[:10] + [(1, 2, DATA, 0)] + setup[10:],
+        self.assertEqual(replay(full() + setup[:-1]).scanout_snapshot(), retained)
+        for tail in (setup[:10] + [(1, 2, DATA, 0)] + setup[10:],
                      setup[:10] + [(1, 1, PORT, setup[10][3])] + setup[11:]):
             self.assertIsNone(replay(full() + tail).scanout_snapshot())
         foreign = [(1, 2, 0x02000000, 0x99)]
@@ -128,6 +146,19 @@ class SegmentedPanelTests(unittest.TestCase):
         self.assertEqual(controller.display_snapshot(), (128, 128, committed))
         panel.write(DATA, 2, 0xffff)
         self.assertNotEqual(controller.display_snapshot()[2], committed)
+        committed = controller.display_snapshot()[2]
+        panel.write(PORT, 2, 0x50)
+        self.assertEqual(controller.display_snapshot(), (128, 128, committed))
+        panel.write(PORT, 2, 0x2d)
+        self.assertEqual(controller.display_snapshot(), (128, 128, bytes(len(committed))))
+        panel.write(PORT, 2, 0x2c)
+        self.assertEqual(controller.display_snapshot(), (128, 128, bytes(len(committed))))
+        panel.write(PORT, 2, 0x51)
+        self.assertEqual(controller.display_snapshot(), (128, 128, committed))
+        panel.write(PORT, 2, 0x2c)
+        self.assertEqual(controller.display_snapshot(), (128, 128, committed))
+        panel.write(PORT, 2, 0x51)
+        self.assertEqual(controller.display_snapshot(), (128, 128, committed))
         panel.write(PORT, 2, 0x99)
         self.assertEqual(controller.display_snapshot(), (1, 1, bytes((1, 2, 3))))
         self.assertFalse(controller.segmented_panel_snapshot()['qualified'])
