@@ -42,6 +42,18 @@ class RevisionTests(unittest.TestCase):
 
         self.assertFalse(detect_msm5500_revision_f025(bytes(raw))[0])
         self.assertTrue(detect_msm5500_revision_f025(bytes(raw), runtime, file)[0])
+        # A second cached reader keeps only the high and middle revision nibbles.
+        raw[0x6000:0x602C] = bytes.fromhex(
+            "104a1149107900280ed1012010710948808b"
+            "0887088f0f2212030240120af0231840000210430887088f7047")
+        struct.pack_into("<I", raw, 0x6034, 0x03000740)
+        self.assertTrue(detect_msm5500_revision_f025(bytes(raw), runtime, file)[0])
+        bl(0x4000, 0x6000)
+        self.assertFalse(detect_msm5500_revision_f025(bytes(raw), runtime, file)[0])
+        bl(0x4000, 0x5000)
+        raw[0x6012] ^= 1
+        self.assertFalse(detect_msm5500_revision_f025(bytes(raw), runtime, file)[0])
+        raw[0x6000:0x602C] = b"\xff" * 0x2C
         self.assertFalse(detect_msm5500_revision_f025(bytes(raw), runtime, lambda _: None)[0])
         # Copy the caller/literal and veneer together while varying whether
         # the ADR's diagnostic bytes actually exist at their runtime address.

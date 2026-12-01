@@ -17,6 +17,7 @@ MSM5500_REVISION_BLOCK = 0x03000740
 MSM5500_REVISION_REGISTER = MSM5500_REVISION_BLOCK + 0x1C
 MSM5500_REVISION_F025_RAW = 0x20F5
 MSM5500_REVISION_TRANSFORMER = bytes.fromhex("1087108f0f2109030140090af02303401b0219430007000f08431087108f7047")
+MSM5500_REVISION_MASKED_TRANSFORMER = bytes.fromhex("0887088f0f2212030240120af0231840000210430887088f7047")
 MSM5500_REVISION_RAW_GETTER = bytes.fromhex("0248808b0005000d7047")
 MSM5500_REVISION_BOOT_COMPARE = bytes.fromhex("984202da")
 MSM5500_REVISION_BL = re.compile(rb".[\xf0-\xf7].[\xf8-\xff]", re.S)
@@ -47,7 +48,11 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
         scale = {0x6800: 4, 0x7800: 1, 0x8800: 2}.get(operation)
         if (scale is not None and read >> 3 & 7 == base_register and (read >> 6 & 0x1F) * scale == 0x1C):
             reads.append(site)
-    if set(reads) != {transformer - 4, getter}:
+    masked = find_all(image, MSM5500_REVISION_MASKED_TRANSFORMER)
+    # This cached reader discards the low revision nibble; 0x20F5 becomes 0xF020.
+    qualified_masked = {site - 4 for site in masked if site >= 14 and site - 4 in reads and
+                        image[site - 14:site - 4] == bytes.fromhex("107900280ed101201071")}
+    if set(reads) != {transformer - 4, getter} | qualified_masked or len(qualified_masked) > 1:
         return False, "0x0300075C has unqualified or missing direct consumers"
     callers = []
     for match in MSM5500_REVISION_BL.finditer(image):
@@ -105,8 +110,9 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
     boot_gate = False
     for compare in find_all(image, MSM5500_REVISION_BOOT_COMPARE):
         load, call = compare - 2, compare - 6
-        if (call >= 0 and facts_for(image).thumb_call_target(call) is not None and facts_for(image).thumb_literal_value(load, 3) == 0xF022 and (legacy_diagnostic
-            or relocated_gate(call, compare))):
+        target = facts_for(image).thumb_call_target(call) if call >= 0 else None
+        if (target is not None and facts_for(image).thumb_literal_value(load, 3) == 0xF022 and (legacy_diagnostic
+            or relocated_gate(call, compare)) and (not qualified_masked or target == transformer - 18 or relocated_gate(call, compare))):
             boot_gate = True
             break
     if not boot_gate:
