@@ -25,6 +25,8 @@ typedef struct MSM5xxxMA7HwTranslate {
     uint64_t fm_note_on, wt_note_on, stream_note_on;
     uint64_t unsupported, approximations, invalid, timestamp_regressions;
     uint64_t waveform_approximations, multiplier_remaps, attack_approximations;
+    uint64_t waveform_remaps, attack_remaps, pan_mode_remaps, wt_envelope_remaps;
+    uint64_t wt_keyscale_approximations;
     uint64_t gain_approximations, modulation_approximations;
     uint64_t filter_approximations;
     uint64_t missing_voice, missing_samples, stream_approximations;
@@ -40,6 +42,8 @@ typedef struct MSM5xxxMA7HwTranslate {
     uint8_t known[MSM5XXX_MA7_MA5_RAM_SIZE / 8];
     uint8_t voices[64][64], voice_size[64];
     uint8_t fm_velocity[32];
+    uint8_t fm_ar_source[32][4], wt_eg_source[32][3];
+    uint8_t wt_keyscale[32];
     uint8_t waveform_map[32];
     uint16_t rom_sample_source[32], rom_sample_size[32];
     uint32_t rom_sample_target[32];
@@ -68,8 +72,9 @@ bool msm5xxx_ma7_hw_translate_can_idle(const MSM5xxxMA7HwTranslate *t);
  * ROM/table data is embedded or required by the translator. */
 bool msm5xxx_ma7_hw_translate_set_rom(MSM5xxxMA7HwTranslate *t,
                                      const uint8_t *rom, size_t size);
-/* Optional runtime-derived nearest MA7 waveform indices. Identity is default;
- * mismatched waveforms are counted even when a nearest mapping is supplied. */
+/* Optional runtime-derived nearest MA7 waveform indices. The default keeps
+ * defined indices except 7 -> 28, with a counted spectral approximation.
+ * Mismatched waveforms are counted even when a nearest mapping is supplied. */
 bool msm5xxx_ma7_hw_translate_set_waveforms(MSM5xxxMA7HwTranslate *t,
                                            const uint8_t map[32]);
 #endif

@@ -7,8 +7,8 @@
 #include <string.h>
 
 typedef struct Target {
-    uint8_t ram[0x14000], mode[256], slot[64][11], channel[64][24];
-    unsigned main_index, cursor, address, remaining, select, ch;
+    uint8_t ram[0x14000], mode[256], slot[64][11], channel[64][24], extra[16][8];
+    unsigned main_index, cursor, address, remaining, select, ch, ex;
     uint64_t writes, last_ns, key_ns;
     unsigned keys;
 } Target;
@@ -43,6 +43,10 @@ static void receiver(void *p, uint64_t ns, unsigned port, unsigned v)
             if (s->address == 10 && (v & 64)) { s->keys++; s->key_ns = ns; }
         } else if (s->address == 11) { s->ch = v & 63; }
         else if (s->address <= 23) { s->channel[s->ch][s->address] = v & 127; }
+        else if (s->address == 0x72) { s->ex = v & 15; }
+        else if (s->address <= 0x79 && s->address > 0x72) {
+            s->extra[s->ex][s->address - 0x73] = v & 127;
+        }
         s->address++;
         if (v & 128) { s->cursor = 3; }
         break;
@@ -105,7 +109,7 @@ int main(void)
     assert(t.voice_size[0] == 38 && t.multiplier_remaps == 1);
     assert(target.slot[0][1] == 2 && target.slot[0][2] == 0 && target.slot[0][3] == 0);
     assert(target.ram[0x10000] == 0x81 && target.ram[0x1000b] == 0xa2);
-    assert(target.ram[0x10002] == 9 && target.ram[0x10007] == 0);
+    assert(target.ram[0x10002] == 9 && target.ram[0x10007] == 8);
     assert(target.ram[0x12000] == 0x81);
     puts("PASS FM expansion, runtime SRAM mirror, MULTI equivalence");
 
@@ -182,10 +186,45 @@ int main(void)
     puts("PASS optional ROM bytes copied at runtime, no embedded sample data");
 
     start(); synthetic_voice(0, 0);
-    reg(1, 0x219, 0x50); reg(1, 0x21a, 20);
-    assert(target.ram[0x10001] & 8);
+    wt[7] = 0x41;
+    mem(0, 0x4100, samples, 8); mem(0, 0x4200, wt, 13);
+    reg(0, 0x60, 0x42); reg(0, 0x61, 0);
+    reg(1, 0x219, 0x10); reg(1, 0x21a, 20);
+    assert((target.ram[0x10001] & 8) && !(target.ram[0x10801] & 8));
     assert(target.ram[0x10016] == 20 && t.filter_approximations);
-    puts("PASS global MA5 slot0 LPF reaches MA7 extension with diagnostics");
+    static const unsigned fc_source[5] = {0, 7, 1000, 8191, 16383};
+    static const unsigned fc_offset3[5] = {8, 10, 1003, 8184, 8184};
+    for (unsigned i = 0; i < 5; i++) {
+        reg(1, 0x21b + 2 * i, fc_source[i] >> 7);
+        reg(1, 0x21c + 2 * i, fc_source[i] & 127);
+    }
+    reg(1, 0x229, 0x31); reg(1, 0x219, 0x12);
+    assert(target.ram[0x10017] == 0x61); /* WT mode bit is not LPF reset */
+    reg(1, 0x232, 0x40); reg(1, 0x233, 3);
+    assert(target.ram[0x10017] == 0x69);
+    for (unsigned i = 0; i < 5; i++) {
+        unsigned a = 0x10018 + 2 * i;
+        assert(((unsigned)target.ram[a] << 8 | target.ram[a + 1]) == fc_offset3[i]);
+    }
+    reg(1, 0x229, 0x39);
+    assert(target.ram[0x10017] == 0x71); /* doubled rate inhibits source reset */
+    reg(1, 0x229, 0x31); reg(1, 0x232, 0x7f); reg(1, 0x233, 127);
+    for (unsigned i = 0; i < 5; i++) {
+        unsigned a = 0x10018 + 2 * i;
+        assert(((unsigned)target.ram[a] << 8 | target.ram[a + 1]) == 8184);
+    }
+    reg(2, 0x219, 0x18);
+    assert(!(target.ram[0x10001] & 8) && (target.ram[0x10801] & 8));
+    assert(target.ram[0x1080e] == 20 && target.ram[0x1080f] == 0x69);
+    for (unsigned i = 0; i < 5; i++) {
+        unsigned a = 0x10810 + 2 * i;
+        assert(((unsigned)target.ram[a] << 8 | target.ram[a + 1]) == 8184);
+    }
+    reg(3, 0x219, 0x10);
+    assert((target.ram[0x10001] & 8) && !(target.ram[0x10801] & 8));
+    reg(4, 0x219, 0);
+    assert(!(target.ram[0x10001] & 8) && !(target.ram[0x10801] & 8));
+    puts("PASS LPF engine selection, phase reset, unsigned cutoff offset and clamps");
 
     start();
     assert(!msm5xxx_ma7_hw_translate_bus(&t, 0, 0x80, 4, 0, true) && t.failed);
@@ -209,6 +248,111 @@ int main(void)
     assert(!msm5xxx_ma7_hw_translate_bus(&t, 0, 0x80, 1, 0, true));
     assert(t.fifo_overflow == 1 && t.failed && t.delayed_count == 512);
     puts("PASS source FIFO capacity failure is explicit (no silent drop)");
-    puts("15 translator test groups passed");
+
+    start();
+    assert(target.extra[0][0] == 124 && target.extra[0][1] == 64);
+    h(1, 4, 128); h(1, 4, 0);
+    assert(target.extra[0][0] == 124 && target.extra[0][1] == 64);
+    puts("PASS extra volume is unity on initialization and guest reset");
+
+    start();
+    uint8_t voice[16] = {1, 0, 8, 0xc0, 0xf0, 0, 0, 0x10, 0,
+                        8, 0xc0, 0xf0, 0, 0, 0x10, 0};
+    mem(0, 0x4000, voice, sizeof(voice)); reg(0, 0, 0x40); reg(0, 1, 0);
+    assert(target.ram[0x10000] == 0x81 && !(target.ram[0x10001] & 0x30));
+    voice[0] = (23 << 3) | 1; voice[1] = 0x20;
+    mem(1, 0x4000, voice, sizeof(voice)); reg(1, 1, 0);
+    assert(target.ram[0x10000] == 0xb9 && (target.ram[0x10001] & 0x30) == 0x20);
+    voice[1] = 0x10;
+    mem(2, 0x4000, voice, sizeof(voice)); reg(2, 1, 0);
+    assert(target.ram[0x10000] == 0x81 && (target.ram[0x10001] & 0x30) == 0x30);
+    puts("PASS FM channel/fixed/bypass pan modes have independent golden bytes");
+
+    static const uint8_t ar_cases[][5] = {
+        /* source AR, BLOCK, KSR, target AR nibble, extension bit */
+        {0, 0, 0, 0, 0}, {1, 0, 0, 1, 0}, {2, 0, 0, 1, 8},
+        {8, 0, 0, 7, 8}, {8, 2, 0, 8, 0}, {13, 0, 0, 13, 0},
+        {14, 6, 0, 13, 8}, {15, 0, 0, 15, 0}, {15, 7, 1, 15, 0},
+        {10, 2, 1, 9, 8}, {12, 2, 1, 12, 0}
+    };
+    for (unsigned i = 0; i < sizeof(ar_cases) / sizeof(ar_cases[0]); i++) {
+        start(); const uint8_t *c = ar_cases[i];
+        voice[0] = 0x81; voice[1] = 0x20;
+        voice[2] = 8 | c[2]; voice[4] = (c[0] << 4) | 6;
+        mem(0, 0x4000, voice, sizeof(voice)); reg(0, 0, 0x40); reg(0, 1, 0);
+        reg(1, 3, c[1] << 3); reg(1, 4, 0);
+        assert(target.ram[0x10004] == (unsigned)((c[3] << 4) | 6));
+        assert((target.ram[0x10007] & 8) == c[4]);
+    }
+    /* A pitch update must use the committed source voice, not newer SRAM. */
+    start(); voice[2] = 8; voice[4] = 0x86;
+    mem(0, 0x4000, voice, sizeof(voice)); reg(0, 0, 0x40); reg(0, 1, 0);
+    voice[4] = 0x26; mem(1, 0x4000, voice, sizeof(voice));
+    reg(2, 3, 2 << 3); reg(2, 4, 0);
+    assert(target.ram[0x10004] == 0x86 && !(target.ram[0x10007] & 8));
+    puts("PASS attack nearest-rate golden boundaries and committed-voice pitch refresh");
+
+    start(); voice[4] = 0xf0; voice[8] = (7 << 3) | 3; voice[5] = 0;
+    mem(0, 0x4000, voice, sizeof(voice)); reg(0, 0, 0x40); reg(0, 1, 0);
+    assert(target.ram[0x10008] == ((28 << 3) | 3) && target.ram[0x10005] == 32);
+    voice[5] = 60 << 2;
+    mem(1, 0x4000, voice, sizeof(voice)); reg(1, 1, 0);
+    assert(target.ram[0x10005] == (63 << 2));
+    puts("PASS wave7 nearest spectral substitute, level correction and TL saturation");
+
+    static const uint8_t multi_cases[16] = {0,1,2,3,4,5,6,7,8,9,10,10,12,12,15,15};
+    start(); voice[5] = 0; voice[8] = 0;
+    for (unsigned i = 0; i < 16; i++) {
+        voice[7] = (i << 4) | 5;
+        mem(i, 0x4000, voice, sizeof(voice)); reg(i, 0, 0x40); reg(i, 1, 0);
+        assert(target.ram[0x1000b] == (unsigned)((multi_cases[i] << 4) | 5));
+    }
+    puts("PASS all multiplier aliases retain detune with no octave substitution");
+
+    static const uint8_t wt_cases[][5] = {
+        /* BLOCK, packed SR/flags, RR/DR, AR/SL, extension */
+        {0, 0x38, 0x54, 0x66, 8}, {2, 0x38, 0x54, 0x76, 7},
+        {4, 0x38, 0x54, 0x76, 15}, {6, 0x48, 0x65, 0x76, 8}
+    };
+    start();
+    wt[0] = 0x79; wt[1] = 3; wt[2] = 0x38; wt[3] = 0x54; wt[4] = 0x76;
+    wt[7] = 0x41; wt[8] = 0;
+    mem(0, 0x4100, samples, 8); mem(0, 0x4000, wt, 13);
+    reg(0, 0x60, 0x40); reg(0, 0x61, 0);
+    assert(target.ram[0x10800] == 0x79 && target.ram[0x10801] == 0x23);
+    for (unsigned i = 0; i < sizeof(wt_cases) / sizeof(wt_cases[0]); i++) {
+        const uint8_t *c = wt_cases[i];
+        reg(i + 1, 0x65, 0);
+        reg(i + 1, 0x63, c[0] << 3); reg(i + 1, 0x64, 0);
+        reg(i + 1, 0x65, 64);
+        assert(target.ram[0x10802] == c[1] && target.ram[0x10803] == c[2]);
+        assert(target.ram[0x10804] == c[3] && target.ram[0x10807] == c[4]);
+    }
+    uint64_t uploads = t.voice_uploads;
+    reg(8, 0x63, 0); reg(8, 0x64, 0);
+    assert(t.voice_uploads == uploads && t.wt_keyscale_approximations);
+    assert(target.ram[0x10802] == 0x48 && target.slot[32][7] == 0);
+    reg(9, 0x65, 64);
+    assert(t.voice_uploads == uploads); /* same key level is not a new note */
+    reg(9, 0x65, 0); reg(9, 0x65, 64);
+    assert(target.ram[0x10802] == 0x38 && t.voice_uploads == uploads + 1);
+    wt[0] = 0x78; wt[1] = 7; wt[2] = 8; wt[3] = 0xf0; wt[4] = 0xf0;
+    mem(10, 0x4000, wt, 13); reg(10, 0x61, 0);
+    assert(target.ram[0x10800] == 0x81 && target.ram[0x10801] == 0x33);
+    assert(target.ram[0x10804] == 0xf0 && !(target.ram[0x10801] & 4));
+    assert(!(target.ram[0x10802] & 1));
+    puts("PASS WT rate byte order, key scaling, fixed pan and no-pan is not noise");
+    start();
+    assert(target.channel[0][14] == 0x10 && target.channel[16][14] == 0x10);
+    reg(0, 0xe0, 0x10);
+    assert(target.channel[0][14] == 0x11 && target.channel[0][15] == 0);
+    reg(1, 0xe0, 0x47);
+    assert(target.channel[0][14] == 0x10 && target.channel[0][15] == 7);
+    for (unsigned i = 0; i < 8; i++) {
+        reg(2 + i, 0xe0, i | 0x40);
+        assert(target.channel[0][15] == i && target.channel[0][14] == 0x10);
+    }
+    puts("PASS HOLD bit0 is separate from voice AM depth and channel modulation");
+    puts("22 translator test groups passed");
     return 0;
 }

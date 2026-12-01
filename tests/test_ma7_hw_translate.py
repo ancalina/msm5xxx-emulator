@@ -19,7 +19,7 @@ class MA7HardwareTranslationTests(unittest.TestCase):
             ], check=True, timeout=60)
             result = subprocess.run([str(binary)], capture_output=True, text=True,
                                     check=True, timeout=30)
-            self.assertIn("15 translator test groups passed", result.stdout)
+            self.assertIn("22 translator test groups passed", result.stdout)
 
 
 if __name__ == "__main__":

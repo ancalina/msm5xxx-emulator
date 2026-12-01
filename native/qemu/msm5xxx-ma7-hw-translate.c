@@ -93,6 +93,93 @@ static void set_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot,
     ctrl(t, ns, 3, (address >> 1) & 127);
 }
 
+/* MA5 selects voice pan OR channel pan; MA7 adds them. Its no-pan flag also
+ * needs channel-pan bypass, otherwise channel pan still affects the output. */
+static void pan_mode(MSM5xxxMA7HwTranslate *t, uint8_t *v,
+                     bool fixed, bool bypass)
+{
+    unsigned old = v[0] | (v[1] << 8);
+    v[1] = (v[1] & ~0x30u) | ((fixed || bypass) ? 0x20 : 0) |
+           (bypass ? 0x10 : 0);
+    if (!fixed || bypass) { v[0] = (v[0] & 7) | 0x80; }
+    if (old != (unsigned)(v[0] | (v[1] << 8))) { t->pan_mode_remaps++; }
+}
+
+/* Derived nearest-rate decisions, not an engine table. At these source EG
+ * indices the lower MA7 five-bit step has the smaller log attack-time error.
+ * Index52 is a rate-table discontinuity; AR0 and instantaneous AR15 stay put. */
+static bool slower_attack(unsigned index)
+{
+    return (index >= 8 && index <= 56 && !(index & 3) && index != 52) ||
+           index == 51 || index == 59;
+}
+
+static void fm_rates(MSM5xxxMA7HwTranslate *t, unsigned slot, uint8_t *v)
+{
+    unsigned b = base(slot, false);
+    int bo = 1 - (v[0] & 3);
+    for (unsigned i = 0; i < ((v[1] & 7) < 2 ? 2u : 4u); i++) {
+        uint8_t *q = v + 2 + 10 * i;
+        unsigned high = t->registers[b + 3], low = t->registers[b + 4];
+        int block = ((high >> 3) & 7) + bo;
+        unsigned fnum = ((high & 7) << 7) | low;
+        if (q[0] & 4) {
+            block = ((q[7] >> 2) & 7) + bo;
+            fnum = ((q[7] & 3) << 8) | q[8];
+        }
+        if (block < 0) { block = 0; } if (block > 7) { block = 7; }
+        unsigned key = (2 * (unsigned)block) | (fnum >> 9);
+        if (!(q[0] & 1)) { key >>= 2; }
+        unsigned ar = t->fm_ar_source[slot][i], index = 4 * ar + key;
+        if (index > 63) { index = 63; }
+        unsigned rate = 2 * ar;
+        if (ar > 1 && ar < 15 && slower_attack(index)) {
+            rate--; t->attack_remaps++;
+        }
+        q[2] = (q[2] & 15) | ((rate >> 1) << 4);
+        q[5] = (q[5] & ~8u) | ((rate & 1) << 3);
+    }
+}
+
+static void wt_rates(MSM5xxxMA7HwTranslate *t, unsigned slot, uint8_t *v)
+{
+    unsigned b = base(slot, true), high = t->registers[b + 3];
+    unsigned key = (((high >> 3) & 7) * 2 | ((high & 7) >> 2)) >> 2;
+    t->wt_keyscale[slot] = key;
+    const uint8_t *p = t->wt_eg_source[slot];
+    unsigned raw[4] = {p[0] >> 4, p[1] >> 4, p[1] & 15, p[2] >> 4};
+    unsigned rate[4];
+    /* MA5 WT always uses quarter key scaling. MA7 WT has only off/full KSR;
+     * bake its nearest five-bit rates before key-on, leaving KSR off. */
+    for (unsigned i = 0; i < 4; i++) {
+        unsigned index = raw[i] ? 4 * raw[i] + key : 0;
+        if (index > 63) { index = 63; }
+        if (i == 3) {
+            rate[i] = index / 2;
+            if (index >= 60) { rate[i] = 30; }
+            else if (index && !(index & 1) && slower_attack(index)) { rate[i]--; }
+        } else { rate[i] = (index + 1) / 2; }
+        if (rate[i] > 31) { rate[i] = 31; }
+        if (rate[i] != 2 * raw[i]) { t->wt_envelope_remaps++; }
+    }
+    v[2] = (v[2] & 0x0a) | ((rate[0] >> 1) << 4);
+    v[3] = ((rate[1] >> 1) << 4) | (rate[2] >> 1);
+    v[4] = (v[4] & 15) | ((rate[3] >> 1) << 4);
+    v[7] = (v[7] & 0xf0) | ((rate[0] & 1) << 1) | (rate[1] & 1) |
+           ((rate[2] & 1) << 2) | ((rate[3] & 1) << 3);
+}
+
+static void pitch_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns,
+                        unsigned slot, bool wt)
+{
+    unsigned index = slot + (wt ? 32 : 0), n = t->voice_size[index];
+    uint8_t v[64];
+    if (!n) { return; }
+    memcpy(v, t->voices[index], n);
+    if (wt) { wt_rates(t, slot, v); } else { fm_rates(t, slot, v); }
+    if (memcmp(v, t->voices[index], n)) { set_voice(t, ns, slot, wt, v, n); }
+}
+
 static void extended_voice(MSM5xxxMA7HwTranslate *t, unsigned slot, bool wt,
                            uint8_t *v, unsigned tail, unsigned ops)
 {
@@ -101,14 +188,18 @@ static void extended_voice(MSM5xxxMA7HwTranslate *t, unsigned slot, bool wt,
     /* MA5's global extended block belongs only to slot0. Its LPF model is
      * different (per-operator filtering in some algorithms), so preserve the
      * controls with the corresponding MA7 filtered algorithm and count it. */
-    if (((r[0x219] >> 3) & 3) == 2) {
+    if (((r[0x219] >> 3) & 3) == (wt ? 3u : 2u)) {
         uint8_t *q = v + tail;
+        unsigned offset = ((r[0x232] & 63) << 7) | r[0x233];
         v[1] |= 8;
         q[0] = r[0x21a] & 31;
         q[1] = ((r[0x229] >> 4) << 5) | ((r[0x229] & 8) << 1) |
-               ((r[0x219] & 2) << 2) | (r[0x229] & 7);
+               ((r[0x232] & 64) && !(r[0x229] & 8) ? 8 : 0) |
+               (r[0x229] & 7);
+        /* Source adds unsigned FC offset before clamping. Bake it into the
+         * cutoffs; native offset control would discard its low three bits. */
         for (unsigned i = 0; i < 5; i++) {
-            unsigned f = (r[0x21b + 2 * i] << 7) | r[0x21c + 2 * i];
+            unsigned f = ((r[0x21b + 2 * i] << 7) | r[0x21c + 2 * i]) + offset;
             if (f < 8) { f = 8; } if (f > 8184) { f = 8184; }
             q[2 + i * 2] = f >> 8; q[3 + i * 2] = f;
         }
@@ -128,11 +219,8 @@ static void extended_voice(MSM5xxxMA7HwTranslate *t, unsigned slot, bool wt,
     }
 }
 
-/* MA5 SR/RR/DR/AR four-bit fields become MA7 five-bit fields. The MA7
- * generator doubles the expanded field again before indexing its 64-entry
- * envelope table: retaining the four-bit nibble and clearing extension bits
- * therefore preserves the MA5 4*rate base index. Attack differs by one table
- * entry; five-bit quantization cannot reproduce that odd-index correction. */
+/* SR/RR/DR retain their base index. AR uses the nearest representable rate;
+ * the one-entry table offset cannot be exactly removed at every key scale. */
 static void fm_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
 {
     unsigned b = base(slot, false);
@@ -152,6 +240,7 @@ static void fm_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
     } else { src = t->memory + a; }
     ops = (src[1] & 7) < 2 ? 2 : 4;
     v[0] = src[0] & 0xfb; v[1] = src[1] & 0xf7;
+    pan_mode(t, v, (src[1] & 0x20) != 0, (src[1] & 0x10) != 0);
     for (unsigned i = 0; i < ops; i++) {
         const uint8_t *p = src + 2 + 7 * i;
         uint8_t *q = v + 2 + 10 * i;
@@ -160,6 +249,15 @@ static void fm_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
         q[0] &= 0xfb; /* MA5 reserved bit is MA7 fixed-oscillator mode. */
         q[4] &= 0x77;
         q[6] = (t->waveform_map[wave] << 3) | (p[6] & 7);
+        t->fm_ar_source[slot][i] = p[2] >> 4;
+        if (wave != t->waveform_map[wave]) { t->waveform_remaps++; }
+        if (wave == 7 && t->waveform_map[wave] == 28) {
+            /* The nearest spectrum is louder; eight 0.75dB TL steps also
+             * minimize its isolated-wave level error. Saturation is lossy. */
+            unsigned tl = (p[3] >> 2) + 8;
+            if (tl > 63) { tl = 63; }
+            q[3] = (tl << 2) | (p[3] & 3);
+        }
         q[9] = (multi << 4) | (p[5] & 7);
         if (multi == 11 || multi == 13 || multi == 14) {
             multi = multi == 11 ? 10 : multi == 13 ? 12 : 15;
@@ -181,9 +279,9 @@ static void fm_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
             approx(t, &t->modulation_approximations);
         }
     }
-    /* The LPF extension remains zero and header1 bit3 is clear: no filter.
-     * MA5 has no corresponding FM filter in this hardware path. */
+    /* Only the source-selected slot0 engine gets the filter extension. */
     extended_voice(t, slot, false, v, 2 + ops * 10, ops);
+    fm_rates(t, slot, v);
     set_voice(t, ns, slot, false, v, 2 + ops * 10 + 16);
 }
 
@@ -200,14 +298,15 @@ static void wt_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
         sample = (p[7] << 8) | p[8];
         loop_start = (p[9] << 8) | p[10]; end = (p[11] << 8) | p[12];
         stream = (t->main[0][0x38] & 2) && (slot == 25 || slot == 26);
-        v[0] = (p[0] & 0xf8) | 1; /* neutral MA7 BO; MA5 WT has no BO */
-        v[1] = (p[1] & 0xc7) | ((p[0] & 2) << 4) | ((p[0] & 1) << 4);
-        /* WT MA5 first rate is AR, then DR/SR, then RR/SL. MA7 consumes
-         * SR/RR/DR/AR like FM. Preserve all flags and reorder nibbles. */
-        v[2] = ((p[3] & 15) << 4) | (p[2] & 0x0b);
-        v[3] = (p[4] & 0xf0) | (p[3] >> 4);
-        v[4] = (p[2] & 0xf0) | (p[4] & 15);
+        v[0] = (p[0] & 0xf8) | 1; /* neutral MA7 BO; KSR is baked below */
+        v[1] = p[1] & 0xc3;
+        pan_mode(t, v, (p[0] & 1) != 0, (p[1] & 4) != 0);
+        /* Both compact formats use SR, RR/DR, AR/SL. MA5 WT no-pan is
+         * p1.bit2, which means noise on MA7 and must never be copied there. */
+        v[2] = p[2] & 0xfa; v[3] = p[3]; v[4] = p[4];
+        memcpy(t->wt_eg_source[slot], p + 2, 3);
         v[5] = p[5] & 0xfc; v[6] = p[6] & 0x77;
+        if (p[0] & 2) { approx(t, &t->modulation_approximations); }
         if (stream && !loop_start && end) {
             approx(t, &t->stream_approximations);
             /* MA5's two stream channels read a live RAM ring. MA7 WT reads
@@ -240,12 +339,13 @@ static void wt_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
             if ((mapped & 1) || mapped + bytes > 0x13fff) { source = false; }
             sample = mapped;
         }
-        if (p[2] >> 4) { approx(t, &t->attack_approximations); }
+        if (p[4] >> 4) { approx(t, &t->attack_approximations); }
     }
     if (!source) {
         memset(v, 0, sizeof(v));
         v[0] = 0x81; v[1] = 0x23;
         v[3] = 0xc0; v[4] = 0xf0;
+        memcpy(t->wt_eg_source[slot], v + 2, 3);
         sample = FALLBACK_WAVE; loop_start = 0; end = 64; fmt = 3;
         approx(t, &t->missing_samples);
     }
@@ -254,6 +354,7 @@ static void wt_voice(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot)
     v[10] = loop_start >> 8; v[11] = loop_start;
     v[12] = end >> 8; v[13] = end;
     extended_voice(t, slot, true, v, 14, 0);
+    wt_rates(t, slot, v);
     set_voice(t, ns, slot, true, v, 39);
 }
 
@@ -278,6 +379,15 @@ static void slot_reg(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot,
         break;
     case 3: break; /* high pitch byte only latches */
     case 4:
+        if (!wt) { pitch_voice(t, ns, slot, false); }
+        else if (*keyed & bit) {
+            unsigned key = ((t->registers[b + 3] >> 3) & 7) >> 1;
+            if (key != t->wt_keyscale[slot]) {
+                /* Reissuing WT SetVoice here would reset its ADPCM decoder.
+                 * Preserve live pitch and defer the EG-rate change to key-on. */
+                approx(t, &t->wt_keyscale_approximations);
+            }
+        }
         ctrl(t, ns, 7, t->registers[b + 3] & 0x3f);
         ctrl(t, ns, 8, value);
         /* MA5 EXCH bypasses channel effects and uses unity channel 16. */
@@ -287,6 +397,9 @@ static void slot_reg(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned slot,
     case 5:
         if (!t->voice_size[slot + (wt ? 32 : 0)] && (value & 64)) {
             if (wt) { wt_voice(t, ns, slot); } else { fm_voice(t, ns, slot); }
+        }
+        if (wt && (value & 64) && !(*keyed & bit)) {
+            pitch_voice(t, ns, slot, true);
         }
         ctrl(t, ns, 9, (t->registers[b + 3] & 64) ? 16 : value & 15);
         ctrl(t, ns, 10, value & 0x70);
@@ -332,8 +445,13 @@ static void control(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned a,
         approx(t, &t->gain_approximations);
     } else if (a < 0xf0) {
         select_channel(t, ns, a & 15);
-        ctrl(t, ns, 14, value & 0x10);
-        ctrl(t, ns, 15, (value & 0x40) | ((value & 7) << 1));
+        /* MA7 hold is bit0. Tremolo1 makes its AM stage follow the voice's
+         * depth, as MA5 does; tremolo0 incorrectly forces the shallowest AM. */
+        ctrl(t, ns, 14, 0x10 | ((value >> 4) & 1));
+        /* The native nonextended depth codes already implement the source
+         * depth ladder. Source bit6 is ignored by the MA5 hardware path. */
+        ctrl(t, ns, 15, value & 7);
+        if (value & 0x40) { t->guest_only++; }
         if (value & 0x47) { approx(t, &t->modulation_approximations); }
     } else if (a < 0x110) {
         if (a & 1) {
@@ -350,9 +468,6 @@ static void control(MSM5xxxMA7HwTranslate *t, uint64_t ns, unsigned a,
         if (terminal) {
             if (t->voice_size[0]) { fm_voice(t, ns, 0); }
             if (t->voice_size[32]) { wt_voice(t, ns, 0); }
-            unsigned fc = ((t->registers[0x232] & 63) << 7) | t->registers[0x233];
-            select_slot(t, ns, 0, false); ctrl(t, ns, 4, fc >> 7); ctrl(t, ns, 5, fc);
-            select_slot(t, ns, 0, true); ctrl(t, ns, 4, fc >> 7); ctrl(t, ns, 5, fc);
             approx(t, &t->filter_approximations);
         }
     } else {
@@ -468,6 +583,9 @@ static void reset_state(MSM5xxxMA7HwTranslate *t, uint64_t ns)
     memset(t->known + 0x4000 / 8, 255, 0x2000 / 8);
     memset(t->voice_size, 0, sizeof(t->voice_size));
     memset(t->fm_velocity, 0, sizeof(t->fm_velocity));
+    memset(t->fm_ar_source, 0, sizeof(t->fm_ar_source));
+    memset(t->wt_eg_source, 0, sizeof(t->wt_eg_source));
+    memset(t->wt_keyscale, 0, sizeof(t->wt_keyscale));
     memset(&t->immediate, 0, sizeof(t->immediate));
     memset(&t->sequence, 0, sizeof(t->sequence));
     t->immediate.phase = 3;
@@ -488,10 +606,14 @@ static void reset_state(MSM5xxxMA7HwTranslate *t, uint64_t ns)
     main_reg(t, ns, 0x1a, 124); main_reg(t, ns, 0x1b, 124);
     main_reg(t, ns, 0x1d, 0); /* no HV traffic is fabricated */
     main_reg(t, ns, 0x23, 0); main_reg(t, ns, 0x28, 0);
+    /* Every normal channel initially uses extra channel0. Its reset volume
+     * is 25, not unity31, causing an otherwise unexplained -3.62dB stage. */
+    ctrl(t, ns, 0x72, 0); ctrl(t, ns, 0x73, 124);
+    ctrl(t, ns, 0x74, 64);
     for (unsigned ch = 0; ch <= 16; ch++) {
         select_channel(t, ns, ch);
         ctrl(t, ns, 12, ch == 16 ? 125 : 97);
-        ctrl(t, ns, 13, 65); ctrl(t, ns, 14, 0); ctrl(t, ns, 15, 0);
+        ctrl(t, ns, 13, 65); ctrl(t, ns, 14, 0x10); ctrl(t, ns, 15, 0);
         ctrl(t, ns, 16, 8); ctrl(t, ns, 17, 0); /* unity pitch ratio */
         ctrl(t, ns, 21, 0); ctrl(t, ns, 22, 0); ctrl(t, ns, 23, 124);
     }
@@ -515,6 +637,7 @@ void msm5xxx_ma7_hw_translate_init(MSM5xxxMA7HwTranslate *t,
     memset(t, 0, sizeof(*t)); t->emit = emit; t->opaque = opaque;
     t->next_event_ns = UINT64_MAX;
     for (unsigned i = 0; i < 32; i++) { t->waveform_map[i] = i; }
+    t->waveform_map[7] = 28;
 }
 
 bool msm5xxx_ma7_hw_translate_start(MSM5xxxMA7HwTranslate *t, uint64_t ns)

@@ -24,6 +24,36 @@ translation is approximate for waveforms, envelope attacks, some gain curves,
 modulation and streaming predictor state. The stderr `MA-7 mapping:` report
 counts approximations, unsupported commands and missing source data.
 
+### Translation fidelity
+
+The translator initializes the MA-7 extra-channel volume to unity. Leaving its
+reset value active adds an unintended attenuation stage even when master,
+engine, and channel volumes are already set. MA-5 channel-pan mode ignores the
+voice's stored pan value; the translation uses a neutral MA-7 voice pan in that
+mode. Fixed voice pan and the MA-5 no-pan bypass retain their separate meanings.
+These rules apply to FM and WT voices and prevent a centered source from
+becoming a left-only output.
+
+WT descriptors preserve the source SR, RR/DR, and AR/SL byte order. Reordering
+those bytes changes an immediate-attack sample into a zero-attack voice and can
+make a valid sample silent. FM attack corrections update at voice and pitch
+commits. WT key-scaling corrections update at voice selection and key-on;
+live WT pitch changes retain the last baked envelope rates so they do not
+reinitialize the ADPCM decoder. These corrections do not add a sample
+processing loop or alter guest register state. Exact transport and note timing
+do not imply identical FM waveforms, modulation, filter response, or control
+interpolation between the two engines.
+
+The target tremolo mode preserves each operator's AM depth, rather than applying
+its reset depth override. Channel HOLD is repacked into the target HOLD bit,
+and the three-bit modulation depth retains its source encoding. MA-2-derived
+traffic uses these same rules without a device-specific gain adjustment.
+
+The source filter selector distinguishes FM mode 2 from WT mode 3. Filter phase
+reset follows the source reset flag, and the source cutoff offset is folded
+into the five cutoff stages before clamping to the target range. Filter kernels
+and some per-operator filtering topologies still differ between the engines.
+
 Files are copied into app-private `noBackupFilesDir/ma7`. Native-code imports
 are made read-only before their first content write through the already-open
 file descriptor, validated after closing it, and installed under their SHA-256
