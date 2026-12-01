@@ -84,10 +84,16 @@ def image():
 
 class BootStatusNorTests(unittest.TestCase):
     def setUp(self):
+        self.production = {name: getattr(boot_status_nor, name) for name in
+                           ('_CALLER', '_ERASE', '_POLL', '_PROGRAM', '_PROTECT')}
         self.enterContext(patch.multiple(boot_status_nor, **{
             '_' + name.upper(): spec
             for name, (_, spec) in synthetic_contracts().items()
         }))
+
+    def test_synthetic_contracts_do_not_match_production_signatures(self):
+        with patch.multiple(boot_status_nor, **self.production):
+            self.assertIsNone(find_boot_status_nor(image(), RAM, 0x800000))
 
     def test_complete_relocated_transaction_and_loaded_consumers(self):
         data = image()
@@ -103,6 +109,7 @@ class BootStatusNorTests(unittest.TestCase):
     def test_width_recovery_unlock_and_shared_state_are_required(self):
         data = image()
         for at, value in ((0x304, 0x7001), (0x308, 0x2251),
+                          (0x410, 0x7011), (0x41C, 0x21FE),
                           (0x600, 0x23AD), (0x380, RAM + 0x104)):
             changed = bytearray(data)
             struct.pack_into('<I' if at == 0x380 else '<H', changed, at, value)

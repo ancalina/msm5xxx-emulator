@@ -183,13 +183,14 @@ def _loop_counter_is_arg2(facts, function, candidate):
             destination, source, immediate = ops[0].reg, ops[1].reg, ops[2].imm
         else:
             continue
-        if destination != source or immediate != 1:
+        if immediate != 1:
             continue
-        if ins.id == a.ARM_INS_SUB and target <= ins.address <= branch:
+        if (ins.id == a.ARM_INS_SUB and destination == source
+                and target <= ins.address <= branch):
             if ins.update_flags and ins.address + ins.size == branch:
                 decrements.append((destination, ins.address))
         elif ins.id == a.ARM_INS_ADD and ins.address < target:
-            increments.append((destination, ins.address))
+            increments.append((destination, source, ins.address))
     for register, decrement in decrements:
         if register in (load[2], store[2], load[4]):
             continue
@@ -197,13 +198,13 @@ def _loop_counter_is_arg2(facts, function, candidate):
                                              function.entry.phase, function.entry.bank),
                                  load[5]):
             continue
-        for initial_register, increment in increments:
+        for initial_register, source_register, increment in increments:
             if (initial_register == register
                     and function.dominates(CodeAddress(increment, function.entry.isa,
                                                        function.entry.phase, function.entry.bank),
                                            CodeAddress(decrement, function.entry.isa,
                                                        function.entry.phase, function.entry.bank))
-                    and _count_argument(facts, function, increment, register)):
+                    and _count_argument(facts, function, increment, source_register)):
                 return True
     return False
 

@@ -61,7 +61,7 @@ class _ThumbCode:
 
 
 def _source_program(*, payload_shift=1, row_shift=3, leaf_step=2,
-                    zero_mode=True, flag_clobber=False,
+                    zero_mode=True, flag_clobber=False, count_stack_offset=None,
                     count_source=6, wrong_destination_row=False,
                     wrong_payload_source=False, bound_offset=8):
     image = bytearray(0x240)
@@ -104,8 +104,15 @@ def _source_program(*, payload_shift=1, row_shift=3, leaf_step=2,
     wrapper.finish()
 
     leaf = _ThumbCode(image, 0x140)
-    for opcode in (0xB5F8, 0x1C17, 0x1C1E, 0x1C05,
-                   0x1C0C, 0x1C78, 0x2E00):
+    if count_stack_offset is None:
+        prologue = (0xB5F8, 0x1C17, 0x1C1E, 0x1C05,
+                    0x1C0C, 0x1C78, 0x2E00)
+    else:
+        # PUSH saves R0..R7 and LR; original R2 is at SP+8. LDR then
+        # recovers the count before ADD R0,#1. No extracted code bytes.
+        prologue = (0xB5FF, 0x1C1E, 0x1C05, 0x1C0C,
+                    0x9800 | count_stack_offset // 4, 0x3001, 0x2E00)
+    for opcode in prologue:
         leaf.emit(opcode)
     leaf.branch(0xD000, 'tail')  # BEQ tail when the mode is zero
     leaf.branch(0xE000, 'done')
@@ -120,7 +127,7 @@ def _source_program(*, payload_shift=1, row_shift=3, leaf_step=2,
     leaf.branch(0xD100, 'loop')
     leaf.branch(0xE000, 'done')
     leaf.label('done')
-    leaf.emit(0xBCF8)
+    leaf.emit(0xBCF8 if count_stack_offset is None else 0xBCFF)
     leaf.emit(0xBC08)
     leaf.emit(0x4718)
     leaf.finish()
@@ -158,6 +165,17 @@ class FlatSignalMemoryTests(unittest.TestCase):
                 self.assertIsNone(_flat_parser(
                     facts_for(_source_program(**kwargs)),
                     CodeAddress(0x40, 'thumb')))
+
+    def test_stack_saved_copy_count_requires_original_third_argument(self):
+        parser = _flat_parser(facts_for(_source_program(count_stack_offset=8)),
+                              CodeAddress(0x40, 'thumb'))
+        self.assertIsNotNone(parser)
+        self.assertEqual(parser['unit'], 2)
+        for kwargs in ({'count_stack_offset': 4},
+                       {'count_stack_offset': 8, 'flag_clobber': True}):
+            with self.subTest(kwargs=kwargs):
+                self.assertIsNone(_flat_parser(facts_for(_source_program(**kwargs)),
+                                               CodeAddress(0x40, 'thumb')))
 
     def test_flat_halfword_rows_produce_bounded_ranges(self):
         image, _linker, objects = _image()
