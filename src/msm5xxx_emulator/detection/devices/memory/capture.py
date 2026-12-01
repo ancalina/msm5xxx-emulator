@@ -55,7 +55,7 @@ def _source_proven_two_bank_linker_span(primary_image, linker, requested_load_ad
         and 0x01000000 <= linker.data_target < 0x01800000 < bss_end <= 0x02000000
     )
 
-def capture_layout(primary_image, linker, chipset, requested_load_address, requested_ram_base, requested_ram_size, image_kind, detection_notes):
+def capture_layout(primary_image, linker, chipset, requested_load_address, requested_ram_base, requested_ram_size, image_kind, detection_notes, supplied_image=None):
     ram_base = infer_ram_base(linker, chipset, primary_image)
     if requested_ram_base is not None:
         ram_base = requested_ram_base
@@ -64,6 +64,9 @@ def capture_layout(primary_image, linker, chipset, requested_load_address, reque
     if requested_ram_base is None and requested_ram_size is None:
         bootstrap_candidate = (reset_copy_ram_profile(primary_image) if requested_load_address == 0 else None)
         high_ram = (high_ram_bootstrap_profile(primary_image) if requested_load_address == 0 else None)
+        if (high_ram is None and requested_load_address == 0 and image_kind == "firmware"
+                and supplied_image is not None and len(supplied_image) == 0x02000000):
+            high_ram = high_ram_bootstrap_profile(supplied_image)
         dual_stage, dual_stage_reject = (dual_stage_ram_profile(primary_image, linker) if requested_load_address == 0 and image_kind == "firmware" else (None,
             None))
         if (bootstrap_candidate is not None and ram_base == bootstrap_candidate["ram_base"] and (linker is None or asdict(linker) == bootstrap_candidate["bootstrap_linker"])):

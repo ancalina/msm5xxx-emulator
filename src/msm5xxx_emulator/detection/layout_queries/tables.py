@@ -56,6 +56,59 @@ def _reset_copy_covers_upper_half(image: bytes, called: set[int], base: int, siz
                 return True
     return False
 
+def _supplied_table7_high_ram(image, called, call_sites):
+    """Close the 32 MiB NOR reader, RAM test, and reset stack continuation."""
+    from . import struct, thumb_literal_value, hashlib, _HIGH_RAM_TEST_SHA256
+    from msm5xxx_emulator.detection.facts import facts_for
+    from msm5xxx_emulator.detection.devices.external_bus.observations import detect_external_ram, _arm_immediate
+    if len(image) != 0x02000000 or not facts_for(image).view.covers(0, len(image)):
+        return None
+    profile, _ = detect_external_ram(image)
+    test = None if profile is None else profile['ram_test']
+    if (test is None or test.get('access_end') != 0x14800000 or
+            test['entry'] != test['body'] or test['entry'] not in called):
+        return None
+    if hashlib.sha256(image[test['body']:test['body'] + 0x150]).hexdigest() != _HIGH_RAM_TEST_SHA256:
+        return None
+    stack_calls = []
+    for target, pc in call_sites:
+        if target != test['entry'] or pc + 48 > len(image):
+            continue
+        words = struct.unpack_from('<6I', image, pc + 24)
+        if (words[0] != 0xE3500000 or words[1] & 0xFF000000 != 0x1A000000 or
+                words[2] != 0xE321F0DF or words[3] & 0xFFFFF000 != 0xE3A0D000 or
+                _arm_immediate(words[3]) != 0x14400000 or words[4] != 0xE321F0D3 or
+                words[5] & 0xFFFFF000 != 0xE59FD000):
+            continue
+        pool = pc + 52 + (words[5] & 0xFFF)
+        if pool <= len(image) - 4 and struct.unpack_from('<I', image, pool)[0] == 0x143FFE00:
+            stack_calls.append(pc)
+    if len(stack_calls) != 1:
+        return None
+    # shortcut: only this seven-word reader is closed; extend for another
+    # supplied NOR layout after proving its reset path and access bounds.
+    shape = (
+        0xB538, 0x2001, 0x4900, 0x7008, 0x2000, 0x7008, 0x251F, 0x052D,
+        0x9000, 0x9800, 0x2807, 0xD210, 0xE004, 0x3504, 0x9800, 0x3001,
+        0x9000, 0xE7F6, 0x6828, 0x9900, 0x0089, 0x4A00, 0x5050, 0x2001,
+        0x4900, 0x7008, 0x2000, 0x7008, 0xE7EF, 0x4800, 0x6800, 0x1C43,
+        0xD003, 0x4800, 0x6940, 0x1C43, 0xD003, 0x2000, 0xBC38, 0xBC08, 0x4718)
+    literals = {2: 0x030006D0, 21: 0x14000000, 24: 0x030006D0,
+                29: 0x14000000, 33: 0x14000000}
+    readers = set()
+    for target, pc in call_sites:
+        start = target & ~1
+        if not target & 1 or pc <= stack_calls[0] + 44 or start + 82 > len(image):
+            continue
+        words = struct.unpack_from('<41H', image, start)
+        if tuple(word & 0xFF00 if i in literals else word for i, word in enumerate(words)) != shape:
+            continue
+        if all(thumb_literal_value(image, start + i * 2, (words[i] >> 8) & 7) == value
+               for i, value in literals.items()):
+            readers.add(start)
+    return (0x14000000, 0x00800000) if len(readers) == 1 else None
+
+
 def high_ram_bootstrap_profile(image: bytes) -> tuple[int, int] | None:
     """Require a closed extent table and a reset-linked RAM consumer."""
     from . import PAGE, _high_ram_readback_layout, _reset_copy_covers_upper_half, find_high_ram_readback_tests, struct
@@ -71,6 +124,7 @@ def high_ram_bootstrap_profile(image: bytes) -> tuple[int, int] | None:
     if not 0 <= reset < min(len(image) - 24, 0x10000):
         return None
     called: set[int] = set()
+    call_sites = []
     for pc in range(reset, min(reset + 0x400, len(image) - 24), 4):
         words = struct.unpack_from("<5I", image, pc)
         if (words[0] & 0xFFFFF000 == 0xE59F4000 and words[1] == 0xE3140001 and words[2] & 0xFFFFF000 == 0x159FE000 and words[3] & 0xFFFFF000 == 0x059FE000 and
@@ -88,6 +142,7 @@ def high_ram_bootstrap_profile(image: bytes) -> tuple[int, int] | None:
                             != 0x4778):  # Thumb BX PC returns to aligned ARM.
                         continue
                 called.add(target)
+                call_sites.append((target, pc))
     found: set[tuple[int, int]] = set()
     for position in find_high_ram_readback_tests(image):
         if position < 28 or position + 0x178 > len(image):
@@ -111,6 +166,8 @@ def high_ram_bootstrap_profile(image: bytes) -> tuple[int, int] | None:
         linked = (entry in called or (entry == position and _reset_copy_covers_upper_half(image, called, base, size)))
         if valid and linked:
             found.add((base, size))
+    if not found:
+        return _supplied_table7_high_ram(image, called, call_sites)
     return next(iter(found)) if len(found) == 1 else None
 
 _BOOT_REGISTER_TABLE_LOOP = bytes.fromhex("c100004a5158002900d0c10089188988c200004b9a581180" "411c0904090c081c00e7")

@@ -109,7 +109,7 @@ def _scan_layout(path, overrides):
     linker = find_linker_layout(primary_image, requested_load_address)
     requested_ram_size = (getattr(overrides, 'ram_size', None) if overrides else None)
     ram_base, ram_size, ram_bootstrap_profile, primary_image = device_domain('memory.capture').capture_layout(primary_image, linker, chipset,
-        requested_load_address, requested_ram_base, requested_ram_size, image_kind, detection_notes)
+        requested_load_address, requested_ram_base, requested_ram_size, image_kind, detection_notes, supplied_image=image)
     return LayoutCapture(path=path, overrides=overrides, chipset=chipset, compound_fujitsu=compound_fujitsu, confidence=confidence, detection_notes=detection_notes,
         image=image, image_kind=image_kind, image_offset=image_offset, linker=linker, loaded=loaded, model=model, override_model=override_model, primary_image=primary_image,
         ram_base=ram_base, ram_bootstrap_profile=ram_bootstrap_profile, ram_size=ram_size, requested_flash_size=requested_flash_size, requested_load_address=requested_load_address,
