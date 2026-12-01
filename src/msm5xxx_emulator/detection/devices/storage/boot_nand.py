@@ -6,8 +6,10 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.values import SymbolicValue
 from msm5xxx_emulator.detection.capabilities import (
-    Capability, Decision, Evidence, ResourceClaim, resolve_proposals,
+    Capability, Decision, Evidence, resolve_proposals,
 )
+from .boot_nand_projection import byte_claims
+
 REQUIRES = {
     '_reset_called': ('external_bus.observations', 'reset_called'),
     '_reset_helper_source_spans': ('external_bus.observations', 'reset_helper_source_spans'),
@@ -394,7 +396,10 @@ def machine_plan(original: bytes, loaded: bytes, config):
     locations = tuple(sorted({start for start, _ in spans}))
     evidence = Evidence('high-linked-nand-bootstrap', (profile['blocks'], main_size,
         profile['stage_source'], profile['stage_size']), locations, 'linkage')
-    ports = (0x28000000, 0x28000100)
+    ports = ((panel['command_port'], panel['data_port']) if panel else
+             (0x28000000, 0x28000100))
+    if ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100)):
+        return resolve_proposals(()).plan
     ranges = [(0, 0x02000000), (_HIGH, 0x100000000),
               (0x58000000, 0x58001000),
               (0x60000000, 0x60001000),
@@ -407,6 +412,8 @@ def machine_plan(original: bytes, loaded: bytes, config):
         return resolve_proposals(()).plan
     ranges.extend(dram_windows)
     properties = (('bootstrap-nand-main-size', main_size),)
+    if ports[0] == 0x30000000:
+        properties += (('bootstrap-nand-lcd-data-port', ports[1]),)
     if dram_windows:
         value = ':'.join(f'{start:x}:{end - start:x}' for start, end in dram_windows)
         properties += (('signal-memory', value),)
@@ -415,9 +422,7 @@ def machine_plan(original: bytes, loaded: bytes, config):
         parameters=(('cpu', 'arm926,reset-hivecs=on'),
                     ('high_code_size', profile.get('high_code_size', 0x2000)),
                     ('raw_size', size), ('main_size', main_size),
-                    ('dram_windows', dram_windows)),
-        claims=tuple(ResourceClaim('address', 'high-linked-nand-bootstrap', start, end,
-                         shared_resource='indexed28-stream' if start in ports else None,
-                         semantics='native-write-observer' if start in ports else None)
-                     for start, end in ranges))
+                    ('dram_windows', dram_windows),
+                    ('byte_lcd_ports', ports)),
+        claims=byte_claims(dram_windows, ports))
     return resolve_proposals((Decision('accepted', capability=capability),)).plan

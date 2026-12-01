@@ -70,6 +70,18 @@ def word_claims(windows, peripherals, data_port=0):
         for start, end in ranges)
 
 
+def byte_claims(windows, ports=(0x28000000, 0x28000100)):
+    ranges = [(0, 0x02000000), (0xffff0000, 0x100000000),
+              (0x58000000, 0x58001000), (0x60000000, 0x60001000),
+              (0x63800000, 0x63801000), (0x64000000, 0x64001000),
+              (0x80000000, 0x80010000),
+              (ports[0], ports[0] + 2), (ports[1], ports[1] + 2), *windows]
+    return tuple(ResourceClaim('address', 'high-linked-nand-bootstrap', start, end,
+        shared_resource='indexed28-stream' if start in ports else None,
+        semantics='native-write-observer' if start in ports else None)
+        for start, end in ranges)
+
+
 def project(plan):
     choices = [capability for capability in plan.capabilities
                if capability.name == 'high-linked-nand-bootstrap']
@@ -80,6 +92,12 @@ def project(plan):
     parameters = dict(choices[0].parameters)
     word = parameters.pop('word_interface', False)
     dram_windows = parameters.pop('dram_windows', ())
+    byte_ports = parameters.pop('byte_lcd_ports', (0x28000000, 0x28000100))
+    if (not isinstance(byte_ports, tuple) or len(byte_ports) != 2
+            or any(type(value) is not int for value in byte_ports)
+            or byte_ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100))
+            or word and byte_ports != (0x28000000, 0x28000100)):
+        raise ValueError('invalid byte NAND LCD ports')
     if (not isinstance(dram_windows, tuple) or len(dram_windows) > 4
             or word and dram_windows
             or any(not isinstance(window, tuple) or len(window) != 2
@@ -100,9 +118,13 @@ def project(plan):
     raw, main, high = (parameters[key] for key in ('raw_size', 'main_size', 'high_code_size'))
     properties = (('bootstrap-nand-main-size', main),) + (
         _word_properties(extra) if word else ())
+    if not word and byte_ports[0] == 0x30000000:
+        properties += (('bootstrap-nand-lcd-data-port', byte_ports[1]),)
     if dram_windows:
         value = ':'.join(f'{start:x}:{end - start:x}' for start, end in dram_windows)
         properties += (('signal-memory', value),)
+    if (not word and choices[0].claims != byte_claims(dram_windows, byte_ports)):
+        raise ValueError('invalid byte NAND resource claims')
     if (cpu != 'arm926,reset-hivecs=on'
             or word and main not in (0x04000000, 0x08000000)
             or any(type(value) is not int for value in (raw, main, high))

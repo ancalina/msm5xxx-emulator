@@ -60,7 +60,7 @@ def _supplied_table7_high_ram(image, called, call_sites):
     """Close the 32 MiB NOR reader, RAM test, and reset stack continuation."""
     from . import struct, thumb_literal_value, hashlib, _HIGH_RAM_TEST_SHA256
     from msm5xxx_emulator.detection.facts import facts_for
-    from msm5xxx_emulator.detection.devices.external_bus.observations import detect_external_ram, _arm_immediate
+    from .ram import detect_external_ram, _arm_immediate
     if len(image) != 0x02000000 or not facts_for(image).view.covers(0, len(image)):
         return None
     profile, _ = detect_external_ram(image)

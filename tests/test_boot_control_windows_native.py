@@ -22,6 +22,7 @@ class BootControlWindowsNativeTests(unittest.TestCase):
 #include <string.h>
 #include <ctype.h>
 #include <errno.h>
+#include "msm5xxx-boot-lcd-ports.h"
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
 typedef uint64_t hwaddr;
 typedef struct { uint8_t bytes[0x1000]; size_t size; } MemoryRegion;
@@ -213,6 +214,7 @@ int main(void) {
             (path / 'check.c').write_text(code)
             subprocess.run([
                 'cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
+                '-I', str(native),
                 native_sanitizers(), '-fno-sanitize-recover=all',
                 str(path / 'check.c'), '-o', str(path / 'check')
             ], check=True)

@@ -224,10 +224,11 @@ def _decision(ctx):
                            indexed44['data_port'] - indexed44['command_port']))
     if indexed28 is not None:
         geometry = (indexed28['width'], indexed28['height'])
-        if (indexed28['command_port'], indexed28['data_port']) != (0x28000000, 0x28000100):
+        if ((indexed28['command_port'], indexed28['data_port']) != (0x28000000, 0x28000100)
+                or indexed28.get('x_origin', 0) or indexed28.get('y_origin', 0)):
             aperture = 32 if indexed28['command_port'] == 0x20000000 else 2
             geometry += (indexed28['command_port'], indexed28['data_port'],
-                         indexed28['x_origin'], indexed28['y_origin'], aperture)
+                         indexed28.get('x_origin', 0), indexed28.get('y_origin', 0), aperture)
         parameters += (('indexed28', geometry),)
     if indexed1c is not None:
         parameters += (('indexed1c', (indexed1c['width'], indexed1c['height'])),)

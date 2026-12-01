@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project, word_claims
+from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project, word_claims, byte_claims
 from msm5xxx_emulator.devices.storage.boot_media import prepare_boot_media
 
 
@@ -16,6 +16,7 @@ def plan_for(*, main=0x4000, raw=None, high=0x2000, cpu='arm926,reset-hivecs=on'
         raw = main + main // 32
     capability = SimpleNamespace(
         name='high-linked-nand-bootstrap',
+        claims=byte_claims(()),
         parameters=(('cpu', cpu), ('raw_size', raw), ('main_size', main),
                     ('high_code_size', high)),
         properties=(('bootstrap-nand-main-size', main),) if properties is None else properties,
@@ -29,6 +30,7 @@ class BootNandProjectionTests(unittest.TestCase):
         capability = plan.capabilities[0]
         capability.parameters += (("dram_windows", ((0x0800c000, 0x0800d000),)),)
         capability.properties += (("signal-memory", "800c000:1000"),)
+        capability.claims = byte_claims(((0x0800c000, 0x0800d000),))
         self.assertIn("signal-memory=800c000:1000", project(plan).machine)
         capability.parameters = capability.parameters[:-1] + (
             ("dram_windows", ((0x0800c000, 0x0800e000),)),)

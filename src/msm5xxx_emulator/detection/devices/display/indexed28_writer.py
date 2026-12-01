@@ -14,10 +14,10 @@ _COMMAND = 0x28000000
 _DATA = 0x28000100
 
 
-def _writes(function):
+def _writes(function, command, data):
     return tuple((use.address, use.value) for use in function.accesses
                  if use.operation == 'write' and use.width == 2
-                 and use.address in (_COMMAND, _DATA)
+                 and use.address in (command, data)
                  and use.predicate == a.ARM_CC_AL)
 
 
@@ -34,11 +34,19 @@ def find_indexed28(image: bytes, bootstrap=None):
         return None
     source, length = bootstrap['stage_source'], bootstrap['stage_size']
     stage = image[source:source + length]
+    profiles = [profile for command, data in ((_COMMAND, _DATA), (0x30000000, 0x30000100))
+                for profile in _profiles(stage, source, bootstrap, command, data)]
+    keys = {(item["width"], item["height"], item["command_port"], item["data_port"],
+             item["x_origin"], item["y_origin"]) for item in profiles}
+    return profiles[0] if len(keys) == 1 else None
+
+
+def _profiles(stage, source, bootstrap, command, data):
     facts = facts_for(stage)
     calls = facts.call_candidates('thumb')
     profiles = []
     for body, literal, store, width, height in _clear_candidates(
-            stage, facts, data_ports=(_DATA,), maximum_height=512):
+            stage, facts, data_ports=(data,), maximum_height=512):
         entries = {target for _, target in calls
                    if body.entry.address - 8 <= target <= body.entry.address}
         for entry in sorted(entries):
@@ -46,7 +54,7 @@ def find_indexed28(image: bytes, bootstrap=None):
             if not clear.complete or clear.unresolved or clear.truncated:
                 continue
             commands = [use for use in clear.accesses if use.operation == 'write'
-                        and use.address == _COMMAND and use.width == 2]
+                        and use.address == command and use.width == 2]
             if len(commands) != 1 or commands[0].value != 0x202:
                 continue
             setters = sorted(clear.call_sites, key=lambda site: site.site.address)
@@ -67,17 +75,17 @@ def find_indexed28(image: bytes, bootstrap=None):
             if any(not function.complete or function.unresolved or function.calls
                    for function in (window, position)):
                 continue
-            window_writes = tuple(item for index, value in enumerate(expected)
-                                  for item in ((_COMMAND, 0x210 + index), (_DATA, value)))
-            if (_writes(window) != window_writes or _writes(position) != (
-                    (_COMMAND, 0x200), (_DATA, 0), (_COMMAND, 0x201), (_DATA, 0))):
+            origin = _window_origin(_writes(window, command, data),
+                                    _writes(position, command, data), width, height, command, data)
+            if origin is None:
                 continue
+            x0, y0 = origin
             # A second writer uses the same setters before copying pixel data.
             linked = [(site, target) for site, target in calls
                       if target == setters[0].target.address and site != setters[0].site.address]
             if not linked:
                 continue
-            color = _rgb565_source(stage, facts, setters, width, height)
+            color = _rgb565_source(stage, facts, setters, width, height, data)
             if color is None:
                 continue
             color_functions, palette = color
@@ -87,13 +95,27 @@ def find_indexed28(image: bytes, bootstrap=None):
                         for function in (clear, window, position))
             evidence.append({'span': [source + linked[0][0], 4]})
             profiles.append({'protocol': 'indexed28-rgb565', 'width': width, 'height': height,
-                             'command_port': _COMMAND, 'data_port': _DATA,
+                             'command_port': command, 'data_port': data,
+                             'x_origin': x0, 'y_origin': y0,
                              'evidence': evidence})
-    keys = {(item['width'], item['height']) for item in profiles}
-    return profiles[0] if len(keys) == 1 else None
+    return profiles
 
 
-def _rgb565_source(stage, facts, setters, width, height):
+
+def _window_origin(writes, position, width, height, command, data):
+    if (len(writes) != 8 or any(writes[index * 2] != (command, 0x210 + index)
+                              or writes[index * 2 + 1][0] != data for index in range(4))):
+        return None
+    x0, x1, y0, y1 = (writes[index][1] for index in (1, 3, 5, 7))
+    if (any(type(value) is not int for value in (x0, x1, y0, y1))
+            or not 0 <= x0 <= x1 < 512 or not 0 <= y0 <= y1 < 512
+            or (x1 - x0 + 1, y1 - y0 + 1) != (width, height)
+            or position != ((command, 0x200), (data, x0), (command, 0x201), (data, y0))):
+        return None
+    return x0, y0
+
+
+def _rgb565_source(stage, facts, setters, width, height, data):
     """Close a decoder's RGB332 expansion through its framebuffer blitter."""
     import struct
     from msm5xxx_emulator.detection.values import SymbolicValue
@@ -166,7 +188,7 @@ def _rgb565_source(stage, facts, setters, width, height):
                                 if (not blitter.complete or blitter.unresolved
                                         or {item.target for item in blitter.call_sites} != {item.target for item in setters}
                                         or not any(pool.value == frame.value for pool in blitter.literals)
-                                        or not any(use.address == _DATA and use.operation == 'write'
+                                        or not any(use.address == data and use.operation == 'write'
                                                    and use.width == 2 for use in blitter.accesses)):
                                     continue
                                 return (decoder, caller, veneer, blitter), start

@@ -54,6 +54,7 @@
 #include "msm5xxx-small-page-nand.h"
 #include "msm5xxx-boot-nand.h"
 #include "msm5xxx-boot-control.h"
+#include "msm5xxx-boot-lcd-ports.h"
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
@@ -17269,8 +17270,10 @@ static void msm5xxx_poc_boot_lcd_write(void *opaque, hwaddr offset,
     msm5xxx_poc_lcd_trace_write(s, s->boot_nand_word ?
         (port->data ? s->boot_nand_data_port : 0x20000000) :
         (port->data ? (s->boot_dual_nor_low_lcd ? 0x30040000 :
-                       s->boot_dual_nor_wide_lcd ? 0x28080000 : 0x28000100) :
-                      (s->boot_dual_nor_low_lcd ? 0x30000000 : 0x28000000)), value, size);
+                       s->boot_dual_nor_wide_lcd ? 0x28080000 :
+                       msm5xxx_boot_byte_lcd_port(s->boot_nand_data_port, true)) :
+                      (s->boot_dual_nor_low_lcd ? 0x30000000 :
+                       msm5xxx_boot_byte_lcd_port(s->boot_nand_data_port, false))), value, size);
 }
 
 /* Byte-wide DCS controller: command and data are separate chip selects. */
@@ -17809,7 +17812,7 @@ static void msm5xxx_poc_boot_nand_init(MachineState *machine,
           s->boot_nand_data_port != 0 || s->boot_nand_lcd_id) ||
          (s->boot_nand_lcd_id && s->boot_nand_lcd_id != 0x7068) :
          s->boot_nand_identity || s->boot_nand_peripherals || s->boot_control_count ||
-         s->boot_nand_data_port || s->boot_nand_lcd_id) ||
+         !msm5xxx_boot_byte_lcd_valid(s->boot_nand_data_port) || s->boot_nand_lcd_id) ||
         s->boot_nand_size % 16384 || !s->memory_profile_enabled ||
         s->ram_base != 0x01000000 || s->ram_reserved_size ||
         s->external_ram_size || s->primary_x16_nor_enabled ||
@@ -17915,7 +17918,7 @@ static void msm5xxx_poc_boot_nand_init(MachineState *machine,
                                (i ? 0x20 : 8) : 2);
         memory_region_add_subregion(get_system_memory(),
             s->boot_nand_word ? (i ? s->boot_nand_data_port : 0x20000000) :
-                               (i ? 0x28000100 : 0x28000000),
+                               msm5xxx_boot_byte_lcd_port(s->boot_nand_data_port, i != 0),
                                      &s->boot_lcd_region[i]);
     }
     qemu_register_reset(msm5xxx_poc_boot_nand_reset, s);

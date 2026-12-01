@@ -124,6 +124,7 @@ class BootNandMachinePlanTests(unittest.TestCase):
             'evidence': [{'span': [0x100, 8], 'extra_spans': [[0x108, 4]]}],
         }
         self.panel = {
+            'command_port': 0x28000000, 'data_port': 0x28000100,
             'width': 240,
             'height': 320,
             'evidence': [{'span': [0x200, 4]}],
@@ -150,6 +151,21 @@ class BootNandMachinePlanTests(unittest.TestCase):
         self.assertEqual(dict(capability.parameters)['raw_size'], len(self.original))
         self.assertIn((0, 0x02000000),
                       {(claim.start, claim.end) for claim in capability.claims})
+
+    def test_alternate_byte_lcd_ports_are_source_bound_and_projected(self):
+        from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project
+        self.panel.update(command_port=0x30000000, data_port=0x30000100)
+        plan = self.plan()
+        self.assertIn('bootstrap-nand-lcd-data-port=805306624', project(plan).machine)
+        ranges = {(claim.start, claim.end) for claim in plan.capabilities[0].claims}
+        self.assertIn((0x30000000, 0x30000002), ranges)
+        self.assertIn((0x30000100, 0x30000102), ranges)
+        self.assertNotIn((0x28000000, 0x28000002), ranges)
+        changed = bytearray(self.loaded)
+        changed[0x200] ^= 1
+        self.assertFalse(self.plan(loaded=bytes(changed)).capabilities)
+        self.panel['data_port'] = 0x30040000
+        self.assertFalse(self.plan().capabilities)
 
     def test_labels_do_not_select_and_loaded_code_guard_rejects_changes(self):
         self.profile['evidence'][0]['label'] = 'changed-label'
