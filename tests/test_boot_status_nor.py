@@ -1,0 +1,121 @@
+"""Synthetic instruction contracts exercise linking and supplied-media guards."""
+import struct
+import unittest
+from unittest.mock import patch
+
+from msm5xxx_emulator.detection.contracts import BodySpec
+from msm5xxx_emulator.detection.devices.storage import boot_status_nor
+
+from msm5xxx_emulator.detection.devices.storage.boot_status_nor import (
+    find_boot_status_nor, loaded_source_matches,
+)
+from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
+from msm5xxx_emulator.detection.image_view import ImageView
+
+
+BASE, SIZE, RAM = 0x7F0000, 0x10000, 0x14000000
+
+
+def synthetic_contracts():
+    # Hand-encoded Thumb-1 instructions, not extracted function bodies. The
+    # production signatures stay unchanged; these small contracts isolate the
+    # link, literal, width and media checks in find_boot_status_nor.
+    def body(size, instructions, calls=(), literals=()):
+        words = [0x46C0] * (size // 2)  # mov r8, r8 (NOP)
+        for offset, instruction in instructions.items():
+            words[offset // 2] = instruction
+        for offset in calls:
+            words[offset // 2:offset // 2 + 2] = [0xF000, 0xF800]
+        for offset, register in literals:
+            words[offset // 2] = 0x4800 | register << 8
+        raw = struct.pack('<' + 'H' * len(words), *words)
+        return raw, BodySpec.thumb_body(raw, calls=calls, literals=literals)
+
+    def mov(register, immediate):
+        return 0x2000 | register << 8 | immediate
+
+    def strh(source, base):
+        return 0x8000 | base << 3 | source
+
+    return dict(
+        caller=body(44, {0: 0xB500, 4: mov(0, 0x7F), 42: 0x4770},
+                    (8, 22, 38), ((14, 5), (30, 0))),
+        erase=body(60, {6: mov(1, 0x20), 8: strh(1, 4),
+                       12: mov(1, 0xD0), 14: strh(1, 4), 58: 0x4770},
+                   (28, 36, 52), ((2, 5), (32, 1), (34, 0))),
+        poll=body(18, {2: mov(1, 0x70), 4: strh(1, 0),
+                       6: 0x8801, 8: mov(2, 0x50), 10: strh(2, 0),
+                       12: mov(2, 0xFF), 14: strh(2, 0), 16: 0x4770},
+                  literals=((0, 3),)),
+        program=body(132, {14: mov(1, 0x40), 16: strh(1, 2),
+                          18: strh(3, 2), 20: mov(1, 0x70), 22: strh(1, 2),
+                          24: mov(1, 0x50), 26: strh(1, 2),
+                          28: mov(1, 0xFF), 30: strh(1, 2), 130: 0x4770},
+                     (54, 124), ((10, 0),)),
+        protect=body(10, {0: mov(3, 0xAC), 2: strh(3, 0),
+                         4: mov(3, 0x7B), 6: strh(3, 0), 8: 0x4770}),
+    )
+
+
+def image():
+    data = bytearray(BASE + SIZE)
+    for name, (body, _) in synthetic_contracts().items():
+        address = dict(caller=0x100, erase=0x200, poll=0x300,
+                       program=0x400, protect=0x600)[name]
+        data[address:address + len(body)] = body
+    def call(site, target):
+        delta = target - site - 4
+        struct.pack_into('<HH', data, site, 0xF000 | ((delta >> 12) & 0x7FF),
+                         0xF800 | ((delta >> 1) & 0x7FF))
+    for site, target in ((0x108, 0x200), (0x116, 0x300), (0x126, 0x400),
+                         (0x21C, 0x700), (0x224, 0x702), (0x234, 0x600),
+                         (0x436, 0x600), (0x47C, 0x600)):
+        call(site, target)
+    for site, reg, pool, value in (
+        (0x10E, 5, 0x180, 0x030006D0), (0x11E, 0, 0x184, RAM + 0x200),
+        (0x202, 5, 0x280, RAM + 0x100), (0x220, 1, 0x284, 0x800),
+        (0x222, 0, 0x288, 0x123), (0x300, 3, 0x380, RAM + 0x100),
+        (0x40A, 0, 0x500, RAM + 0x100),
+    ):
+        struct.pack_into('<H', data, site, 0x4800 | reg << 8 | (pool - ((site + 4) & ~3)) // 4)
+        struct.pack_into('<I', data, pool, value)
+    return bytes(data)
+
+
+class BootStatusNorTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch.multiple(boot_status_nor, **{
+            '_' + name.upper(): spec
+            for name, (_, spec) in synthetic_contracts().items()
+        }))
+
+    def test_complete_relocated_transaction_and_loaded_consumers(self):
+        data = image()
+        profile = find_boot_status_nor(data, RAM, 0x800000)
+        self.assertIsNotNone(profile)
+        self.assertEqual((profile['address'], profile['size'], profile['protect']),
+                         (BASE, SIZE, 0x600))
+        self.assertTrue(loaded_source_matches(profile, data, data))
+        changed = bytearray(data); changed[0x306] ^= 1
+        self.assertFalse(loaded_source_matches(profile, data, bytes(changed)))
+        self.assertFalse(loaded_source_matches(profile, data, data[:-1]))
+
+    def test_width_recovery_unlock_and_shared_state_are_required(self):
+        data = image()
+        for at, value in ((0x304, 0x7001), (0x308, 0x2251),
+                          (0x600, 0x23AD), (0x380, RAM + 0x104)):
+            changed = bytearray(data)
+            struct.pack_into('<I' if at == 0x380 else '<H', changed, at, value)
+            with self.subTest(at=hex(at)):
+                self.assertIsNone(find_boot_status_nor(bytes(changed), RAM, 0x800000))
+        changed = bytearray(data)
+        struct.pack_into('<HH', changed, 0x47C, 0xF000, 0xF800)
+        self.assertIsNone(find_boot_status_nor(bytes(changed), RAM, 0x800000))
+
+    def test_missing_media_and_outside_ram_state_are_rejected(self):
+        data = image()
+        self.assertIsNone(find_boot_status_nor(data[:-1], RAM, 0x800000))
+        self.assertIsNone(find_boot_status_nor(data, RAM + 0x1000, 0x800000))
+        with fact_scope():
+            bind_facts(data, ImageView.sparse(((0, data[:BASE]),)))
+            self.assertIsNone(find_boot_status_nor(data, RAM, 0x800000))

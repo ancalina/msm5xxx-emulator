@@ -149,3 +149,12 @@ Only payload writes enter the LCD trace. Other offsets retain backing values.
 Automatic selection requires paired serial routines with register-readback
 consumers, and a separate selector/window/pixel-clear grammar for the display.
 The clear extent supplies display dimensions when no explicit geometry exists.
+
+The source-linked Sanyo boot-sector route uses `boot-status-nor=on` with the
+named private `msm5xxx-boot-status-nor-state` backend. Its independent instance
+of the protected x16 protocol owns only [0x007f0000, 0x00800000); the existing
+secondary NOR remains separate. Admission requires the linked erase, ready
+poll, clear/read-array, four-byte program and address-unlock consumers plus
+supplied sector bytes. Erase takes 1 ms of virtual time. Reset preserves
+committed private media; migration is unsupported. No physical IDs or missing
+media are supplied. T4NVZV02's different 0x60/0xd0 bus is not admitted.

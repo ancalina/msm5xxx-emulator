@@ -56,6 +56,7 @@
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
+#include "msm5xxx-boot-status-nor.h"
 #include "msm5xxx-ma5-wt-engine.h"
 #include "msm5xxx-ma5-pcm-output.h"
 
@@ -290,6 +291,7 @@ struct MSM5xxxPOCMachineState {
     uint8_t *boot_nand_media;
     MemoryRegion boot_low_ram, boot_high_ram, boot_control[16], boot_keys;
     MemoryRegion boot_presence, boot_nand_region, boot_events_region;
+    bool boot_status_nor;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
@@ -17639,6 +17641,7 @@ EXTERNAL_BOOL_PROPERTY(boot_power_key, boot_power_key)
 EXTERNAL_U32_PROPERTY(boot_wake_input, boot_wake_input, UINT8_MAX,
                       "boot-wake-input must be a source-bound GPIO mask before realization")
 EXTERNAL_BOOL_PROPERTY(byte_dcs_lcd, byte_dcs_lcd)
+EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)
 EXTERNAL_BOOL_PROPERTY(boot_w18, boot_w18)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_clock, boot_legacy_clock)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_map, boot_legacy_map)
@@ -18466,6 +18469,18 @@ static void msm5xxx_poc_init(MachineState *machine)
                            s->primary_nor_size, &error_fatal);
     memory_region_add_subregion(get_system_memory(), 0, &s->nor);
     msm5xxx_poc_protected_realize(s);
+    if (s->boot_status_nor) {
+        if (!s->memory_profile_enabled || s->boot_dual_nor || s->boot_w18 ||
+            s->boot_nand_size || s->raw_nand_main_enabled || s->small_nand_enabled ||
+            s->primary_x16_nor_enabled || s->whole_primary_x16_enabled ||
+            s->record_x16_nor_enabled || s->mapped_primary_x16_nor_enabled ||
+            s->intel_x16_nor_enabled || s->amd_x16_nor_enabled ||
+            s->fujitsu_x16_nor_enabled || s->upper_x8_nor_enabled || s->upper_x16_nor_enabled) {
+            error_report("primary boot NOR conflicts with another storage route");
+            exit(EXIT_FAILURE);
+        }
+        msm5xxx_boot_status_nor_create(&s->nor);
+    }
     if ((s->boot_dual_nor_wide_lcd || s->boot_dual_nor_low_lcd) && !s->boot_dual_nor ||
             (s->boot_dual_nor_wide_lcd && s->boot_dual_nor_low_lcd)) {
         error_report("boot LCD variant requires one boot dual NOR route");
@@ -25153,6 +25168,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",
         msm5xxx_poc_get_boot_legacy_clock, msm5xxx_poc_set_boot_legacy_clock);
+    object_class_property_add_bool(oc, "boot-status-nor",
+        msm5xxx_poc_get_boot_status_nor, msm5xxx_poc_set_boot_status_nor);
     object_class_property_add_bool(oc, "boot-w18",
         msm5xxx_poc_get_boot_w18, msm5xxx_poc_set_boot_w18);
     object_class_property_add_bool(oc, "byte-dcs-lcd",

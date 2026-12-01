@@ -186,7 +186,7 @@ HOST_BOARD_STATUS = 0x81
 PAUSE_TIMER_ADDRESS = device_domain("boot.transport_projection").PAUSE_TIMER_ADDRESS
 PERSISTENT_STATE_FILES = (
     "primary-writable.raw", "secondary.raw", "upper.raw", "upper-x16.raw",
-    "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
+    "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "boot-status-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
     "record-x16.raw", "catalog-x16.raw", "mapped-primary-x16.raw",
     "mapped-primary-x16-upper.raw",
     "native-nand.json",
@@ -1804,6 +1804,34 @@ class Transport:
                 "mapper/descriptor/writer/erase linkage"
             )
         try:
+            boot_nor_args = []
+            boot_nor = device_domain('storage.boot_status_nor')
+            self.boot_status_nor_profile = boot_nor.find_boot_status_nor(
+                detector_image, self.config.ram_base, self.config.ram_size)
+            if (self.boot_status_nor_profile is not None
+                    and self.config.load_address == 0
+                    and self.config.flash_size >= 0x800000 and not self.config.nand_enabled
+                    and not storage_args and not upper_nor_present
+                    and secondary_base is None and not secondary_ids
+                    and self.protected_nor_source_profile is None
+                    and boot_nor.loaded_source_matches(
+                        self.boot_status_nor_profile, detector_image, primary_seed)):
+                profile = self.boot_status_nor_profile
+                nor_state = ((state_dir / 'boot-status-nor.raw') if state_dir is not None
+                             else temporary / 'boot-status-nor.raw')
+                inputs = tuple(Path(path) for path in (
+                    firmware, loader, legacy_primary_state, legacy_secondary_state,
+                    legacy_upper_state, legacy_eeprom_state, self.config.nand_image,
+                    self.config.secondary_flash_image) if path is not None)
+                inputs += tuple(nor_state.parent / name for name in PERSISTENT_STATE_FILES
+                                if name != 'boot-status-nor.raw')
+                base, size = profile['address'], profile['size']
+                prepare_protected_nor_state(nor_state, primary_seed[base:base + size], inputs)
+                machine += ',boot-status-nor=on'
+                boot_nor_args = ['-drive',
+                    f'file={nor_state},if=none,format=raw,id=msm5xxx-boot-status-nor-state']
+                self.config.detection_notes.append(
+                    'QEMU source-linked primary boot-sector x16 NOR enabled; private supplied media')
             for name in ("row734", "protected_nor"):
                 profile = getattr(self, name + "_source_profile")
                 if profile is not None and not qemu_loaded_source_matches(profile, detector_image, primary_seed):
@@ -1861,6 +1889,7 @@ class Transport:
             self.decoder.close()
             self.temporary.cleanup()
             raise
+        storage_args.extend(boot_nor_args)
         (middle_nand_ready, native_nand, raw_nand_profile,) = device_domain('storage.selection').select_nand(self, detector_image, eeprom_profile, primary_seed, upper_nor_present)
         if raw_nand_profile is not None:
             (data, address, command, data_size, page_size,

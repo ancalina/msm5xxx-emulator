@@ -57,7 +57,9 @@ BOOT_NAND_HEADER="$ROOT/msm5xxx-boot-nand.h"
 TIMER_IRQ_CORE="$ROOT/msm5xxx-timer-irq.c"
 TIMER_IRQ_HEADER="$ROOT/msm5xxx-timer-irq.h"
 PROTECTED_NOR_CORE="$ROOT/msm5xxx-protected-nor.c"
+BOOT_STATUS_NOR_CORE="$ROOT/msm5xxx-boot-status-nor.c"
 PROTECTED_NOR_HEADER="$ROOT/msm5xxx-protected-nor.h"
+BOOT_STATUS_NOR_HEADER="$ROOT/msm5xxx-boot-status-nor.h"
 SEARCH2_CORE="$ROOT/msm5xxx-search2.c"
 SEARCH2_HEADER="$ROOT/msm5xxx-search2.h"
 TONE_CORE="$ROOT/msm5xxx-tone.c"
@@ -100,6 +102,7 @@ for file in "$ARCHIVE" "$PATCH" "$CFI02_PATCH" "$CFI01_SHARP_PCR_PATCH" "$CFI01_
         "$TIMER_IRQ_CORE" "$TIMER_IRQ_HEADER" \
         "$SPI_NV_CORE" "$SPI_NV_HEADER" \
         "$PROTECTED_NOR_CORE" "$PROTECTED_NOR_HEADER" \
+        "$BOOT_STATUS_NOR_CORE" "$BOOT_STATUS_NOR_HEADER" \
         "$SEARCH2_CORE" "$SEARCH2_HEADER" "$TONE_CORE" "$TONE_HEADER" "$TRANSPORT"; do
     if [ ! -f "$file" ]; then
         echo "missing build input: $file" >&2
@@ -147,7 +150,9 @@ MSM5XXX_SPI_NV_CORE_SHA256=$(sha256 "$SPI_NV_CORE")
 MSM5XXX_SMALL_NAND_HEADER_SHA256=$(sha256 "$SMALL_NAND_HEADER")
 MSM5XXX_SPI_NV_HEADER_SHA256=$(sha256 "$SPI_NV_HEADER")
 MSM5XXX_PROTECTED_NOR_CORE_SHA256=$(sha256 "$PROTECTED_NOR_CORE")
+MSM5XXX_BOOT_STATUS_NOR_CORE_SHA256=$(sha256 "$BOOT_STATUS_NOR_CORE")
 MSM5XXX_PROTECTED_NOR_HEADER_SHA256=$(sha256 "$PROTECTED_NOR_HEADER")
+MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256=$(sha256 "$BOOT_STATUS_NOR_HEADER")
 MSM5XXX_SEARCH2_CORE_SHA256=$(sha256 "$SEARCH2_CORE")
 MSM5XXX_SEARCH2_HEADER_SHA256=$(sha256 "$SEARCH2_HEADER")
 MSM5XXX_TONE_CORE_SHA256=$(sha256 "$TONE_CORE")
@@ -206,7 +211,9 @@ check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$SPI_NV_CORE"
 check_sha256 "$MSM5XXX_SMALL_NAND_HEADER_SHA256" "$SMALL_NAND_HEADER"
 check_sha256 "$MSM5XXX_SPI_NV_HEADER_SHA256" "$SPI_NV_HEADER"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_CORE_SHA256" "$PROTECTED_NOR_CORE"
+check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_CORE_SHA256" "$BOOT_STATUS_NOR_CORE"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_HEADER_SHA256" "$PROTECTED_NOR_HEADER"
+check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256" "$BOOT_STATUS_NOR_HEADER"
 check_sha256 "$MSM5XXX_SEARCH2_CORE_SHA256" "$SEARCH2_CORE"
 check_sha256 "$MSM5XXX_SEARCH2_HEADER_SHA256" "$SEARCH2_HEADER"
 check_sha256 "$MSM5XXX_TONE_CORE_SHA256" "$TONE_CORE"
@@ -269,7 +276,9 @@ cp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 cp "$SMALL_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 cp "$SPI_NV_HEADER" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 cp "$PROTECTED_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
+cp "$BOOT_STATUS_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.c"
 cp "$PROTECTED_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-protected-nor.h"
+cp "$BOOT_STATUS_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 cp "$SEARCH2_CORE" "$OUTPUT/hw/arm/msm5xxx-search2.c"
 cp "$SEARCH2_HEADER" "$OUTPUT/hw/arm/msm5xxx-search2.h"
 cp "$TONE_CORE" "$OUTPUT/hw/arm/msm5xxx-tone.c"
@@ -279,9 +288,9 @@ cp "$TONE_HEADER" "$OUTPUT/hw/arm/msm5xxx-tone.h"
     cat "$OUTPUT/hw/arm/meson.build"
 } > "$OUTPUT/hw/arm/meson.build.msm5xxx"
 mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
-printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
-test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-timer-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
 cmp "$MACHINE" "$OUTPUT/hw/arm/msm5xxx-poc.c"
 cmp "$AUDIO_REQUEST_CORE" "$OUTPUT/hw/arm/msm5xxx-audio-request.c"
 cmp "$MA2_CORE" "$OUTPUT/hw/arm/msm5xxx-ma2-audio.c"
@@ -322,7 +331,9 @@ cmp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 cmp "$SMALL_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 cmp "$SPI_NV_HEADER" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 cmp "$PROTECTED_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
+cmp "$BOOT_STATUS_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.c"
 cmp "$PROTECTED_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-protected-nor.h"
+cmp "$BOOT_STATUS_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 cmp "$SEARCH2_CORE" "$OUTPUT/hw/arm/msm5xxx-search2.c"
 cmp "$SEARCH2_HEADER" "$OUTPUT/hw/arm/msm5xxx-search2.h"
 cmp "$TONE_CORE" "$OUTPUT/hw/arm/msm5xxx-tone.c"
@@ -367,7 +378,9 @@ check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 check_sha256 "$MSM5XXX_SMALL_NAND_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 check_sha256 "$MSM5XXX_SPI_NV_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
+check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.c"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-protected-nor.h"
+check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 check_sha256 "$MSM5XXX_SEARCH2_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-search2.c"
 check_sha256 "$MSM5XXX_SEARCH2_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-search2.h"
 check_sha256 "$MSM5XXX_TONE_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-tone.c"
@@ -425,7 +438,9 @@ MSM5XXX_SPI_NV_CORE_SHA256=$MSM5XXX_SPI_NV_CORE_SHA256
 MSM5XXX_SMALL_NAND_HEADER_SHA256=$MSM5XXX_SMALL_NAND_HEADER_SHA256
 MSM5XXX_SPI_NV_HEADER_SHA256=$MSM5XXX_SPI_NV_HEADER_SHA256
 MSM5XXX_PROTECTED_NOR_CORE_SHA256=$MSM5XXX_PROTECTED_NOR_CORE_SHA256
+MSM5XXX_BOOT_STATUS_NOR_CORE_SHA256=$MSM5XXX_BOOT_STATUS_NOR_CORE_SHA256
 MSM5XXX_PROTECTED_NOR_HEADER_SHA256=$MSM5XXX_PROTECTED_NOR_HEADER_SHA256
+MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256=$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256
 MSM5XXX_SEARCH2_CORE_SHA256=$MSM5XXX_SEARCH2_CORE_SHA256
 MSM5XXX_SEARCH2_HEADER_SHA256=$MSM5XXX_SEARCH2_HEADER_SHA256
 MSM5XXX_TRANSPORT_SHA256=$MSM5XXX_TRANSPORT_SHA256
