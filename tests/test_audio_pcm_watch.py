@@ -450,8 +450,9 @@ static void msm5xxx_poc_watchdog_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_external_lcd_18_window_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_external_lcd_register_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_indexed_18_reset(void *opaque) { assert(false); }
+static void msm5xxx_poc_reset(void *opaque) { (void)opaque; assert(false); }
 static void qemu_unregister_reset(void (*reset)(void *), void *opaque) {
-    assert(false);
+    assert(reset == msm5xxx_poc_reset && opaque == &s);
 }
 static bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *state,
                                       uint64_t now) { assert(false); return false; }

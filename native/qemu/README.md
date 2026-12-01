@@ -182,3 +182,6 @@ The 620 layout additionally exposes the source-backed FIQ masks at 638/63c.
 Later-family FIQ decode and physical level re-latching remain unresolved;
 existing producers retain their evidence-based admission rules. Zero masks
 and pending at machine reset are emulator seeds, not measured silicon values.
+
+Common chip device state resets with or without `memory-profile`. CPU stack
+setup, RAM clearing and RAM seed bytes remain owned by `memory-profile`.

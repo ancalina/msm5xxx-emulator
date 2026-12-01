@@ -98,7 +98,8 @@ int main(void) {
             subprocess.run([str(path / 'check')], check=True)
 
     def test_c80_tick_enable_status_and_ack(self):
-        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
+        native = Path(__file__).resolve().parents[1] / 'native/qemu'
+        source = read_native_source(native / 'msm5xxx-poc.c')
         start = source.index('static const hwaddr msm5xxx_poc_rex_irq_status_offsets[]')
         end = source.index('static uint64_t msm5xxx_poc_rex_irq_read(', start)
         update_start = source.index('static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)\n{')

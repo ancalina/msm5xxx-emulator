@@ -15683,18 +15683,20 @@ static void msm5xxx_poc_reset(void *opaque)
         msm5xxx_poc_spi_nv_reset(s);
     }
     msm5xxx_poc_boot_keysense_reset(s);
-    memset(msm, 0, MSM5XXX_POC_MSM_SIZE);
-    cpu_reset(CPU(s->cpu));
-    cpsr_write(env, 0xd3, 0xffffffff, CPSRWriteByGDBStub);
-    env->regs[13] = s->initial_sp;
-    msm[0x694] = 0x10;
-    msm[0x720] = 0xff;
-    msm[0x721] = 0xff;
-    msm[0x724] = 0xff;
-    msm[0x725] = 0xff;
-    msm[0x72c] = 0x14;
-    msm[0x7ac] = 0x57;
-    msm[0xc1c] = 0xff;
+    if (s->memory_profile_enabled) {
+        memset(msm, 0, MSM5XXX_POC_MSM_SIZE);
+        cpu_reset(CPU(s->cpu));
+        cpsr_write(env, 0xd3, 0xffffffff, CPSRWriteByGDBStub);
+        env->regs[13] = s->initial_sp;
+        msm[0x694] = 0x10;
+        msm[0x720] = 0xff;
+        msm[0x721] = 0xff;
+        msm[0x724] = 0xff;
+        msm[0x725] = 0xff;
+        msm[0x72c] = 0x14;
+        msm[0x7ac] = 0x57;
+        msm[0xc1c] = 0xff;
+    }
     if (s->eeprom_gpio_enabled) {
         memcpy(s->eeprom_gpio_backing,
                msm + s->eeprom_gpio_base - MSM5XXX_POC_MSM_BASE,
@@ -15702,6 +15704,7 @@ static void msm5xxx_poc_reset(void *opaque)
         msm5xxx_poc_eeprom_gpio_update(s);
     }
     qemu_set_irq(s->cpu_irq, 0);
+    qemu_set_irq(s->cpu_fiq, 0);
     if (s->rex_irq_armed) {
         s->rex_irq_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                           s->rex_irq_interval;
@@ -21100,13 +21103,8 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
         msm5xxx_rf_synth_create(&s->msm, &s->external_cs09);
     }
-    if (s->memory_profile_enabled) {
-        qemu_register_reset(msm5xxx_poc_reset, s);
-        msm5xxx_poc_reset(s);
-    } else if (s->audio_enabled || s->tone_enabled) {
-        qemu_register_reset(msm5xxx_poc_audio_reset, s);
-        msm5xxx_poc_audio_reset(s);
-    }
+    qemu_register_reset(msm5xxx_poc_reset, s);
+    msm5xxx_poc_reset(s);
 }
 
 #define MA_HW_PATH_PROPERTY(field) \
@@ -26252,6 +26250,7 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    qemu_unregister_reset(msm5xxx_poc_reset, s);
     if (s->ma_hw && (s->audio_ma2 || s->audio_ma3)) {
         msm5xxx_poc_ma_hw_translation_log(s);
     }
