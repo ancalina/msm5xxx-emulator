@@ -42,10 +42,13 @@ int main(void) {
     msm5xxx_uart_advance(&s,86806);assert(!s.tx_count);
 
     assert(msm5xxx_uart_write(&s,20,0));assert(!msm5xxx_uart_irq(&s));
+    assert(read_reg(&s,20)==1 && read_reg(&s,16)==0); /* Mask does not clear ISR. */
     assert(msm5xxx_uart_write(&s,20,0x10));
     for(unsigned i=0;i<MSM5XXX_UART_FIFO_SIZE;i++)msm5xxx_uart_receive(&s,i);
     msm5xxx_uart_receive(&s,255);assert(s.overrun && (read_reg(&s,8)&0x13)==0x13);
     assert(msm5xxx_uart_irq(&s));
+    assert(read_reg(&s,16)==0x10 && read_reg(&s,16)==0x10);
+    assert(msm5xxx_uart_irq(&s)); /* MISR reads do not acknowledge a level. */
     for(unsigned i=0;i<MSM5XXX_UART_FIFO_SIZE;i++)assert(read_reg(&s,12)==i);
     assert(!msm5xxx_uart_irq(&s) && read_reg(&s,12)==0 && s.overrun);
     assert(msm5xxx_uart_write(&s,16,0x30) && !s.overrun);
