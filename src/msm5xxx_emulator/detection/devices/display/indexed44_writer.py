@@ -135,11 +135,59 @@ def _call_args(body, site, target):
                  and call.target.address == getattr(target, 'address', target)), None)
 
 
+def _byte_increment_extent(facts, body, source, target):
+    """Prove a zero-based unit-step byte counter and unsigned bound the body never writes."""
+    sites = [CodeAddress(source - offset) for offset in (8, 6, 4, 2, 0)]
+    instructions = [facts.decode(site) for site in sites]
+    if (any(site not in body.instructions for site in sites)
+            or any(ins is None or ins.size != 2 for ins in instructions)):
+        return None
+    add, left, right, compare, branch = instructions
+    if (branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_LO
+            or compare.id != a.ARM_INS_CMP or len(compare.operands) != 2
+            or any(op.type != a.ARM_OP_REG for op in compare.operands)):
+        return None
+    counter, bound = (op.reg for op in compare.operands)
+    if (add.id != a.ARM_INS_ADD or len(add.operands) != 2
+            or add.operands[0].type != a.ARM_OP_REG
+            or add.operands[0].reg != counter
+            or add.operands[1].type != a.ARM_OP_IMM
+            or add.operands[1].imm != 1):
+        return None
+    for ins, opcode in ((left, a.ARM_INS_LSL), (right, a.ARM_INS_LSR)):
+        if (ins.id != opcode or len(ins.operands) != 3
+                or any(op.type != a.ARM_OP_REG or op.reg != counter
+                       for op in ins.operands[:2])
+                or ins.operands[2].type != a.ARM_OP_IMM
+                or ins.operands[2].imm != 24):
+            return None
+    for pc in body.instructions:
+        if target <= pc.address < source - 8:
+            ins = facts.decode(pc)
+            if (ins is None or ins.id in (a.ARM_INS_BL, a.ARM_INS_BLX)
+                    or {counter, bound}.intersection(ins.regs_access()[1])):
+                return None
+    cuts = tuple((start, end) for start, end in body.control_edges
+                 if (start.address, end.address) in body.back_edges)
+    initial = facts.register_value(body, CodeAddress(target), counter, cut_edges=cuts)
+    limit = facts.register_value(body, CodeAddress(source - 2), bound,
+                                 cut_edges=cuts)
+    if (initial != SymbolicValue.const(0)
+            or not isinstance(limit, SymbolicValue) or limit.kind != 'const'
+            or not 1 < limit.value < 256):
+        return None
+    return limit.value
+
+
 def _clear_counts(facts, body, data_port):
     """Return counted nested halfword-loop extents enclosing a solid clear."""
     backs = []
     for source, target in body.back_edges:
         branch = facts.decode(CodeAddress(source))
+        extent = _byte_increment_extent(facts, body, source, target)
+        if extent is not None:
+            backs.append((target, source, None, extent))
+            continue
         decrement = facts.decode(CodeAddress(source - 2))
         if (branch is None or branch.id != a.ARM_INS_B
                 or branch.cc != a.ARM_CC_NE or decrement is None
@@ -148,7 +196,7 @@ def _clear_counts(facts, body, data_port):
                 or decrement.operands[1].type != a.ARM_OP_IMM
                 or decrement.operands[1].imm != 1):
             continue
-        backs.append((target, source, decrement.operands[0].reg))
+        backs.append((target, source, decrement.operands[0].reg, None))
     for store in _writes(body, data_port):
         if store.value != 0xffff:
             continue
@@ -159,7 +207,10 @@ def _clear_counts(facts, body, data_port):
                 if not outer[0] < inner[0] < inner[1] < outer[1]:
                     continue
                 counts = []
-                for target, _, register in (inner, outer):
+                for target, _, register, extent in (inner, outer):
+                    if extent is not None:
+                        counts.append(extent)
+                        continue
                     initial = None
                     for pc in sorted(body.instructions, key=lambda item: item.address):
                         if not target - 8 <= pc.address < target:

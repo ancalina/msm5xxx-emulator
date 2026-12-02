@@ -165,6 +165,39 @@ class Indexed44WriterQueries(unittest.TestCase):
         self.assertTrue(indexed44_writer._has_cursor_stream((0x22, 0x21, 0x22)))
         self.assertFalse(indexed44_writer._has_cursor_stream((0x22, 0x22)))
 
+    def test_byte_masked_increment_clear_requires_zero_and_unit_step(self):
+        image = ThumbImage()
+        image.half(0x20, 0xB5F0)  # push {r4-r7, lr}
+        image.literal(0x22, 2, 0x18000000)
+        image.literal(0x24, 1, 0xffff)
+        for pc, opcode in ((0x26, 0x2600), (0x28, 0x2709),
+                           (0x2a, 0x2500), (0x2c, 0x2408),
+                           (0x2e, 0x1c28),  # adds r0, r5, #0
+                           (0x30, _strh(1, 2, 16)),
+                           (0x32, 0x3001), (0x34, 0x0600),
+                           (0x36, 0x0e00), (0x38, 0x42a0),
+                           (0x3a, 0xd3f9),  # blo 0x30
+                           (0x3c, 0x3601), (0x3e, 0x0636),
+                           (0x40, 0x0e36), (0x42, 0x42be),
+                           (0x44, 0xd3f3),  # blo 0x2e
+                           (0x46, 0xBDF0)):
+            image.half(pc, opcode)
+
+        def counts():
+            facts = facts_for(image.finish())
+            body = facts.function(CodeAddress(0x20), budget=64)
+            return indexed44_writer._clear_counts(facts, body, 0x18000010)
+
+        self.assertEqual(counts(), (8, 9))
+        image.half(0x32, 0x3002)  # A non-unit step cannot prove the extent.
+        self.assertIsNone(counts())
+        image.half(0x32, 0x3001)
+        image.half(0x2a, 0x2501)  # An initial one would clear too few pixels.
+        self.assertIsNone(counts())
+        image.half(0x2a, 0x2500)
+        image.half(0x36, 0x0dc0)  # A different mask changes the recurrence.
+        self.assertIsNone(counts())
+
     def test_framebuffer_row_stride_requires_132_pixels(self):
         facts = facts_for(_stride_image())
         body = facts.function(CodeAddress(0x20), budget=32)
