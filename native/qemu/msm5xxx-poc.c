@@ -53,6 +53,7 @@
 #include "msm5xxx-ma5-audio.h"
 #include "msm5xxx-small-page-nand.h"
 #include "msm5xxx-boot-nand.h"
+#include "msm5xxx-boot-control.h"
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
@@ -362,6 +363,8 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion external_uart_region, external_lcd_region[3];
     MemoryRegion external_lcd_1c_data_region;
     bool boot_output_580, boot_output_600, boot_output_880;
+    bool boot_ebi_config;
+    MSM5xxxBootControl boot_ebi_control;
     MemoryRegion boot_output_regions[4];
     uint32_t boot_output_values[4];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } external_lcd_context[3];
@@ -17973,6 +17976,7 @@ static void msm5xxx_poc_set_##suffix(Object *obj, bool value, Error **errp) \
 
 EXTERNAL_BOOL_PROPERTY(boot_sbi_fifo, boot_sbi_fifo)
 EXTERNAL_BOOL_PROPERTY(boot_output_580, boot_output_580)
+EXTERNAL_BOOL_PROPERTY(boot_ebi_config, boot_ebi_config)
 EXTERNAL_BOOL_PROPERTY(boot_output_600, boot_output_600)
 EXTERNAL_BOOL_PROPERTY(boot_output_880, boot_output_880)
 EXTERNAL_BOOL_PROPERTY(boot_rex_timer, boot_rex_timer)
@@ -19361,6 +19365,9 @@ static void msm5xxx_poc_init(MachineState *machine)
             memory_region_add_subregion(get_system_memory(), bases[i],
                                         &s->boot_output_regions[i]);
         }
+    }
+    if (s->boot_ebi_config) {
+        msm5xxx_boot_control_init(&s->boot_ebi_control, OBJECT(machine));
     }
     msm5xxx_poc_a80_init(machine, s);
     if (!!s->external_ram_base != !!s->external_ram_size ||
@@ -25563,6 +25570,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "standalone-boot-events",
         msm5xxx_poc_get_standalone_boot_events,
         msm5xxx_poc_set_standalone_boot_events);
+    object_class_property_add_bool(oc, "boot-ebi-config",
+        msm5xxx_poc_get_boot_ebi_config, msm5xxx_poc_set_boot_ebi_config);
     object_class_property_add_bool(oc, "boot-output-580",
         msm5xxx_poc_get_boot_output_580, msm5xxx_poc_set_boot_output_580);
     object_class_property_add_bool(oc, "boot-output-600",
@@ -26270,6 +26279,9 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     g_free(s->ma7_ma5_rom);
     if (s->mdsp_mailbox && s->signal_memory_realized) {
         qemu_unregister_reset(msm5xxx_poc_mdsp_reset, s);
+    }
+    if (s->boot_ebi_config) {
+        msm5xxx_boot_control_cleanup(&s->boot_ebi_control);
     }
     if (s->standalone_boot_events) {
         qemu_unregister_reset(msm5xxx_poc_standalone_boot_events_reset, s);

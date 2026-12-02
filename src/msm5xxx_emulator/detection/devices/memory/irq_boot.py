@@ -2,6 +2,8 @@
 
 import struct
 
+from .boot_rules import has_boot_ebi_config_reset
+
 _IRQ = bytes.fromhex('d2f021e304e0a0e1d3f021e330ff2fe10010e0e3010050e10400001a')
 _IRQ_ZERO = _IRQ[:16] + bytes.fromhex('000050e3')
 _STACKS_187 = bytes.fromhex('00d27f1890e77f1800c97f1890db7f1890e87f1800da7f18')
@@ -17,6 +19,8 @@ _BOOT_300 = tuple(bytes.fromhex(x) for x in (
 
 def requires_armv5(image: bytes) -> bool:
     """Find linked ARM interworking calls that require ARMv5."""
+    if has_boot_ebi_config_reset(image):
+        return True
     for signature in (_IRQ, _IRQ_ZERO):
         constructor = image.find(signature)
         while constructor >= 0:

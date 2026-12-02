@@ -262,6 +262,8 @@ typedef struct {
     void *protected_nor_blk;
     void *boot_nand_blk, *boot_nand_media;
     bool standalone_boot_events;
+    bool boot_ebi_config;
+    void *boot_ebi_control;
     bool signal_memory_realized;
     uint32_t mdsp_mailbox;
     void *boot_rex_deadline, *boot_legacy_deadline, *boot_legacy_key_deadline;
@@ -427,7 +429,8 @@ static void msm5xxx_poc_ma5_commit_consume(void *opaque, const MSM5xxxMA5Commit 
     msm5xxx_poc_ma5_commit_trace(opaque, commit);
 }
 static uint64_t qemu_clock_get_ns(int clock) { (void)clock; return 0; }
-/* This audio fixture keeps optional NAND, SPI, UART and SBI raw-input paths disabled. */
+/* This audio fixture keeps optional NAND, SPI, UART, SBI and boot-control paths disabled. */
+static void msm5xxx_boot_control_cleanup(void *control) { assert(false); }
 static void msm5xxx_poc_spi_nv_sync(MSM5xxxPOCMachineState *state) {
     (void)state; assert(false);
 }

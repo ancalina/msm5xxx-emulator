@@ -228,3 +228,93 @@ def absent_optional_ram_probe_addresses(image: bytes, load_address: int, ram_bas
             continue
         probes.add(load_address + probe)
     return sorted(probes)
+
+
+def has_boot_ebi_config_reset(image: bytes) -> bool:
+    """Direct reset path writes the 600-bus configuration output registers."""
+    if not has_boot_event_control_reset(image):
+        return False
+    vector = struct.unpack_from('<I', image)[0]
+    displacement = (vector & 0xffffff) << 2
+    if displacement & 0x02000000:
+        displacement -= 0x04000000
+    entry = 8 + displacement
+    literals = [entry + 8 + (struct.unpack_from('<I', image, entry)[0] & 0xfff),
+                entry + 20 + (struct.unpack_from('<I', image, entry + 12)[0] & 0xfff)]
+    cursor = entry + 0x24
+    if cursor + 24 <= len(image):
+        prefix = struct.unpack_from('<6I', image, cursor)
+        if prefix[1:3] == (0xe3a01d40, 0xe1c010b0) and prefix[4:] == (0xe3a01d40, 0xe1c010b0):
+            for index, expected in ((0, 0x80001200), (3, 0x8000120c)):
+                word = prefix[index]
+                literal = cursor + index * 4 + 8 + (word & 0xfff)
+                literals.append(literal)
+                if (word & 0xfffff000 != 0xe59f0000 or literal > len(image) - 4 or
+                        struct.unpack_from('<I', image, literal)[0] != expected):
+                    return False
+            cursor += 24
+    prologue = struct.unpack_from('<7I', image, cursor) if cursor + 28 <= len(image) else ()
+    if (len(prologue) != 7 or prologue[0] & 0xfffff000 != 0xe59f0000 or
+            prologue[2] & 0xfffff000 != 0xe59f0000 or
+            prologue[1] != 0xe1a0d000 or
+            prologue[3:] != (0xee010f10, 0xee110f10, 0xe3800d40, 0xee010f10)):
+        return False
+    for at, word, expected in ((cursor, prologue[0], 0x64000210),
+                               (cursor + 8, prologue[2], 0x50078)):
+        literal = at + 8 + (word & 0xfff)
+        literals.append(literal)
+        if literal > len(image) - 4 or struct.unpack_from('<I', image, literal)[0] != expected:
+            return False
+    start = cursor + 28
+    if start + 27 * 4 > len(image):
+        return False
+    words = struct.unpack_from('<27I', image, start)
+    addresses = (0x600000b0, 0x600000b8, 0x600000c0, 0x600000c8,
+                 0x600000b4, 0x600000bc, 0x600000c4, 0x600000cc, 0x600000a0)
+    for index, address in enumerate(addresses):
+        at = start + index * 12
+        load, value, store = words[index * 3:index * 3 + 3]
+        if load & 0xfffff000 != 0xe59f1000:
+            return False
+        literal = at + 8 + (load & 0xfff)
+        literals.append(literal)
+        if literal > len(image) - 4 or struct.unpack_from('<I', image, literal)[0] != address:
+            return False
+        if index < 4:
+            if value & 0xfffff000 != 0xe59f3000 or store != 0xe5813000:
+                return False
+            literal = at + 12 + (value & 0xfff)
+            literals.append(literal)
+            if (literal > len(image) - 4 or
+                    struct.unpack_from('<I', image, literal)[0] != (0x11111 if index == 0 else 0x12200)):
+                return False
+        elif index < 8:
+            if (value, store) != (0xe3a03000, 0xe5c13000):
+                return False
+        elif (value, store) != (0xe3a03f80, 0xe5813000):
+            return False
+    outputs = set()
+    for at in range(start + 27 * 4, min(entry + 0x260, len(image) - 11), 4):
+        load, value, store = struct.unpack_from('<3I', image, at)
+        if load & 0x0e000000 == 0x0a000000 or load & 0x0ffffff0 in (0x012fff10, 0x012fff30):
+            if load != 0xe12fff30 or at < 4:
+                return False
+            target_load = struct.unpack_from('<I', image, at - 4)[0]
+            literal = at + 4 + (target_load & 0xfff)
+            literals.append(literal)
+            if target_load & 0xfffff000 != 0xe59f0000 or literal > len(image) - 4:
+                return False
+            target = struct.unpack_from('<I', image, literal)[0]
+            view = facts_for(image).view
+            return ({0x600000a8, 0x600000ac} <= outputs and
+                    0xffff0000 <= target < 0xffff2000 and bool(target & 1) and
+                    view.covers(0, 4, phase='reset', bank='primary') and
+                    view.covers(entry, at + 4 - entry, phase='reset', bank='primary') and
+                    all(view.covers(address, 4, phase='reset', bank='primary') for address in literals))
+        if load & 0xfffff000 != 0xe59f0000 or (value, store) != (0xe3a01000, 0xe5801000):
+            continue
+        literal = at + 8 + (load & 0xfff)
+        literals.append(literal)
+        if literal <= len(image) - 4:
+            outputs.add(struct.unpack_from('<I', image, literal)[0])
+    return False

@@ -2179,6 +2179,8 @@ class Transport:
                 if 'standalone-boot-events=' not in machine:
                     machine += ',standalone-boot-events=on'
                 machine += ',boot-output-580=on'
+                if device_domain('memory.boot_rules').has_boot_ebi_config_reset(detector_image):
+                    machine += ',boot-ebi-config=on'
             if callback_control == 0x80000320 and 'standalone-boot-events=' not in machine:
                 machine += ',standalone-boot-events=on'
             elif callback_control == 0x60000240 and 'memory-profile=' in machine:
