@@ -19,6 +19,7 @@ void msm5xxx_uart_reset(MSM5xxxUART *s);
 bool msm5xxx_uart_read(MSM5xxxUART *s, unsigned offset, uint16_t *value);
 bool msm5xxx_uart_write(MSM5xxxUART *s, unsigned offset, uint16_t value);
 void msm5xxx_uart_receive(MSM5xxxUART *s, uint8_t value);
+uint64_t msm5xxx_uart_character_ns(const MSM5xxxUART *s);
 void msm5xxx_uart_advance(MSM5xxxUART *s, uint64_t elapsed_ns);
 bool msm5xxx_uart_irq(const MSM5xxxUART *s);
 #endif

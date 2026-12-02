@@ -207,8 +207,8 @@ and pending at machine reset are emulator seeds, not measured silicon values.
 Common chip device state resets with or without `memory-profile`. CPU stack
 setup, RAM clearing and RAM seed bytes remain owned by `memory-profile`.
 
-The source-proved `register-and` and pre-init `register-lsr` UART dialects
-use the native register file at 0x030007ac or 0x03000f0c. CSR writes select baud; SR reads describe FIFO
+Source-qualified classic UART ready bridges and the `register-and` console
+dialect use the native register file at 0x030007ac or 0x03000f0c. CSR writes select baud; SR reads describe FIFO
 occupancy. TX drains against virtual elapsed time only for the verified
 c0/af/80/19 clock tuple. RX has no default host source; TX never supplies RX.
 RX overrun survives draining until error reset; FIFO resets clear their own
@@ -216,5 +216,8 @@ queues. ISR reports FIFO levels; MISR filters them through IMR. Reading MISR
 does not acknowledge a level condition. CPU interrupt routing remains owned by the chip controller.
 The 64-byte FIFO bound follows the Linux MSM UART driver; older-silicon depth
 and other M/N/D/MND clocks require additional source/transaction evidence.
-The pre-init dialect programs c0/b2/7d/1c after testing a disabled transmitter;
-that clock tuple holds pending TX until its output frequency is established.
+
+The classic ready bridge selects the FIFO only for its qualified bit-3 UART
+SR aliases at 0x030007b4 or 0x03000f14; other GPIO/LCD ready bridges retain
+their contracts. UART state applies at every caller PC, including RX timeout
+loops, so the generic poll delay never creates UART input or readiness.

@@ -1791,7 +1791,7 @@ static MemTxResult msm5xxx_poc_uart_register_file_read(void *opaque,
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
     }
-    if ((size != 1 && size != 2) || offset & 3 || offset > 0x34) {
+    if ((size != 1 && size != 2 && size != 4) || offset & 3 || offset > 0x34) {
         goto reject;
     }
     msm5xxx_poc_uart_register_file_advance(s);
@@ -1813,7 +1813,7 @@ static MemTxResult msm5xxx_poc_uart_register_file_write(void *opaque,
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
     }
-    if ((size != 1 && size != 2) || offset & 3 || offset > 0x34 ||
+    if ((size != 1 && size != 2 && size != 4) || offset & 3 || offset > 0x34 ||
         value > UINT16_MAX || (size == 1 && value > UINT8_MAX)) {
         goto reject;
     }
@@ -1822,7 +1822,8 @@ static MemTxResult msm5xxx_poc_uart_register_file_write(void *opaque,
         goto reject;
     }
     if (offset != 0x10 && offset != 0xc) {
-        result = msm5xxx_poc_uart_console_mirror(s, offset, value, size, attrs);
+        result = msm5xxx_poc_uart_console_mirror(s, offset, value,
+            offset == 8 && size == 4 ? 1 : size, attrs);
         if (result != MEMTX_OK || s->uart_console_rejected) {
             return result;
         }
@@ -2420,6 +2421,21 @@ static void msm5xxx_poc_set_uart_register_file(Object *obj, const char *value, E
     s->uart_console_register_file = true;
 }
 
+/* The source-qualified ready bridge already identifies these classic UART
+ * aliases. Whole-port state replaces PC-local, delayed readiness responses. */
+static void msm5xxx_poc_uart_register_file_from_ready(MSM5xxxPOCMachineState *s)
+{
+    if (s->uart_console_enabled || !s->ready_poll_enabled ||
+        s->ready_poll_lcd_enabled || s->ready_status_mask != 8 ||
+        (s->ready_status_address != 0x030007b4 &&
+         s->ready_status_address != 0x03000f14)) {
+        return;
+    }
+    msm5xxx_poc_set_uart_register_file(OBJECT(s),
+        s->ready_status_address == 0x030007b4 ? "30007ac" : "3000f0c",
+        &error_fatal);
+}
+
 static char *msm5xxx_poc_get_uart_console_probe(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
@@ -2592,6 +2608,9 @@ static char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
         "\"configured\":%s,\"initialized\":%s,\"rejected\":%s,"
         "\"classwidth\":%u,\"expectedcsr\":%u,\"registerfile\":%s,\"csr\":%u,"
         "\"txenabled\":%s,\"rxenabled\":%s,\"empty\":%s,"
+        "\"rxcount\":%u,\"txcount\":%u,\"txbusy\":%s,\"irqlevel\":%s,"
+        "\"mr1\":%u,\"mr2\":%u,\"clock\":[%u,%u,%u,%u],"
+        "\"character_ns\":%" G_GUINT64_FORMAT ","
         "\"acceptedcount\":%" G_GUINT64_FORMAT ",\"lastbyte\":%u,\"rejectreason\":\"%s\"}",
         s->uart_console_register_file ? "clocked-null-tx-disconnected-rx" :
             "provisional-uncalibrated-synchronous-null-tx-rx-empty",
@@ -2602,7 +2621,14 @@ static char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
         s->uart_console_register_file ? "true" : "false", s->uart_console_csr,
         s->uart_console_tx_enabled ? "true" : "false",
         s->uart_console_rx_enabled ? "true" : "false",
-        s->uart_console_empty ? "true" : "false", s->uart_console_accepted,
+        s->uart_console_empty ? "true" : "false",
+        s->uart_registers.rx_count, s->uart_registers.tx_count,
+        s->uart_registers.tx_busy ? "true" : "false",
+        msm5xxx_uart_irq(&s->uart_registers) ? "true" : "false",
+        s->uart_registers.mr1, s->uart_registers.mr2,
+        s->uart_registers.clock[0], s->uart_registers.clock[1],
+        s->uart_registers.clock[2], s->uart_registers.clock[3],
+        msm5xxx_uart_character_ns(&s->uart_registers), s->uart_console_accepted,
         s->uart_console_last_byte,
         s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
 }
@@ -2621,6 +2647,13 @@ static uint64_t msm5xxx_poc_ready_status_read(void *opaque, hwaddr offset,
 
     if (offset || size != 1) {
         return 0;
+    }
+    if (s->uart_console_register_file &&
+        s->ready_status_address == s->uart_console_base + 8) {
+        uint16_t status;
+        msm5xxx_poc_uart_register_file_advance(s);
+        msm5xxx_uart_read(&s->uart_registers, 8, &status);
+        return status;
     }
     pc = cc->get_pc(CPU(s->cpu));
     primary_read = msm5xxx_poc_ready_site_for_pc(
@@ -20594,6 +20627,7 @@ static void msm5xxx_poc_init(MachineState *machine)
                                                 &s->ready_control, 1);
         }
     }
+    msm5xxx_poc_uart_register_file_from_ready(s);
     s->uart_console_realized = true;
     if (s->uart_console_enabled) {
         memory_region_init_io(&s->uart_console_region, OBJECT(machine),

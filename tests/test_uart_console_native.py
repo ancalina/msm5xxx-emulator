@@ -49,6 +49,7 @@ static void memory_region_set_enabled(MemoryRegion *region,bool enabled) {
 }
 typedef struct { int marker; } Error;
 static Error failure;
+static Error *error_fatal;
 static void error_setg(Error **error,const char *format,...) {
     (void)format;*error=&failure;
 }
@@ -65,10 +66,12 @@ typedef struct {
     bool memory_profile_enabled;
     uint32_t primary_nor_size;
     MemoryRegion msm, ready_status,nor;
-    uint32_t ready_status_address;
+    uint32_t ready_status_address, ready_status_mask;
+    bool ready_poll_enabled, ready_poll_lcd_enabled;
 } MSM5xxxPOCMachineState;
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
+#define OBJECT(obj) (obj)
 static uint8_t underlay[MSM5XXX_POC_MSM_SIZE];
 static unsigned forwards,old_ready_reads,old_ready_writes;
 static hwaddr forwarded_address;
@@ -143,6 +146,7 @@ static MemTxResult address_space_write(AddressSpace *as,hwaddr addr,MemTxAttrs a
             'msm5xxx_poc_get_uart_console','msm5xxx_poc_set_uart_console',
             'msm5xxx_poc_get_uart_halfword_console','msm5xxx_poc_set_uart_halfword_console',
             'msm5xxx_poc_get_uart_register_file','msm5xxx_poc_set_uart_register_file',
+            'msm5xxx_poc_uart_register_file_from_ready',
             'msm5xxx_poc_get_uart_console_probe','msm5xxx_poc_set_uart_console_probe',
             'msm5xxx_poc_get_uart_console_rearm','msm5xxx_poc_set_uart_console_rearm',
             'msm5xxx_poc_uart_rearm_valid','msm5xxx_poc_get_uart_console_rearm_state',
@@ -731,7 +735,48 @@ int main(void) {
     s=(MSM5xxxPOCMachineState){0};error=NULL;
     msm5xxx_poc_set_uart_halfword_console(&s,"30007ac",&error);
     assert(error && !s.uart_console_enabled && !s.uart_console_halfword_controls);
-    /* Application reconfiguration is opt-in; old strict profiles above stay strict. */
+    /* Source-qualified UART bridges bind physical state, not a poll counter. */
+    ARMCPU uart_cpu={0};
+    const unsigned ready_addresses[]={0x030007b4,0x03000f14};
+    for(unsigned mode=0;mode<2;mode++) {
+        s=(MSM5xxxPOCMachineState){0};s.cpu=&uart_cpu;
+        s.ready_poll_enabled=true;s.ready_status_mask=8;s.ready_status_address=ready_addresses[mode];
+        msm5xxx_poc_uart_register_file_from_ready(&s);
+        assert(!error_fatal && s.uart_console_register_file && s.uart_console_enabled);
+        assert(s.uart_console_base+8==ready_addresses[mode]);
+        s.uart_console_realized=s.uart_console_mapped=true;
+        msm5xxx_poc_uart_console_reset(&s);select_state(&s);
+        for(unsigned i=0;i<5000;i++) {
+            uart_cpu.env.regs[15]=i*2;virtual_ns+=1000;
+            assert(read_at(&s,8,4)==8 && read_at(&s,0xc,4)==0);
+        }
+        write_at(&s,4,0x34,4);write_at(&s,8,0xff,4);write_at(&s,0x10,5,4);
+        const unsigned clocks[]={0xc0,0xaf,0x80,0x19};
+        for(unsigned i=0;i<4;i++)write_at(&s,0x28+i*4,clocks[i],4);
+        assert(!s.uart_console_rejected && read_at(&s,8,4)==12);
+        text=msm5xxx_poc_get_uart_console_status(&s,&error);
+        assert(strstr(text,"\"rxcount\":0") && strstr(text,"\"character_ns\":86806"));g_free(text);
+        write_at(&s,0xc,0x55,4);assert(!(read_at(&s,8,4)&8) && read_at(&s,0xc,4)==0);
+        virtual_ns+=86806;assert(read_at(&s,8,4)==12);
+        for(unsigned command=0x40;command<=0x80;command+=0x10) {
+            if(command==0x50 || command==0x60)continue;
+            write_at(&s,0x10,command,4);assert(!s.uart_console_rejected);
+        }
+        msm5xxx_uart_receive(&s.uart_registers,0xa5);
+        assert((read_at(&s,8,4)&1) && read_at(&s,0xc,4)==0xa5 && !(read_at(&s,8,4)&1));
+    }
+    for(unsigned bad=0;bad<4;bad++) {
+        s=(MSM5xxxPOCMachineState){0};s.ready_poll_enabled=true;
+        s.ready_status_address=0x030007b4;s.ready_status_mask=8;
+        if(bad==0)s.ready_poll_enabled=false;
+        if(bad==1)s.ready_poll_lcd_enabled=true;
+        if(bad==2)s.ready_status_mask=4;
+        if(bad==3)s.ready_status_address=0x03001000;
+        msm5xxx_poc_uart_register_file_from_ready(&s);assert(!s.uart_console_enabled);
+    }
+    s=fresh();occupied=s;s.ready_poll_enabled=true;s.ready_status_address=0x030007b4;s.ready_status_mask=8;
+    occupied=s;msm5xxx_poc_uart_register_file_from_ready(&s);assert(!memcmp(&s,&occupied,sizeof(s)));
+    /* Explicit register-file selection uses the same hardware state. */
     const char *register_bases[]={"30007ac","3000f0c"};
     for(unsigned mode=0;mode<2;mode++) {
         s=(MSM5xxxPOCMachineState){0};error=NULL;
@@ -786,6 +831,7 @@ int main(void) {
         self.assertLess(initializer.index('msm5xxx_poc_small_nand_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
         self.assertLess(initializer.index('msm5xxx_poc_spi_nv_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
         self.assertLess(initializer.index('msm5xxx_poc_boot_keysense_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
+        self.assertLess(initializer.index('msm5xxx_poc_uart_register_file_from_ready(s)'),initializer.index('s->uart_console_realized = true'))
         self.assertIn('&s->uart_console_rearm_region, 3);',initializer)
         self.assertIn('msm5xxx_poc_get_uart_console_status, NULL);',source)
 

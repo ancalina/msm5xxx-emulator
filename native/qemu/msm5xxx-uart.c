@@ -11,7 +11,7 @@ static uint8_t uart_isr(const MSM5xxxUART *s)
            (s->rx_enabled && s->rx_count > s->rfwr ? 0x10 : 0);
 }
 
-static uint64_t uart_character_ns(const MSM5xxxUART *s)
+uint64_t msm5xxx_uart_character_ns(const MSM5xxxUART *s)
 {
     static const unsigned dividers[16] = {
         1536, 768, 384, 192, 96, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1
@@ -59,7 +59,7 @@ static void uart_start_character(MSM5xxxUART *s, uint64_t period)
 
 void msm5xxx_uart_advance(MSM5xxxUART *s, uint64_t elapsed_ns)
 {
-    uint64_t period = uart_character_ns(s);
+    uint64_t period = msm5xxx_uart_character_ns(s);
     /* CTS is disconnected; hardware flow control must not invent an input. */
     if (!s->tx_enabled || (s->mr1 & 0x40) || !period) {
         return;
@@ -135,7 +135,8 @@ bool msm5xxx_uart_write(MSM5xxxUART *s, unsigned offset, uint16_t value)
             return false;
         }
         switch (value & 0xf0) {
-        case 0: case 0xd0: case 0xe0: break;
+        /* Disconnected RX/CTS have no break, stale, or CTS-change latch. */
+        case 0: case 0x40: case 0x70: case 0x80: case 0xd0: case 0xe0: break;
         case 0x10: s->rx_head = s->rx_count = 0; break;
         case 0x20:
             s->tx_head = s->tx_count = 0;
