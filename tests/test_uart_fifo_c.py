@@ -35,6 +35,16 @@ int main(void) {
     assert(msm5xxx_uart_irq(&s) && !(read_reg(&s,8)&8));
     msm5xxx_uart_advance(&s,1);assert(!s.tx_count && !s.tx_busy && read_reg(&s,8)==12);
     assert(msm5xxx_uart_irq(&s) && read_reg(&s,12)==0);
+    unsigned divided_clock[]={0xc0,0xb2,0x7d,0x1c};
+    for(unsigned i=0;i<4;i++)assert(msm5xxx_uart_write(&s,40+4*i,divided_clock[i]));
+    assert(msm5xxx_uart_write(&s,12,0x7e));
+    msm5xxx_uart_advance(&s,86805);assert(s.tx_busy && !(read_reg(&s,8)&8));
+    msm5xxx_uart_advance(&s,1);assert(!s.tx_busy && read_reg(&s,8)==12 && !s.rx_count);
+    assert(msm5xxx_uart_write(&s,44,0xb3)); /* An adjacent unknown tuple stays untimed. */
+    assert(msm5xxx_uart_write(&s,12,0x7d));
+    msm5xxx_uart_advance(&s,1000000000);assert(s.tx_count==1 && !s.rx_count);
+    assert(msm5xxx_uart_write(&s,44,0xb2));
+    msm5xxx_uart_advance(&s,86806);assert(!s.tx_count && !s.tx_busy);
     assert(msm5xxx_uart_write(&s,0,0x40)); /* No CTS source: TX pauses. */
     assert(msm5xxx_uart_write(&s,12,0x33));
     msm5xxx_uart_advance(&s,1000000000);assert(s.tx_count==1);

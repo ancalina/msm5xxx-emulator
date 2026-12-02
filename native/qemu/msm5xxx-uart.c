@@ -17,11 +17,13 @@ uint64_t msm5xxx_uart_character_ns(const MSM5xxxUART *s)
         1536, 768, 384, 192, 96, 48, 32, 24, 16, 12, 8, 6, 4, 3, 2, 1
     };
     unsigned half_bits;
-    /* AOSP legacy arch_msm7k/uart.c: 19.2 MHz TCXO -> 115200 at CSR ff.
-     * shortcut: only the verified clock tuple is timed; upgrade when another
-     * oscillator/divider tuple has a source-backed output frequency. */
-    if (s->clock[0] != 0xc0 || s->clock[1] != 0xaf ||
-        s->clock[2] != 0x80 || s->clock[3] != 0x19) {
+    /* AOSP arch_msm7k/uart.c and msm_serial_debugger.c set CSR ff for
+     * 115200 with these TCXO and TCXO/4 tuples, respectively.
+     * shortcut: only these source-backed tuples are timed; upgrade when
+     * another oscillator/divider tuple has an established output rate. */
+    if (s->clock[0] != 0xc0 ||
+        !((s->clock[1] == 0xaf && s->clock[2] == 0x80 && s->clock[3] == 0x19) ||
+          (s->clock[1] == 0xb2 && s->clock[2] == 0x7d && s->clock[3] == 0x1c))) {
         return 0;
     }
     half_bits = 2 * (1 + 5 + ((s->mr2 >> 4) & 3) +
