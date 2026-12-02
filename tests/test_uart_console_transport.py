@@ -23,6 +23,16 @@ class UARTConsoleTransportTests(unittest.TestCase):
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
                          (None, "unsupported-register-wire"))
 
+    def test_register_and_selects_clocked_register_file(self):
+        profile = self.profile()
+        profile.update(signature="thumb-uart-byte-sync-console-v1", layout="register-and",
+                       policy="clocked-null-console", register_width=1, csr_value=0xff)
+        self.assertEqual(qemu_uart_console_property(profile, 0x400),
+                         ("experimental-uart-register-file=3000f0c", None))
+        profile['layout'] = 'lsr-ready'
+        self.assertEqual(qemu_uart_console_property(profile, 0x400),
+                         (None, "unsupported-contract"))
+
     def test_contract_and_alias_boundaries(self):
         self.assertEqual(qemu_uart_console_property(None, 0), (None, None))
         self.assertEqual(qemu_uart_console_property(self.profile(), 0x400),

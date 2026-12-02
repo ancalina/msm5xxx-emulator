@@ -43,6 +43,9 @@ class ReadyPollNativeTests(unittest.TestCase):
 #include <string.h>
 #include <errno.h>
 #include <glib.h>
+#include "msm5xxx-uart.h"
+#define QEMU_CLOCK_VIRTUAL 0
+static uint64_t qemu_clock_get_ns(int clock) { (void)clock; return 0; }
 #define MiB (1024 * 1024)
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint64_t hwaddr;
@@ -73,11 +76,19 @@ static uint64_t icount_get_raw(void) { return instructions; }
 typedef struct {
     ARMCPU *cpu;
     uint32_t primary_nor_size;
+    bool uart_console_register_file, uart_console_empty;
+    bool uart_console_initialized, uart_console_tx_enabled, uart_console_rx_enabled;
+    uint32_t uart_console_base;
+    uint8_t uart_console_csr;
+    uint16_t uart_console_ipr;
+    MSM5xxxUART uart_registers;
+    uint64_t uart_registers_last_ns;
 ''' + fields + r'''
 } MSM5xxxPOCMachineState;
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 ''' + '\n'.join(function(name) for name in (
+            'msm5xxx_poc_uart_register_file_advance',
             'msm5xxx_poc_ready_reject', 'msm5xxx_poc_ready_site_for_pc',
             'msm5xxx_poc_ready_status_read', 'msm5xxx_poc_ready_status_write',
             'msm5xxx_poc_ready_pulse_write',
@@ -234,6 +245,16 @@ int main(void) {
             assert(read_at(&s, 0x333) == before);
         }
     }
+    for (unsigned layout = 0; layout < 2; layout++) {
+        s = fresh(); configure(&s, legacy);
+        s.uart_console_register_file = true;
+        s.uart_console_base = layout ? 0x03000f0c : 0x030007ac;
+        s.ready_status_address = s.uart_console_base + 8;
+        s.ready_status_backing = 0x80;
+        msm5xxx_uart_reset(&s.uart_registers);
+        assert(read_at(&s, 0x333) == 8); /* FIFO state owns the UART alias. */
+        assert(s.ready_poll_status == MSM5XXX_POC_READY_OBSERVING);
+    }
     s = fresh(); configure(&s, legacy);
     s.ready_status_address = 0x03000720;
     msm5xxx_poc_ready_status_write(&s, 0, 0x55, 1);
@@ -250,6 +271,8 @@ int main(void) {
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                             '-Wno-unused-parameter', '-fsanitize=undefined',
                             '-fno-sanitize-recover=undefined', str(path / 'check.c'),
+                            str(repo / 'native/qemu/msm5xxx-uart.c'),
+                            '-I', str(repo / 'native/qemu'),
                             '-o', str(path / 'check'), *flags], check=True, timeout=30)
             subprocess.run([str(path / 'check')], check=True, timeout=10)
 

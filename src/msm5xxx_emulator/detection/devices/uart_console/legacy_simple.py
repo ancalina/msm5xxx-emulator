@@ -308,7 +308,7 @@ def _byte_profile_at(image: bytes, primary: int, name: str, spec: dict, calls: l
             setup_reg) != base + setup_delta):
             return fail('extended-root-hardware-setup')
     profile = dict(signature=('thumb-uart-byte-tfwr16-sync-console-v1' if tfwr16 else 'thumb-uart-byte-sync-console-v1'), admission='temporary-evidence-gated',
-        policy= 'provisional-synchronous-null-console',layout=name, register_width=1,csr_value=0xff,base=base, status_address=base+8, control_address=base+0x10,isr_address=base+0x14,fifo_address=base+0xc,
+        policy=('clocked-null-console' if name == 'register-and' else 'provisional-synchronous-null-console'),layout=name, register_width=1,csr_value=0xff,base=base, status_address=base+8, control_address=base+0x10,isr_address=base+0x14,fifo_address=base+0xc,
         pulse_address=pulse,primary_entry=primary,primary_status_pc=status_pc, primary_control_pc=None, init_entry=init,tx_entry=tx, init_writes=writes,clock_setup=(0xc0,0xaf,0x80,0x19),
         rx_drain_pc=drain+2, tx_callers=tx_calls, tx_isr_pc=tx+(12 if name=='register-and' else 2), tx_fifo_pc=tx+(30 if name== 'register-and' else 22),
         code_intervals= [(primary,primary+len(spec['primary'])//2), (init,drain+len(spec['drain'])//2), (tx,tx+len(spec['tx'])//2)])

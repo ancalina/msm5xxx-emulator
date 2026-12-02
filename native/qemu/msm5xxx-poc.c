@@ -59,6 +59,7 @@
 #include "msm5xxx-irq.h"
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-rex-idle.h"
+#include "msm5xxx-uart.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-pmic-serial.h"
 #include "msm5xxx-protected-nor.h"
@@ -737,6 +738,8 @@ struct MSM5xxxPOCMachineState {
     uint8_t uart_console_probe_stage, uart_console_probe_step, uart_console_probe_drains;
     bool uart_console_halfword_controls;
     bool uart_console_register_file;
+    MSM5xxxUART uart_registers;
+    uint64_t uart_registers_last_ns;
     uint16_t uart_console_ipr;
     bool uart_console_initialized, uart_console_tx_enabled, uart_console_rx_enabled;
     bool uart_console_empty;
@@ -1662,6 +1665,8 @@ static void msm5xxx_poc_uart_console_reset(void *opaque)
     if (s->uart_console_rearm_mapped) {
         memory_region_set_enabled(&s->uart_console_rearm_region, false);
     }
+    msm5xxx_uart_reset(&s->uart_registers);
+    s->uart_registers_last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->uart_console_rejected = false;
     s->uart_console_initialized = false;
     s->uart_console_tx_enabled = s->uart_console_rx_enabled = false;
@@ -1764,33 +1769,36 @@ static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s)
            pending <= s->uart_console_tfwr ? 1 : 0;
 }
 
-/* Opt-in legacy UART register experiment. Register aliases and control bits
- * agree with Linux drivers/tty/serial/msm_serial.c and the observed 5100
- * application/diagnostic producers. No RX source or IRQ is synthesized. */
+/* The register-file dialect owns occupancy and baud-clock transitions. */
+static void msm5xxx_poc_uart_register_file_advance(MSM5xxxPOCMachineState *s)
+{
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    msm5xxx_uart_advance(&s->uart_registers, now - s->uart_registers_last_ns);
+    s->uart_registers_last_ns = now;
+    s->uart_console_empty = !s->uart_registers.tx_count && !s->uart_registers.tx_busy;
+    s->uart_console_tx_enabled = s->uart_registers.tx_enabled;
+    s->uart_console_rx_enabled = s->uart_registers.rx_enabled;
+    s->uart_console_initialized = s->uart_console_tx_enabled || s->uart_console_rx_enabled;
+    s->uart_console_csr = s->uart_registers.csr;
+    s->uart_console_ipr = s->uart_registers.ipr;
+}
+
 static MemTxResult msm5xxx_poc_uart_register_file_read(void *opaque,
     hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
 {
     MSM5xxxPOCMachineState *s = opaque;
+    uint16_t data;
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
     }
-    if ((size != 1 && size != 2) || offset & 3 || offset > 0x20) {
+    if ((size != 1 && size != 2) || offset & 3 || offset > 0x34) {
         goto reject;
     }
-    switch (offset) {
-    case 0: *value = s->uart_console_mr1; break;
-    case 4: *value = s->uart_console_mr2; break;
-    case 8: *value = (s->uart_console_empty ? 8 : 0) |
-                    (s->uart_console_tx_enabled && s->uart_console_empty ? 4 : 0); break;
-    case 0x0c: *value = 0; break;
-    case 0x10: *value = msm5xxx_poc_uart_console_isr(s) & s->uart_console_imr; break;
-    case 0x14: *value = msm5xxx_poc_uart_console_isr(s); break;
-    case 0x18: *value = s->uart_console_ipr; break;
-    case 0x1c: *value = s->uart_console_tfwr; break;
-    case 0x20: *value = s->uart_console_rfwr; break;
-    default: goto reject;
+    msm5xxx_poc_uart_register_file_advance(s);
+    if (!msm5xxx_uart_read(&s->uart_registers, offset, &data)) {
+        goto reject;
     }
-    *value &= size == 1 ? UINT8_MAX : UINT16_MAX;
+    *value = data & (size == 1 ? UINT8_MAX : UINT16_MAX);
     return MEMTX_OK;
 reject:
     msm5xxx_poc_uart_console_reject(s, "unsupported-register-file-read");
@@ -1805,58 +1813,25 @@ static MemTxResult msm5xxx_poc_uart_register_file_write(void *opaque,
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
     }
-    if ((size != 1 && size != 2) || offset & 3 || offset > 0x20 ||
+    if ((size != 1 && size != 2) || offset & 3 || offset > 0x34 ||
         value > UINT16_MAX || (size == 1 && value > UINT8_MAX)) {
         goto reject;
     }
-    if (offset == 0x10) {
-        unsigned control = value & 15;
-        if (value > UINT8_MAX || (control & 3) == 3 || (control & 12) == 12) {
-            goto reject;
-        }
-        switch (value & 0xf0) {
-        case 0: break;
-        case 0x10: break; /* Reset the already empty receive FIFO. */
-        case 0x20: s->uart_console_empty = true; break;
-        case 0x30: break; /* No receive errors in the isolated empty source. */
-        case 0xe0: break; /* RFR output changes no disconnected RX input. */
-        default: goto reject;
-        }
-        if (control & 1) s->uart_console_rx_enabled = true;
-        if (control & 2) s->uart_console_rx_enabled = false;
-        if (control & 4) s->uart_console_tx_enabled = true;
-        if (control & 8) s->uart_console_tx_enabled = false;
-        s->uart_console_initialized = s->uart_console_rx_enabled || s->uart_console_tx_enabled;
-        return MEMTX_OK;
-    }
-    if (offset == 0x0c) {
-        if (value > UINT8_MAX || !s->uart_console_tx_enabled || !s->uart_console_empty) {
-            goto reject;
-        }
-        s->uart_console_last_byte = value;
-        if (s->uart_console_accepted != UINT64_MAX) {
-            s->uart_console_accepted++;
-        }
-        return MEMTX_OK; /* Provisional synchronous null TX sink. */
-    }
-    if (offset != 0 && offset != 0x18 && offset != 0x1c && offset != 0x20 &&
-        value > UINT8_MAX) {
+    msm5xxx_poc_uart_register_file_advance(s);
+    if (!msm5xxx_uart_write(&s->uart_registers, offset, value)) {
         goto reject;
     }
-    result = msm5xxx_poc_uart_console_mirror(s, offset, value, size, attrs);
-    if (result != MEMTX_OK || s->uart_console_rejected) {
-        return result;
+    if (offset != 0x10 && offset != 0xc) {
+        result = msm5xxx_poc_uart_console_mirror(s, offset, value, size, attrs);
+        if (result != MEMTX_OK || s->uart_console_rejected) {
+            return result;
+        }
     }
-    switch (offset) {
-    case 0: s->uart_console_mr1 = value; break;
-    case 4: s->uart_console_mr2 = value; break;
-    case 8: s->uart_console_csr = value; break;
-    case 0x14: s->uart_console_imr = value; break;
-    case 0x18: s->uart_console_ipr = value; break;
-    case 0x1c: s->uart_console_tfwr = value; break;
-    case 0x20: s->uart_console_rfwr = value; break;
-    default: goto reject;
+    if (offset == 0xc) {
+        s->uart_console_last_byte = value;
+        if (s->uart_console_accepted != UINT64_MAX) s->uart_console_accepted++;
     }
+    msm5xxx_poc_uart_register_file_advance(s);
     return MEMTX_OK;
 reject:
     msm5xxx_poc_uart_console_reject(s, "unsupported-register-file-write");
@@ -2609,12 +2584,17 @@ static char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
+    if (s->uart_console_register_file) {
+        msm5xxx_poc_uart_register_file_advance(s);
+    }
     return g_strdup_printf(
-        "{\"policy\":\"provisional-uncalibrated-synchronous-null-tx-rx-empty\","
+        "{\"policy\":\"%s\","
         "\"configured\":%s,\"initialized\":%s,\"rejected\":%s,"
         "\"classwidth\":%u,\"expectedcsr\":%u,\"registerfile\":%s,\"csr\":%u,"
         "\"txenabled\":%s,\"rxenabled\":%s,\"empty\":%s,"
         "\"acceptedcount\":%" G_GUINT64_FORMAT ",\"lastbyte\":%u,\"rejectreason\":\"%s\"}",
+        s->uart_console_register_file ? "clocked-null-tx-disconnected-rx" :
+            "provisional-uncalibrated-synchronous-null-tx-rx-empty",
         s->uart_console_enabled ? "true" : "false",
         s->uart_console_initialized ? "true" : "false",
         s->uart_console_rejected ? "true" : "false",
@@ -20618,7 +20598,8 @@ static void msm5xxx_poc_init(MachineState *machine)
     if (s->uart_console_enabled) {
         memory_region_init_io(&s->uart_console_region, OBJECT(machine),
                               &msm5xxx_poc_uart_console_ops, s,
-                              "msm5xxx-poc.uart-console", 0x24);
+                              "msm5xxx-poc.uart-console",
+                              s->uart_console_register_file ? 0x38 : 0x24);
         memory_region_add_subregion_overlap(get_system_memory(),
                                             s->uart_console_base,
                                             &s->uart_console_region, 2);

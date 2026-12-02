@@ -18,7 +18,7 @@ def permits_tail_padding(profile) -> bool:
 def resource_windows(profile):
     if isinstance(profile, dict) and profile.get('signature') == _BOOT_UART:
         return ((profile.get('base'), 0x24),)
-    return (((profile.get('base'), 0x24), (profile.get('pulse_address'), 1)) if isinstance(profile, dict) else ())
+    return (((profile.get('base'), 0x38 if profile.get('layout') == 'register-and' and profile.get('base') in (0x030007AC, 0x03000F0C) else 0x24), (profile.get('pulse_address'), 1)) if isinstance(profile, dict) else ())
 
 def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | None, str | None]:
     """Admit only a source-bound isolated console class and its fixed aliases."""
@@ -35,7 +35,11 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
     expected = { "thumb-uart-sync-console-v1": (2, 0x99), "thumb-uart-byte-sync-console-v1": (1, 0xFF), "thumb-uart-byte-tfwr16-sync-console-v1": (1, 0xFF),
         "thumb-uart-sync-console-dd-v1": (2, 0xDD), _UART_WORD_FLAG_FF_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_DD_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_CC_SIGNATURE:
         (2, 0xFF), }.get(signature) if isinstance(signature, str) else None
-    if (expected is None or profile.get("admission") != "temporary-evidence-gated" or profile.get("policy") != "provisional-synchronous-null-console"):
+    register_file = (signature == "thumb-uart-byte-sync-console-v1" and
+                     profile.get("layout") == "register-and" and
+                     profile.get("base") in (0x030007AC, 0x03000F0C))
+    policy = profile.get("policy")
+    if (expected is None or profile.get("admission") != "temporary-evidence-gated" or (policy != "provisional-synchronous-null-console" and not (register_file and policy == "clocked-null-console"))):
         return None, "unsupported-contract"
     width = profile.get("register_width", 2 if expected == (2, 0x99) else None)
     csr = profile.get("csr_value", 0x99 if expected == (2, 0x99) else None)
@@ -85,6 +89,8 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
                 return None, "reset-reentry-code-owner-unclosed"
             wire += ",uart-console-rearm=" + ":".join(f"{site:x}" for site in sites)
         return wire, None
+    if register_file:
+        return f"experimental-uart-register-file={base:x}", None
     wire = f"uart-console={base:x}"
     if signature == "thumb-uart-byte-tfwr16-sync-console-v1":
         return wire + f":{width:x}:{csr:x}:2", None

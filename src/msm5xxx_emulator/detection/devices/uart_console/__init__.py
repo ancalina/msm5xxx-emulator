@@ -21,6 +21,8 @@ def find_uart_console_profile(image, ready_profile=None, *, chipset=None):
 def detection_note(profile, reason, ready_profile=None):
     """Return the existing user-facing note for a UART profile or rejection."""
     if profile is not None:
+        if profile.get('layout') == 'register-and' and profile.get('base') in (0x030007AC, 0x03000F0C):
+            return "bound UART register file: clocked TX FIFO, disconnected RX"
         return ("bound UART console class: provisional synchronous TX sink, " "empty RX; physical line timing and FIFO depth unverified")
     if (ready_profile is not None or reason.startswith("console-byte-") or reason == "console-protocol-ownership-ambiguous"):
         return f"UART console class rejected: {reason}; native fallback"

@@ -206,3 +206,13 @@ and pending at machine reset are emulator seeds, not measured silicon values.
 
 Common chip device state resets with or without `memory-profile`. CPU stack
 setup, RAM clearing and RAM seed bytes remain owned by `memory-profile`.
+
+The source-proved `register-and` UART console dialect uses the native register
+file at 0x030007ac or 0x03000f0c. CSR writes select baud; SR reads describe FIFO
+occupancy. TX drains against virtual elapsed time only for the verified
+c0/af/80/19 clock tuple. RX has no default host source; TX never supplies RX.
+RX overrun survives draining until error reset; FIFO resets clear their own
+queues. ISR/MISR are level conditions filtered by IMR, so masking is not FIFO
+acknowledgment. CPU interrupt routing remains owned by the chip controller.
+The 64-byte FIFO bound follows the Linux MSM UART driver; older-silicon depth
+and other M/N/D/MND clocks require additional source/transaction evidence.

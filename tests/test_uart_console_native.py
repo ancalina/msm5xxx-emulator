@@ -31,6 +31,10 @@ class UARTConsoleNativeTests(unittest.TestCase):
 #include <string.h>
 #include <errno.h>
 #include <glib.h>
+#include "msm5xxx-uart.h"
+#define QEMU_CLOCK_VIRTUAL 0
+static uint64_t virtual_ns;
+static uint64_t qemu_clock_get_ns(int clock) {(void)clock;return virtual_ns;}
 #define MiB (1024*1024)
 typedef uint64_t hwaddr;
 typedef int MemTxResult;
@@ -128,6 +132,7 @@ static MemTxResult address_space_write(AddressSpace *as,hwaddr addr,MemTxAttrs a
             'msm5xxx_poc_uart_console_reset','msm5xxx_poc_uart_console_reject',
             'msm5xxx_poc_uart_console_forward','msm5xxx_poc_uart_console_mirror',
             'msm5xxx_poc_uart_console_isr',
+            'msm5xxx_poc_uart_register_file_advance',
             'msm5xxx_poc_uart_register_file_read','msm5xxx_poc_uart_register_file_write',
             'msm5xxx_poc_uart_console_read_fixed','msm5xxx_poc_uart_console_write_fixed',
             'msm5xxx_poc_uart_console_probe_next',
@@ -745,6 +750,7 @@ int main(void) {
         write_at(&s,0x10,8,1);assert(read_at(&s,0x10,1)==0 && read_at(&s,8,1)==8);
         write_at(&s,0x10,4,1);write_at(&s,0xc,10,1);write_at(&s,0xc,65,2);
         assert(s.uart_console_accepted==2 && s.uart_console_last_byte==65);
+        assert(s.uart_registers.tx_count==2 && !(read_at(&s,8,1)&8));
         write_at(&s,0x18,0x1234,2);assert(read_at(&s,0x18,2)==0x1234 && read_at(&s,0x18,1)==0x34);
         /* The later FF diagnostic mode must still drain an empty receiver. */
         write_at(&s,0,0,2);write_at(&s,4,0x34,1);write_at(&s,8,0xff,1);
@@ -770,7 +776,7 @@ int main(void) {
             path=Path(directory);(path/'check.c').write_text(harness)
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
                             '-fsanitize=undefined','-fno-sanitize-recover=undefined',
-                            str(path/'check.c'),'-o',str(path/'check'),*flags],check=True,timeout=30)
+                            '-I',str(repo/'native/qemu'),str(path/'check.c'),str(repo/'native/qemu/msm5xxx-uart.c'),'-o',str(path/'check'),*flags],check=True,timeout=30)
             subprocess.run([str(path/'check')],check=True,timeout=10)
         # Verify wiring uses the same actual callback and guards at realize/reset lifetime.
         self.assertIn('&s->uart_console_region, 2);',source)
