@@ -18,7 +18,7 @@ def permits_tail_padding(profile) -> bool:
 def resource_windows(profile):
     if isinstance(profile, dict) and profile.get('signature') == _BOOT_UART:
         return ((profile.get('base'), 0x24),)
-    return (((profile.get('base'), 0x38 if profile.get('layout') == 'register-and' and profile.get('base') in (0x030007AC, 0x03000F0C) else 0x24), (profile.get('pulse_address'), 1)) if isinstance(profile, dict) else ())
+    return (((profile.get('base'), 0x38 if profile.get('layout') in ('register-and', 'register-lsr') and profile.get('base') in (0x030007AC, 0x03000F0C) else 0x24), (profile.get('pulse_address'), 1)) if isinstance(profile, dict) else ())
 
 def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | None, str | None]:
     """Admit only a source-bound isolated console class and its fixed aliases."""
@@ -32,11 +32,11 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
                 type(image_size) is int and image_size >= 0x3380):
             return 'experimental-uart-register-file=3000f0c', None
         return None, 'malformed-boot-uart-profile'
-    expected = { "thumb-uart-sync-console-v1": (2, 0x99), "thumb-uart-byte-sync-console-v1": (1, 0xFF), "thumb-uart-byte-tfwr16-sync-console-v1": (1, 0xFF),
+    expected = { "thumb-uart-byte-preinit-fifo-v1": (1, 0xFF), "thumb-uart-sync-console-v1": (2, 0x99), "thumb-uart-byte-sync-console-v1": (1, 0xFF), "thumb-uart-byte-tfwr16-sync-console-v1": (1, 0xFF),
         "thumb-uart-sync-console-dd-v1": (2, 0xDD), _UART_WORD_FLAG_FF_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_DD_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_CC_SIGNATURE:
         (2, 0xFF), }.get(signature) if isinstance(signature, str) else None
-    register_file = (signature == "thumb-uart-byte-sync-console-v1" and
-                     profile.get("layout") == "register-and" and
+    register_file = (((signature == "thumb-uart-byte-sync-console-v1" and profile.get("layout") == "register-and") or
+                      (signature == "thumb-uart-byte-preinit-fifo-v1" and profile.get("layout") == "register-lsr")) and
                      profile.get("base") in (0x030007AC, 0x03000F0C))
     policy = profile.get("policy")
     if (expected is None or profile.get("admission") != "temporary-evidence-gated" or (policy != "provisional-synchronous-null-console" and not (register_file and policy == "clocked-null-console"))):
@@ -57,7 +57,8 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
         return None, "invalid-pulse-owner"
     if type(image_size) is not int or image_size <= 0:
         return None, "invalid-image-size"
-    sites = [profile.get(name) for name in ("primary_entry", "init_entry", "tx_entry")]
+    roles = ("primary_entry", "init_entry") if signature == "thumb-uart-byte-preinit-fifo-v1" else ("primary_entry", "init_entry", "tx_entry")
+    sites = [profile.get(name) for name in roles]
     if (any(type(site) is not int or site % 2 or not 0 <= site < image_size for site in sites) or len(set(sites)) != len(sites)):
         return None, "invalid-bound-consumers"
     if signature in (_UART_PROBE_FF_DD_SIGNATURE, _UART_PROBE_FF_CC_SIGNATURE):
