@@ -153,6 +153,7 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 #define MSM5XXX_POC_DMD5500_FIRST 0x030e0000
 #define MSM5XXX_POC_DMD5500_SIZE 2
 #define MSM5XXX_POC_DMD5500_ROUTINE_SIZE 0x54
+#define MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE 0x84
 #define MSM5XXX_POC_REX_CONTROLLER_SIZE 0x10
 #define MSM5XXX_POC_REX_C80_CONTROLLER_SIZE 0x1a
 #define MSM5XXX_POC_REX_C80_THREE_BANK_SIZE 0x4e
@@ -780,6 +781,7 @@ struct MSM5xxxPOCMachineState {
     bool dmd_5500_enabled;
     bool dmd_5500_pending;
     uint32_t dmd_5500_entry;
+    bool dmd_5500_diagnostic;
     uint16_t dmd_5500_expected_first;
     uint64_t dmd_5500_starts;
     uint64_t dmd_5500_responses;
@@ -3541,7 +3543,7 @@ static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
     uint16_t old = msm5xxx_poc_backing_read(start, 0, 2);
 
     msm5xxx_poc_backing_write(start, offset, value, size);
-    if (!msm5xxx_poc_dmd_5500_pc_is(s, 0x20)) {
+    if (!msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x48 : 0x20)) {
         return;
     }
     if (!offset && size == 2 && value == 0 && old == UINT16_MAX &&
@@ -3567,7 +3569,7 @@ static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
     uint8_t *completion =
         msm + MSM5XXX_POC_DMD5500_COMPLETION - MSM5XXX_POC_MSM_BASE;
 
-    if (msm5xxx_poc_dmd_5500_pc_is(s, 0x32)) {
+    if (msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x5a : 0x32)) {
         if (!offset && size == 2 && s->dmd_5500_pending) {
             msm5xxx_poc_backing_write(completion, 0, UINT16_MAX, 2);
             s->dmd_5500_pending = false;
@@ -22465,8 +22467,9 @@ static char *msm5xxx_poc_get_dmd_5500(Object *obj, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
     return s->dmd_5500_enabled ?
-        g_strdup_printf("%x:%x", s->dmd_5500_entry,
-                        s->dmd_5500_expected_first) : g_strdup("");
+        g_strdup_printf("%x:%x%s", s->dmd_5500_entry,
+                        s->dmd_5500_expected_first,
+                        s->dmd_5500_diagnostic ? ":1" : "") : g_strdup("");
 }
 
 static void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
@@ -22475,20 +22478,25 @@ static void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     const char *separator = value ? strchr(value, ':') : NULL;
     const char *end;
+    const char *variant = separator ? strchr(separator + 1, ':') : NULL;
     uint64_t entry;
     uint64_t expected_first;
+    bool diagnostic = variant && !strcmp(variant, ":1");
+    uint32_t size = diagnostic ? MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE :
+                                 MSM5XXX_POC_DMD5500_ROUTINE_SIZE;
 
     if (s->dmd_5500_enabled || !separator || separator == value ||
-        !separator[1] || strchr(separator + 1, ':') ||
+        !separator[1] || (variant && !diagnostic) ||
         qemu_strtou64(value, &end, 16, &entry) < 0 || end != separator ||
-        qemu_strtou64(separator + 1, &end, 16, &expected_first) < 0 || *end ||
+        qemu_strtou64(separator + 1, &end, 16, &expected_first) < 0 ||
+        (variant ? end != variant : *end != '\0') ||
         entry > UINT32_MAX || expected_first > UINT16_MAX || (entry & 1) ||
-        s->primary_nor_size < MSM5XXX_POC_DMD5500_ROUTINE_SIZE ||
-        entry > s->primary_nor_size - MSM5XXX_POC_DMD5500_ROUTINE_SIZE) {
-        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST");
+        s->primary_nor_size < size || entry > s->primary_nor_size - size) {
+        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1]");
         return;
     }
     s->dmd_5500_entry = entry;
+    s->dmd_5500_diagnostic = diagnostic;
     s->dmd_5500_expected_first = expected_first;
     s->dmd_5500_enabled = true;
 }

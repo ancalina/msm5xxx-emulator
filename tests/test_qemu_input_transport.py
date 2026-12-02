@@ -1737,10 +1737,34 @@ class QEMUInputTransportTests(unittest.TestCase):
 
         source = read_native_source(NATIVE / "msm5xxx-poc.c")
         self.assertIn("qemu_in_vcpu_thread()", source)
-        self.assertIn("msm5xxx_poc_dmd_5500_pc_is(s, 0x20)", source)
+        self.assertIn("s->dmd_5500_diagnostic ? 0x48 : 0x20", source)
         self.assertIn("old == UINT16_MAX", source)
         self.assertIn("!s->dmd_5500_pending", source)
-        self.assertIn("msm5xxx_poc_dmd_5500_pc_is(s, 0x32)", source)
+        self.assertIn("s->dmd_5500_diagnostic ? 0x5a : 0x32", source)
+
+    def test_dmd_5500_diagnostic_reader(self) -> None:
+        routine = bytearray.fromhex(
+            "b0b5002000f098fa00230028164908d00888032804dc002200211448bff0fcf9"
+            "0ce013480288642a0cd00988032905dc01880e4864222430bff0eef90020b0bc"
+            "08bc18470b481c1c838000f083fa0a4f0a4d02e0381c6ef67dfae889084b9842"
+            "f8d1ec810120eae7d0c12001acae4000")
+        routine += DMD_DOWNLOAD_5500_LITERALS
+        image = bytearray(b"\xff" * 0x400)
+        image[0x100:0x100 + len(routine)] = routine
+        for offset in (4, 0x1c, 0x38, 0x4a, 0x56):
+            site = 0x100 + offset
+            delta = 0x300 - site - 4
+            struct.pack_into("<2H", image, site, 0xf000 | (delta >> 12 & 0x7ff),
+                             0xf800 | (delta >> 1 & 0x7ff))
+        config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
+                                 load_address=0, flash_size=len(image))
+        self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
+                         ("dmd-5500=100:64:1", None))
+        for offset in (0x48, 0x5a, 0x60, 0x70):
+            damaged = bytearray(image)
+            damaged[0x100 + offset] ^= 1
+            self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(damaged), config),
+                             (None, None))
 
     def test_loopback_transport_and_cancelled_picker(self) -> None:
         listener = MODULE.loopback_listener()
