@@ -10,8 +10,6 @@ class MatrixGpioNativeTests(unittest.TestCase):
     def test_every_physical_row_in_three_banks(self):
         source = read_native_source(Path(__file__).resolve().parents[1] /
                                     'native/qemu/msm5xxx-poc.c')
-        combiner = source[source.index('static uint16_t msm5xxx_poc_halfword_sense('):
-                          source.index('/* Temporary electrical approximation')]
         reader = source[source.index('static uint64_t msm5xxx_poc_matrix_gpio_read('):
                         source.index('static uint64_t msm5xxx_poc_matrix_input_read(')]
         harness = r'''
@@ -25,7 +23,7 @@ class MatrixGpioNativeTests(unittest.TestCase):
  typedef struct {
     unsigned matrix_input_address, matrix_input_gpio_port[3];
     unsigned matrix_input_gpio_mask[3], matrix_input_sideband_mask;
-    unsigned matrix_input_row, matrix_input_sense, matrix_input_active_reads;
+    unsigned matrix_input_row, matrix_input_rows, matrix_input_sense, matrix_input_active_reads;
     bool matrix_input_pressed;
     uint8_t backing[0x1000];
  } MSM5xxxPOCMachineState;
@@ -33,7 +31,7 @@ class MatrixGpioNativeTests(unittest.TestCase):
      MSM5xxxPOCMachineState *s, unsigned offset, unsigned size) {
     assert(size == 1); return s->backing[offset];
  }
-''' + combiner + reader + r'''
+''' + reader + r'''
 int main(void) {
     MSM5xxxPOCMachineState s = {0};
     s.matrix_input_address = 0x3000694;
@@ -43,10 +41,14 @@ int main(void) {
         s.matrix_input_gpio_mask[bank] = 0x81;
         s.backing[0x660 + bank * 4] = 0xff;
     }
+    s.matrix_input_rows = 7;
+    s.matrix_input_gpio_mask[0] = 0x83;
     s.matrix_input_pressed = true;
-    for (unsigned row = 0; row < 6; row++) {
-        unsigned port = 0x660 + row / 2 * 4;
-        unsigned bit = row % 2 ? 0x80 : 1;
+    unsigned ports[] = {0x660,0x660,0x660,0x664,0x664,0x668,0x668};
+    unsigned bits[] = {1,2,128,1,128,1,128};
+    for (unsigned row = 0; row < 7; row++) {
+        unsigned port = ports[row];
+        unsigned bit = bits[row];
         s.matrix_input_row = row;
         for (unsigned column = 0; column < 4; column++) {
             s.matrix_input_sense = 15 ^ (1 << column);

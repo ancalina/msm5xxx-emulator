@@ -5873,16 +5873,19 @@ static uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
         for (unsigned bit = 1; bit <= 0x80; bit <<= 1) {
             if (s->matrix_input_gpio_mask[port] & bit) {
                 if (value & bit) {
-                    output |= 1U << (row + 8);
+                    output |= 1U << row;
                 }
                 row++;
             }
         }
     }
-    result = msm5xxx_poc_halfword_sense(backing, output,
-        s->matrix_input_pressed &&
-            s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW,
-        s->matrix_input_row, s->matrix_input_sense);
+    result = (backing & ~0xfU) | 0xf;
+    if (s->matrix_input_pressed && s->matrix_input_row < s->matrix_input_rows &&
+        (s->matrix_input_sense == 14 || s->matrix_input_sense == 13 ||
+         s->matrix_input_sense == 11 || s->matrix_input_sense == 7) &&
+        !(output & (1U << s->matrix_input_row))) {
+        result = (backing & ~0xfU) | s->matrix_input_sense;
+    }
     if (s->matrix_input_pressed && (result & 0xf) != 0xf) {
         s->matrix_input_active_reads++;
     }
