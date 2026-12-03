@@ -32,7 +32,7 @@ one for the library window.
 | --- | --- | --- |
 | `hello` | – | `{protocol, language, state_root}` |
 | `ui.layout` | – | `{language, keys:[{label, bit, row, column, text, accessible_name}], metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
-| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language}` |
+| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language, battery_level}` |
 | `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM` |
 | `library.scan` | – | `{folders:[path], entries:[{path, name, model, chipset, size, available, last_booted, thumbnail, sha256}]}` (hashes and detects new files: slow) |
 | `library.add_file` | `path` | `null` |
@@ -46,6 +46,7 @@ one for the library window.
 | `session.state` | – | `{running, chipset, width, height, fold, virtual_cell, virtual_cell_reason, metrics:{run, pc, lcd, frame}, input_error}`; `fold`: `null` (no lid), `true` open, `false` closed. `virtual_cell_reason`: rejection or receive-only limit, otherwise `null`. Poll at 10 Hz |
 | `session.key` | `bit, pressed` | `bool` (accepted). Hold each press at least `key_hold_ms` before releasing |
 | `session.keys` | – | `[bit]`; the same bits as `session.start`'s `keys`. Call it after changing or clearing a mapping when the client does not keep `native_keys` and mappings separately. No restart needed |
+| `session.battery` | optional `level` (`-1` or integer `0..100`) | `{supported, level, raw, pending, error}`; changes ADC input live; omitted level queries current state |
 | `session.fold` | – | `null`; toggles the lid |
 | `session.network_time` | – | `null`; re-sends network time after a time setting change |
 | `session.settings` | – | `{sections:[{title, fields:[{name, label, value, choices}]}]}`; `choices` is `null` for free text |
@@ -58,6 +59,8 @@ Call `ui.layout` again after `session.start`: it includes optional bits 23–28 
 Changes to `settings.*` that affect a running machine (`persistent_state`, `virtual_network`,
 `network_host_time`, `network_start_time`, `experimental_rex`) take effect on restart
 (`session.stop` + `session.start`), except network time, which `session.network_time` applies live.
+`battery_level` applies live; `-1` preserves the exact existing ADC default (`0xc2`).
+Non-default values wait for firmware calibration. See [battery conversion](../../../docs/battery.md).
 
 ### Native Linux updates
 

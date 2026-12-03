@@ -105,7 +105,14 @@ fn build(
         .name("general")
         .icon_name("preferences-system-symbolic")
         .build();
-    crate::updates::add_settings(&page, &dialog, backend.clone(), app.clone(), &text, values["check_updates_on_start"].as_bool().unwrap_or(true));
+    crate::updates::add_settings(
+        &page,
+        &dialog,
+        backend.clone(),
+        app.clone(),
+        &text,
+        values["check_updates_on_start"].as_bool().unwrap_or(true),
+    );
     let boot = adw::PreferencesGroup::builder()
         .title(text.tr("Boot Settings"))
         .description(text.tr("Changes take effect the next time a phone boots."))
@@ -275,7 +282,9 @@ fn build(
     time.set_tooltip_text(Some(&text.tr("YYYY-MM-DD HH:MM")));
     let hardware_ready = session.as_ref().is_some_and(|(_, result)| result.is_ok());
     let is_session = session.is_some();
-    let session_weak = session.as_ref().map(|(emulator, _)| Rc::downgrade(emulator));
+    let session_weak = session
+        .as_ref()
+        .map(|(emulator, _)| Rc::downgrade(emulator));
     let apply = gio::SimpleAction::new("apply", None);
     let saved_time = Rc::new(RefCell::new(time.text().trim().to_owned()));
     let time_pending = Rc::new(Cell::new(false));
@@ -305,12 +314,15 @@ fn build(
         hardware_pending,
         move || {
             let dirty = time.text().trim() != saved_time.borrow().as_str();
-            let idle = session_weak.as_ref().and_then(Weak::upgrade)
+            let idle = session_weak
+                .as_ref()
+                .and_then(Weak::upgrade)
                 .is_some_and(|emulator| !emulator.busy.get() && !emulator.closing.get());
             time_notice.set_visible(is_session && (dirty || time_pending.get()));
             hardware_time_notice.set_visible(is_session && (dirty || time_pending.get()));
-            apply.set_enabled(hardware_ready && idle && !dirty
-                && !time_pending.get() && !hardware_pending.get());
+            apply.set_enabled(
+                hardware_ready && idle && !dirty && !time_pending.get() && !hardware_pending.get(),
+            );
         }
     ));
     time.connect_changed(glib::clone!(
@@ -319,7 +331,8 @@ fn build(
         move |_| sync_apply()
     ));
     sync_apply();
-    if let Some(owner_action) = parent.lookup_action("settings")
+    if let Some(owner_action) = parent
+        .lookup_action("settings")
         .and_downcast::<gio::SimpleAction>()
     {
         let handler = owner_action.connect_enabled_notify(glib::clone!(
@@ -403,6 +416,101 @@ fn build(
     boot.add(&time);
     boot.add(&time_notice);
     page.add(&boot);
+    let battery_group = adw::PreferencesGroup::builder()
+        .description(text.tr("Changes apply immediately on supported phones."))
+        .build();
+    let choices: Vec<String> = std::iter::once(text.tr("Default"))
+        .chain((0..=100).map(|level| format!("{level}%")))
+        .collect();
+    let model = gtk::StringList::new(&choices.iter().map(String::as_str).collect::<Vec<_>>());
+    let saved_battery = Rc::new(Cell::new(
+        (values["battery_level"].as_i64().unwrap_or(-1) + 1) as u32,
+    ));
+    let battery = adw::ComboRow::builder()
+        .title(text.tr("Battery level"))
+        .model(&model)
+        .selected(saved_battery.get())
+        .enable_search(true)
+        .build();
+    let updating_battery = Rc::new(Cell::new(false));
+    battery.connect_selected_notify(glib::clone!(
+        #[strong]
+        backend,
+        #[strong]
+        text,
+        #[strong]
+        error_owner,
+        #[strong]
+        app,
+        #[weak]
+        dialog,
+        move |row| {
+            if updating_battery.get() {
+                return;
+            }
+            let selected = row.selected();
+            row.set_sensitive(false);
+            glib::spawn_future_local(glib::clone!(
+                #[strong]
+                backend,
+                #[strong]
+                text,
+                #[strong]
+                error_owner,
+                #[strong]
+                app,
+                #[strong]
+                dialog,
+                #[strong]
+                row,
+                #[strong]
+                saved_battery,
+                #[strong]
+                updating_battery,
+                async move {
+                    match backend
+                        .call(
+                            "settings.set",
+                            json!({"key":"battery_level","value":i64::from(selected)-1}),
+                        )
+                        .await
+                    {
+                        Ok(_) => {
+                            saved_battery.set(selected);
+                            if let Some(app) = app.upgrade() {
+                                if let Err(error) =
+                                    app.refresh_battery(&backend, i64::from(selected) - 1).await
+                                {
+                                    settings_message(
+                                        &dialog,
+                                        &error_owner,
+                                        &text,
+                                        &text.tr("Settings Error"),
+                                        &error,
+                                    );
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            updating_battery.set(true);
+                            row.set_selected(saved_battery.get());
+                            updating_battery.set(false);
+                            settings_message(
+                                &dialog,
+                                &error_owner,
+                                &text,
+                                &text.tr("Settings Error"),
+                                &error,
+                            );
+                        }
+                    }
+                    row.set_sensitive(true);
+                }
+            ));
+        }
+    ));
+    battery_group.add(&battery);
+    page.add(&battery_group);
     let appearance = adw::PreferencesGroup::new();
     let languages = ["auto", "ko", "en"];
     let model = gtk::StringList::new(&[
@@ -880,8 +988,11 @@ fn build(
             #[strong]
             sync_apply,
             move |action, _| {
-                if !hardware_ready || emulator.busy.get() || emulator.closing.get()
-                    || time_pending.get() || hardware_pending.get()
+                if !hardware_ready
+                    || emulator.busy.get()
+                    || emulator.closing.get()
+                    || time_pending.get()
+                    || hardware_pending.get()
                     || time.text().trim() != saved_time.borrow().as_str()
                 {
                     sync_apply();

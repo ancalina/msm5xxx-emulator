@@ -31,6 +31,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -47,11 +48,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import androidx.compose.ui.unit.dp
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** App-wide options and folders used by the firmware library. */
 class SettingsActivity : ComponentActivity() {
@@ -82,6 +86,10 @@ class SettingsActivity : ComponentActivity() {
         var storedTimeText by rememberSaveable { mutableStateOf(preferences.getString("network_start_time", "").orEmpty()) }
         var language by rememberSaveable { mutableStateOf(preferences.getString("ui_language", "auto") ?: "auto") }
         var virtualNetwork by remember { mutableStateOf(preferences.getBoolean("virtual_network", false)) }
+        var batteryLevel by rememberSaveable { mutableStateOf(preferences.getInt("battery_level", -1)) }
+        var batteryDraft by rememberSaveable { mutableStateOf(batteryLevel) }
+        var showBattery by rememberSaveable { mutableStateOf(false) }
+        var batterySaving by remember { mutableStateOf(false) }
 
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -170,6 +178,11 @@ class SettingsActivity : ComponentActivity() {
                 )
 
                 SectionTitle(R.string.library_session_settings)
+                ListItem(
+                    headlineContent = { Text(stringResource(R.string.battery_level)) },
+                    supportingContent = { Text(if (batteryLevel < 0) stringResource(R.string.battery_default) else "$batteryLevel%") },
+                    modifier = Modifier.clickable { batteryDraft = batteryLevel; showBattery = true }
+                )
                 PreferenceSwitch(preferences, "virtual_network", false, R.string.virtual_network) { virtualNetwork = it }
                 NetworkControls(preferences)
                 ListItem(
@@ -216,6 +229,44 @@ class SettingsActivity : ComponentActivity() {
             }
         }
 
+        if (showBattery) {
+            val title = stringResource(R.string.battery_level)
+            AlertDialog(
+                onDismissRequest = { if (!batterySaving) showBattery = false },
+                title = { Text(title) },
+                text = {
+                    Column {
+                        ListItem(
+                            headlineContent = { Text(stringResource(R.string.battery_default)) },
+                            trailingContent = { Switch(checked = batteryDraft < 0, onCheckedChange = null) },
+                            modifier = Modifier.toggleable(value = batteryDraft < 0, enabled = !batterySaving,
+                                role = Role.Switch, onValueChange = { batteryDraft = if (it) -1 else 100 })
+                        )
+                        if (batteryDraft >= 0) {
+                            Text("$batteryDraft%")
+                            Slider(value = batteryDraft.toFloat(), onValueChange = { batteryDraft = it.roundToInt() },
+                                valueRange = 0f..100f, steps = 99, enabled = !batterySaving,
+                                modifier = Modifier.semantics { contentDescription = title })
+                        }
+                        Text(stringResource(R.string.battery_live))
+                    }
+                },
+                confirmButton = { TextButton(enabled = !batterySaving, onClick = {
+                    val requested = batteryDraft
+                    batterySaving = true
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { PythonRuntime.setBatteryLevel(requested) }
+                            preferences.edit().putInt("battery_level", requested).apply()
+                            batteryLevel = requested; showBattery = false
+                        } catch (cancelled: CancellationException) { throw cancelled }
+                        catch (error: Exception) { snackbar.showSnackbar(error.message ?: getString(R.string.error_input_failed)) }
+                        finally { batterySaving = false }
+                    }
+                }) { Text(stringResource(R.string.save)) } },
+                dismissButton = { TextButton(enabled = !batterySaving, onClick = { showBattery = false }) { Text(stringResource(R.string.cancel)) } }
+            )
+        }
         if (showIcon) {
             val initial = AppIconChoice.isSimple(this)
             IconChoiceDialog(initial, onDismiss = { showIcon = false }, onChoose = { simple ->

@@ -547,4 +547,7 @@
   <data name="network_nid" xml:space="preserve"><value>NID (0–65535; -1 = 자동)</value></data>
   <data name="network_timezone" xml:space="preserve"><value>통신망 시간대</value></data>
   <data name="network_automatic" xml:space="preserve"><value>자동</value></data>
+  <data name="battery_level" xml:space="preserve"><value>배터리 잔량</value></data>
+  <data name="battery_default" xml:space="preserve"><value>기본값</value></data>
+  <data name="battery_live" xml:space="preserve"><value>지원하는 휴대폰에는 즉시 적용됩니다.</value></data>
 </root>

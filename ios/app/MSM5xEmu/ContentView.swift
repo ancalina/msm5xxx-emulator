@@ -45,6 +45,7 @@ struct ContentView: View {
     // Same settings and defaults as Android's settings dialog.
     @AppStorage("ui_language") private var uiLanguage = "auto"
     @AppStorage("persistent_state") private var persistentState = true
+    @AppStorage("battery_level") private var batteryLevel = -1
     @AppStorage("experimental_rex") private var experimentalRex = false
     @AppStorage("virtual_network") private var virtualNetwork = false
     @AppStorage("network_host_time") private var networkHostTime = true
@@ -184,6 +185,7 @@ struct ContentView: View {
             updateRefreshTimer()
         }
         .onChange(of: networkHostTime) { _ in engine.refreshNetworkTime() }
+        .onChange(of: batteryLevel) { engine.setBatteryLevel($0) }
         .onChange(of: networkStartTime) { _ in engine.refreshNetworkTime() }
         .onChange(of: engine.paused) { _ in updateRefreshTimer() }
         .onChange(of: engine.refreshInterval) { _ in updateRefreshTimer() }
@@ -455,6 +457,12 @@ struct ContentView: View {
                     AppIconPicker(text: text)
                     NetworkControlsView(text: text)
                     Toggle(text("Persistent device state"), isOn: $persistentState)
+                    Section(footer: Text(text("battery_live"))) {
+                        Picker(text("battery_level"), selection: $batteryLevel) {
+                            Text(text("battery_default")).tag(-1)
+                            ForEach(0...100, id: \.self) { Text("\($0)%").tag($0) }
+                        }
+                    }
                     Picker(text("UI language"), selection: $uiLanguage) {
                         Text(text("Auto (System)")).tag("auto")
                         Text(text("Korean")).tag("ko")

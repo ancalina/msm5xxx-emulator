@@ -56,4 +56,9 @@ public partial class App : Application
         if (launcher is not null) { await launcher.RefreshLanguageAsync(); await launcher.RefreshSettingsLanguageAsync(); }
         foreach (var window in windows) { await window.RefreshLanguageAsync(); await window.RefreshSettingsLanguageAsync(); }
     }
+
+    internal async Task RefreshBatteryAsync(BackendClient source, int level)
+    {
+        foreach (var window in sessions.Values.ToArray()) await window.RefreshBatteryAsync(source, level);
+    }
 }

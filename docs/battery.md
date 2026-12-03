@@ -1,0 +1,58 @@
+# Battery level
+
+The native Linux, Windows, macOS, Android and iOS settings offer **Battery level**.
+Choose **Default** to preserve the existing ADC input, exactly `0xc2`. A percentage
+from 0 through 100 changes the ADC input live; the phone draws its own battery
+icon and handles its own warnings and shutdown. No display overlay is added.
+Unsupported phones retain their existing ADC behavior.
+
+The saved backend setting is `battery_level`: integer `-1` for Default, or
+`0..100`. A running desktop session also accepts `session.battery` with an
+optional `level` parameter. Omitting it returns `{supported, level, raw, pending,
+error}`. This session method does not change the saved default. `settings.set`
+persists the setting and applies it to the process's running session. Native
+apps propagate settings changes to their open phones.
+
+## Firmware conversion
+
+Admission matches complete Thumb battery-icon update bodies and a closed SBI
+ADC reader. Call relocations and PC-relative literal displacements are
+normalized; model names and whole-image identities do not select behavior.
+Original and loaded source must agree. Calibration addresses must fall inside
+the detected RAM.
+
+The supported bar routines consume the firmware's sampled ADC byte. Their
+initialized calibration supplies an empty threshold `E`, one-bar threshold
+`B1`, two-bar threshold `B2`, and rising hysteresis `H`. Normal descending bars
+are:
+
+| ADC raw | Bars |
+| --- | --- |
+| `< E` | 0; firmware low-battery path |
+| `E..B1` | 1 |
+| `B1+1..B2` | 2 |
+| `> B2` | 3 |
+
+A rising transition uses the firmware's hysteresis and previous bar state.
+`B2 + H + 1` clears that hysteresis for full. The emulator reads these actual
+firmware calibration bytes through the existing QEMU monitor; it does not
+replace calibration, cached readings, bar state, or guest code.
+
+These routines do not provide a capacity percentage or a proven millivolt
+conversion. The documented linear capacity default is therefore:
+
+```
+low = E - 1
+full = B2 + H + 1
+raw = low + floor(((full - low) * level + 50) / 100)
+```
+
+For example, X120's initialized curve `E=174, B1=190, B2=200, H=13` maps
+`0 -> 173`, `50 -> 194`, and `100 -> 214`. Its separate boot check shuts down
+below raw `156`. Runtime low-battery handling uses its calibrated threshold.
+
+A non-default setting waits until the firmware initializes a valid curve;
+`pending` reports that state. Default never waits for calibration. Monitor
+writes require native readback. Invalid levels, calibration reads, and native
+errors are rejected or reported. An empty battery can make the firmware turn
+itself off; raising the input does not bypass the firmware's power state.

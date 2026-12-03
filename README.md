@@ -81,3 +81,5 @@ loop sample indices; PCM16 sample data is little-endian. Sample addresses may
 point to the ROM or to guest-uploaded memory. The renderer validates each referenced
 record and sample span before playback.
 
+
+Battery level can be changed live in the native apps’ settings on supported phones. Default preserves the existing ADC input. See [battery conversion](docs/battery.md).

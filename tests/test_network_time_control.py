@@ -3,7 +3,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from msm5xxx_emulator.qemu.network_control import NetworkMonitor, replace_sync_time
+from msm5xxx_emulator.qemu.network_control import MachineMonitor, replace_sync_time
 from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex, _crc30
 
 
@@ -14,6 +14,32 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual((value >> (208 - 158 - 6)) & 63, 48)
         self.assertEqual((value >> (208 - 164 - 1)) & 1, 0)
         self.assertEqual(value & ((1 << 30) - 1), _crc30(value >> 30, 178))
+    def test_live_adc_validates_and_checks_native_readback(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(side_effect=[{}, 194])
+        monitor.set_adc("board-adc-value", 194)
+        self.assertEqual(monitor._command.call_args.args,
+                         ("qom-get", {"path": "/machine", "property": "board-adc-value"}))
+        for property_name, raw in (("other", 1), ("board-adc-value", True),
+                                   ("board-adc-value", -1), ("board-adc-value", 256)):
+            with self.assertRaises(ValueError):
+                monitor.set_adc(property_name, raw)
+        monitor._command = Mock(side_effect=[{}, 193])
+        with self.assertRaisesRegex(RuntimeError, "readback mismatch"):
+            monitor.set_adc("board-adc-value", 194)
+
+    def test_battery_curve_checks_native_memory_addresses_and_response_shape(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        profile = dict(empty=0x100, bar1=0x200, bar2=0x201)
+        monitor._command = Mock(side_effect=['0000000000000100: 0xae\r\n',
+                                            '0000000000000200: 0xbe\r\n',
+                                            '0000000000000201: 0xc8\r\n'])
+        self.assertEqual(monitor.battery_curve(profile), (174, 190, 200))
+        monitor._command = Mock(return_value='0000000000000101: 0xae')
+        with self.assertRaisesRegex(RuntimeError, 'read failed'):
+            monitor.battery_curve(profile)
 
     def test_replace_clock_preserves_network_fields_and_crc(self):
         before = int(host_sync_message_hex(1037837100), 16)
@@ -26,7 +52,7 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual(after & ((1 << 30) - 1), _crc30(after >> 30, 178))
 
     def test_update_sets_sync_and_restores_service(self):
-        monitor = object.__new__(NetworkMonitor)
+        monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()
         source = '10:20:30:' + host_sync_message_hex(1037837100)
         monitor._command = Mock(side_effect=[source, {}, {}, {}])
@@ -38,7 +64,7 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual([c.args[1]['value'] for c in calls[2:]], ['off', 'on'])
 
     def test_service_restored_when_wait_fails(self):
-        monitor = object.__new__(NetworkMonitor)
+        monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()
         monitor._command = Mock(side_effect=['10:20:30:' + host_sync_message_hex(), {}, {}, {}])
         with patch('msm5xxx_emulator.qemu.network_control.time.sleep', side_effect=RuntimeError('interrupted')):

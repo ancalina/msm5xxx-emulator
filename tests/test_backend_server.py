@@ -74,6 +74,18 @@ class BackendServerTests(unittest.TestCase):
         self.assertEqual(replies[2]["error"]["code"], "network_time_error")
         self.assertIs(replies[3]["result"]["virtual_network"], True)
 
+    def test_battery_setting_range_and_default(self):
+        replies = self.run_lines(
+            {"id": 1, "method": "settings.get"},
+            {"id": 2, "method": "settings.set", "params": {"key": "battery_level", "value": 50}},
+            {"id": 3, "method": "settings.set", "params": {"key": "battery_level", "value": 101}},
+            {"id": 4, "method": "settings.set", "params": {"key": "battery_level", "value": True}},
+            {"id": 5, "method": "settings.get"})
+        self.assertEqual(replies[0]['result']['battery_level'], -1)
+        self.assertNotIn('error', replies[1])
+        self.assertEqual([r['error']['code'] for r in replies[2:4]], ['invalid_setting'] * 2)
+        self.assertEqual(replies[4]['result']['battery_level'], 50)
+
     def test_start_distinguishes_native_keys_from_manual_mappings(self):
         from types import SimpleNamespace
         from unittest.mock import Mock, patch

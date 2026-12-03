@@ -138,6 +138,34 @@ internal sealed class SettingsWindow : DesktopWindow
                 });
             };
             form.Children.Add(zone);
+            var battery = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            battery.Items.Add(new ComboBoxItem());
+            for (var level = 0; level <= 100; level++) battery.Items.Add(new ComboBoxItem { Content = $"{level}%" });
+            var savedBattery = current.GetProperty("battery_level").GetInt32();
+            battery.SelectedIndex = savedBattery + 1;
+            translate.Add(() =>
+            {
+                battery.Header = Text["battery_level"];
+                ((ComboBoxItem)battery.Items[0]).Content = Text["battery_default"];
+                AutomationProperties.SetName(battery, Text["battery_level"]);
+            });
+            battery.SelectionChanged += async (_, _) =>
+            {
+                if (updating || battery.SelectedIndex < 0) return;
+                var requested = battery.SelectedIndex - 1;
+                await ChangeAsync(battery, async () =>
+                {
+                    try
+                    {
+                        await backend.CallAsync("settings.set", new { key = "battery_level", value = requested });
+                        savedBattery = requested;
+                        await App.Instance.RefreshBatteryAsync(backend, requested);
+                    }
+                    catch { updating = true; battery.SelectedIndex = savedBattery + 1; updating = false; throw; }
+                });
+            };
+            form.Children.Add(battery);
+            form.Children.Add(Heading("battery_live", 14));
             savedTime = current.GetProperty("network_start_time").GetString() ?? "";
             networkTime.Text = savedTime;
             translate.Add(() =>

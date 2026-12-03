@@ -221,3 +221,7 @@
 "network_timezone" = "Network time zone";
 "Network controls notice" = "Changes take effect at the next boot. Signal bars depend on the firmware.";
 "network_automatic" = "Automatic";
+
+"battery_level" = "Battery level";
+"battery_default" = "Default";
+"battery_live" = "Changes apply immediately on supported phones.";

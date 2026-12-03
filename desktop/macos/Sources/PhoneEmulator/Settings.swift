@@ -67,6 +67,14 @@ struct GeneralSettings: View {
                 settingToggle("experimental_rex")
             } footer: { Text(L("settings_notice")) }
             Section {
+                Picker(L("battery_level"), selection: Binding(
+                    get: { library.settings["battery_level"]?.int ?? -1 },
+                    set: { save("battery_level", .integer($0)) })) {
+                    Text(L("battery_default")).tag(-1)
+                    ForEach(0...100, id: \.self) { Text("\($0)%").tag($0) }
+                }.disabled(library.generalSettingsSaving)
+            } footer: { Text(L("battery_live")) }
+            Section {
                 Picker(L("ui_language"), selection: Binding(get: { library.settings["ui_language"]?.string ?? "auto" }, set: { save("ui_language", .string($0)) })) {
                     Text(L("auto_system")).tag("auto")
                     Text(L("korean")).tag("ko")

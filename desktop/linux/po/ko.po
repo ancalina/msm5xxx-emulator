@@ -416,3 +416,11 @@ msgstr "통신망 시간대"
 
 msgid "Automatic"
 msgstr "자동"
+msgid "Battery level"
+msgstr "배터리 잔량"
+
+msgid "Default"
+msgstr "기본값"
+
+msgid "Changes apply immediately on supported phones."
+msgstr "지원하는 휴대폰에는 즉시 적용됩니다."

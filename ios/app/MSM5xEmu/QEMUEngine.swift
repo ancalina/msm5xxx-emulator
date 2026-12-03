@@ -219,6 +219,7 @@ final class QEMUEngine: ObservableObject {
                         ["network_signal", "network_sid", "network_nid", "network_timezone"].map { key in
                             (key, UserDefaults.standard.object(forKey: key) as? Int ?? (key == "network_signal" ? 100 : key == "network_timezone" ? -33 : -1))
                         }),
+                    "battery_level": UserDefaults.standard.object(forKey: "battery_level") as? Int ?? -1,
                     "experimental_rex": experimentalRex, "virtual_network": virtualNetwork,
                     "network_host_time": networkHostTime, "network_start_time": networkStartTime as Any? ?? NSNull()]
                 let json = try JSONSerialization.data(withJSONObject: request)
@@ -330,6 +331,15 @@ final class QEMUEngine: ObservableObject {
         queue.async {
             do { _ = try PythonBridge.call("refresh_network_time", argument: request) }
             catch { self.report(error) }
+        }
+    }
+
+    func setBatteryLevel(_ level: Int) {
+        guard running else { return }
+        queue.async {
+            do {
+                _ = try PythonBridge.call("session_battery", argument: "{\"level\":\(level)}")
+            } catch { self.report(error) }
         }
     }
 

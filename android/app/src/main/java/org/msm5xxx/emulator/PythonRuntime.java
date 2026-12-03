@@ -115,6 +115,7 @@ final class PythonRuntime {
                                 ? JSONObject.NULL : stateDirectory.getPath())
                         .put("experimental_rex", experimentalRex)
                         .put("virtual_network", virtualNetwork)
+                        .put("battery_level", context.getSharedPreferences("launcher", Context.MODE_PRIVATE).getInt("battery_level", -1))
                         .put("network_host_time", networkHostTime)
                         .put("network_start_time", networkStartTime == null ? JSONObject.NULL : networkStartTime);
                 android.content.SharedPreferences networkPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
@@ -175,6 +176,12 @@ final class PythonRuntime {
         } catch (JSONException error) {
             throw new IOException("network time request is invalid", error);
         }
+    }
+
+    static synchronized void setBatteryLevel(int level) throws IOException {
+        if (level < -1 || level > 100) throw new IOException("invalid battery level");
+        if (home == null) return;
+        nativeBattery("{\"level\":" + level + "}");
     }
 
     static byte[] audio() {
@@ -318,6 +325,7 @@ final class PythonRuntime {
     private static native byte[] nativeSecondaryFrame();
     private static native String nativeFold(String request);
     private static native String nativeNetworkTime(String request);
+    private static native String nativeBattery(String request);
     private static native String nativeStatus();
     private static native String nativeBackgroundPause(String request);
     private static native String nativeCanKey(String request);

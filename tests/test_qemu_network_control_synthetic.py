@@ -4,14 +4,14 @@ from pathlib import Path
 import subprocess
 import unittest
 
-from msm5xxx_emulator.qemu.network_control import NetworkMonitor
+from msm5xxx_emulator.qemu.network_control import MachineMonitor
 from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex
 
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU unavailable')
 class SyntheticNetworkControlTests(unittest.TestCase):
     def test_sync_update_and_service_pulse(self):
-        monitor = NetworkMonitor()
+        monitor = MachineMonitor()
         process = subprocess.Popen([
             os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc', '-cpu', 'ti925t',
             '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
@@ -32,6 +32,9 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             put('virtual-service', 'on')
             self.assertEqual(get('virtual-service'), 'on')
             self.assertEqual(get('legacy-search').split(':')[1], 'fa00')
+            for raw in (194, 160, 220):
+                monitor.set_adc('board-adc-value', raw)
+                self.assertEqual(get('board-adc-value'), raw)
             monitor._command('quit')
             process.wait(timeout=10)
         finally:

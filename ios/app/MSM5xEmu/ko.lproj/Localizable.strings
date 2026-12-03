@@ -221,3 +221,7 @@
 "network_timezone" = "통신망 시간대";
 "Network controls notice" = "다음 부팅부터 적용됩니다. 신호 막대 표시는 펌웨어에 따라 다릅니다.";
 "network_automatic" = "자동";
+
+"battery_level" = "배터리 잔량";
+"battery_default" = "기본값";
+"battery_live" = "지원하는 휴대폰에는 즉시 적용됩니다.";

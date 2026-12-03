@@ -276,4 +276,7 @@
     <string name="network_timezone">Network time zone</string>
     <string name="network_controls_notice">Changes take effect at the next boot. Signal bars depend on the firmware.</string>
     <string name="network_automatic">Automatic</string>
+    <string name="battery_level">Battery level</string>
+    <string name="battery_default">Default</string>
+    <string name="battery_live">Changes apply immediately on supported phones.</string>
 </resources>

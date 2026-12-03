@@ -183,6 +183,12 @@ public sealed class EmulatorWindow : DesktopWindow
         networkToggle!.IsChecked = settings.GetProperty("virtual_network").GetBoolean();
     }
 
+    internal async Task RefreshBatteryAsync(BackendClient source, int level)
+    {
+        if (running && backend is not null && !ReferenceEquals(backend, source))
+            await backend.CallAsync("session.battery", new { level });
+    }
+
     internal Task RefreshLanguageAsync() => Guard(async () =>
     {
         if (backend is null || IsClosing) return;

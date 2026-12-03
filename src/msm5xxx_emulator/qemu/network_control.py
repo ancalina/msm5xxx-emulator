@@ -1,4 +1,4 @@
-"""Monitor control for the optional virtual network."""
+"""Monitor control for live machine inputs."""
 import json
 import re
 import socket
@@ -23,7 +23,7 @@ def replace_sync_time(message, timestamp=None, ltm_off=None):
     return ((prefix << 30) | _crc30(prefix, 178)).to_bytes(26, "big").hex()
 
 
-class NetworkMonitor:
+class MachineMonitor:
     def __init__(self):
         self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.listener.bind(("127.0.0.1", 0))
@@ -122,6 +122,30 @@ class NetworkMonitor:
                     time.sleep(3)
                 finally:
                     self._command("qom-set", {**service, "value": "on"})
+
+    def set_adc(self, property_name, raw):
+        if property_name not in ("board-adc-value", "dc0-board-adc-value") or type(raw) is not int or not 0 <= raw <= 255:
+            raise ValueError("invalid battery ADC value")
+        with self.lock:
+            args = {"path": "/machine", "property": property_name}
+            self._command("qom-set", {**args, "value": raw})
+            if self._command("qom-get", args) != raw:
+                raise RuntimeError("battery ADC readback mismatch")
+
+    def battery_curve(self, profile):
+        values = []
+        with self.lock:
+            for key in ('empty', 'bar1', 'bar2'):
+                address = profile[key]
+                if type(address) is not int or not 0 <= address <= 0xffffffff:
+                    raise ValueError("invalid battery calibration address")
+                reply = self._command('human-monitor-command', {
+                    'command-line': f'xp /1bx {address:#x}'})
+                match = re.fullmatch(r'([0-9a-fA-F]+):\s+0x([0-9a-fA-F]{2})', reply.strip()) if isinstance(reply, str) else None
+                if match is None or int(match[1], 16) != address:
+                    raise RuntimeError("battery calibration read failed")
+                values.append(int(match[2], 16))
+        return tuple(values)
 
     def close(self):
         for channel in (self.reader, self.socket, self.listener):

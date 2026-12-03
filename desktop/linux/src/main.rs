@@ -8,10 +8,10 @@ mod keypad;
 mod library;
 mod matrix;
 mod settings;
+mod updates;
 #[cfg(debug_assertions)]
 mod verify;
 mod widgets;
-mod updates;
 
 use adw::prelude::*;
 use gtk::{gio, glib};
@@ -83,6 +83,22 @@ impl App {
             }
         }
         self.language.set_state(&(requested, language).to_variant());
+        Ok(())
+    }
+    pub async fn refresh_battery(
+        &self,
+        source: &Rc<backend::Backend>,
+        level: i64,
+    ) -> Result<(), String> {
+        let sessions: Vec<_> = self.emulators.borrow().values().cloned().collect();
+        for session in sessions {
+            if session.running.get() && !Rc::ptr_eq(&session.backend, source) {
+                session
+                    .backend
+                    .call("session.battery", serde_json::json!({"level":level}))
+                    .await?;
+            }
+        }
         Ok(())
     }
     pub fn quit(&self) {

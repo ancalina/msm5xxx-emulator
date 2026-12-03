@@ -547,4 +547,7 @@
   <data name="network_nid" xml:space="preserve"><value>NID (0–65535; -1 = Automatic)</value></data>
   <data name="network_timezone" xml:space="preserve"><value>Network time zone</value></data>
   <data name="network_automatic" xml:space="preserve"><value>Automatic</value></data>
+  <data name="battery_level" xml:space="preserve"><value>Battery level</value></data>
+  <data name="battery_default" xml:space="preserve"><value>Default</value></data>
+  <data name="battery_live" xml:space="preserve"><value>Changes apply immediately on supported phones.</value></data>
 </root>

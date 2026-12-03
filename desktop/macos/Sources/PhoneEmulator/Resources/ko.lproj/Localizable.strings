@@ -202,5 +202,9 @@
 "network_signal" = "신호 세기 (%)";
 "network_sid" = "SID (0–32767; -1 = 자동)";
 "network_nid" = "NID (0–65535; -1 = 자동)";
-"network_timezone" = "통신망 시간대"; -33 = 자동)";
+"network_timezone" = "통신망 시간대";
 "network_automatic" = "자동";
+
+"battery_level" = "배터리 잔량";
+"battery_default" = "기본값";
+"battery_live" = "지원하는 휴대폰에는 즉시 적용됩니다.";

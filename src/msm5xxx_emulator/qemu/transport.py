@@ -659,7 +659,9 @@ class Transport:
                  experimental_ma5_irq: bool = False,
                  experimental_ma5_pcm_output: bool = False,
                  launcher=None,
-                 ma_hw_backend: dict[str, str] | None = None) -> None:
+                 ma_hw_backend: dict[str, str] | None = None,
+                 battery_level: int = -1) -> None:
+        device_domain('sbi').validate_level(battery_level)
         if type(experimental_ma5_irq) is not bool:
             raise ValueError("invalid experimental MA5 IRQ setting")
         if type(experimental_ma5_pcm_output) is not bool:
@@ -708,6 +710,13 @@ class Transport:
         self.config = config if config is not None else detect(firmware)
         self._network_monitor = None
         self._cpu_control_lock = threading.RLock()
+        self._battery_profile = None
+        self._battery_level = battery_level
+        self._battery_raw = 0xc2
+        self._battery_pending = battery_level != -1
+        self._battery_error = ""
+        self._battery_lock = threading.Lock()
+        self._battery_next_update = 0.0
         self._native_nand_lock = None
         self._native_nand_listener = None
         self._native_nand_socket = None
@@ -1290,6 +1299,14 @@ class Transport:
             detector_image, primary_seed, self.config)
         self.config.detection_notes.extend(sbi_notes)
         machine = machine[:sbi_slot] + sbi_fragment + machine[sbi_slot:]
+        if ',sbi=on' in sbi_fragment and 'sbi-bootstrap-only=on' not in sbi_fragment:
+            profile = device_domain('sbi').find_battery_profile(
+                detector_image, self.config.ram_base, self.config.ram_size)
+            if profile is not None and profile == device_domain('sbi').find_battery_profile(
+                    primary_seed, self.config.ram_base, self.config.ram_size):
+                self._battery_profile = profile
+        if self._battery_profile is None:
+            self._battery_pending = False
         dmd_5500_property, dmd_5500_reject = qemu_dmd_5500_property(
             primary_seed, self.config,
             primary_profile[0] if primary_profile is not None else None,
@@ -2085,9 +2102,9 @@ class Transport:
                     f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
                 machine += f":{profile['idle_layout']:x}"
             network_monitor_args = []
-            if self.virtual_cell_status == "configured" or self._rex_tasks is not None:
-                from .network_control import NetworkMonitor
-                self._network_monitor = NetworkMonitor()
+            if self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
+                from .network_control import MachineMonitor
+                self._network_monitor = MachineMonitor()
                 network_monitor_args = self._network_monitor.arguments()
             popen_options = (
                 {"pass_fds": (audio_qemu_socket.fileno(),)}
@@ -3142,6 +3159,10 @@ class Transport:
         )
         try:
             while not stop.is_set() and self.process.poll() is None:
+                if (getattr(self, '_battery_pending', False) and
+                        time.monotonic() >= self._battery_next_update):
+                    self._battery_next_update = time.monotonic() + 0.5
+                    self._apply_battery()
                 try:
                     readable, _, _ = select.select(
                         tuple(stream for stream, _pending in streams),
@@ -3387,9 +3408,45 @@ class Transport:
         return True
 
     def update_network_time(self, timestamp=None, refresh=False, ltm_off=None):
-        if self._network_monitor is None or self.process.poll() is not None:
+        if self.virtual_cell_status != 'configured' or self._network_monitor is None or self.process.poll() is not None:
             raise RuntimeError("virtual network is not running")
         self._network_monitor.update(timestamp, refresh, self._network_ltm_off if ltm_off is None else ltm_off)
+
+    def battery_state(self):
+        with self._battery_lock:
+            return {'supported': self._battery_profile is not None, 'level': self._battery_level,
+                    'raw': self._battery_raw, 'pending': self._battery_pending, 'error': self._battery_error}
+
+    def set_battery_level(self, level):
+        device_domain('sbi').validate_level(level)
+        with self._battery_lock:
+            self._battery_level = level
+            self._battery_pending = self._battery_profile is not None
+            self._battery_error = ''
+        self._apply_battery()
+        return self.battery_state()
+
+    def _apply_battery(self):
+        with self._battery_lock:
+            if not self._battery_pending or self._battery_profile is None:
+                return
+            try:
+                if self._battery_level == -1:
+                    raw = 0xc2
+                else:
+                    curve = self._network_monitor.battery_curve(self._battery_profile)
+                    try:
+                        raw = device_domain('sbi').raw_for_level(
+                            self._battery_level, *curve, self._battery_profile['margin'])
+                    except ValueError:
+                        return  # Guest calibration has not initialized yet.
+                self._network_monitor.set_adc('board-adc-value', raw)
+            except (OSError, RuntimeError, ValueError) as error:
+                self._battery_error = str(error)
+            else:
+                self._battery_raw = raw
+                self._battery_error = ''
+            self._battery_pending = False
 
     def close(self) -> None:
         if self._network_monitor is not None:

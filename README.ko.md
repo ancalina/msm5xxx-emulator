@@ -61,3 +61,5 @@ Qualcomm MSM5000, MSM5100, MSM5105, MSM5500 칩셋을 사용하는 피처폰을 
 빌드 정보와 라이선스는 [QEMU 백엔드](docs/QEMU_TCG_BACKEND.md),
 [서드파티 고지](THIRD_PARTY_NOTICES.md), [소스 배포](docs/SOURCE_DISTRIBUTION.md)를
 참고하세요. 프로젝트는 GPL-2.0-or-later이며 동봉 구성요소에는 각자의 라이선스가 적용됩니다.
+
+지원하는 휴대폰의 배터리 잔량은 네이티브 앱 설정에서 실행 중에 바꿀 수 있습니다. 기본값은 기존 ADC 입력을 그대로 유지합니다. [배터리 변환](docs/battery.md)을 참고하세요.

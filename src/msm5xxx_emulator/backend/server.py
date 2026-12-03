@@ -101,6 +101,16 @@ class Backend:
                 raise Failure("network_time_error", UI_TEXT[_language()]["network_time_error"]) from None
         if key == "ui_language" and value not in ("auto", "ko", "en"):
             raise Failure("invalid_setting", key)
+        if key == 'battery_level':
+            from ..detection.devices.sbi.battery import validate_level
+            try:
+                validate_level(value)
+            except ValueError as error:
+                raise Failure('invalid_setting', str(error)) from None
+            if self.session is not None and self.session.transport is not None:
+                state = self.session.transport.set_battery_level(value)
+                if state['error']:
+                    raise Failure('battery_error', state['error'])
         save_setting(key, value)
 
     # updates.* (native Linux release updates; Windows/macOS use their native SDKs)
@@ -246,6 +256,21 @@ class Backend:
 
     def session_network_time(self) -> None:
         self._session().refresh_network_time()
+
+    def session_battery(self, level=None) -> dict:
+        transport = self._session().transport
+        if transport is None:
+            if level is not None:
+                raise Failure('session_not_running')
+            return {'supported': False, 'level': setting('battery_level'),
+                    'raw': 0xc2, 'pending': False, 'error': ''}
+        try:
+            result = transport.battery_state() if level is None else transport.set_battery_level(level)
+        except ValueError as error:
+            raise Failure('invalid_setting', str(error)) from None
+        if result['error']:
+            raise Failure('battery_error', result['error'])
+        return result
 
     def session_settings(self) -> dict:
         """Hardware values for the settings pages (labels already in the UI language)."""

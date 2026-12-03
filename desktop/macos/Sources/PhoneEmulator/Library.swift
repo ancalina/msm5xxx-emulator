@@ -126,6 +126,11 @@ struct Firmware: Identifiable {
     func set(_ key: String, value: JSON, refreshTime: Bool = true) async throws {
         _ = try await backend.call("settings.set", ["key": .string(key), "value": value])
         settings[key] = value
+        if key == "battery_level" {
+            for controller in windows.values where controller.session.running {
+                await controller.session.action("session.battery", ["level": value])
+            }
+        }
         if refreshTime && ["network_host_time", "network_start_time"].contains(key) {
             for controller in windows.values where controller.session.running { await controller.session.action("session.network_time") }
         }

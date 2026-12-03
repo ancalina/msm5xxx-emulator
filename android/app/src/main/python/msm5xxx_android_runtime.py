@@ -207,7 +207,7 @@ def start_session(request_json):
     request = json.loads(request_json)
     required = {"experimental_rex", "firmware", "profile", "qemu", "state"}
     if (not isinstance(request, dict) or not required <= request.keys()
-            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "network_controls", "session_log", "settings", "ma_hw_backend"}):
+            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "network_controls", "session_log", "settings", "ma_hw_backend", "battery_level"}):
         raise ValueError("invalid session request")
     virtual_network = request.get("virtual_network", False)
     if type(virtual_network) is not bool:
@@ -218,6 +218,8 @@ def start_session(request_json):
     if not isinstance(controls, dict) or controls.keys() - NETWORK_CONTROL_RANGES.keys():
         raise ValueError("invalid network controls")
     virtual_cell_scenario(False, **controls)
+    from msm5xxx_emulator.detection.devices.sbi.battery import validate_level
+    validate_level(request.get('battery_level', -1))
     firmware = Path(request["firmware"])
     qemu = Path(request["qemu"])
     state_value = request["state"]
@@ -244,7 +246,7 @@ def start_session(request_json):
     transport = Transport(
         qemu, firmware, state, experimental_rex, config=config,
         ma_hw_backend=request.get("ma_hw_backend", {}),
-        audio_stream=True, virtual_cell=virtual_cell_scenario(virtual_network, host_time=request.get("network_host_time", True),
+        audio_stream=True, battery_level=request.get('battery_level', -1), virtual_cell=virtual_cell_scenario(virtual_network, host_time=request.get("network_host_time", True),
                                           start_time=request.get("network_start_time"), **controls),
     )
     input_bits = [
@@ -341,6 +343,20 @@ def refresh_network_time(request_json):
     timestamp = request["start_time"] if not request["host_time"] else None
     _session.update_network_time(timestamp, request["refresh"])
     return _json({"schema": 1, "accepted": True})
+
+
+def session_battery(request_json):
+    from msm5xxx_emulator.detection.devices.sbi.battery import validate_level
+    request = json.loads(request_json)
+    if not isinstance(request, dict) or set(request) != {'level'}:
+        raise ValueError('invalid battery request')
+    level = validate_level(request['level'])
+    if _session is None:
+        return _json({'supported': False})
+    result = _session.set_battery_level(level)
+    if result['error']:
+        raise RuntimeError(result['error'])
+    return _json(result)
 
 
 def session_fold(request_json):

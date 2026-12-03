@@ -23,7 +23,7 @@ LAST_CONFIG = STATE_ROOT / "last_config.json"
 DEFAULTS = {"persistent_state": True, "virtual_network": False, "network_host_time": True,
             "network_signal": 100, "network_sid": -1, "network_nid": -1, "network_timezone": -33,
             "network_start_time": "", "experimental_rex": False, "ui_language": "auto", "check_updates_on_start": True,
-            "ma_hw_backend": {}}
+            "ma_hw_backend": {}, "battery_level": -1}
 
 
 def saved_settings() -> dict:
@@ -40,6 +40,11 @@ def setting(key: str):
         minimum, maximum = NETWORK_CONTROL_RANGES[key]
         if type(value) is not int or not minimum <= value <= maximum:
             return DEFAULTS[key]
+    if key == 'battery_level':
+        try:
+            return device_domain('sbi').validate_level(value)
+        except ValueError:
+            return -1
     return value if type(value) is type(DEFAULTS[key]) else DEFAULTS[key]
 
 
@@ -90,6 +95,7 @@ class Session:
             self.qemu, self.firmware, STATE_ROOT / "qemu-state" if setting("persistent_state") else None,
             setting("experimental_rex"), config=config,
             ma_hw_backend=setting("ma_hw_backend"),
+            battery_level=setting("battery_level"),
             virtual_cell=virtual_cell_scenario(setting("virtual_network"), host_time=setting("network_host_time"),
                                                **{key: setting(key) for key in ("network_signal", "network_sid", "network_nid", "network_timezone")},
                                                start_time=parse_network_start_time(setting("network_start_time"))))
