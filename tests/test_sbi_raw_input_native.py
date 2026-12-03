@@ -71,7 +71,8 @@ typedef MSM5xxxPOCMachineState Object;
             'msm5xxx_poc_set_sbi','msm5xxx_poc_get_sbi_raw_input_profile',
             'msm5xxx_poc_set_sbi_raw_input_profile','msm5xxx_poc_get_sbi_raw_input_status',
             'msm5xxx_poc_get_sbi_bootstrap_only','msm5xxx_poc_set_sbi_bootstrap_only',
-            'msm5xxx_poc_get_sbi_bootstrap_repeat','msm5xxx_poc_set_sbi_bootstrap_repeat')) + r'''
+            'msm5xxx_poc_get_sbi_bootstrap_repeat','msm5xxx_poc_set_sbi_bootstrap_repeat',
+            'msm5xxx_poc_get_sbi_battery_input','msm5xxx_poc_set_sbi_battery_input')) + r'''
 static ARMCPU cpu;
 static void guest(void){in_vcpu=true;cpu.parent.running=true;cpu.parent.neg.can_do_io=true;current_cpu=&cpu.parent;cpu.parent.pc=0x1d22a;}
 static MSM5xxxPOCMachineState empty(void){
@@ -114,6 +115,19 @@ static void request(MSM5xxxPOCMachineState *s){
 }
 int main(void){
     Error *error=NULL;
+    MSM5xxxPOCMachineState battery=empty();
+    const char *bad_battery[]={"40:c2 "," 40:c2","41:c2","40:100","40:-1","40:c","40:zz"};
+    for(unsigned i=0;i<sizeof(bad_battery)/sizeof(bad_battery[0]);i++){
+        MSM5xxxPOCMachineState before=battery;
+        msm5xxx_poc_set_sbi_battery_input(&battery,bad_battery[i],&error);
+        assert(error && !memcmp(&before,&battery,sizeof battery));error=NULL;
+    }
+    msm5xxx_poc_set_sbi_battery_input(&battery,"20:ad",&error);
+    assert(!error && battery.sbi_battery_input_enabled && battery.sbi_battery_selector==0x20 && battery.sbi_battery_value==173);
+    char *battery_value=msm5xxx_poc_get_sbi_battery_input(&battery,&error);
+    assert(!strcmp(battery_value,"20:ad"));g_free(battery_value);
+    msm5xxx_poc_set_sbi_battery_input(&battery,"",&error);
+    assert(!error && !battery.sbi_battery_input_enabled);
     const char *bad[]={"-1:60:40"," 100:60:40","100:60:40 ","100:60:40:0","100:60", "100::40", "100:60:",
         "101:60:40","100000000:60:40","100:0:0","100:80:0","100:60:80","100:60:41","100:60:400000000000000000000",
         "100:60:4.0","100:+60:40"};

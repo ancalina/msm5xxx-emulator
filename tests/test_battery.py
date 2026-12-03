@@ -13,6 +13,7 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual([raw_for_level(n, 174, 190, 200, 13) for n in (-1, 0, 50, 100)],
                          [194, 173, 194, 214])
         self.assertEqual(raw_for_level(100, 174, 192, 202, 7), 210)
+        self.assertEqual(raw_for_level(0, 80, 100, 120, 7), 79)
         for value in (True, None, 1.5, -2, 101):
             with self.assertRaises(ValueError):
                 validate_level(value)
@@ -29,31 +30,53 @@ class BatteryTests(unittest.TestCase):
                          dict(entry=0x10a550, empty=0x11f50f2, bar1=0x11872f7, bar2=0x11872f8, margin=13))
         relocated = bytearray(image)
         relocated[0x10a556] ^= 1
+        self.assertEqual(profile['selector'], 0x40)
         self.assertFalse(loaded_source_matches(profile, bytes(image), bytes(relocated)))
         self.assertIsNone(find_battery_profile(bytes(image), 0x14000000, 0x800000))
         image[0x10a566] ^= 1
         self.assertIsNone(find_battery_profile(bytes(image), 0x1000000, 0x800000))
 
+    def test_conditional_icon_writer_uses_its_channel_two_mux(self):
+        image = bytearray(0x200000)
+        image[0x1005c:0x100f8] = snippet('test_battery', 'x7500_reader')
+        image[0xeb12c:0xeb214] = snippet('test_battery', 'x7500_bars')
+        profile = find_battery_profile(bytes(image), 0x1000000, 0x800000)
+        self.assertEqual({key: profile[key] for key in ('empty', 'bar1', 'bar2', 'margin', 'selector')},
+                         dict(empty=0x10cedfc, bar1=0x126db4a, bar2=0x126db4b, margin=7, selector=0x20))
+
+    def test_strict_bar_thresholds_bind_their_own_calibration_literal(self):
+        image = bytearray(0x400000)
+        image[0x10050:0x100f8] = snippet('test_battery', 'x700_reader')
+        image[0xfd614:0xfd6f8] = snippet('test_battery', 'x700_bars')
+        profile = find_battery_profile(bytes(image), 0x1000000, 0x800000)
+        self.assertEqual((profile['empty'], profile['bar_adjustment'], profile['margin']),
+                         (0x12ae9fb, -1, 24))
+        # The alert flag literal is adjacent in RAM but does not own empty calibration.
+        pool = ((0xfd614 + 154 + 4) & ~3) + image[0xfd614 + 154] * 4
+        image[pool:pool + 4] = (int.from_bytes(image[pool:pool + 4], 'little') + 256).to_bytes(4, 'little')
+        self.assertEqual(find_battery_profile(bytes(image), 0x1000000, 0x800000)['empty'], 0x12ae9fb)
+
     def test_live_update_waits_for_calibration_and_restores_exact_default(self):
         transport = object.__new__(Transport)
         transport._battery_lock = threading.Lock()
-        transport._battery_profile = {'empty': 1, 'bar1': 2, 'bar2': 3, 'margin': 13}
+        transport._battery_profile = {'empty': 1, 'bar1': 2, 'bar2': 3, 'margin': 13, 'selector': 0x40}
         transport._battery_level, transport._battery_raw = -1, 194
         transport._battery_default_raw = 194
         transport._battery_pending, transport._battery_error = False, ''
         transport._network_monitor = Mock()
         transport._network_monitor.battery_curve.side_effect = [(0, 0, 0), (174, 190, 200)]
         self.assertTrue(transport.set_battery_level(100)['pending'])
-        transport._network_monitor.set_adc.assert_not_called()
+        transport._network_monitor.set_battery_input.assert_not_called()
         transport._apply_battery()
         self.assertEqual(transport.battery_state()['raw'], 214)
         self.assertFalse(transport.battery_state()['pending'])
         transport.set_battery_level(-1)
-        transport._network_monitor.set_adc.assert_called_with('board-adc-value', 194)
-        transport._network_monitor.set_adc.side_effect = RuntimeError('native failure')
+        transport._network_monitor.set_battery_input.assert_called_with(0x40, None)
+        transport._network_monitor.set_battery_input.side_effect = RuntimeError('native failure')
         self.assertEqual(transport.set_battery_level(-1)['error'], 'native failure')
         self.assertEqual(transport.battery_state()['raw'], 194)
-        transport._network_monitor.set_adc.side_effect = None
+        transport._network_monitor.set_battery_input.side_effect = None
         transport._battery_default_raw = 220
         transport.set_battery_level(-1)
-        transport._network_monitor.set_adc.assert_called_with('board-adc-value', 220)
+        transport._network_monitor.set_battery_input.assert_called_with(0x40, None)
+        self.assertEqual(transport.battery_state()['raw'], 220)

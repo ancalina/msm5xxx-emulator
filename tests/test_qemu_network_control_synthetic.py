@@ -33,8 +33,11 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             self.assertEqual(get('virtual-service'), 'on')
             self.assertEqual(get('legacy-search').split(':')[1], 'fa00')
             for raw in (194, 160, 220):
-                monitor.set_adc('board-adc-value', raw)
-                self.assertEqual(get('board-adc-value'), raw)
+                monitor.set_battery_input(0x40, raw)
+                self.assertEqual(get('sbi-battery-input'), f'40:{raw:02x}')
+                self.assertEqual(get('board-adc-value'), 256)
+            monitor.set_battery_input(0x40, None)
+            self.assertEqual(get('sbi-battery-input'), '')
             monitor._command('quit')
             process.wait(timeout=10)
         finally:

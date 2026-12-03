@@ -17,17 +17,16 @@ class NetworkTimeControlTests(unittest.TestCase):
     def test_live_adc_validates_and_checks_native_readback(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()
-        monitor._command = Mock(side_effect=[{}, 194])
-        monitor.set_adc("board-adc-value", 194)
+        monitor._command = Mock(side_effect=[{}, "40:c2"])
+        monitor.set_battery_input(0x40, 194)
         self.assertEqual(monitor._command.call_args.args,
-                         ("qom-get", {"path": "/machine", "property": "board-adc-value"}))
-        for property_name, raw in (("other", 1), ("board-adc-value", True),
-                                   ("board-adc-value", -1), ("board-adc-value", 256)):
+                         ("qom-get", {"path": "/machine", "property": "sbi-battery-input"}))
+        for selector, raw in ((0, 1), (True, 1), (0x40, True), (0x40, -1), (0x40, 256)):
             with self.assertRaises(ValueError):
-                monitor.set_adc(property_name, raw)
-        monitor._command = Mock(side_effect=[{}, 193])
+                monitor.set_battery_input(selector, raw)
+        monitor._command = Mock(side_effect=[{}, "40:c1"])
         with self.assertRaisesRegex(RuntimeError, "readback mismatch"):
-            monitor.set_adc("board-adc-value", 194)
+            monitor.set_battery_input(0x40, 194)
 
     def test_battery_curve_checks_native_memory_addresses_and_response_shape(self):
         monitor = object.__new__(MachineMonitor)
@@ -37,6 +36,11 @@ class NetworkTimeControlTests(unittest.TestCase):
                                             '0000000000000200: 0xbe\r\n',
                                             '0000000000000201: 0xc8\r\n'])
         self.assertEqual(monitor.battery_curve(profile), (174, 190, 200))
+        profile['bar_adjustment'] = -1
+        monitor._command = Mock(side_effect=['0000000000000100: 0xae',
+                                            '0000000000000200: 0xbe',
+                                            '0000000000000201: 0xc8'])
+        self.assertEqual(monitor.battery_curve(profile), (174, 189, 199))
         monitor._command = Mock(return_value='0000000000000101: 0xae')
         with self.assertRaisesRegex(RuntimeError, 'read failed'):
             monitor.battery_curve(profile)

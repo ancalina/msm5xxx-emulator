@@ -123,13 +123,15 @@ class MachineMonitor:
                 finally:
                     self._command("qom-set", {**service, "value": "on"})
 
-    def set_adc(self, property_name, raw):
-        if property_name not in ("board-adc-value", "dc0-board-adc-value") or type(raw) is not int or not 0 <= raw <= 255:
+    def set_battery_input(self, selector, raw):
+        if (type(selector) is not int or selector not in (0x20, 0x40, 0x60) or
+                raw is not None and (type(raw) is not int or not 0 <= raw <= 255)):
             raise ValueError("invalid battery ADC value")
+        value = '' if raw is None else f'{selector:02x}:{raw:02x}'
         with self.lock:
-            args = {"path": "/machine", "property": property_name}
-            self._command("qom-set", {**args, "value": raw})
-            if self._command("qom-get", args) != raw:
+            args = {"path": "/machine", "property": "sbi-battery-input"}
+            self._command("qom-set", {**args, "value": value})
+            if self._command("qom-get", args) != value:
                 raise RuntimeError("battery ADC readback mismatch")
 
     def battery_curve(self, profile):
@@ -145,7 +147,8 @@ class MachineMonitor:
                 if match is None or int(match[1], 16) != address:
                     raise RuntimeError("battery calibration read failed")
                 values.append(int(match[2], 16))
-        return tuple(values)
+        adjustment = profile.get('bar_adjustment', 0)
+        return values[0], values[1] + adjustment, values[2] + adjustment
 
     def close(self):
         for channel in (self.reader, self.socket, self.listener):

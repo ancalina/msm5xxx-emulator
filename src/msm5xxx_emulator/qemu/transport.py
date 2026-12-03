@@ -3442,7 +3442,8 @@ class Transport:
                             self._battery_level, *curve, self._battery_profile['margin'])
                     except ValueError:
                         return  # Guest calibration has not initialized yet.
-                self._network_monitor.set_adc('board-adc-value', raw)
+                self._network_monitor.set_battery_input(
+                    self._battery_profile['selector'], None if self._battery_level == -1 else raw)
             except (OSError, RuntimeError, ValueError) as error:
                 self._battery_error = str(error)
             else:
