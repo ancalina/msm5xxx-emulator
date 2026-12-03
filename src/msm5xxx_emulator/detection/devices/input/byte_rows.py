@@ -260,9 +260,13 @@ def find_byte_row_scanners(image, config):
         from .matrix import find_direct_matrix_scanners
         for profile in find_direct_matrix_scanners(image):
             if (profile.get('grammar') != 'direct-low-nibble-6-row-v1'
-                    or not profile.get('row_ports') or 'presence_site' not in profile):
+                    or not profile.get('row_ports')):
+                continue
+            setup = profile.get('presence_site', profile.get('row_init'))
+            if type(setup) is not int or not 0 <= setup < profile['sense_site']:
                 continue
             found.append({**profile, 'grammar': GRAMMAR,
+                'row_setup_site': setup, 'row_loop': profile['row_loop_start'],
                 'sense_address': profile['register'], 'sense_site': profile['sense_site'] + 2,
                 'dependencies': sorted(set(profile['row_wiring_dependencies']) | {
                     (profile['function'], profile['sense_site'] + 26 - profile['function']),
@@ -280,6 +284,9 @@ def byte_row_property(image, config, *, status_descriptor_claimed=False):
     if any(not 0 <= at <= min(len(image), config.flash_size) - size
            for at, size in profile["dependencies"]):
         return None, None
+    if any(not config.ram_base <= address < config.ram_base + config.ram_size
+           for address in profile.get("byte_shadows", ())):
+        return None, None
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address == profile["sense_address"]:
         # The one-bank model computes the same electrical plane at every read.
@@ -291,7 +298,9 @@ def byte_row_property(image, config, *, status_descriptor_claimed=False):
             "address": status.address, "mask": status.mask, "default": status.default}
     elif status is not None and status.address in profile["row_ports"]:
         return None, None
-    fields = [profile["sense_address"], profile["presence_site"], profile["sense_site"]]
+    # Physical GPIO levels do not require a global presence scan. For a
+    # direct unconditional loop, its proved row initialization is the setup anchor.
+    fields = [profile["sense_address"], profile.get("presence_site", profile.get("row_setup_site")), profile["sense_site"]]
     for port, mask in zip(profile["row_ports"], profile["row_masks"]):
         fields.extend((port, mask))
     fields.extend([0, 0] * (3 - len(profile["row_ports"])))

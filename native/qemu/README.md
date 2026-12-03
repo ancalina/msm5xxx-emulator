@@ -50,6 +50,8 @@ use the physical latches across all detected row banks.
 Direct scanners use physical GPIO row latches when their scan loop, event
 lookup, presence writes, and input ownership match the byte GPIO detector.
 Their labeled event-table positions remain in firmware scan coordinates.
+The GPIO property keeps its legacy PC fields as source proof anchors; an
+unconditional scanner uses its row-initialization instruction as the first anchor.
 Sparse halfword and byte GPIO rows also remain available when the addressed
 event grid lacks verified digit labels; raw cells do not infer those labels.
 

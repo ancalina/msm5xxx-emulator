@@ -262,6 +262,32 @@ class ByteRowScannerTests(unittest.TestCase):
         image[points['clear_call']] ^= 1
         self.assertIsNone(direct_row_wiring_from_profile(image, self.config, direct))
 
+    def test_direct_gpio_without_presence_uses_its_proved_row_setup(self):
+        from unittest.mock import patch
+        image, _ = _fixture(row_order=[3, 0, 5, 1, 4, 2])
+        source = find_byte_row_scanners(image, self.config)[0]
+        direct = {key: source[key] for key in
+                  ('event_table', 'event_codes', 'rows', 'columns', 'no_key',
+                   'single_key_column_sense', 'row_ports', 'row_masks',
+                   'row_wire_order', 'byte_shadows')}
+        direct.update(grammar='direct-low-nibble-6-row-v1', function=0x200,
+                      column_table=0x1500, sense_site=source['sense_site'] - 2,
+                      row_loop_start=source['row_loop'], row_init=source['row_loop'] - 2,
+                      register=source['sense_address'],
+                      row_wiring_dependencies=source['dependencies'])
+        with patch('msm5xxx_emulator.detection.devices.input.byte_rows._presence', return_value=None), \
+             patch('msm5xxx_emulator.detection.devices.input.matrix.find_direct_matrix_scanners', return_value=[direct]):
+            prop, profile = byte_row_property(image, self.config)
+            self.assertIsNotNone(prop)
+            self.assertNotIn('presence_site', profile)
+            self.assertEqual(profile['row_setup_site'], direct['row_init'])
+            self.assertEqual(profile['row_loop'], direct['row_loop_start'])
+            self.assertEqual(profile['sense_site'], direct['sense_site'] + 2)
+            wiring = direct_row_wiring_from_profile(image, self.config, direct)
+            self.assertEqual(wiring['row_gpio_property'], prop)
+            direct['row_init'] = None
+            self.assertEqual(byte_row_property(image, self.config), (None, None))
+
     def test_direct_gpio_keeps_scan_positions_and_encodes_the_physical_wire(self):
         from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import matrix_input_command
         image, _ = _fixture(row_order=[3, 0, 5, 1, 4, 2])
