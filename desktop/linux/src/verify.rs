@@ -40,6 +40,13 @@ pub fn install(app: &Rc<App>) {
     });
 }
 fn window(app: &App, target: &str) -> Result<gtk::Window, String> {
+    if let Some(title) = target.strip_prefix("title:") {
+        return gtk::Window::list_toplevels()
+            .into_iter()
+            .filter_map(|w| w.downcast::<gtk::Window>().ok())
+            .find(|w| w.is_visible() && w.title().is_some_and(|t| t == title))
+            .ok_or("No window".into());
+    }
     if target == "library" {
         return app
             .library

@@ -11,7 +11,7 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
     position = _evidenced_matrix_position(self, bit, event_code)
     profile = self.matrix_input_profile
     if (position is None and event_code is None and bit in SHARED_CALL_KEY_EVENTS
-            and isinstance(profile, dict) and "provisional_mappings" not in profile):
+            and isinstance(profile, dict) and not any(key.endswith("_mapping_status") for key in profile)):
         # Clear/send/end use the same handset event codes in every surveyed key table;
         # grammars with per-key evidence gates keep their own decision.
         return _manual_event_position(self.matrix_input_profile, SHARED_CALL_KEY_EVENTS[bit])

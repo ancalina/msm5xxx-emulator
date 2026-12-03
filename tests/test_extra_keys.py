@@ -112,7 +112,9 @@ class SharedCallKeyTests(unittest.TestCase):
         self.assertEqual(_matrix_input_position(owner, 2, None), (0x52, 1, 0))
         self.assertIsNone(_matrix_input_position(owner, 3, None))  # duplicated code: ambiguous
         self.assertEqual(_matrix_input_position(owner, 7, None), (0x51, 1, 1))
-        profile["provisional_mappings"] = {}
+        profile["provisional_mappings"] = {}  # digit-only evidence does not gate call keys
+        self.assertEqual(_matrix_input_position(owner, 2, None), (0x52, 1, 0))
+        profile["back_mapping_status"] = "rejected"
         self.assertIsNone(_matrix_input_position(owner, 2, None))  # evidence-gated grammar decides
 
 
