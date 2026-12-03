@@ -127,6 +127,22 @@ class LinkedReadbackLeafTests(unittest.TestCase):
 
 
 class LinkedReadbackRecognitionTests(unittest.TestCase):
+    def test_data_stride_comes_from_matching_read_and_write_accessors(self) -> None:
+        image = bytearray(_synthetic_profile_image())
+        image[0x620:0x628] = _leaf('write', 4)
+        image[0x640:0x648] = _leaf('read', 4)
+        profile = find_linked_ma3_readback(bytes(image))
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile['data_offset'], 4)
+        self.assertEqual(profile['sites']['write_4'], [0x624])
+        self.assertEqual(profile['sites']['read_4'], [0x644])
+        self.assertEqual(qemu_audio_sites(profile), 'r0/664;r4/644;w0/604;w4/624')
+        config = SimpleNamespace(load_address=0, flash_size=len(image),
+            ram_base=0x01000000, ram_size=0x800000)
+        self.assertTrue(register_transport_eligible(profile, config, False, False))
+        image[0x640:0x648] = _leaf('read', 2)
+        self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+
     def test_three_range_verifier_links_four_byte_accessors(self) -> None:
         image = _synthetic_profile_image()
         profile = find_linked_ma3_readback(image)

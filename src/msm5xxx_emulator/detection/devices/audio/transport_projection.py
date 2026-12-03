@@ -330,8 +330,10 @@ def qemu_audio_sites(audio: object) -> str | None:
     ma5 = (family == "ma5" and type(base) is int and base == 0x02840000 and type(data_offset) is int and data_offset == 2 and audio.get("aperture_write_sites")
         == ma5_signature)
     ma3_readback = (family == "ma3" and grammar == "ma3-readback-v1" and audio.get("static_status") == "accepted"
-        and (base == 0x02840000 or (audio.get("source_class") == "linked-byte-port-readback-v1"
-            and type(base) is int and 0x02001000 <= base <= 0x02ffff00)) and data_offset == 2
+        and ((base == 0x02840000 and data_offset == 2)
+            or (audio.get("source_class") == "linked-byte-port-readback-v1"
+                and type(base) is int and 0x02001000 <= base <= 0x02ffff00
+                and type(data_offset) is int and data_offset in (2, 4)))
         and isinstance(audio.get("verifier_entry"), int) and isinstance(audio.get("register_reader"), int) and audio.get("register_readback") ==[[0x90, 0xA0,
         0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]])
     ma3_indexed = (family == 'ma3' and grammar == 'ma3-indexed-v1' and fields_match(audio, (('static_status', 'accepted'), ('verifier_entry', 573450), ('register_reader',

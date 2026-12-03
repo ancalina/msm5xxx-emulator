@@ -72,11 +72,13 @@ def find_linked_ma3_readback(image):
         if any(leaf is None for leaf in leaves.values()):
             continue
         base = leaves["write_0"]["address"]
+        stride = leaves["write_2"]["address"] - base
         if (not 0x02001000 <= base <= 0x02ffff00
                 or leaves["write_0"]["kind"] != "write"
                 or leaves["write_2"]["kind"] != "write"
                 or leaves["read_2"]["kind"] != "read"
-                or any(leaves[name]["address"] != base + 2 for name in ("write_2", "read_2"))):
+                or stride not in (2, 4)
+                or leaves["read_2"]["address"] != base + stride):
             continue
         calls = set(_thumb_bl_targets(image, reader, 0xc8))
         if not set(entries.values()) <= calls:
@@ -102,10 +104,10 @@ def find_linked_ma3_readback(image):
             nor.update(leaf["nor"]); ram.update(leaf["ram"])
         found.append({"family": "ma3", "grammar": "ma3-readback-v1",
             "static_status": "accepted", "reject_reason": None,
-            "source_class": SOURCE_CLASS, "base": base, "data_offset": 2,
+            "source_class": SOURCE_CLASS, "base": base, "data_offset": stride,
             "verifier_entry": verifier, "register_reader": reader,
             "status_pollers": sorted(pollers),
-            "sites": {name: [leaf["site"]] for name, leaf in leaves.items()},
+            "sites": {name.replace('_2', f'_{stride}'): [leaf["site"]] for name, leaf in leaves.items()},
             "block_write_offsets": [], "nor_dependencies": sorted(nor), "ram_dependencies": sorted(ram),
             "register_readback": [[0x90, 0xa0, 0x60], [0xa0, 0xb0, 0x3c], [0x14a, 0x152, 0x40]]})
     return found[0] if len(found) == 1 else None

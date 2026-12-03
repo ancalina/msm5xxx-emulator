@@ -32,7 +32,7 @@ def register_transport_eligible(audio, config, ma3_indexed_ram_profile, upper_no
     audio_grammar = audio.get('grammar') if audio is not None else None
     if audio is not None and audio.get("source_class") == "linked-byte-port-readback-v1":
         base, stride = audio.get("base"), audio.get("data_offset")
-        if (config.load_address != 0 or type(base) is not int or stride != 2 or base < config.flash_size
+        if (config.load_address != 0 or type(base) is not int or stride not in (2, 4) or base < config.flash_size
                 or base < config.ram_base + config.ram_size and base + stride + 1 > config.ram_base
                 or any(not 0 <= at <= config.flash_size - size for at, size in audio.get("nor_dependencies", ()))
                 or any(not config.ram_base <= at <= config.ram_base + config.ram_size - size for at, size in audio.get("ram_dependencies", ()))):
