@@ -36,7 +36,9 @@ class Ma5AdmissionTests(unittest.TestCase):
             ("local-counter-literal-data-v1", 128),
             ("local-counter-direction-timing-v1", 4),
             ("alternate-reset-readback-v1", 2),
-            ("alternate-direct-reset-readback-v1", 2))
+            ("alternate-direct-reset-readback-v1", 2),
+            ("direction-strobe-4-v1", 4),
+            ("direction-strobe-128-v1", 128))
         for source_class, stride in classes:
             with self.subTest(source_class=source_class):
                 value, reason = self.select(_profile(source_class, stride))

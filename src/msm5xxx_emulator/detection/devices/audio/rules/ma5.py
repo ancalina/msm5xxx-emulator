@@ -144,6 +144,7 @@ def _ma5_timed_transport(image: bytes, common: dict, entries: dict) -> dict | No
 def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
     """Find the alternate bounded checker linked to its byte-port wrappers."""
     from . import _THUMB_BL, _transport_clusters, facts_for, struct
+    from .ma5_strobe import find_ma5_strobe_transport
     def conditional_target(at: int, condition: int) -> int | None:
         op = struct.unpack_from('<H', image, at)[0]
         if op >> 8 != (0xd0 | condition):
@@ -176,6 +177,10 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
         dataread = facts_for(image).thumb_call_target(read + 0x8a)
         if (None in (select, empty, write, wait, dataread) or select != facts_for(image).thumb_call_target(read + 0x86) or any(facts_for(image).thumb_call_target(read
             + off) != write for off in (0x54, 0x5c, 0x68, 0x6e)) or not all(0 <= p <= len(image) - 0x100 for p in (select, empty, write, wait, dataread))):
+            continue
+        strobed = find_ma5_strobe_transport(image, check, read)
+        if strobed is not None:
+            found.append(strobed)
             continue
         index = facts_for(image).thumb_call_target(select + 0x1e)
         status = facts_for(image).thumb_call_target(wait + 0xa)

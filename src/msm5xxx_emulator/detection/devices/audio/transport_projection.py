@@ -11,6 +11,8 @@ _MA5_SOURCE_STRIDES = {
     "local-counter-direction-timing-v1": 4,
     "alternate-reset-readback-v1": 2,
     "alternate-direct-reset-readback-v1": 2,
+    "direction-strobe-4-v1": 4,
+    "direction-strobe-128-v1": 128,
 }
 
 def qemu_tone_property(image: bytes, config: object) -> str | None:
@@ -151,13 +153,12 @@ def qemu_ma5_readback_property(image: bytes, config: object, byte_ns: int | None
         length in candidate["ram_dependencies"])):
         return None, "consumer-state-unmapped"
     base, stride = candidate["base"], candidate["data_offset"]
-    timed = candidate.get("structural_evidence", {}).get("transport_class") == "local-counter-direction-timing-v1"
     source_class = candidate.get("structural_evidence", {}).get("transport_class")
     # The native shared aperture routes only the source-qualified accessor PCs;
     # other accesses retain the LCD backing and trace path.
     shared_lcd = _MA5_SOURCE_STRIDES.get(source_class) == stride and any(lcd <= base and base + stride < lcd + 0x1000 for lcd in (0x02000000,
         0x02800000, 0x02C00000, 0x02200000))
-    if (not 0x02001000 <= base <= 0x02FFFF00 or not (stride in (2, 128) or (timed and stride == 4)) or base < config.flash_size or (upper_nor_present and base <
+    if (not 0x02001000 <= base <= 0x02FFFF00 or not (stride in (2, 128) or (stride == 4 and _MA5_SOURCE_STRIDES.get(source_class) == stride)) or base < config.flash_size or (upper_nor_present and base <
         UPPER_FLASH_ADDRESS + UPPER_FLASH_SIZE and base + stride + 1 > UPPER_FLASH_ADDRESS) or (base < ram_base + ram_size and base + stride + 1 > ram_base) or
         (not shared_lcd and any(base < lcd + 0x1000 and base + stride + 1 > lcd for lcd in (0x02000000, 0x02800000, 0x02C00000, 0x02200000)))):
         return None, "aperture-unmapped-or-conflicting"
