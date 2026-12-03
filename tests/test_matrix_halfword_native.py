@@ -1046,31 +1046,35 @@ int main(void) {
     record[2]=6; assert(host_rejected(&s,record));
     record[2]=255; assert(host_rejected(&s,record));
     record[2]=0; record[3]=1; assert(host_rejected(&s,record));
+    s.matrix_input_pressed=true; s.matrix_input_row=5; s.matrix_input_sense=14;
     for(unsigned i=0;i<3;i++) s.eeprom_gpio_backing[ports[i]]=0xff;
     pc=s.matrix_input_sense_site;
     unsigned rejection=s.matrix_input_rejections;
-    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0);
-    assert(s.matrix_input_rejections==rejection+1);
-    s.eeprom_gpio_backing[12]&=~0x22; /* two selected, invalid row phase */
-    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0);
+    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xaf);
+    assert(s.matrix_input_rejections==rejection);
+    s.eeprom_gpio_backing[12]&=~0x22; /* two other rows selected */
+    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xaf);
     pc=s.matrix_input_presence_site;
-    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0);
-    s.eeprom_gpio_backing[12]=(uint8_t)~2U; s.eeprom_gpio_backing[8]=0xff;
-    pc=0; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0);
+    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xaf);
+    s.eeprom_gpio_backing[12]=0xff;
+    s.eeprom_gpio_backing[4]&=~0x80; /* held row selected in the third bank */
+    pc=0; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xae);
     pc=s.matrix_input_sense_site;
-    vcpu=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0); vcpu=true;
-    current_cpu=NULL; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0); current_cpu=&cpu_state;
-    cpu_state.running=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0); cpu_state.running=true;
-    cpu_state.neg.can_do_io=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa0); cpu_state.neg.can_do_io=true;
+    vcpu=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xae); vcpu=true;
+    current_cpu=NULL; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xae); current_cpu=&cpu_state;
+    cpu_state.running=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xae); cpu_state.running=true;
+    cpu_state.neg.can_do_io=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xae); cpu_state.neg.can_do_io=true;
+    assert(s.matrix_input_rejections==rejection);
     assert(msm5xxx_poc_matrix_input_read(&s,0,2)==0xa0);
     assert(msm5xxx_poc_matrix_input_read(&s,1,1)==0);
     msm5xxx_poc_matrix_input_write(&s,0,0xb2,1); assert(backing[0x694]==0xb2);
     msm5xxx_poc_matrix_input_write(&s,1,0,1); assert(backing[0x694]==0xb2);
     /* Sense write-through uses the actual owner; bitbang update unchanged. */
     s.matrix_input_address=0x3000670; bitbang_calls=0;
+    s.matrix_input_pressed=false;
     msm5xxx_poc_matrix_input_write(&s,0,0xd2,1);
     assert(bitbang_calls==2 && s.eeprom_gpio_backing[16]==0xd2);
-    pc=0; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xd2);
+    pc=0; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xdf);
     s.matrix_input_address=0x3000694;
     /* Seven wires retain physical pin order and reject an eighth row. */
     MSM5xxxPOCMachineState saved_gpio = s;
@@ -1127,9 +1131,9 @@ int main(void) {
     for(unsigned value=0;value<=255;value++) {
         backing[0x694]=value; pc=0x8016a;
         s.matrix_input_pressed=false;
-        assert(msm5xxx_poc_matrix_input_read(&s,0,1)==(value|0x10));
+        assert(msm5xxx_poc_matrix_input_read(&s,0,1)==(value|0x1f));
         s.matrix_input_pressed=true; s.matrix_input_row=255; s.matrix_input_sense=0x10;
-        assert(msm5xxx_poc_matrix_input_read(&s,0,1)==(value&~0x10));
+        assert(msm5xxx_poc_matrix_input_read(&s,0,1)==((value&~0x1f)|15));
         pc=s.matrix_input_presence_site;
         assert(msm5xxx_poc_matrix_input_read(&s,0,1)==((value&~0x1f)|15));
         assert(backing[0x694]==value && s.eeprom_gpio_backing[8]==original_port8);
@@ -1139,9 +1143,9 @@ int main(void) {
     assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xef);
     record[1]=0; record[2]=0; record[3]=0; assert(!host_rejected(&s,record));
     s.matrix_input_pressed=false; backing[0x694]=0xa5; pc=0x8016a;
-    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xb5);
-    vcpu=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa5); vcpu=true;
-    cpu_state.neg.can_do_io=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xa5); cpu_state.neg.can_do_io=true;
+    assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xbf);
+    vcpu=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xbf); vcpu=true;
+    cpu_state.neg.can_do_io=false; assert(msm5xxx_poc_matrix_input_read(&s,0,1)==0xbf); cpu_state.neg.can_do_io=true;
     assert(msm5xxx_poc_matrix_input_read(&s,0,2)==0xa5);
     s.eeprom_gpio_base=0x3000680; s.eeprom_data_offset=20;
     s.eeprom_direction_offset=12; s.eeprom_clock_offset=28;
