@@ -3421,7 +3421,15 @@ class Transport:
                 or profile.get('grammar') in ('encoded-two-port-keypad-v1', 'encoded-inline-two-port-keypad-v1')
                 or row >= profile['rows'] or column >= profile['columns']):
             return False
-        return self._set_input_contact(('matrix-cell', row, column), pressed, (0, row, column), None)
+        hardware_row = row
+        if pressed and profile.get('grammar') == 'lg-descriptor-low5-6x5-raw-v1':
+            order = profile.get('row_order')
+            if (not isinstance(order, list) or any(type(pin) is not int for pin in order)
+                    or sorted(order) != list(range(profile['rows']))):
+                return False
+            hardware_row = order[row]
+        return self._set_input_contact(('matrix-cell', row, column), pressed,
+                                       (0, hardware_row, column), None)
 
     def _set_input_contact(self, bit, pressed, position, sideband):
         profile = self.matrix_input_profile

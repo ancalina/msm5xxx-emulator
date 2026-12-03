@@ -185,6 +185,16 @@ class QEMUInputTransportTests(unittest.TestCase):
             self.assertFalse(transport.set_matrix_cell(row, column, True))
         for pressed in (0, 1, None, 'pressed'):
             self.assertFalse(transport.set_matrix_cell(0, 0, pressed))
+        transport.matrix_input_profile = dict(profile,
+            grammar='lg-descriptor-low5-6x5-raw-v1', row_order=[3, 0, 1, 2, 4, 5])
+        self.assertTrue(transport.set_matrix_cell(0, 2, True))
+        self.assertEqual(packets[-1], bytes((0x80, 1, 3, 27)))
+        self.assertTrue(transport.set_matrix_cell(0, 2, False))
+        self.assertEqual(MODULE.matrix_input_command(transport.matrix_input_profile,
+            (ord('1'), 3, 2), True), bytes((0x80, 1, 3, 27)))
+        transport.matrix_input_profile['row_order'] = [0] * 6
+        self.assertFalse(transport.set_matrix_cell(0, 0, True))
+        transport.matrix_input_profile = profile
         self.assertTrue(transport.set_matrix_cell(0, 0, True))
         transport.matrix_input_profile = None
         self.assertTrue(transport.set_matrix_cell(0, 0, False))

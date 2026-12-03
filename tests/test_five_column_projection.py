@@ -10,14 +10,14 @@ HOST_INPUT = device_domain("input.transport_projection").HOST_INPUT
 
 
 class FiveColumnProjectionTests(unittest.TestCase):
-    def test_descriptor_contacts_follow_scan_order_before_encoding_pins(self):
+    def test_descriptor_key_table_positions_already_name_hardware_rows(self):
         profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1', rows=6, columns=5,
             no_key=31, single_key_column_sense=[30, 29, 27, 23, 15],
             row_order=[3, 0, 1, 2, 4, 5])
-        for row, pin in enumerate(profile['row_order']):
+        for row in range(6):
             for column in range(5):
                 self.assertEqual(matrix_input_command(profile, (0, row, column), True),
-                                 bytes((HOST_INPUT, 1, pin, 31 ^ (1 << column))))
+                                 bytes((HOST_INPUT, 1, row, 31 ^ (1 << column))))
         for order in ([0] * 6, [None, 1, 2, 3, 4, 5], [False, 1, 2, 3, 4, 5]):
             profile['row_order'] = order
             with self.assertRaises(ValueError):
