@@ -262,6 +262,29 @@ class ByteRowScannerTests(unittest.TestCase):
         image[points['clear_call']] ^= 1
         self.assertIsNone(direct_row_wiring_from_profile(image, self.config, direct))
 
+    def test_direct_gpio_keeps_scan_positions_and_encodes_the_physical_wire(self):
+        from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import matrix_input_command
+        image, _ = _fixture(row_order=[3, 0, 5, 1, 4, 2])
+        _, source = byte_row_property(image, self.config)
+        direct = {key: source[key] for key in
+                  ('event_table', 'event_codes', 'rows', 'columns', 'no_key',
+                   'single_key_column_sense')}
+        direct.update(grammar='direct-low-nibble-6-row-v1',
+                      sense_site=source['sense_site'] - 2,
+                      row_loop_start=source['row_loop'], register=source['sense_address'])
+        wiring = direct_row_wiring_from_profile(image, self.config, direct)
+        self.assertTrue(wiring['row_gpio_property'].startswith('matrix-gpio='))
+        wired = dict(direct, **wiring, native_row_coordinate='wire')
+        for row in range(6):
+            self.assertEqual(matrix_input_command(direct, (0, row, 0), True)[2], row)
+            self.assertEqual(matrix_input_command(wired, (0, row, 0), True)[2],
+                             source['row_wire_order'][row])
+        self.assertIsNotNone(direct_row_wiring_from_profile(image, self.config, wired))
+        self.assertIsNone(direct_row_wiring_from_profile(
+            image, self.config, dict(wired, row_wire_order=list(range(6)))))
+        with self.assertRaises(ValueError):
+            matrix_input_command(dict(wired, native_row_coordinate='counter'), (0, 0, 0), True)
+
     def test_row_output_byte_memory_is_preserved_and_unknown_writes_reject(self):
         code = bytearray(0x80)
         # Store and reload a source-owned shadow byte before driving the GPIO.

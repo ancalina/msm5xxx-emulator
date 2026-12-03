@@ -147,6 +147,13 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
         if not isinstance(order, list) or sorted(order) != list(range(rows)):
             raise ValueError("invalid detector-resolved row wiring")
         row = order[row]
+    if profile.get("grammar") == "direct-low-nibble-6-row-v1" and "native_row_coordinate" in profile:
+        order = profile.get("row_wire_order")
+        if (profile["native_row_coordinate"] != "wire" or not isinstance(order, list)
+                or any(type(pin) is not int for pin in order)
+                or sorted(order) != list(range(rows))):
+            raise ValueError("invalid direct GPIO row wiring")
+        row = order[row]
     if profile.get("grammar") == "distributed-seven-byte-v1":
         # Native GPIO rows use port order, then ascending pin number. Firmware
         # scans the 0x04 pin last; derive its physical position from the switch.

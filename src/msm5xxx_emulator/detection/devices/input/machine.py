@@ -71,7 +71,9 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         machine += (f",sd810-fold-irq={group:x}:{vector:x}:{callback:x}:"
                     f"{slot:x}:{handler:x}")
     if (direct is not None and direct is not legacy_keypad and direct.get("grammar") == "direct-low-nibble-6-row-v1" and int(direct.get("sense_bits", 0)) == 4):
-        wiring = direct_row_wiring_from_profile(detector_image, self.config, direct)
+        wiring = direct_row_wiring_from_profile(detector_image, self.config, direct,
+            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+        gpio_property = wiring.pop("row_gpio_property") if wiring is not None else None
         if wiring is not None:
             direct.update(wiring)
         register = int(direct["register"])
@@ -83,14 +85,20 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             sideband = (sideband_producers[0] if len(sideband_producers) == 1 else None)
             sideband_mask = int(sideband["mask"]) if sideband else 0
             sense_bitmap = sum(1 << sense for sense in matrix_senses(direct))
-            machine += (
-                f",matrix-input={register:x}:"
-                f"{int(direct['sense_site']):x}:"
-                f"{int(direct['no_key']):x}:{reset:x}:"
-                f"{int(direct['row_register']):x}:"
-                f"{int(direct['rows']):x}:{sideband_mask:x}:"
-                f"{sense_bitmap:x}"
-            )
+            if gpio_property is not None:
+                machine += "," + gpio_property + f":{sideband_mask:x}"
+                direct['native_row_coordinate'] = 'wire'
+            else:
+                # shortcut: direct scans without an exclusive GPIO proof keep
+                # counter-qualified reads; upgrade when presence and ownership close.
+                machine += (
+                    f",matrix-input={register:x}:"
+                    f"{int(direct['sense_site']):x}:"
+                    f"{int(direct['no_key']):x}:{reset:x}:"
+                    f"{int(direct['row_register']):x}:"
+                    f"{int(direct['rows']):x}:{sideband_mask:x}:"
+                    f"{sense_bitmap:x}"
+                )
             self.matrix_input_profile = direct
             self.matrix_input_sideband_producer = sideband
     sd840_source_closed = (direct is not None and qemu_sd840_low5_contacts(detector_image, self.config, direct) is not None)

@@ -262,7 +262,7 @@ def find_byte_row_scanners(image, config):
                     or not profile.get('row_ports') or 'presence_site' not in profile):
                 continue
             found.append({**profile, 'grammar': GRAMMAR,
-                'sense_address': profile['register'],
+                'sense_address': profile['register'], 'sense_site': profile['sense_site'] + 2,
                 'dependencies': sorted(set(profile['row_wiring_dependencies']) | {
                     (profile['function'], profile['sense_site'] + 26 - profile['function']),
                     (profile['event_table'], 24), (profile['column_table'], 16)})})
@@ -297,12 +297,13 @@ def byte_row_property(image, config, *, status_descriptor_claimed=False):
     return "matrix-gpio=" + ":".join(f"{value:x}" for value in fields), profile
 
 
-def direct_row_wiring_from_profile(image, config, direct):
+def direct_row_wiring_from_profile(image, config, direct, *, status_descriptor_claimed=False):
     """Join a reset-owned byte row map to its exact direct event lookup."""
     if (direct.get('grammar') != 'direct-low-nibble-6-row-v1'
-            or direct.get('row_ports') or getattr(config, 'load_address', None) != 0):
+            or getattr(config, 'load_address', None) != 0):
         return None
-    value, wiring = byte_row_property(image, config)
+    value, wiring = byte_row_property(image, config,
+        status_descriptor_claimed=status_descriptor_claimed)
     if value is None or wiring is None:
         return None
     pairs = [('row_loop', 'row_loop_start'), ('sense_address', 'register'),
@@ -311,7 +312,11 @@ def direct_row_wiring_from_profile(image, config, direct):
     if (wiring['sense_site'] != direct.get('sense_site', -2) + 2
             or any(wiring.get(left) != direct.get(right) for left, right in pairs)):
         return None
-    return {**{key: wiring[key] for key in
+    if any(key in direct and direct[key] != wiring[key]
+           for key in ('row_ports', 'row_masks', 'row_wire_order')):
+        return None
+    return {'row_gpio_property': None if wiring.get('shared_released_column') else value,
+            **{key: wiring[key] for key in
                ('row_ports', 'row_masks', 'row_wire_order', 'byte_shadows')},
             'row_active_level': 0,
             'row_wiring_dependencies': wiring['dependencies']}
