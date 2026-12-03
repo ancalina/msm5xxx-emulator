@@ -147,6 +147,48 @@ def _reset_layout_copies(facts, image, function, route, layout_rows, *, nor_end,
     return tuple(matches)
 
 
+def _conditional_interwork_return(facts, function, transfer, nor_end):
+    """Close the common return of a conditional R4 call, without guessing its callee."""
+    if transfer.isa != 'arm' or transfer.address < 16 or transfer.address & 3:
+        return None
+    start = transfer.address - 16
+    sites = [CodeAddress(pc, 'arm', transfer.phase, transfer.bank)
+             for pc in range(start, transfer.address + 1, 4)]
+    if any(site not in function.instructions for site in sites):
+        return None
+    for previous, current in zip(sites, sites[1:]):
+        if {source for source, target in function.control_edges if target == current} != {previous}:
+            return None
+    path = _path_spans(facts, function, sites[0])
+    raw = facts.view.read(start, 28, phase=transfer.phase, bank=transfer.bank)
+    if not path or raw is None:
+        return None
+    load, test, thumb_lr, arm_lr, branch, trampoline, _ = struct.unpack('<7I', raw)
+    if (load & 0xfffff000 != 0x159f4000 or test != 0xe3140001
+            or thumb_lr & 0xfffff000 != 0x159fe000
+            or arm_lr & 0xfffff000 != 0x059fe000
+            or branch != 0xe12fff14 or trampoline != 0x00004778):
+        return None
+    values, evidence = [], set(path)
+    for site, word in ((sites[0], load), (sites[2], thumb_lr), (sites[3], arm_lr)):
+        pool = site.address + 8 + (word & 0xfff)
+        raw = facts.view.read(pool, 4, phase=transfer.phase, bank=transfer.bank)
+        if raw is None or not 0 <= pool <= nor_end - 4:
+            return None
+        values.append(struct.unpack('<I', raw)[0])
+        evidence.add((pool, 4))
+    target, thumb_return, arm_return = values
+    if (not 0 <= (target & ~1) <= nor_end - 4 or not target & 1 and target & 3
+            or thumb_return != (transfer.address + 4) | 1
+            or arm_return != transfer.address + 8):
+        return None
+    returned = CodeAddress(arm_return, 'arm', transfer.phase, transfer.bank)
+    if facts.decode(returned) is None:
+        return None
+    evidence.add((start, 28))
+    return returned, tuple(sorted(evidence))
+
+
 def reset_linked_copy(image: bytes, spans: tuple[tuple[int, int], ...], *,
                             ram_base: int, ram_size: int,
                             flash_size: int) -> ResetLinkedCopy | None:
@@ -252,6 +294,12 @@ def reset_linked_copy(image: bytes, spans: tuple[tuple[int, int], ...], *,
                                   stop_at_initial_return=True)
         if not function.instructions:
             continue
+        for transfer in function.unresolved:
+            continuation = _conditional_interwork_return(facts, function, transfer, nor_end)
+            if continuation is not None:
+                returned, evidence = continuation
+                # An unknown callee cannot establish or preserve the stack proof.
+                pending.append((returned, frozenset((*route, *evidence)), False))
         if (stack_proven and entry.isa == "thumb" and entry not in call_walked
                 and call_contexts_used < 128):
             call_walked.add(entry)
