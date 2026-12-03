@@ -1,6 +1,8 @@
 """Relocation-safe protocol signatures and bounded reset-switch decoding."""
 import struct
 import unittest
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 from test_gpio_pmic import _function, _bl, _h, _literal_load
 from msm5xxx_emulator.detection.registry import device_domain
 _body = device_domain('external_bus.pmic_control')._body
@@ -8,6 +10,19 @@ _defaults = device_domain('external_bus.pmic_control')._defaults
 
 
 class PmicControlTests(unittest.TestCase):
+    def test_existing_serial_owner_keeps_its_native_property(self):
+        fragment = device_domain('sbi.projection').runtime_fragment
+        control = Mock(return_value='pmic-control=0:0000000000000000')
+        with patch.dict(fragment.__globals__, runtime_properties=lambda *args: (None, None, None),
+                        control_property=control):
+            config = SimpleNamespace(external_bus={'machine_properties': {
+                'experimental-contract-gpio-pmic-serial': True}})
+            self.assertEqual(fragment(b'original', b'loaded', config), ('', ()))
+            control.assert_not_called()
+            config.external_bus = None
+            self.assertEqual(fragment(b'original', b'loaded', config),
+                             (',pmic-control=0:0000000000000000', ()))
+
     def test_signature_keeps_gpio_bits_and_ignores_relocation(self):
         image = bytearray(0x2000)
         _function(image, 0x400, 'write', 0x200, 0x100)

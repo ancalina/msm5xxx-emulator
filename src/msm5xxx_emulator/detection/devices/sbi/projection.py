@@ -125,7 +125,10 @@ def adc_properties(config):
 def runtime_fragment(original, loaded, config):
     selected, reason, repeat = runtime_properties(original, loaded, config)
     fragment = ',' + selected if selected is not None else ''
-    control = control_property(original, loaded)
+    external = config.external_bus or {}
+    legacy_serial = external.get('machine_properties', {}).get(
+        'experimental-contract-gpio-pmic-serial') is True
+    control = None if legacy_serial else control_property(original, loaded)
     if control is not None:
         fragment += ',' + control
     notes = []

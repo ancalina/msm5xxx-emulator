@@ -151,6 +151,7 @@ data bit 3, clock bit 4, and active-low select bit 1/2 respectively.
 The detector matches complete relocated writer/reader instruction signatures,
 closes their descriptor and interrupt-mask route, and decodes the expected-value
 switch linked to the readback waiter. Actual loaded source spans must match.
+An existing source-detected serial contract keeps ownership of the GPIO path.
 Reads sample before a rising clock edge and advance after its falling edge;
 repeated MMIO reads keep the current bit. Deselect or invalid turnaround aborts
 an incomplete frame. Complete writes replace the stored byte.
