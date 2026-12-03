@@ -16,6 +16,7 @@ from pathlib import Path
 
 from ..gui.locale import UI_TEXT, display_model_name, resolve_ui_language
 from ..gui.settings import BOOLEAN_FIELDS, SETTINGS_SECTIONS
+from ..detection.registry import device_domain
 from .profile import KEYS, parse_manual_key_event, parse_network_start_time
 from .session import DEFAULTS, STATE_ROOT, Session, remember_boot, save_setting, save_thumbnail, setting
 
@@ -102,9 +103,8 @@ class Backend:
         if key == "ui_language" and value not in ("auto", "ko", "en"):
             raise Failure("invalid_setting", key)
         if key == 'battery_level':
-            from ..detection.devices.sbi.battery import validate_level
             try:
-                validate_level(value)
+                device_domain('sbi').validate_level(value)
             except ValueError as error:
                 raise Failure('invalid_setting', str(error)) from None
             if self.session is not None and self.session.transport is not None:

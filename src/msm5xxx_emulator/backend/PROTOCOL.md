@@ -21,7 +21,7 @@ python -m msm5xxx_emulator.backend [--qemu PATH]      # PYTHONPATH=<bundle>/src
 - Error `message` is already in the UI language when the code is user-facing
   (`settings_error`, `mapping_invalid`, `network_time_error`, `detection_not_ready`, `input_error`).
   Other codes: `bad_request`, `unknown_method`, `bad_params`, `no_session`, `session_running`,
-  `invalid_setting`, `internal`.
+  `invalid_setting`, `battery_error`, `session_not_running`, `internal`.
 
 Use one backend process per emulator window (multiple firmware run side by side, isolated) and
 one for the library window.
@@ -59,7 +59,7 @@ Call `ui.layout` again after `session.start`: it includes optional bits 23–28 
 Changes to `settings.*` that affect a running machine (`persistent_state`, `virtual_network`,
 `network_host_time`, `network_start_time`, `experimental_rex`) take effect on restart
 (`session.stop` + `session.start`), except network time, which `session.network_time` applies live.
-`battery_level` applies live; `-1` preserves the exact existing ADC default (`0xc2`).
+`battery_level` applies live; `-1` preserves the configured ADC default (normally exactly `0xc2`).
 Non-default values wait for firmware calibration. See [battery conversion](../../../docs/battery.md).
 
 ### Native Linux updates

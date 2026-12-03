@@ -638,8 +638,9 @@ class ControlsMixin:
                 "profiles": profiles,
                 "manual_keymaps": manual_keymaps,
             }
-            if "ma_hw_backend" in data:
-                settings["ma_hw_backend"] = data["ma_hw_backend"]
+            for key in ("ma_hw_backend", "battery_level"):
+                if key in data:
+                    settings[key] = data[key]
             for key in ("virtual_network", "network_host_time", "persistent_state"):
                 if hasattr(self, key + "_enabled") or key in data:
                     settings[key] = getattr(self, key + "_enabled", data.get(key) is True)

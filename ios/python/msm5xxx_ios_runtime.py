@@ -145,8 +145,8 @@ def start_session(request_json):
     if not isinstance(controls, dict) or controls.keys() - NETWORK_CONTROL_RANGES.keys():
         raise ValueError("invalid network controls")
     virtual_cell_scenario(False, **controls)
-    from msm5xxx_emulator.detection.devices.sbi.battery import validate_level
-    validate_level(request.get('battery_level', -1))
+    from msm5xxx_emulator.detection.registry import device_domain
+    device_domain('sbi').validate_level(request.get('battery_level', -1))
     firmware = Path(request["firmware"])
     config = detect_cached(firmware)
     # Apply the same fail-closed admission policy used by Android before starting.

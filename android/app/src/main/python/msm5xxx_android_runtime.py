@@ -218,8 +218,8 @@ def start_session(request_json):
     if not isinstance(controls, dict) or controls.keys() - NETWORK_CONTROL_RANGES.keys():
         raise ValueError("invalid network controls")
     virtual_cell_scenario(False, **controls)
-    from msm5xxx_emulator.detection.devices.sbi.battery import validate_level
-    validate_level(request.get('battery_level', -1))
+    from msm5xxx_emulator.detection.registry import device_domain
+    device_domain('sbi').validate_level(request.get('battery_level', -1))
     firmware = Path(request["firmware"])
     qemu = Path(request["qemu"])
     state_value = request["state"]
@@ -346,11 +346,11 @@ def refresh_network_time(request_json):
 
 
 def session_battery(request_json):
-    from msm5xxx_emulator.detection.devices.sbi.battery import validate_level
+    from msm5xxx_emulator.detection.registry import device_domain
     request = json.loads(request_json)
     if not isinstance(request, dict) or set(request) != {'level'}:
         raise ValueError('invalid battery request')
-    level = validate_level(request['level'])
+    level = device_domain('sbi').validate_level(request['level'])
     if _session is None:
         return _json({'supported': False})
     result = _session.set_battery_level(level)

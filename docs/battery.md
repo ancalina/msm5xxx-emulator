@@ -1,7 +1,8 @@
 # Battery level
 
 The native Linux, Windows, macOS, Android and iOS settings offer **Battery level**.
-Choose **Default** to preserve the existing ADC input, exactly `0xc2`. A percentage
+Choose **Default** to preserve the configured ADC input, normally exactly `0xc2`.
+An explicit hardware ADC override is also preserved. A percentage
 from 0 through 100 changes the ADC input live; the phone draws its own battery
 icon and handles its own warnings and shutdown. No display overlay is added.
 Unsupported phones retain their existing ADC behavior.

@@ -712,7 +712,9 @@ class Transport:
         self._cpu_control_lock = threading.RLock()
         self._battery_profile = None
         self._battery_level = battery_level
-        self._battery_raw = 0xc2
+        adc_value = self.config.board_adc_value
+        self._battery_default_raw = adc_value if type(adc_value) is int and 0 <= adc_value <= 255 else None
+        self._battery_raw = self._battery_default_raw
         self._battery_pending = battery_level != -1
         self._battery_error = ""
         self._battery_lock = threading.Lock()
@@ -1299,11 +1301,11 @@ class Transport:
             detector_image, primary_seed, self.config)
         self.config.detection_notes.extend(sbi_notes)
         machine = machine[:sbi_slot] + sbi_fragment + machine[sbi_slot:]
-        if ',sbi=on' in sbi_fragment and 'sbi-bootstrap-only=on' not in sbi_fragment:
+        if (self._battery_default_raw is not None and ',sbi=on' in sbi_fragment
+                and 'sbi-bootstrap-only=on' not in sbi_fragment):
             profile = device_domain('sbi').find_battery_profile(
                 detector_image, self.config.ram_base, self.config.ram_size)
-            if profile is not None and profile == device_domain('sbi').find_battery_profile(
-                    primary_seed, self.config.ram_base, self.config.ram_size):
+            if profile is not None and _loaded_source_matches(profile, detector_image, primary_seed):
                 self._battery_profile = profile
         if self._battery_profile is None:
             self._battery_pending = False
@@ -3432,7 +3434,7 @@ class Transport:
                 return
             try:
                 if self._battery_level == -1:
-                    raw = 0xc2
+                    raw = self._battery_default_raw
                 else:
                     curve = self._network_monitor.battery_curve(self._battery_profile)
                     try:

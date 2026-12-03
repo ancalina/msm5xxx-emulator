@@ -4,10 +4,11 @@ import struct
 
 from ...facts import facts_for
 from ...signatures import find_all
-from .adc import find_board_adc_reader
+from .adc import find_board_adc_reader, board_adc_reader_read_offset_at
 
 # Complete bar-update bodies. Only BL relocations and PC-relative literal
 # displacements are normalized; no firmware identity or model selection.
+# shortcut: only verified SBI three-bar consumers are admitted, extend when another ADC-to-icon path is traced.
 # size, code SHA256, BL sites, literal sites, empty expression, bar1, bar2, hysteresis
 _LAYOUTS = (
     (202, 'c59e6d19e72e4228c9460a885a12216df74c1f416b66a45e37dfd99a076c70e1',
@@ -78,8 +79,11 @@ def raw_for_level(level, empty, bar1, bar2, margin):
 
 
 def find_battery_profile(image, ram_base, ram_size):
-    if find_board_adc_reader(image) is None:
+    reader = find_board_adc_reader(image)
+    if reader is None:
         return None
+    reader_size = {0x7e: 0x98, 0x7c: 0x9c, 0x88: 0xa8, 0x76: 0x94}[
+        board_adc_reader_read_offset_at(image, reader)]
     matches = []
     facts = facts_for(image)
     for entry in find_all(image, bytes.fromhex('f8b569461320')):
@@ -110,6 +114,10 @@ def find_battery_profile(image, ram_base, ram_size):
                 if (len(set(addresses)) != 3 or
                         not all(ram_base <= address < ram_base + ram_size for address in addresses)):
                     continue
+                pools = {((entry + offset + 4) & ~3) + image[entry + offset] * 4
+                         for offset in literals}
                 matches.append({'entry': entry, 'empty': addresses[0], 'bar1': addresses[1],
-                                'bar2': addresses[2], 'margin': margin})
+                                'bar2': addresses[2], 'margin': margin,
+                                'code_intervals': ((entry, entry + size), (reader, reader + reader_size)),
+                                'literal_intervals': tuple((pool, pool + 4) for pool in sorted(pools))})
     return matches[0] if len(matches) == 1 else None
