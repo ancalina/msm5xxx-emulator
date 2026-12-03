@@ -412,7 +412,13 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                     and (width != 2 or (pc, address) not in input_sites)):
                 return None
             if capture_load and pc == sense:
-                if width != 1 or not 0 <= address < len(image):
+                if width != 1:
+                    return None
+                if copied_row is not None and copied_row[2] <= address < copied_row[2] + copied_row[3]:
+                    if ram_dependencies is not None:
+                        ram_dependencies.add((address, 1))
+                    address = copied_row[1] + address - copied_row[2]
+                if not 0 <= address < len(image):
                     return None
                 dependencies.add((address, 1))
                 results.append(address)

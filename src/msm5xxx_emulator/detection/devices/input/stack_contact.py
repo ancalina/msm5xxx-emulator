@@ -11,7 +11,7 @@ from .contact_paths import bounded_thumb_cfg
 from .startup_copy import reset_linked_input_copy
 
 
-_GRAMMARS = {"sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1",
+_GRAMMARS = {"sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1",
              "table-row-halfword-seven-v1", "mapped-halfword-seven-row-v1"}
 
 

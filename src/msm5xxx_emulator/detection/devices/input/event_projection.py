@@ -58,7 +58,7 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
             if type(code) is not int or not 0 <= code <= 255 or code & 15 == 15:
                 return None
             return event, code >> 5, code & 31
-        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
+        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
             event = dict(zip(range(11, 23), b"123456789*0#")).get(bit) if event_code is None else event_code
             events = profile["event_codes"]
             if type(event) is not int or event not in b"123456789*0#" or events.count(event) != 1:

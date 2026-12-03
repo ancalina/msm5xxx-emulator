@@ -6,7 +6,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 import struct
 
-_GRAMMARS = {"table-row-halfword-seven-v1", "sparse-halfword-six-row-v1",
+_GRAMMARS = {"table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1",
              "sparse-halfword-seven-row-v1", "pair-row-halfword-seven-v1",
              "halfword-five-column-rows-v1"}
 

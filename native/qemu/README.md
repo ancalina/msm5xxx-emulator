@@ -54,6 +54,8 @@ The GPIO property keeps its legacy PC fields as source proof anchors; an
 unconditional scanner uses its row-initialization instruction as the first anchor.
 Sparse halfword and byte GPIO rows also remain available when the addressed
 event grid lacks verified digit labels; raw cells do not infer those labels.
+Descriptor row shadows can also use direct byte sense reads and reset-copied
+lookup tables. Five-row scans retain their source-proved pin permutation.
 
 QEMU owns persistent NOR/EEPROM state. The desktop
 default is `~/.msm5xxx-emulator/qemu-state`; `--state-dir` overrides that root.

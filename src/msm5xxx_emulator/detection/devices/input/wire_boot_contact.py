@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 
-_GRAMMARS = {"table-row-halfword-seven-v1", "sparse-halfword-six-row-v1",
+_GRAMMARS = {"table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1",
              "sparse-halfword-seven-row-v1"}
-_ROWS = {"table-row-halfword-seven-v1": 7,
+_ROWS = {"sparse-halfword-five-row-v1": 5, "table-row-halfword-seven-v1": 7,
          "sparse-halfword-six-row-v1": 6,
          "sparse-halfword-seven-row-v1": 7}
 _BOOT_ADDRESS = 0x0300066c
