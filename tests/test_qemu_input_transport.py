@@ -911,6 +911,7 @@ class QEMUInputTransportTests(unittest.TestCase):
                          0x6b78, 0x8800, 0x0940, 0xd207, 0x2051)
         profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1', rows=6,
                        columns=5, sense_bits=5, no_key=31,
+                       row_order=list(range(6)),
                        single_key_column_sense=[30,29,27,23,15],
                        register=0x300072c, descriptor_pointer=descriptor,
                        descriptor_mmio_provenance='closed',
@@ -1273,9 +1274,9 @@ class QEMUInputTransportTests(unittest.TestCase):
             self.assertEqual(helper(bytes(image), config, profile, enabled=False),
                              ('matrix-halfword=1000628:12:22:3b03,'
                               'experimental-matrix-contact=32:10,'
-                              'experimental-matrix-status=42:2', None))
+                              'experimental-matrix-status=42:2,matrix-halfword-electrical=on', None))
             self.assertEqual(helper(bytes(image), config, profile, enabled=True),
-                             ('matrix-halfword=1000628:12:22:3b03', None))
+                             ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
             # A source-proven lid owner replaces only the status diagnostic.
             from msm5xxx_emulator.core.config import BoardStatusInput
             lid = BoardStatusInput(0x3000728, 2, 2)
@@ -1286,7 +1287,7 @@ class QEMUInputTransportTests(unittest.TestCase):
                             return_value=(lid, '')) as prove:
                 self.assertEqual(helper(bytes(image), owned, closed, enabled=False),
                                  ('matrix-halfword=1000628:12:22:3b03,'
-                                  'experimental-matrix-contact=32:10', None))
+                                  'experimental-matrix-contact=32:10,matrix-halfword-electrical=on', None))
                 prove.assert_called_once_with(bytes(image), 0x3c)
                 mismatched = deepcopy(closed)
                 mismatched['scan_gates']['status_entry'] += 2
@@ -1362,7 +1363,7 @@ class QEMUInputTransportTests(unittest.TestCase):
                                     for i, event in enumerate(b'123456789*0#')])
         helper = MODULE.qemu_halfword_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-halfword=1000628:12:22:3b03', None))
+                         ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
         self.assertEqual(helper(bytes(image), config, dict(profile,
                          grammar='indirect-halfword-six-row-v1', rows=6)),
                          ('matrix-halfword=1000628:12:22', None))

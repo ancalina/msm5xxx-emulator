@@ -575,12 +575,21 @@ int main(void) {
     pc = 0x78956; put(0x724,~row_bits[0]);
     assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
     /* Electrical mode responds to pins independently of instruction PC. */
+    s.experimental_matrix_contact_enabled = false;
     s.matrix_input_electrical = true; s.matrix_input_pressed = true;
     s.matrix_input_row = 6; s.matrix_input_sense = 14;
     put(0x724,~row_bits[6]); put(0x72c,0x6dd2); pc = 0;
     assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
     put(0x724,~row_bits[0]);
     assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
+    put(0x72c,0x6dc2);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dcf);
+    s.experimental_matrix_contact_enabled=true;s.experimental_matrix_contact_level=16;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
+    s.experimental_matrix_contact_level=0;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dcf);
+    s.experimental_matrix_contact_enabled=false;
+    put(0x72c,0x6dd2);
     s.matrix_input_electrical = false;
     err = NULL; msm5xxx_poc_set_matrix_halfword(&s,"1801000:78956:78a9e:1",&err);
     assert(err && s.matrix_input_row_mask == mask); /* Duplicate config is atomic reject. */

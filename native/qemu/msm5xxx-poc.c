@@ -5490,7 +5490,11 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
          * and arbitrary row combinations, without consulting the CPU. */
         unsigned bits = s->matrix_input_row_mask;
         unsigned row_bit;
-        backing |= 0x1f; /* Sense pull-ups and released active-low bit4 contact. */
+        backing |= 0xf;
+        if (s->experimental_matrix_contact_enabled) {
+            backing = (backing & ~(uint64_t)0x10) |
+                s->experimental_matrix_contact_level;
+        }
         if (s->matrix_input_pressed && s->matrix_input_row < 7) {
             for (unsigned i = 0; i < s->matrix_input_row; i++) {
                 bits &= bits - 1;

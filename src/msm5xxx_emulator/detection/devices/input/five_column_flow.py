@@ -194,3 +194,59 @@ def preserves_register(image, target, register):
                     or _irq(image, facts.thumb_call_target(site.address)) is None):
                 return False
     return True
+
+
+_ROW_PORTS = (0x03000660, 0x03000664, 0x03000668,
+              0x03000720, 0x03000724, 0x03000728)
+
+
+def _row_wires(outputs):
+    if not outputs:
+        return None
+    ports = sorted(set().union(*(output.keys() for output in outputs)))
+    if not 1 <= len(ports) <= 2 or any(port not in _ROW_PORTS for port in ports):
+        return None
+    masks = []
+    for port in ports:
+        zeros = ones = 0
+        for output in outputs:
+            if port not in output:
+                return None
+            zeros |= output[port].zero
+            ones |= output[port].one
+        masks.append(zeros & ones & 0xffff)
+    retained = None
+    if sum(mask.bit_count() for mask in masks) == len(outputs) - 1:
+        common = []
+        for port, mask in zip(ports, masks):
+            low = 0xffff
+            for output in outputs:
+                low &= output[port].zero
+            common.extend((port, 1 << bit) for bit in range(16)
+                          if low & ~mask & (1 << bit))
+        if len(common) != 1:
+            return None
+        retained = common[0]
+        masks[ports.index(retained[0])] |= retained[1]
+    wires = [(port, 1 << bit) for port, mask in zip(ports, masks)
+             for bit in range(16) if mask & (1 << bit)]
+    if len(wires) != len(outputs) or any(not mask for mask in masks):
+        return None
+    order = []
+    for row, output in enumerate(outputs):
+        if any((output[port].zero | output[port].one) & mask != mask
+               for port, mask in zip(ports, masks)):
+            return None
+        low = [index for index, (port, wire) in enumerate(wires)
+               if output[port].zero & wire]
+        if retained is not None and row:
+            retained_index = wires.index(retained)
+            if retained_index not in low:
+                return None
+            low.remove(retained_index)
+        if len(low) != 1:
+            return None
+        order.append(low[0])
+    if sorted(order) != list(range(len(outputs))):
+        return None
+    return ports, masks, order

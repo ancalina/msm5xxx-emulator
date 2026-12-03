@@ -237,6 +237,11 @@ def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *
             if gates is None:
                 return None, reason
             value += "," + gates
+        if mask == 0x3b03:
+            value += ',matrix-halfword-electrical=on'
+            profile.update(row_ports=[0x03000724], row_masks=[mask],
+                           row_wire_order=list(range(7)), row_active_level=0,
+                           sense_address=0x0300072c)
     return value, None
 
 def qemu_distributed_sideband_producer(image: bytes, config: object, profile: dict) -> tuple[dict | None, str | None]:
