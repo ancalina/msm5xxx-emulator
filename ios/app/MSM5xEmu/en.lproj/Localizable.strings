@@ -218,6 +218,6 @@
 "network_signal" = "Signal strength (%)";
 "network_sid" = "SID (0–32767; -1 = Automatic)";
 "network_nid" = "NID (0–65535; -1 = Automatic)";
-"network_timezone" = "Network time zone"; -33 = Automatic)";
+"network_timezone" = "Network time zone";
 "Network controls notice" = "Changes take effect at the next boot. Signal bars depend on the firmware.";
 "network_automatic" = "Automatic";
