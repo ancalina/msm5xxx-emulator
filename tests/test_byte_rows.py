@@ -349,10 +349,16 @@ class ByteRowScannerTests(unittest.TestCase):
         image, _ = _fixture(clobber_row=True)
         self.assertEqual(find_byte_row_scanners(image, self.config), [])
 
-    def test_bad_column_lookup_rejects_but_unlabeled_events_keep_wiring(self):
+    def test_unclosed_column_lookup_keeps_only_electrical_geometry(self):
         bad_lookup = bytearray(16)
-        image, _ = _fixture(lookup=bad_lookup)
-        self.assertEqual(find_byte_row_scanners(image, self.config), [])
+        for image, _ in (_fixture(lookup=bad_lookup), _fixture(event_base=0x5000)):
+            prop, profile = byte_row_property(image, self.config)
+            self.assertTrue(prop.startswith('matrix-gpio='))
+            self.assertEqual((profile['rows'], profile['columns']), (6, 4))
+            self.assertFalse(profile['labels_verified'])
+            self.assertNotIn('event_codes', profile)
+            self.assertEqual(profile['key_table_status'], 'not-source-closed')
+            self.assertIsNone(_matrix_input_position(SimpleNamespace(matrix_input_profile=profile), 12, None))
         image, points = _fixture()
         image[points["event_base"] + 1] = ord("1")
         prop, profile = byte_row_property(image, self.config)

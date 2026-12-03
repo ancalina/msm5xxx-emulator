@@ -27,8 +27,14 @@ def _direct_reads(facts, function, address):
         if value.kind != "const" or value.value + memory.disp != address:
             continue
         register = ins.operands[0].reg
-        end = site.address + 6
-        shifts = [facts.decode(CodeAddress(site.address + offset)) for offset in (2, 4)]
+        shift_start = site.address + 2
+        gap = facts.decode(CodeAddress(shift_start))
+        if (gap is not None and gap.id in (a.ARM_INS_MOV, a.ARM_INS_ADD)
+                and not {register, a.ARM_REG_PC, a.ARM_REG_SP, a.ARM_REG_LR}
+                        & set(gap.regs_access()[1])):
+            shift_start += gap.size
+        end = shift_start + 4
+        shifts = [facts.decode(CodeAddress(shift_start + offset)) for offset in (0, 2)]
         if any(shift is None or shift.id != kind or len(shift.operands) != 3
                or shift.operands[0].type != a.ARM_OP_REG
                or shift.operands[1].type != a.ARM_OP_REG
@@ -40,7 +46,7 @@ def _direct_reads(facts, function, address):
         compare = facts.decode(CodeAddress(end))
         # One plain move to another register may separate the mask and CMP.
         if compare is not None and compare.id in (a.ARM_INS_MOV, a.ARM_INS_ADD):
-            if register in compare.regs_access()[1]:
+            if {register, a.ARM_REG_PC, a.ARM_REG_SP, a.ARM_REG_LR} & set(compare.regs_access()[1]):
                 continue
             end += compare.size
             compare = facts.decode(CodeAddress(end))
@@ -49,7 +55,9 @@ def _direct_reads(facts, function, address):
                 and compare.operands[0].type == a.ARM_OP_REG
                 and compare.operands[0].reg == register
                 and compare.operands[1].type == a.ARM_OP_IMM
-                and compare.operands[1].imm == 15):
+                and compare.operands[1].imm == 15
+                and all(CodeAddress(at) in function.instructions
+                        for at in range(site.address, end + 2, 2))):
             found.append(site.address)
     return found
 

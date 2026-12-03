@@ -8,7 +8,7 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_successors
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _Bits, _clear_outputs, _region_values, _row_outputs, _word
-from .sparse_rows import _scan_loop
+from .sparse_rows import _row_footer, _scan_loop
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
 
@@ -152,6 +152,7 @@ def direct_row_wiring(image, entry, loop, sense, row):
 def _presence(image, entry, loop, address, masks, byte_memory):
     facts = facts_for(image)
     candidates = []
+    advanced_reads = None
     for pc in range(entry + 2, loop - 8, 2):
         ins = facts.decode(CodeAddress(pc))
         if (ins is None or ins.id != a.ARM_INS_LDRB or len(ins.operands) != 2
@@ -167,7 +168,13 @@ def _presence(image, entry, loop, address, masks, byte_memory):
         if literal != address - 4 or tuple(_word(image, pc + offset) for offset in (2, 4, 6)) != (
                 0x0700 | destination << 3 | destination,
                 0x0f00 | destination << 3 | destination, 0x280f | destination << 8):
-            continue
+            if advanced_reads is None:
+                from .direct_sense_rows import _direct_reads
+                function = facts.function(CodeAddress(entry), budget=2048)
+                advanced_reads = (_direct_reads(facts, function, address)
+                                  if function.complete and not function.unresolved else ())
+            if pc not in advanced_reads:
+                continue
         proof = _clear_outputs(image, facts.thumb_call_target(pc - 6), masks,
             byte_memory=byte_memory, byte_ports=_PORTS)
         if proof is None:
@@ -189,6 +196,22 @@ def _presence(image, entry, loop, address, masks, byte_memory):
     return candidates[0] if len(candidates) == 1 else None
 
 
+def _electrical_loop(image, sense):
+    """Close the idle scan independently of unavailable key-table contents."""
+    matches = []
+    for end in range(sense + 12, min(sense + 128, len(image) - 16), 2):
+        footer = _row_footer(image, end)
+        if footer is None:
+            continue
+        row, slot, rows, finish, loop = footer
+        if (slot is not None or rows != 6 or not sense - 0x400 <= loop < sense
+                or _word(image, sense + 8) & 0xff00 != 0xd000
+                or end not in _thumb_successors(image, sense + 8, len(image))):
+            continue
+        matches.append((row, slot, rows, end, finish, loop, None, None, set()))
+    return matches[0] if len(matches) == 1 else None
+
+
 def find_byte_row_scanners(image, config):
     facts = facts_for(image)
     found = []
@@ -199,7 +222,7 @@ def find_byte_row_scanners(image, config):
         literal = facts.thumb_literal_value(sense - 2, 0)
         if literal is None or literal + 4 != 0x03000694:
             continue
-        scan = _scan_loop(image, sense)
+        scan = _scan_loop(image, sense) or _electrical_loop(image, sense)
         if scan is None:
             continue
         row, slot, rows, end, finish, loop, event_load, events_at, lookup_dependencies = scan
@@ -212,25 +235,26 @@ def find_byte_row_scanners(image, config):
         table, copy = _copied_rows(image, loop, sense, row, config)
         if table is False:
             continue
-        shadows = _ram_literals(image, loop, sense, config)
+        shadows = _ram_literals(image, entry, sense, config)
         if table is not None:
             shadows = {address for address in shadows if not table <= address < table + 6}
         byte_memory = tuple((address, 1) for address in sorted(shadows))
         outputs, dependencies, ram_dependencies = [], set(lookup_dependencies), set()
+        used_shadows = set()
         dependencies.update((prefix_literal.pool, 4) for pc in range(entry, loop, 2)
                             if (prefix_literal := facts.literal(CodeAddress(pc))) is not None)
         for index in range(6):
             registers = dict(initial)
             registers[a.ARM_REG_R0 + row] = _Bits.constant(index)
             result = _row_outputs(image, loop, sense, registers, -0x10000, 0,
-                byte_memory=byte_memory, byte_ports=_PORTS,
+                byte_memory=byte_memory, byte_ports=_PORTS, capture_memory=True,
                 preserved_registers={a.ARM_REG_R0 + row: index},
                 copied_row=None if copy is None else (None, copy.source, copy.target, copy.size),
                 ram_dependencies=ram_dependencies)
             if result is None:
                 break
             outputs.append(result[0])
-            dependencies.update(result[1])
+            dependencies.update(result[1]); used_shadows.update(result[2])
         if len(outputs) != 6:
             continue
         wiring = _row_wires(outputs)
@@ -241,21 +265,24 @@ def find_byte_row_scanners(image, config):
         if presence is None:
             continue
         dependencies.update(presence[1])
-        dependencies.update(((entry, finish - entry), (events_at, 24)))
+        dependencies.add((entry, finish - entry))
+        if events_at is not None:
+            dependencies.add((events_at, 24))
         if copy is not None:
             dependencies.update(copy.evidence)
             if any(copy.source_address(address, size) is None for address, size in ram_dependencies):
                 continue
         found.append({"grammar": GRAMMAR, "rows": 6, "columns": 4,
             "sense_address": literal + 4, "presence_site": presence[0], "sense_site": sense,
-            "event_load_site": event_load, "event_register": _word(image, event_load) & 7,
-            "event_table": events_at, "event_codes": list(image[events_at:events_at + 24]),
-            "labels_verified": all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
+            **({"event_load_site": event_load, "event_register": _word(image, event_load) & 7,
+                "event_table": events_at, "event_codes": list(image[events_at:events_at + 24])}
+               if events_at is not None else {"key_table_status": "not-source-closed"}),
+            "labels_verified": events_at is not None and all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
             "row_ports": [port for port, _ in ports], "row_masks": [mask for _, mask in ports],
             "row_wire_order": order, "row_loop": loop, "no_key": 15, "row_active_level": 0,
             "single_key_column_sense": [14, 13, 11, 7],
             "dependencies": sorted(dependencies), "ram_dependencies": sorted(ram_dependencies),
-            "byte_shadows": sorted(shadows)})
+            "byte_shadows": sorted(used_shadows)})
     if not found and getattr(config, 'load_address', None) == 0:
         from .matrix import find_direct_matrix_scanners
         for profile in find_direct_matrix_scanners(image):

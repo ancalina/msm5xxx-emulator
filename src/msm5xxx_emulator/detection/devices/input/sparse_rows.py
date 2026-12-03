@@ -39,7 +39,8 @@ def _row_footer(image, end):
                 0x0e00 | row << 3 | row) if temporary is None else (
                 0x1c40 | row << 3 | temporary,
                 0x0600 | temporary << 3 | row, 0x0e00 | row << 3 | row)
-    if tuple(_word(image, increment + off) for off in (0, 2, 4)) != expected:
+    actual = tuple(_word(image, increment + off) for off in (0, 2, 4))
+    if actual[:2] != expected[:2] or actual[2] not in (expected[2], expected[2] + 0x800):
         return None
     compare = increment + 6
     if slot is not None:
