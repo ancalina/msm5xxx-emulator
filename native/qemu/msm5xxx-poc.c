@@ -16401,13 +16401,15 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     uint64_t value = msm5xxx_poc_backing_read(msm, address, size);
     uint32_t byte = input + data_bit / 8;
 
+    value = msm5xxx_poc_gpio_input_merge(s, MSM5XXX_POC_MSM_BASE + address,
+                                         value, size);
+
     if (!output && address <= byte && byte < address + size &&
         msm5xxx_pmic_serial_input(&s->pmic_serial, &high)) {
         uint64_t mask = UINT64_C(1) << ((byte - address) * 8 + data_bit % 8);
         value = high ? value | mask : value & ~mask;
     }
-    return msm5xxx_poc_gpio_input_merge(s, MSM5XXX_POC_MSM_BASE + address,
-                                        value, size);
+    return value;
 }
 
 static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,

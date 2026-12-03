@@ -13,7 +13,9 @@ class PmicControlQemuTests(unittest.TestCase):
             with self.subTest(variant=variant), tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_TEST_QEMU'], '-M',
-                    f'msm5xxx-poc,pmic-control={variant}:151803181c1a1818',
+                    f'msm5xxx-poc,pmic-control={variant}:151803181c1a1818' +
+                    (',gpio-ready-bit21=on,experimental-contract-gpio-bit9-low=on'
+                     if variant == 0 else ''),
                     '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
                     '-qtest', 'stdio'], stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
@@ -70,6 +72,12 @@ class PmicControlQemuTests(unittest.TestCase):
                     bit(0)
                     line(1 << cs)
                     self.assertEqual(receive(4), 0xa5)
+                    if variant == 0:
+                        # The PMIC drives SDA during reads; the boot strap applies
+                        # again after deselect, and ready GPIO21 stays high.
+                        idle = command(read, input_port)
+                        self.assertEqual(idle & (1 << data), 0)
+                        self.assertNotEqual(idle & (1 << 21), 0)
                 finally:
                     process.terminate()
                     process.wait(timeout=15)
