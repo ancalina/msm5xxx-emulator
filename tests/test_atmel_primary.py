@@ -62,6 +62,19 @@ class AtmelPrimaryTests(unittest.TestCase):
         struct.pack_into('<I', image, 0x6094, 0x6015)
         return image
 
+    def test_application_at_eof_without_copy_table_declines(self):
+        image = self.image()
+        app = len(image) - 0x28
+        image[app:] = image[0x2084:0x20ac]
+        struct.pack_into('<I', image, 0x1ac,
+                         0xea000000 | ((app - 0x1ac - 8) >> 2))
+        for offset, field in ((0x50, 4), (0x54, 8), (0x5a, 0), (0x76, 12), (0x7a, 16)):
+            site = 0x8b4 + offset
+            op = struct.unpack_from('<H', image, site)[0]
+            pool = ((site + 4) & ~3) + (op & 255) * 4
+            struct.pack_into('<I', image, pool, app + 0x28 + field)
+        self.assertIsNone(find_boot_primary_profile(bytes(image), 0x1000000, 0x800000))
+
     def test_copied_id_reader_selects_complete_private_flash(self):
         image = self.image()
         profile = find_boot_primary_profile(bytes(image), 0x1000000, 0x800000)

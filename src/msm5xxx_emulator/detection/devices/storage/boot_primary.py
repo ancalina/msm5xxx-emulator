@@ -59,6 +59,8 @@ def find_boot_primary_profile(image: bytes, ram_base: int, ram_size: int):
     if not body(copy, 0x98, _COPY):
         return None
     table = app + 0x28
+    if table > len(image) - 20:
+        return None
     if any(thumb_literal(copy + offset) != table + field for offset, field in
            ((0x50, 4), (0x54, 8), (0x5a, 0), (0x76, 12), (0x7a, 16))):
         return None
