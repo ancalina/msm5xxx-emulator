@@ -28,6 +28,9 @@ def detect_profiles(image, ram_base, ram_size, chipset):
     dc0 = find_dc0_board_adc_profile(image)
     bootstrap = find_sbi_bootstrap_profile(image)
     notes = []
+    from .a00 import find_a00_bridge
+    if find_a00_bridge(image) is not None:
+        notes.append('source-qualified A00 queued SBI bridge and virtual PMIC ADC detected')
     if (bootstrap is not None and bootstrap.get('layout') == 'thumb-sbi-bootstrap-carry-loop-v1' and chipset not in ('MSM5100', 'MSM5105')):
         bootstrap = None
     if bootstrap is not None:

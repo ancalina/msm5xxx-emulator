@@ -338,6 +338,8 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion external_indexed_18_regions[2];
     struct { MSM5xxxPOCMachineState *machine; bool data; }
         external_indexed_18_context[2];
+    bool external_dsp_memory;
+    MemoryRegion external_dsp_region;
     bool external_window_08c, external_window_1a;
     bool experimental_contract_status_0b408;
     bool experimental_contract_window_0b;
@@ -669,6 +671,17 @@ struct MSM5xxxPOCMachineState {
     uint64_t reads;
     uint64_t writes;
     bool irq_level;
+    bool external_intel_nv;
+    uint32_t external_intel_fields[6];
+    MemoryRegion external_intel_probe;
+    bool external_intel_id_mode;
+    bool sbi_a00_enabled;
+    MemoryRegion sbi_a00, sbi_a80;
+    uint8_t sbi_a00_backing[0x18];
+    uint8_t sbi_a00_pmic[128];
+    uint16_t sbi_a00_queue[3];
+    unsigned sbi_a00_count;
+    uint32_t sbi_a00_completion;
     bool sbi_enabled;
     bool sbi_bootstrap_only;
     bool sbi_bootstrap_repeat;
@@ -12042,6 +12055,183 @@ static const MemoryRegionOps msm5xxx_poc_sbi_ops = {
     .impl.max_access_size = 2,
 };
 
+/* A00 SBI: queued address/data words, explicit START, W1C completion.
+ * shortcut: synchronous PMIC transfers and a virtual ADC input; upgrade when
+ * another source-qualified slave or timing-sensitive consumer is supported.
+ */
+/* The source driver has a separate four-byte identify aperture. Array reads
+ * there remain boot ROM; the external filesystem array has its own backing.
+ * shortcut: only this bounded identify aperture is proven; upgrade when the
+ * physical chip-select decoder is recovered from another consumer.
+ */
+static uint64_t msm5xxx_poc_external_intel_probe_read(void *opaque,
+                                                    hwaddr offset,
+                                                    unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint16_t value;
+
+    if (offset + size > 4) {
+        return 0;
+    }
+    if (s->external_intel_id_mode) {
+        value = s->external_intel_fields[4 + offset / 2];
+        return size == 1 ? (value >> ((offset & 1) * 8)) & 0xff : value;
+    }
+    return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->nor),
+                                    s->external_intel_fields[3] + offset, size);
+}
+
+static void msm5xxx_poc_external_intel_probe_write(void *opaque,
+                                                  hwaddr offset,
+                                                  uint64_t value,
+                                                  unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (offset == 0 && size == 2) {
+        if (value == 0x90) {
+            s->external_intel_id_mode = true;
+        } else if (value == 0xff) {
+            s->external_intel_id_mode = false;
+        }
+    }
+}
+
+static const MemoryRegionOps msm5xxx_poc_external_intel_probe_ops = {
+    .read = msm5xxx_poc_external_intel_probe_read,
+    .write = msm5xxx_poc_external_intel_probe_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1, .valid.max_access_size = 2,
+    .impl.min_access_size = 1, .impl.max_access_size = 2,
+};
+
+static void msm5xxx_poc_external_intel_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    s->external_intel_id_mode = false;
+}
+
+static void msm5xxx_poc_sbi_a00_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    memset(s->sbi_a00_backing, 0, sizeof(s->sbi_a00_backing));
+    memset(s->sbi_a00_pmic, 0, sizeof(s->sbi_a00_pmic));
+    s->sbi_a00_count = 0;
+    s->sbi_a00_completion = 0;
+}
+
+static void msm5xxx_poc_sbi_a00_transfer(MSM5xxxPOCMachineState *s)
+{
+    unsigned i;
+    uint32_t slave = msm5xxx_poc_backing_read(s->sbi_a00_backing, 4, 4) & 0x3f;
+
+    if (slave != 0x22 || !s->sbi_a00_count ||
+        s->sbi_a00_count > G_N_ELEMENTS(s->sbi_a00_queue)) {
+        s->sbi_a00_count = 0;
+        return;
+    }
+    for (i = 0; i < s->sbi_a00_count; i++) {
+        uint16_t command = s->sbi_a00_queue[i];
+        unsigned reg = (command >> 8) & 0x7f;
+        uint8_t value;
+
+        if (command & 0x8000) {
+            value = s->sbi_a00_pmic[reg];
+            msm5xxx_poc_backing_write(s->sbi_a00_backing, 0x0c + i * 4,
+                                      value, 2);
+        } else {
+            s->sbi_a00_pmic[reg] = command;
+            if (reg == 0x32) {
+                s->sbi_a00_pmic[0x33] = s->board_adc_value;
+                s->sbi_a00_pmic[0x34] = 1;
+            }
+        }
+    }
+    s->sbi_a00_count = 0;
+    s->sbi_a00_completion |= 0x10000;
+}
+
+static uint64_t msm5xxx_poc_sbi_a00_read(void *opaque, hwaddr offset,
+                                        unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (offset + size > sizeof(s->sbi_a00_backing)) {
+        return 0;
+    }
+    return msm5xxx_poc_backing_read(s->sbi_a00_backing, offset, size);
+}
+
+static void msm5xxx_poc_sbi_a00_write(void *opaque, hwaddr offset,
+                                     uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint8_t old_start = s->sbi_a00_backing[0x10];
+
+    if (offset + size > sizeof(s->sbi_a00_backing)) {
+        return;
+    }
+    if (offset == 0x0c && size != 2) {
+        s->sbi_a00_count = G_N_ELEMENTS(s->sbi_a00_queue) + 1;
+        return;
+    }
+    if (offset == 0x0c && size == 2) {
+        if (s->sbi_a00_count < G_N_ELEMENTS(s->sbi_a00_queue)) {
+            s->sbi_a00_queue[s->sbi_a00_count++] = value;
+        } else {
+            /* Reject an overflowing transaction, never acknowledge it. */
+            s->sbi_a00_count = G_N_ELEMENTS(s->sbi_a00_queue) + 1;
+        }
+        return;
+    }
+    msm5xxx_poc_backing_write(s->sbi_a00_backing, offset, value, size);
+    if (offset == 0x10 && size == 1 && old_start == 0 && value == 1) {
+        msm5xxx_poc_sbi_a00_transfer(s);
+    }
+}
+
+static uint64_t msm5xxx_poc_sbi_a80_read(void *opaque, hwaddr offset,
+                                        unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!size || size > 4 || offset >= 4 || size > 4 - offset) {
+        return 0;
+    }
+    return (s->sbi_a00_completion >> (offset * 8)) &
+           (UINT32_MAX >> ((4 - size) * 8));
+}
+
+static void msm5xxx_poc_sbi_a80_write(void *opaque, hwaddr offset,
+                                     uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!size || size > 4 || offset >= 4 || size > 4 - offset) {
+        return;
+    }
+    s->sbi_a00_completion &= ~(value << (offset * 8));
+}
+
+static const MemoryRegionOps msm5xxx_poc_sbi_a00_ops = {
+    .read = msm5xxx_poc_sbi_a00_read,
+    .write = msm5xxx_poc_sbi_a00_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1, .valid.max_access_size = 4,
+    .impl.min_access_size = 1, .impl.max_access_size = 4,
+};
+
+static const MemoryRegionOps msm5xxx_poc_sbi_a80_ops = {
+    .read = msm5xxx_poc_sbi_a80_read,
+    .write = msm5xxx_poc_sbi_a80_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1, .valid.max_access_size = 4,
+    .impl.min_access_size = 1, .impl.max_access_size = 4,
+};
+
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size)
 {
@@ -18427,6 +18617,7 @@ EXTERNAL_BOOL_PROPERTY(a80_timer, a80_timer_enabled)
 EXTERNAL_BOOL_PROPERTY(external_cs09, external_cs09_enabled)
 EXTERNAL_BOOL_PROPERTY(external_cs0a, external_cs0a_enabled)
 EXTERNAL_BOOL_PROPERTY(external_indexed_18, external_indexed_18)
+EXTERNAL_BOOL_PROPERTY(external_dsp_memory, external_dsp_memory)
 EXTERNAL_BOOL_PROPERTY(external_window_08c, external_window_08c)
 EXTERNAL_BOOL_PROPERTY(external_window_1a, external_window_1a)
 EXTERNAL_BOOL_PROPERTY(experimental_contract_status_0b408,
@@ -19900,6 +20091,7 @@ static void msm5xxx_poc_init(MachineState *machine)
             { 0x09000000, 0x1000, s->external_cs09_enabled },
             { 0x0a000000, 0x1000, s->external_cs0a_enabled },
             { 0x09000070, 1, s->external_strap_value && !s->external_cs09_enabled },
+            { 0x08000000, 0x1000000, s->external_dsp_memory },
             { 0x08c00000, 0x1000, s->external_window_08c },
             { 0x1a000000, 0x1000, s->external_window_1a || s->external_lcd_1a },
             { 0x0b000408, 2, s->experimental_contract_status_0b408 },
@@ -19981,6 +20173,17 @@ static void msm5xxx_poc_init(MachineState *machine)
             memory_region_add_subregion(get_system_memory(), 0x09000070,
                                         &s->external_strap_region);
         }
+    }
+    if (s->external_dsp_memory) {
+        /* Source-bounded QDSP program/data aperture. Controller registers have
+         * their existing overlay; uploading code never executes a host binary.
+         * shortcut: DSP execution is not modeled; upgrade for a proven mailbox
+         * consumer requiring DSP-generated responses.
+         */
+        memory_region_init_ram(&s->external_dsp_region, NULL,
+            "msm5xxx-poc.external-dsp-memory", 0x1000000, &error_fatal);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x08000000,
+                                            &s->external_dsp_region, -1);
     }
     if (s->external_window_08c) {
         memory_region_init_ram(&s->external_window_region_08c, NULL,
@@ -20446,6 +20649,63 @@ static void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(),
                                             MSM5XXX_POC_SBI_BASE,
                                             &s->sbi, 1);
+    }
+    if (s->external_intel_nv) {
+        DeviceState *dev = qdev_new(TYPE_PFLASH_CFI01);
+        uint32_t *f = s->external_intel_fields;
+        MemoryRegionSection section = memory_region_find(get_system_memory(), f[0], f[1]);
+        bool conflict = section.mr != NULL;
+
+        memory_region_unref(section.mr);
+        dinfo = drive_get(IF_PFLASH, 0, 0);
+        if (conflict || !dinfo || s->primary_x16_nor_enabled ||
+            s->record_x16_nor_enabled || s->mapped_primary_x16_nor_enabled ||
+            s->intel_x16_nor_enabled || s->amd_x16_nor_enabled ||
+            s->fujitsu_x16_nor_enabled || s->protected_nor_enabled) {
+            error_report("external Intel NOR conflicts with another storage owner");
+            exit(EXIT_FAILURE);
+        }
+        qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
+        qdev_prop_set_uint32(dev, "num-blocks", f[1] / f[2]);
+        qdev_prop_set_uint64(dev, "sector-length", f[2]);
+        qdev_prop_set_uint8(dev, "width", 2);
+        qdev_prop_set_uint8(dev, "device-width", 2);
+        qdev_prop_set_uint8(dev, "max-device-width", 2);
+        qdev_prop_set_bit(dev, "big-endian", false);
+        qdev_prop_set_bit(dev, "sharp-pcr", true);
+        qdev_prop_set_bit(dev, "sharp-locks", true);
+        qdev_prop_set_uint8(dev, "sharp-status-mirror", 1);
+        qdev_prop_set_uint16(dev, "id0", f[4]);
+        qdev_prop_set_uint16(dev, "id1", f[5]);
+        qdev_prop_set_string(dev, "name", "msm5xxx-poc.external-intel-nv");
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0, f[0]);
+        if (f[3] != f[0]) {
+            if (f[3] > s->primary_nor_size - 4) {
+                error_report("external Intel identify aperture exceeds primary ROM");
+                exit(EXIT_FAILURE);
+            }
+            memory_region_init_io(&s->external_intel_probe, OBJECT(machine),
+                                  &msm5xxx_poc_external_intel_probe_ops, s,
+                                  "msm5xxx-poc.external-intel-probe", 4);
+            memory_region_add_subregion_overlap(get_system_memory(), f[3],
+                                                &s->external_intel_probe, 2);
+        }
+        qemu_register_reset(msm5xxx_poc_external_intel_reset, s);
+    }
+    if (s->sbi_a00_enabled) {
+        qemu_register_reset(msm5xxx_poc_sbi_a00_reset, s);
+        msm5xxx_poc_sbi_a00_reset(s);
+        memory_region_init_io(&s->sbi_a00, OBJECT(machine),
+                              &msm5xxx_poc_sbi_a00_ops, s,
+                              "msm5xxx-poc.sbi-a00", 0x18);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x03000a00,
+                                            &s->sbi_a00, 1);
+        memory_region_init_io(&s->sbi_a80, OBJECT(machine),
+                              &msm5xxx_poc_sbi_a80_ops, s,
+                              "msm5xxx-poc.sbi-a80", 4);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x03000a80,
+                                            &s->sbi_a80, 1);
     }
     if (s->dc0_board_adc_value <= UINT8_MAX) {
         memory_region_init_io(&s->dc0, OBJECT(machine), &msm5xxx_poc_dc0_ops,
@@ -21955,6 +22215,58 @@ static void msm5xxx_poc_set_audio_packet_clear_pulse(Object *obj, bool value,
 
     s->audio_packet_clear_pulse = value;
     s->audio_packet_clear_armed = false;
+}
+
+static char *msm5xxx_poc_get_external_intel_nv(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t *f = s->external_intel_fields;
+
+    return s->external_intel_nv ? g_strdup_printf("%x:%x:%x:%x:%x:%x",
+        f[0], f[1], f[2], f[3], f[4], f[5]) : g_strdup("");
+}
+
+static void msm5xxx_poc_set_external_intel_nv(Object *obj, const char *value,
+                                             Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
+    uint32_t parsed[6];
+    unsigned i;
+
+    if (g_strv_length(fields) != 6 || s->external_intel_nv) {
+        error_setg(errp, "external-intel-nv requires six signature fields");
+        return;
+    }
+    for (i = 0; i < G_N_ELEMENTS(parsed); i++) {
+        uint64_t number;
+        const char *end;
+        if (!fields[i][0] || qemu_strtou64(fields[i], &end, 16, &number) ||
+            *end || number > UINT32_MAX) {
+            error_setg(errp, "invalid external-intel-nv field");
+            return;
+        }
+        parsed[i] = number;
+    }
+    if (parsed[0] != 0x12000000 || parsed[1] != 0x800000 ||
+        parsed[2] != 0x10000 ||
+        (parsed[3] != 0x00400000 && parsed[3] != parsed[0]) ||
+        parsed[4] != 0xb0 || (parsed[5] != 0xb0 && parsed[5] != 0xb1)) {
+        error_setg(errp, "unsupported external-intel-nv contract");
+        return;
+    }
+    memcpy(s->external_intel_fields, parsed, sizeof(parsed));
+    s->external_intel_nv = true;
+}
+
+static bool msm5xxx_poc_get_sbi_a00(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->sbi_a00_enabled;
+}
+
+static void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp)
+{
+    MSM5XXX_POC_MACHINE(obj)->sbi_a00_enabled = value;
 }
 
 static void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp)
@@ -26049,6 +26361,15 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     mc->max_cpus = 1;
     mc->default_ram_size = 16 * MiB;
     mc->default_ram_id = "msm5xxx-poc.ram";
+    object_class_property_add_str(oc, "external-intel-nv",
+                                  msm5xxx_poc_get_external_intel_nv,
+                                  msm5xxx_poc_set_external_intel_nv);
+    object_class_property_set_description(oc, "external-intel-nv",
+        "Source-qualified external NOR BASE:SIZE:SECTOR:QUERY:ID0:ID1");
+    object_class_property_add_bool(oc, "sbi-a00", msm5xxx_poc_get_sbi_a00,
+                                   msm5xxx_poc_set_sbi_a00);
+    object_class_property_set_description(oc, "sbi-a00",
+        "Enable source-qualified A00 SBI bridge and PMIC ADC");
     object_class_property_add_bool(oc, "sbi", msm5xxx_poc_get_sbi,
                                    msm5xxx_poc_set_sbi);
     object_class_property_set_description(
@@ -26172,6 +26493,10 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_external_indexed_18, msm5xxx_poc_set_external_indexed_18);
     object_class_property_set_description(oc, "external-indexed-18",
         "Enable halfword selector/data register readback at 0x18080000/0x180c0000");
+    object_class_property_add_bool(oc, "external-dsp-memory",
+        msm5xxx_poc_get_external_dsp_memory, msm5xxx_poc_set_external_dsp_memory);
+    object_class_property_set_description(oc, "external-dsp-memory",
+        "Source-qualified QDSP program and data memory aperture");
     object_class_property_add_bool(oc, "external-window-08c",
         msm5xxx_poc_get_external_window_08c,
         msm5xxx_poc_set_external_window_08c);

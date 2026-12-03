@@ -96,8 +96,26 @@ def _sbi_decision(context):
         *APERTURE),))
     return Decision('accepted', capability=capability, reason=reason)
 
+def _sbi_a00_decision(context):
+    from .a00 import find_a00_bridge
+    config = context.config
+    size = getattr(config, 'flash_size', None)
+    if (getattr(config, 'load_address', None) != 0 or type(size) is not int or size <= 0):
+        return Decision('missing', reason='a00-source-unavailable')
+    original, loaded = source_prefix(context.original, size), source_prefix(context.loaded, size)
+    entry = find_a00_bridge(original)
+    if entry is None or find_a00_bridge(loaded) != entry:
+        return Decision('missing', reason='a00-transfer-source-unclosed')
+    evidence = Evidence('sbi-a00-queued-transfer', 0x03000a00, (entry,))
+    capability = Capability('sbi-a00', (evidence.name,), (evidence,),
+                            properties=(('sbi-a00', 'on'),),
+                            claims=(ResourceClaim('address', 'sbi-a00', 0x03000a00, 0x03000a18),
+                                    ResourceClaim('address', 'sbi-a00', 0x03000a80, 0x03000a84)))
+    return Decision('accepted', capability=capability)
+
 _SBI_REGISTRY = CapabilityRegistry()
 _SBI_REGISTRY.register(CapabilityPredicate('sbi', (), _sbi_decision))
+_SBI_REGISTRY.register(CapabilityPredicate('sbi-a00', (), _sbi_a00_decision))
 
 def sbi_plan(original, loaded, config):
     """Resolve source-bound SBI mode, parameters and native aperture ownership."""
@@ -106,7 +124,7 @@ def sbi_plan(original, loaded, config):
 def runtime_properties(original, loaded, config):
     resolution = sbi_plan(original, loaded, config)
     properties = dict(resolution.plan.properties)
-    reason = resolution.decisions[0].reason
+    reason = resolution.decisions[0].reason if not properties.get('sbi-a00') else None
     repeat = properties.pop('sbi-bootstrap-repeat', None)
     selected = ','.join(f'{name}={value}' for name, value in properties.items()) or None
     return selected, reason, repeat

@@ -154,6 +154,8 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
     """
     if not isinstance(image, (bytes, bytearray)):
         return None, "external-bus-image-not-bytes"
+    from .observations.dsp import find_dsp_memory
+    dsp = find_dsp_memory(image)
     linker, _ = detect_linker_memory_map(image)
     ram_test, ram_reason = detect_external_ram(image)
     linker_windows = [] if linker is None else[window for window in linker.get("ram_windows",[]) if 0x14000000 <= window.get("base", -1) < window.get("base", -1)
@@ -253,6 +255,8 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
             x_origin=window51["x_origin"], y_origin=window51["y_origin"],
             command_port=0x18000000, data_port=window51["data_port"],
             data_literal=window51["data_literal"], protocol=window51["protocol"])
+    if dsp is not None:
+        capabilities["dsp_memory"] = _capability(dsp["evidence"], base=dsp["base"], size=dsp["size"])
     if ram is not None:
         capabilities["external_ram"] = _capability(ram["evidence"], base=ram["base"], size=ram["size"], source= ram["source"], allocation=list(ram_allocation)
             if ram_allocation else None)
@@ -427,6 +431,8 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
             accesses = [item for item in accesses if item["address"] != 0x0B000408 or item.get("access_size", 2) > 2]
         if accesses:
             props[f"experimental-contract-window-{name}"] = True
+    if dsp is not None:
+        props["external-dsp-memory"] = True
     props["external-uart"] = uart is not None
     props["gpio-ready-bit21"] = bool(lcd and lcd["bit21"])
     props["experimental-contract-gpio-bit9-low"] = gpio_boot is not None
@@ -444,8 +450,9 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
         for prop, name, base in window_properties:
             if not props.get(prop):
                 continue
-            available = _available_external_ram(base, 0x1000, (ram_base, ram_size), reserved_ram)
-            if available == (base, 0x1000):
+            window_size = 0x1000000 if name == "dsp_memory" else 0x1000
+            available = _available_external_ram(base, window_size, (ram_base, ram_size), reserved_ram)
+            if available == (base, window_size):
                 continue
             reason = ("window-already-backed-by-primary-ram" if available == (0, 0) else "window-allocation-conflict")
             window_rejections[name] = reason

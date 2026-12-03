@@ -30,6 +30,31 @@ coverage remains experimental.
 No detector uses a firmware filename or model-name branch. Device properties
 come from firmware signatures, call shapes, consumers, and runtime readback.
 
+## External RAM boot devices
+
+The queued SBI bridge at `0x03000a00` is admitted by complete initialization,
+write and completion-poll code signatures in both original and loaded ROM.
+Packed register transactions to PMIC slave `0x22` complete on a guest START
+pulse. Completion bit 16 at `0x03000a80` is latched and write-one-to-clear.
+The PMIC ADC exposes the existing configured virtual ADC byte after conversion.
+Unsupported slaves and overflowing transactions receive no completion.
+
+A separately qualified filesystem driver describes the external Intel/Sharp
+NOR bank at `0x12000000`. Its 8 MiB supplied dump bank contains a filesystem
+partition of 96 sectors of 64 KiB and resources above `0x12600000`. The first supported descriptor
+in its supplied ordered table determines the ID. The driver either identifies
+at that address or uses a four-byte query aperture at `0x00400000`; normal reads
+at the latter retain boot ROM contents. The existing QEMU CFI01 implementation
+handles the array, status, PCR, block locks, erase and program commands.
+
+The supplied upper 8 MiB bank seeds an independent persistent backing file,
+retaining its filesystem and resources. Existing backing is retained, and a size
+mismatch is rejected. Original and loaded driver bodies,
+RAM-copy descriptor linkage, sector geometry and read callback are checked before
+admission. The separately qualified QDSP address translator, bounds checker and
+reset-control descriptor also admit the `0x08000000..0x08ffffff` program/data
+aperture, with the existing `0x08c00000` controller overlay. Neither the RAM test nor firmware battery/storage checks are bypassed.
+
 ## Current representative gate
 
 `handset idle` means entry into the firmware's statically identified idle

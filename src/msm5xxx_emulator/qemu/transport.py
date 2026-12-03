@@ -1726,6 +1726,12 @@ class Transport:
                 "direct AMD x16 NOR selected from unique "
                 "probe/caller/ordered-descriptor linkage"
             )
+        fragment, external_nv_args = device_domain('storage.external_intel').prepare(
+            self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
+        machine += fragment
+        storage_args.extend(external_nv_args)
+        if external_nv_args:
+            pflash_unit += 1
         (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, loader_exclude,) = device_domain('storage.selection').select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude)
         if secondary_base is not None and secondary_ids:
             secondary_device_size = (
