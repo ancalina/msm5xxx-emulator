@@ -49,7 +49,7 @@ class NetworkTimeControlTests(unittest.TestCase):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()
         profile = dict(empty=0x100, bar1=0x200, bar2=0x201,
-                       bar_adjustment=-1, correction=0x300)
+                       bar_adjustment=-1, correction=0x300, correction_limit=42)
         calibration = ['100: 0x80', '200: 0xa1', '201: 0xb5']
         monitor._command = Mock(side_effect=calibration + ['300: 0x000000aa 0x000000a6'])
         self.assertEqual(monitor.battery_curve(profile), (124, 156, 176))
@@ -60,6 +60,11 @@ class NetworkTimeControlTests(unittest.TestCase):
         monitor._command = Mock(side_effect=calibration + ['304: 0x000000aa 0x000000a6'])
         with self.assertRaisesRegex(RuntimeError, 'correction read failed'):
             monitor.battery_curve(profile)
+        for maximum in (None, True, -1, 256):
+            profile['correction_limit'] = maximum
+            monitor._command = Mock(side_effect=calibration)
+            with self.assertRaisesRegex(ValueError, 'correction bound'):
+                monitor.battery_curve(profile)
 
     def test_replace_clock_preserves_network_fields_and_crc(self):
         before = int(host_sync_message_hex(1037837100), 16)

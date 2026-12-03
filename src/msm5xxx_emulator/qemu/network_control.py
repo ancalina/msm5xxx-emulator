@@ -150,8 +150,11 @@ class MachineMonitor:
             correction = 0
             if 'correction' in profile:
                 address = profile['correction']
+                maximum = profile.get('correction_limit')
                 if type(address) is not int or not 0 <= address <= 0xfffffff8:
                     raise ValueError("invalid battery correction address")
+                if type(maximum) is not int or not 0 <= maximum <= 255:
+                    raise ValueError("invalid battery correction bound")
                 reply = self._command('human-monitor-command', {
                     'command-line': f'xp /2wx {address:#x}'})
                 match = re.fullmatch(r'([0-9a-fA-F]+):\s+0x([0-9a-fA-F]{8})\s+0x([0-9a-fA-F]{8})',
@@ -161,7 +164,7 @@ class MachineMonitor:
                 corrected, raw = int(match[2], 16), int(match[3], 16)
                 # shortcut: clipped samples wait for an unclipped conversion,
                 # extend when a proven producer needs saturation inversion.
-                if not 0 < raw <= corrected < 255 or corrected - raw > 42:
+                if not 0 < raw <= corrected < 255 or corrected - raw > maximum:
                     return 0, 0, 0
                 correction = corrected - raw
         adjustment = profile.get('bar_adjustment', 0)

@@ -179,6 +179,7 @@ def find_battery_profile(image, ram_base, ram_size):
                 if correction is not None:
                     address, code, literals_ = correction
                     profile['correction'] = address
+                    profile['correction_limit'] = 42
                     profile['code_intervals'] += (code,)
                     profile['literal_intervals'] += literals_
                 matches.append(profile)
