@@ -9,7 +9,16 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
         if event_code is None:
             return None
     position = _evidenced_matrix_position(self, bit, event_code)
+    profile = self.matrix_input_profile
+    if (position is None and event_code is None and bit in SHARED_CALL_KEY_EVENTS
+            and isinstance(profile, dict) and "provisional_mappings" not in profile):
+        # Clear/send/end use the same handset event codes in every surveyed key table;
+        # grammars with per-key evidence gates keep their own decision.
+        return _manual_event_position(self.matrix_input_profile, SHARED_CALL_KEY_EVENTS[bit])
     return position if position is not None or event_code is None else _manual_event_position(self.matrix_input_profile, event_code)
+
+
+SHARED_CALL_KEY_EVENTS = {2: 0x52, 3: 0x50, 7: 0x51}
 
 def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | None:
     """A user-entered event byte goes to its one cell in the detected ROM key table, even
@@ -245,7 +254,7 @@ def extra_key_events(self) -> dict[int, int]:
         return {}
     used = set()
     for bit in range(23):
-        position = _evidenced_matrix_position(self, bit, None)
+        position = _matrix_input_position(self, bit, None)
         if position is not None:
             used.add(position[1:])
     encoded = profile.get("grammar") in ("encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1")

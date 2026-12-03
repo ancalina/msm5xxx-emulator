@@ -102,3 +102,15 @@ class ExtraKeysTests(unittest.TestCase):
         self.assertTrue(transport.set_key(23, True))
         self.assertTrue(transport.set_key(23, False))
         self.assertEqual(packets, [bytes((0x80, 1, 2, 27)), bytes((0x80, 0, 0, 0))])
+
+
+class SharedCallKeyTests(unittest.TestCase):
+    def test_clear_send_end_follow_shared_event_codes(self):
+        profile = {"grammar": "byte-row-six-keypad-v1", "rows": 2, "no_key": 0xFF,
+                   "event_codes": [0x31, 0x52, 0x50, 0x51, 0x32, 0x50]}
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertEqual(_matrix_input_position(owner, 2, None), (0x52, 1, 0))
+        self.assertIsNone(_matrix_input_position(owner, 3, None))  # duplicated code: ambiguous
+        self.assertEqual(_matrix_input_position(owner, 7, None), (0x51, 1, 1))
+        profile["provisional_mappings"] = {}
+        self.assertIsNone(_matrix_input_position(owner, 2, None))  # evidence-gated grammar decides
