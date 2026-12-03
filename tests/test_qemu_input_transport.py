@@ -183,6 +183,8 @@ class QEMUInputTransportTests(unittest.TestCase):
                 self.assertEqual(packets[-1], bytes((0x80, 0, 0, 0)))
         for row, column in ((-1, 0), (6, 0), (0, 5), (True, 0)):
             self.assertFalse(transport.set_matrix_cell(row, column, True))
+        for pressed in (0, 1, None, 'pressed'):
+            self.assertFalse(transport.set_matrix_cell(0, 0, pressed))
         self.assertTrue(transport.set_matrix_cell(0, 0, True))
         transport.matrix_input_profile = None
         self.assertTrue(transport.set_matrix_cell(0, 0, False))

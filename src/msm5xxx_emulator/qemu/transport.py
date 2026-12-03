@@ -3413,7 +3413,8 @@ class Transport:
 
     def set_matrix_cell(self, row: int, column: int, pressed: bool) -> bool:
         """Set a zero-based scan cell without a key label or event table."""
-        if type(row) is not int or type(column) is not int or row < 0 or column < 0:
+        if (type(row) is not int or type(column) is not int
+                or type(pressed) is not bool or row < 0 or column < 0):
             return False
         profile = self.matrix_input_profile
         if pressed and (profile is None
