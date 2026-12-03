@@ -125,7 +125,6 @@ def adc_properties(config):
 def runtime_fragment(original, loaded, config):
     selected, reason, repeat = runtime_properties(original, loaded, config)
     fragment = ',' + selected if selected is not None else ''
-    from .pmic import control_property
     control = control_property(original, loaded)
     if control is not None:
         fragment += ',' + control
@@ -139,3 +138,5 @@ def runtime_fragment(original, loaded, config):
         fallback = 'bootstrap-only retained' if selected else 'native fallback retained'
         notes.append(f'QEMU SBI bridge rejected: {reason}; {fallback}')
     return fragment, tuple(notes)
+
+REQUIRES = {'control_property': ('external_bus.pmic_control', 'control_property')}

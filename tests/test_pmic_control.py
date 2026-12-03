@@ -2,7 +2,9 @@
 import struct
 import unittest
 from test_gpio_pmic import _function, _bl, _h, _literal_load
-from msm5xxx_emulator.detection.devices.sbi.pmic import _body, _defaults
+from msm5xxx_emulator.detection.registry import device_domain
+_body = device_domain('external_bus.pmic_control')._body
+_defaults = device_domain('external_bus.pmic_control')._defaults
 
 
 class PmicControlTests(unittest.TestCase):

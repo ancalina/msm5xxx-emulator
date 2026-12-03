@@ -1,7 +1,7 @@
 """Source signatures for the seven-command-bit PMIC control link."""
 import hashlib
 import struct
-from ..external_bus.gpio_pmic import _instructions, _body_end, _literal, _irq_pair_closed
+from .gpio_pmic import _instructions, _body_end, _literal, _irq_pair_closed
 from ...fact_memory_map import detect_linker_memory_map
 
 # Complete instruction bodies, with relocation operands normalized; constants,

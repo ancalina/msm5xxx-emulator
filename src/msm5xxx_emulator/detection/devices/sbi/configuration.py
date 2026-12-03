@@ -15,7 +15,6 @@ def capture_boot(layout, auto_relative):
     board_adc_reader_position = source.board_adc_reader_position
     dc0_board_adc_profile = source.dc0_profile
     sbi_bootstrap_profile = source.bootstrap_profile
-    from .pmic import find_pmic_control
     pmic_control_profile = find_pmic_control(layout.primary_image)
     layout.detection_notes.extend(source.notes)
     return (board_adc_address, board_adc_reader_position, dc0_board_adc_profile, sbi_bootstrap_profile, pmic_control_profile,)
@@ -26,3 +25,5 @@ def project_reader(layout, runtime_position, board_adc_reader_position):
     if address is not None:
         layout.detection_notes.append(ADC_READER_NOTE)
     return address
+
+REQUIRES = {'find_pmic_control': ('external_bus.pmic_control', 'find_pmic_control')}
