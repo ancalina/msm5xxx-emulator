@@ -17,12 +17,26 @@ def _leaf(image, entry):
     argument = SymbolicValue.arg(0)
     region = facts.function(CodeAddress(entry), budget=64, stop_at_initial_return=True,
         symbolic_registers={a.ARM_REG_R0: argument})
-    if not region.complete or region.calls or region.back_edges or not region.instructions:
+    if not region.complete or region.back_edges or not region.instructions:
         return None
+    calls = {source.address: target for source, target in region.calls}
+    call_dependencies = set()
     for pc in region.instructions:
         ins = facts.decode(pc)
-        if (ins is None or ins.size != 2 or ins.writeback
+        if (ins is None or ins.writeback
                 or ins.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)):
+            return None
+        if ins.id in (a.ARM_INS_BL, a.ARM_INS_BLX):
+            target = calls.get(pc.address)
+            callee = facts.decode(target) if target is not None else None
+            if (ins.size != 4 or callee is None or target.isa != 'thumb'
+                    or callee.size != 2 or callee.id != a.ARM_INS_BX
+                    or len(callee.operands) != 1
+                    or callee.operands[0].type != a.ARM_OP_REG
+                    or callee.operands[0].reg != a.ARM_REG_LR):
+                return None
+            call_dependencies.add((target.address, 2))
+        elif ins.size != 2:
             return None
     ports = [access for access in region.accesses if 0x02000000 <= access.address < 0x03000000]
     if len(ports) != 1 or ports[0].width != 1:
@@ -40,6 +54,7 @@ def _leaf(image, entry):
                 or value.width != 1 or value.signed):
             return None
     dependencies = {(pc.address, facts.decode(pc).size) for pc in region.instructions}
+    dependencies.update(call_dependencies)
     dependencies.update((literal.pool, 4) for literal in region.literals)
     pools = {literal.pool for literal in region.literals}
     ram = set()

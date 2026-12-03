@@ -127,6 +127,26 @@ class LinkedReadbackLeafTests(unittest.TestCase):
 
 
 class LinkedReadbackRecognitionTests(unittest.TestCase):
+    def test_accessors_may_call_only_a_proven_noop(self) -> None:
+        image = bytearray(_synthetic_profile_image())
+        noop = 0x800
+        struct.pack_into('<H', image, noop, 0x4770)
+        for entry, kind, port in ((0x600, 'write', 0), (0x620, 'write', 2),
+                (0x640, 'read', 2), (0x660, 'read', 0)):
+            if kind == 'write':
+                code = _code(*_base_setup(), 0xb500, 0x7008 | port << 6,
+                    0, 0, 0xbc08, 0x4718)
+            else:
+                code = _code(*_base_setup(), 0xb580, 0x780f | port << 6,
+                    0, 0, 0x1c38, 0xbc80, 0xbc08, 0x4718)
+            image[entry:entry + len(code)] = code
+            _put_bl(image, entry + 8, noop)
+        profile = find_linked_ma3_readback(bytes(image))
+        self.assertIsNotNone(profile)
+        self.assertIn((noop, 2), profile['nor_dependencies'])
+        struct.pack_into('<H', image, noop, 0x2000)
+        self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+
     def test_data_stride_comes_from_matching_read_and_write_accessors(self) -> None:
         image = bytearray(_synthetic_profile_image())
         image[0x620:0x628] = _leaf('write', 4)
