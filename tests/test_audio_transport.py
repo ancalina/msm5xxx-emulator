@@ -8,6 +8,7 @@ import struct
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -27,6 +28,7 @@ from msm5xxx_emulator.detection.layout_queries import find_linker_layout
 from msm5xxx_emulator.devices.audio import AudioMixin
 from msm5xxx_emulator.devices.audio_lle import AudioTransport
 from msm5xxx_emulator.qemu.transport import qemu_audio_sites
+from msm5xxx_emulator.detection.devices.audio.selection import boot_transport_selection, ma2_eligible
 
 
 def _access(image: bytearray, offset: int, base: int,
@@ -187,6 +189,32 @@ def _sequence_clear_image(shift: int = 0) -> tuple[bytearray, dict[str, int]]:
 
 
 class AudioTransportTests(unittest.TestCase):
+    def test_banked_ma2_admission_uses_transport_not_boot_wait(self):
+        config = SimpleNamespace(load_address=0, flash_size=0x100000,
+            ram_base=0x01000000, ram_size=0x800000, ma2_silent_boot_address=None)
+        for base in (0x02080000, 0x02a00000):
+            with self.subTest(base=base):
+                image = bytearray(0x800)
+                image[0x700:0x709] = b'ma2main.c'
+                for at, port, kind in ((0x100, 0, 'write'), (0x110, 2, 'write'),
+                        (0x120, 0, 'write'), (0x130, 2, 'write'),
+                        (0x140, 0, 'write'), (0x150, 2, 'read')):
+                    _access(image, at, base, port, kind)
+                audio = find_audio_transport(bytes(image))
+                self.assertEqual(audio['source_class'], 'banked-register-port-v1')
+                selection = boot_transport_selection(bytes(image), audio, config,
+                    ma3_indexed_ram_profile=False, upper_nor_present=False,
+                    experimental_audio_refill=False)
+                self.assertTrue(selection['stream'])
+                self.assertIn(f'audio-aperture={base:x}:2:ma2', selection['properties'])
+                self.assertFalse(ma2_eligible(audio, config, upper_nor_present=True))
+                for field, value in (('static_status', 'rejected'), ('data_offset', 4),
+                        ('base', config.ram_base), ('base', 0)):
+                    self.assertFalse(ma2_eligible(dict(audio, **{field: value}), config))
+                self.assertIsNone(qemu_audio_sites(dict(audio, base=0x02200000)))
+                incomplete = dict(audio['sites'], write_0=audio['sites']['write_0'][:1])
+                self.assertIsNone(qemu_audio_sites(dict(audio, sites=incomplete)))
+
     def test_ma2_callback_irq_profile(self):
         image = firmware_path("x4000.bin").read_bytes()
         audio = find_audio_transport(image)

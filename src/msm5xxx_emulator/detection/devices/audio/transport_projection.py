@@ -299,12 +299,33 @@ def qemu_audio_sites(audio: object) -> str | None:
     grammar = audio.get("grammar")
     base = audio.get("base")
     data_offset = audio.get("data_offset")
+    bank_sites = audio.get('sites')
+    route = audio.get('irq_controller_candidate')
+    bank_shape = (isinstance(bank_sites, dict)
+        and set(bank_sites) <= {'write_0', 'write_1', 'write_2', 'read_2'}
+        and all(isinstance(values, list) for values in bank_sites.values())
+        and len(bank_sites.get('write_2', [])) == 2
+        and len(bank_sites.get('read_2', [])) == 1
+        and len(bank_sites.get('write_1', [])) <= 2
+        and (len(bank_sites.get('write_0', [])) == 3
+            or (len(bank_sites.get('write_0', [])) == 4
+                and isinstance(route, dict)
+                and route.get('profile') == 'byte-count-halfword-mask-v1'
+                and route.get('index_restore_site') in bank_sites['write_0'])))
+    banked_ma2 = (family == "ma2" and grammar == "ma2-command-v1"
+        and audio.get("static_status") == "accepted" and type(base) is int
+        and audio.get('source_class') == 'banked-register-port-v1' and bank_shape
+        and 0x02001000 <= base <= 0x02ffff00 and type(data_offset) is int
+        and data_offset == 2
+        and (base + data_offset < 0x02200000 or base >= 0x02201000))
     shifted_ma2 = (family == "ma2" and grammar == "ma2-command-v1" and audio.get("static_status") == "accepted"
         and audio.get("source_class") == "shifted-paired-port-command-v1" and type(base) is int
         and 0x02001000 <= base <= 0x02ffff00 and data_offset == 2)
     ma2 = (family == "ma2" and type(base) is int and (0x02001000 <= base < 0x02800000 or base == 0x02880000 and audio.get("sites") == { "read_2":[0x1595c4],
         "write_0":[0x15953c, 0x15957e, 0x1595be, 0x159f2c], "write_2":[0x159542, 0x159590], }) and type(data_offset) is int and data_offset == 2 and (base +
-        data_offset < 0x02800000 or base == 0x02880000) and (base + data_offset < 0x02200000 or base >= 0x02201000)) or shifted_ma2
+        data_offset < 0x02800000 or base == 0x02880000) and (base + data_offset < 0x02200000 or base >= 0x02201000)) or shifted_ma2 or banked_ma2
+    if audio.get('source_class') == 'banked-register-port-v1':
+        ma2 = banked_ma2
     ma5_signature = { "write_0":[0x582, 0x58A, 0x10566, 0x1056E, 0x37CAE2], "write_2":[0x586, 0x58E, 0x1056A, 0x10572, 0x37CB1E, 0x37CB48, 0x37CB74,], }
     ma5 = (family == "ma5" and type(base) is int and base == 0x02840000 and type(data_offset) is int and data_offset == 2 and audio.get("aperture_write_sites")
         == ma5_signature)

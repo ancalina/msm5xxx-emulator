@@ -11,18 +11,21 @@ def indexed_ram_profile(audio, config):
         == 0x01000000 and getattr(config, "ram_base", None) == 0x01000000 and getattr(config, "ram_size", None) == 0x00800000)
 
 def ma2_eligible(audio, config, *, upper_nor_present=False):
-    audio_family = audio.get('family') if audio is not None else None
-    audio_grammar = audio.get('grammar') if audio is not None else None
-    shifted = audio is not None and audio.get("source_class") == "shifted-paired-port-command-v1"
-    if shifted:
-        base = audio.get("base")
-        if (upper_nor_present or config.load_address != 0 or type(base) is not int or audio.get("data_offset") != 2
-                or base < config.flash_size or base < config.ram_base + config.ram_size and base + 3 > config.ram_base
-                or any(not 0 <= at <= config.flash_size - size for at, size in audio.get("nor_dependencies", ()))
-                or any(not config.ram_base <= at <= config.ram_base + config.ram_size - size for at, size in audio.get("ram_dependencies", ()))):
-            return False
-    return audio is not None and audio.get('static_status') == 'accepted' and (audio_family == 'ma2') and (audio_grammar == 'ma2-command-v1') and (shifted or config.ma2_silent_boot_address
-        is not None or audio.get('base') == 42467328)
+    if (audio is None or audio.get('static_status') != 'accepted'
+            or audio.get('family') != 'ma2' or audio.get('grammar') != 'ma2-command-v1'):
+        return False
+    source_bound = audio.get('source_class') in (
+        'banked-register-port-v1', 'shifted-paired-port-command-v1')
+    if not source_bound:
+        return config.ma2_silent_boot_address is not None or audio.get('base') == 42467328
+    # A source-qualified banked transport does not require a boot-wait patch.
+    base = audio.get('base')
+    return not (upper_nor_present or config.load_address != 0
+        or type(base) is not int or audio.get('data_offset') != 2
+        or base < config.flash_size
+        or base < config.ram_base + config.ram_size and base + 3 > config.ram_base
+        or any(not 0 <= at <= config.flash_size - size for at, size in audio.get('nor_dependencies', ()))
+        or any(not config.ram_base <= at <= config.ram_base + config.ram_size - size for at, size in audio.get('ram_dependencies', ())))
 
 def register_transport_eligible(audio, config, ma3_indexed_ram_profile, upper_nor_present):
     audio_family = audio.get('family') if audio is not None else None

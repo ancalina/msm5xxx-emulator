@@ -66,8 +66,13 @@ def _find_audio_transport(image: bytes) -> dict[str, object]:
         **({"aperture_write_sites": selected["aperture_write_sites"]}
            if family == "ma5" else {}),
     }
+    if family == "ma2":
+        result["source_class"] = "banked-register-port-v1"
+        begin = max(0, int(selected["begin"]) - 64)
+        result["nor_dependencies"] = [(begin, int(selected["end"]) - begin)]
     if profile is not None:
         result["sites"]["write_0"].append(profile["index_restore_site"])
+        result["nor_dependencies"].append((profile["index_restore_site"], 2))
     return result
 
 def find_audio_transport(image: bytes) -> dict[str, object]:
