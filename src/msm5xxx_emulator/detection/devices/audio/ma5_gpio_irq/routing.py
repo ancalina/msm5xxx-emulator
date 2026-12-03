@@ -34,7 +34,10 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
     _check(init['literals'][0x18] == init['literals'][0x4A] == 0x03000CA0 and init['literals'][0x4C] == 0xFFFF, 'gpio-init-mmio-unmatched')
     parent_reg = _span(image, init['calls'][0x9E], 'parent_register')
     spans.append(parent_reg)
-    table_offset, unlock_offset, error_offset = { 122: (0x26, 0x70, 0x1C), 124: (0x28, 0x72, 0x20), 128: (0x2C, 0x76, 0x24), 134: (0x32, 0x7C, 0x28), }[parent_reg['size']]
+    if 'parent_offsets' in parent_reg:
+        table_offset, unlock_offset, error_offset = parent_reg['parent_offsets']
+    else:
+        table_offset, unlock_offset, error_offset = { 122: (0x26, 0x70, 0x1C), 124: (0x28, 0x72, 0x20), 128: (0x2C, 0x76, 0x24), 134: (0x32, 0x7C, 0x28), }[parent_reg['size']]
     parent_table = parent_reg['literals'][table_offset]
     _check(parent_reg['calls'][6] == lock and parent_reg['calls'][unlock_offset] == unlock, 'parent-registrar-lock-linkage')
     _check(not (table | callbacks | parent_table) & 3, 'route-table-unaligned')
@@ -130,12 +133,15 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
     for isr in scanned['chip_isr']:
         calls = isr['calls']
         shift = 4 if isr['size'] == 88 else 0
-        if (isr['literals'][2 + shift] == context_base and all(calls[o + shift] == entries['select'] for o in (0x14, 0x22, 0x4A)) and all(calls[o + shift] ==
-            entries['dataread'] for o in (0x1A, 0x26))):
+        context_offset, selects, reads, _ = isr.get('irq_offsets',
+            (2 + shift, tuple(o + shift for o in (0x14, 0x22, 0x4A)), tuple(o + shift for o in (0x1A, 0x26)), 0x3A + shift))
+        if (isr['literals'][context_offset] == context_base and all(calls[o] == entries['select'] for o in selects) and all(calls[o] ==
+            entries['dataread'] for o in reads)):
             isrs.append(isr)
     isr = _one(isrs, 'chip-isr-none-or-ambiguous')
     isr_shift = 4 if isr['size'] == 88 else 0
-    wrapper = _span(image, isr['calls'][0x3A + isr_shift], 'chip_wrapper')
+    wrapper_offset = isr['irq_offsets'][3] if 'irq_offsets' in isr else 0x3A + isr_shift
+    wrapper = _span(image, isr['calls'][wrapper_offset], 'chip_wrapper')
     spans.extend([isr, wrapper])
     installers = []
     for install in scanned['install_conditional']:
@@ -210,6 +216,7 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         init_state + 0x640}
     for span in spans:
         nor.extend(span['dependencies'])
+        ram.extend(span.get('zero_writes', ()))
         for offset, value in span['literals'].items():
             if 0x01000000 <= value < 0x02000000:
                 _mapping(layouts, value, 1)

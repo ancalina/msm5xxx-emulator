@@ -37,7 +37,8 @@ class SD810ConditionalInstall(unittest.TestCase):
         self.assertEqual(_span(alternate, 0xAB58, 'install_conditional')['size'],
                          install['size'])
         invalid = bytearray(image)
-        invalid[0xAB58 + 0x74] ^= 1 << 6
+        # RAM cache offsets may vary; a nonzero source is not a zeroing tail.
+        invalid[0xAB58 + 0x74] ^= 1
         with self.assertRaises(candidate._Reject):
             _span(invalid, 0xAB58, 'install_conditional')
         audio = find_ma5_readback_candidate(image)

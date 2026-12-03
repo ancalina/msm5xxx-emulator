@@ -67,6 +67,10 @@ def _span(image: bytes, entry: int, role: str) -> dict:
             code[0x74] |= 1 << 7
         if valid and (code == expected if expected is not None else hashlib.sha256(code).hexdigest() == digest):
             return {'entry': entry, 'size': size, 'calls': targets, 'literals': values, 'pins': pin_values, 'dependencies': dependencies}
+    from .variants import variant_span
+    alternate = variant_span(image, entry, role)
+    if alternate is not None:
+        return alternate
     raise _Reject(role + '-shape-unmatched')
 
 def _scan(image: bytes, role: str) -> list[dict]:
@@ -99,6 +103,10 @@ def _scan(image: bytes, role: str) -> list[dict]:
             entries.add(entry)
             if len(entries) > 64:
                 raise _Reject(role + '-search-limit')
+    from .variants import variant_entries
+    entries.update(variant_entries(image, role))
+    if len(entries) > 64:
+        raise _Reject(role + '-search-limit')
     return [_span(image, entry, role) for entry in sorted(entries)]
 
 def _mapping(layouts: list[tuple], address: int, size: int, data: bool = False) -> tuple:
