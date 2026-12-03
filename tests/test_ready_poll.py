@@ -172,8 +172,9 @@ def rotated_uart_clock_fixture(pulse: int = 0x03000600) -> bytes:
     return bytes(code)
 
 
-def rotated_with_uart_rx_fixture(status_base: int = 0x03000F10,
-                                 pulse: int = 0x03000700) -> bytes:
+def rotated_with_literal_timeout_fixture(status_base: int = 0x03000F10,
+                                        pulse: int = 0x03000700) -> bytes:
+    """Firmware-derived timeout/infinite polls with literal-loaded ports."""
     code = bytearray(rotated_fixture(status_base, pulse))
     entry = 8
     uart_rx = entry + 0xA8
@@ -467,24 +468,21 @@ class ReadyPollDetectionTests(unittest.TestCase):
         self.assertEqual([member["entries"] for member in duplicate["variants"]],
                          [[8], [len(rotated_fixture()) + 8]])
 
-    def test_rotated_poll_keeps_timeout_loops_without_uart_followup(self) -> None:
-        profile = find_ready_poll_profile(rotated_with_uart_rx_fixture())
+    def test_literal_timeout_polls_join_rotated_poll_without_rx_drain_sites(self) -> None:
+        profile = find_ready_poll_profile(rotated_with_literal_timeout_fixture())
 
-        self.assertEqual(profile["signature"],
-                         "thumb-byte-ready-pulse-variants-v1")
-        # The helper contains two closed bit-0 pulse loops, independently of
-        # the rotated bit-3 poll. Its function entry is not a UART followup.
-        self.assertEqual([
-            (member["signature"], member["entries"], member["mask"])
-            for member in profile["variants"]
-        ], [
-            ("thumb-lsrs-bcc-pulse-rotated-v1", [8], 8),
-            ("thumb-lsrs-bhs-timeout-pulse-v1", [0xC0], 1),
-            ("thumb-lsrs-bhs-timeout-pulse-v1", [0xD8], 1),
-        ])
-        for member in profile["variants"]:
+        self.assertEqual(profile["signature"], "thumb-byte-ready-pulse-variants-v1")
+        variants = profile["variants"]
+        self.assertEqual([(v["signature"], v["entries"], v["mask"]) for v in variants],
+                         [("thumb-lsrs-bcc-pulse-rotated-v1", [8], 8),
+                          ("thumb-lsrs-bhs-timeout-pulse-v1", [0xC0], 1),
+                          ("thumb-lsrs-bhs-timeout-pulse-v1", [0xD8], 1)])
+        for member in [profile, *variants]:
             self.assertNotIn("followup_entry", member)
-        self.assertNotIn("followup_entry", profile)
+            self.assertNotIn("uart_rx_empty_read_pc_offset", member)
+        from msm5xxx_emulator.detection.devices.ready_poll.projection import ready_poll_property
+        self.assertEqual(ready_poll_property(profile), (
+            "ready-poll-sites=3000f14:8:3000700:8,,10,,c,,e;c0,,0,,6,,8;d8,,0,,6,,8", None))
 
     def test_timeout_bit0_helper_admits_both_loop_heads(self) -> None:
         profile = find_ready_poll_profile(timeout_bit0_fixture())
