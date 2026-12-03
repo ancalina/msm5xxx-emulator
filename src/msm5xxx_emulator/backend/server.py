@@ -83,6 +83,11 @@ class Backend:
     def settings_set(self, key: str, value) -> None:
         if key not in DEFAULTS or type(value) is not type(DEFAULTS[key]):
             raise Failure("invalid_setting", key)
+        from ..qemu.virtual_cell import NETWORK_CONTROL_RANGES
+        if key in NETWORK_CONTROL_RANGES:
+            minimum, maximum = NETWORK_CONTROL_RANGES[key]
+            if not minimum <= value <= maximum:
+                raise Failure("invalid_setting", key)
         if key == "ma_hw_backend":
             from ..qemu.ma_hw import validate_ma_hw_settings
             try:
@@ -208,6 +213,8 @@ class Backend:
         return {"running": transport.process.poll() is None, "chipset": transport.config.chipset,
                 "width": width, "height": height, "fold": session.fold_state(),
                 "virtual_cell": metrics.pop("virtual_cell"), "metrics": metrics,
+                "virtual_cell_reason": (transport.virtual_cell_reject_reason or transport.virtual_cell_limit_reason)
+                    if setting("virtual_network") else None,
                 "input_error": transport.decoder.input_error or None}
 
     def session_key(self, bit: int, pressed: bool) -> bool:

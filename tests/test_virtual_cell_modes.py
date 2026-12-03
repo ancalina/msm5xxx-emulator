@@ -17,6 +17,43 @@ class VirtualCellModesTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(TypeError):
                 virtual_cell_scenario(value)
 
+    def test_network_controls_preserve_defaults_and_validate_when_off(self):
+        default = virtual_cell_scenario(True)
+        self.assertEqual(default, virtual_cell_scenario(True, network_signal=100,
+                         network_sid=-1, network_nid=-1, network_timezone=-33))
+        cell = virtual_cell_scenario(True, network_signal=25, network_sid=2222,
+                                     network_nid=123, network_timezone=-16)
+        self.assertEqual((cell['raw_energy'], cell['sid'], cell['nid'], cell['automatic_sid']),
+                         (16000, 2222, 123, False))
+        self.assertEqual(SyncMessageTimeTests.fields(cell['sync_message_hex'])['ltm_off'], 48)
+        from msm5xxx_emulator.qemu.virtual_cell import NETWORK_CONTROL_RANGES
+        for key, (minimum, maximum) in NETWORK_CONTROL_RANGES.items():
+            for value in (minimum - 1, maximum + 1, True, '1', None):
+                with self.subTest(key=key, value=value), self.assertRaises((ValueError, TypeError)):
+                    virtual_cell_scenario(False, **{key: value})
+
+    def test_legacy_controls_keep_rf_route_and_explicit_identity(self):
+        from unittest.mock import patch
+        from msm5xxx_emulator.qemu.transport import qemu_virtual_cell_property
+        from msm5xxx_emulator.detection.registry import device_domain
+        rules = device_domain('baseband.rules')
+        profile = dict.fromkeys(('writer', 'consumer', 'descriptor', 'decoder', 'fifo_copy',
+                                 'sync_mode', 'paging_mode', 'pll', 'mask_i', 'mask_q'), 2)
+        profile.update(accepted=True, pll_bits=22)
+        config = SimpleNamespace(load_address=0, image_offset=0)
+        with patch.object(rules, 'find_legacy_cdma_profile', return_value=profile), \
+                patch.dict(qemu_virtual_cell_property.__globals__, c80_rex_irq_profile=lambda *_: {}):
+            for requested_sid, expected_sid in ((-1, 17500), (2222, 2222), (7, 7)):
+                cell = virtual_cell_scenario(True, network_signal=25, network_sid=requested_sid,
+                                             network_nid=123, network_timezone=-16)
+                prop, reason = qemu_virtual_cell_property(b'', config, cell)
+                self.assertEqual(reason, 'legacy-receive-only')
+                values = dict(item.split('=', 1) for item in prop.split(','))
+                self.assertEqual(values['legacy-search'].split(':')[:2], ['20080', '3e80'])
+                sync = int(values['legacy-decoder'].split(':')[1], 16)
+                self.assertEqual((sync >> (208 - 32 - 15)) & 32767, expected_sid)
+                self.assertEqual((sync >> (208 - 47 - 16)) & 65535, 123)
+
     def test_explicit_scenario_contract_and_fresh_message_list(self):
         first, second = virtual_cell_scenario(True), virtual_cell_scenario(True)
         self.assertEqual(set(first), {

@@ -542,4 +542,8 @@
   <data name="desktop_shortcut" xml:space="preserve"><value>Create a desktop shortcut</value></data>
   <data name="install_welcome" xml:space="preserve"><value>Welcome to MSM5xxx Emulator</value></data>
   <data name="done" xml:space="preserve"><value>Done</value></data>
+  <data name="network_signal" xml:space="preserve"><value>Signal strength (%)</value></data>
+  <data name="network_sid" xml:space="preserve"><value>SID (-1 = Automatic)</value></data>
+  <data name="network_nid" xml:space="preserve"><value>NID (-1 = Automatic)</value></data>
+  <data name="network_timezone" xml:space="preserve"><value>UTC offset (half hours; -33 = Automatic)</value></data>
 </root>

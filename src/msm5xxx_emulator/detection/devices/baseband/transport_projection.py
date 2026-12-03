@@ -8,9 +8,15 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
     required = {"pilot_phase", "raw_energy", "virtual_delay_ns", "decoder_init_delay_ns", "sync_message_hex", "paging_messages_hex"}
     fields = {"sid": ((0, 32, 15), (1, 31, 15)), "nid": ((0, 47, 16), (1, 46, 16)), "channel": ((0, 167, 11), (4, 31, 11))}
     if (not isinstance(scenario, dict) or not required <= scenario.keys() or scenario.keys() - required - fields.keys() - { "tx_init_delay_ns",
-        "tx_frame_period_ns", "access_response_probe", "access_assignment_code", "traffic_decoder_probe", "traffic_frame_hex", "allow_receive_only"}):
+        "tx_frame_period_ns", "access_response_probe", "access_assignment_code", "traffic_decoder_probe", "traffic_frame_hex", "allow_receive_only", "automatic_sid", "ltm_off"}):
         raise ValueError("invalid virtual cell fields")
     allow_receive_only = scenario.get("allow_receive_only", False)
+    if type(scenario.get("automatic_sid", True)) is not bool:
+        raise ValueError("invalid virtual cell automatic_sid")
+    if scenario.get("automatic_sid") is False and "sid" not in scenario:
+        raise ValueError("manual virtual cell SID is missing")
+    if "ltm_off" in scenario and (type(scenario["ltm_off"]) is not int or not -32 <= scenario["ltm_off"] <= 31):
+        raise ValueError("invalid virtual cell ltm_off")
     if type(allow_receive_only) is not bool:
         raise ValueError("invalid virtual cell allow_receive_only")
     access_response = scenario.get("access_response_probe", False)
@@ -60,12 +66,15 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
     legacy_profile = find_legacy_cdma_profile(image)
     if legacy_profile.get("accepted"):
         from .virtual_cell import virtual_cell_scenario
-        # The announced time may differ (host clock); the rest must be the stock cell.
-        def without_time(cell):
-            return {key: value for key, value in cell.items() if key != "sync_message_hex"}
-        if without_time(scenario) == without_time(virtual_cell_scenario(True)):
+        # User-controlled identity, signal and time retain the signature-selected RF route.
+        def without_controls(cell):
+            return {key: value for key, value in cell.items()
+                    if key not in {"sync_message_hex", "raw_energy", "sid", "nid", "automatic_sid", "ltm_off"}}
+        if without_controls(scenario) == without_controls(virtual_cell_scenario(True)):
             sid, channel = ((17500, 750) if legacy_profile["pll_bits"] == 22 else (4120, 625))
-            scenario = {**scenario, "sid": sid, "channel": channel, "pilot_phase": 0x20080}
+            automatic_sid = scenario.get("automatic_sid", scenario.get("sid", 2222) == 2222)
+            scenario = {**scenario, "sid": sid if automatic_sid else scenario["sid"],
+                        "channel": channel, "pilot_phase": 0x20080}
     def crc30(value, bits):
         crc = 0x3fffffff
         for bit in range(bits - 1, -1, -1):

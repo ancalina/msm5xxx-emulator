@@ -401,3 +401,15 @@ msgstr "열"
 
 msgid "Hold a cell to close that row and column contact."
 msgstr "칸을 누르고 있으면 그 행과 열의 접점이 닫힙니다."
+
+msgid "Signal Strength (%)"
+msgstr "신호 세기 (%)"
+
+msgid "SID (-1 = Automatic)"
+msgstr "SID (-1 = 자동)"
+
+msgid "NID (-1 = Automatic)"
+msgstr "NID (-1 = 자동)"
+
+msgid "UTC Offset (Half Hours; -33 = Automatic)"
+msgstr "UTC 시차 (30분 단위; -33 = 자동)"

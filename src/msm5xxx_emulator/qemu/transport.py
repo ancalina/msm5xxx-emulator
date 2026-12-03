@@ -952,6 +952,8 @@ class Transport:
         if ram_reserved is not None:
             machine += "," + ram_reserved
         self.virtual_cell_status = "native"
+        self._network_ltm_off = virtual_cell.get("ltm_off") if virtual_cell is not None else None
+        self.virtual_cell_reject_reason = None
         self.virtual_cell_limit_reason = None
         if cell_property is not None:
             machine += "," + cell_property
@@ -966,6 +968,7 @@ class Transport:
                 )
         elif cell_reject is not None:
             self.virtual_cell_status = "rejected"
+            self.virtual_cell_reject_reason = cell_reject
             self.config.detection_notes.append(
                 f"QEMU virtual cell rejected: {cell_reject}; native fallback retained"
             )
@@ -3373,10 +3376,10 @@ class Transport:
         self.decoder.input_error = ""
         return True
 
-    def update_network_time(self, timestamp=None, refresh=False):
+    def update_network_time(self, timestamp=None, refresh=False, ltm_off=None):
         if self._network_monitor is None or self.process.poll() is not None:
             raise RuntimeError("virtual network is not running")
-        self._network_monitor.update(timestamp, refresh)
+        self._network_monitor.update(timestamp, refresh, self._network_ltm_off if ltm_off is None else ltm_off)
 
     def close(self) -> None:
         if self._network_monitor is not None:

@@ -4,6 +4,7 @@ from msm5xxx_emulator.detection.registry import device_domain
 _cell = device_domain("baseband.virtual_cell")
 DEFAULT_NETWORK_TIME = _cell.DEFAULT_NETWORK_TIME
 DEFAULT_LTM_OFF = _cell.DEFAULT_LTM_OFF
+NETWORK_CONTROL_RANGES = _cell.NETWORK_CONTROL_RANGES
 _crc30 = _cell._crc30
 _long_code_state = _cell._long_code_state
 _leap_seconds = _cell._leap_seconds

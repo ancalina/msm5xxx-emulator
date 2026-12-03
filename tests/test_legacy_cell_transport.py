@@ -46,6 +46,13 @@ class LegacyCellTransportTests(unittest.TestCase):
                 self.assertEqual(int(host_parts[0],16),
                                  (int(host_parts[1],16)>>(208-114-36))&((1<<36)-1))
                 self.assertEqual((paging>>(72-31-11))&0x7ff,channel)
+                custom, _ = qemu_virtual_cell_property(data, config, virtual_cell_scenario(
+                    True, network_signal=25, network_sid=2222, network_nid=123, network_timezone=-16))
+                custom_values = dict(item.split('=', 1) for item in custom.split(','))
+                self.assertEqual(int(custom_values['legacy-search'].split(':')[-1], 16), channel)
+                custom_sync = int(custom_values['legacy-decoder'].split(':')[1], 16)
+                self.assertEqual((custom_sync >> (208-32-15)) & 0x7fff, 2222)
+                self.assertEqual((custom_sync >> (208-47-16)) & 0xffff, 123)
                 for key in ('writer','consumer','descriptor','decoder','sync_mode','paging_mode','pll'):
                     changed=bytearray(data); changed[profile[key]]^=1
                     self.assertFalse(find_legacy_cdma_profile(bytes(changed))['accepted'],key)

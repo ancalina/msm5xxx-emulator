@@ -81,6 +81,34 @@ internal sealed class SettingsWindow : DesktopWindow
                 };
                 form.Children.Add(toggle);
             }
+            foreach (var (key, minimum, maximum) in new[] {
+                ("network_signal", 0, 100), ("network_sid", -1, 32767),
+                ("network_nid", -1, 65535), ("network_timezone", -33, 31) })
+            {
+                var saved = current.GetProperty(key).GetInt32();
+                var number = new NumberBox { Minimum = minimum, Maximum = maximum, Value = saved,
+                    NumberFormatter = new Windows.Globalization.NumberFormatting.DecimalFormatter { FractionDigits = 0 },
+                    SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact };
+                translate.Add(() => { number.Header = Text[key]; AutomationProperties.SetName(number, Text[key]); });
+                var changing = false;
+                number.ValueChanged += async (_, _) =>
+                {
+                    if (changing || double.IsNaN(number.Value) || number.Value == saved) return;
+                    var value = (int)Math.Round(number.Value, MidpointRounding.AwayFromZero);
+                    changing = true; number.Value = value; changing = false;
+                    if (value == saved) return;
+                    await ChangeAsync(number, async () =>
+                    {
+                        try
+                        {
+                            await backend.CallAsync("settings.set", new { key, value }); saved = value;
+                            if (restart is not null) await restart();
+                        }
+                        catch { changing = true; number.Value = saved; changing = false; throw; }
+                    });
+                };
+                form.Children.Add(number);
+            }
             savedTime = current.GetProperty("network_start_time").GetString() ?? "";
             networkTime.Text = savedTime;
             translate.Add(() =>

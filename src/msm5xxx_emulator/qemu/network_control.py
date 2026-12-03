@@ -8,13 +8,13 @@ import time
 from .virtual_cell import _crc30, host_sync_message_hex
 
 
-def replace_sync_time(message, timestamp=None):
+def replace_sync_time(message, timestamp=None, ltm_off=None):
     """Preserve the configured network fields while replacing the clock fields."""
     source = bytes.fromhex(message)
     if len(source) != 26 or source[0] != 26 or source[1] != 1:
         raise ValueError("invalid sync message")
     current = int.from_bytes(source, "big")
-    fresh = int(host_sync_message_hex(timestamp), 16)
+    fresh = int(host_sync_message_hex(timestamp, ltm_off), 16)
     for start, width in ((72, 42), (114, 36), (150, 8), (158, 6), (164, 1)):
         shift = 208 - start - width
         mask = ((1 << width) - 1) << shift
@@ -107,14 +107,14 @@ class NetworkMonitor:
                 if running:
                     self._command("cont")
 
-    def update(self, timestamp=None, refresh=False):
+    def update(self, timestamp=None, refresh=False, ltm_off=None):
         with self.lock:
             args = {"path": "/machine", "property": "decoder-sync-source"}
             source = self._command("qom-get", args)
             if not isinstance(source, str) or source.count(":") != 3:
                 raise RuntimeError("network time update unavailable")
             route, message = source.rsplit(":", 1)
-            self._command("qom-set", {**args, "value": route + ":" + replace_sync_time(message, timestamp)})
+            self._command("qom-set", {**args, "value": route + ":" + replace_sync_time(message, timestamp, ltm_off)})
             if refresh:
                 service = {"path": "/machine", "property": "virtual-service"}
                 self._command("qom-set", {**service, "value": "off"})

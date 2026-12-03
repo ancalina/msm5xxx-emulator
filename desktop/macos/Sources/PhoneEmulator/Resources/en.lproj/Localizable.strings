@@ -199,3 +199,7 @@
 "check_updates" = "Check for Updates…";
 
 "automatic_updates" = "Automatically check for updates";
+"network_signal" = "Signal strength (%)";
+"network_sid" = "SID (-1 = Automatic)";
+"network_nid" = "NID (-1 = Automatic)";
+"network_timezone" = "UTC offset (half hours; -33 = Automatic)";

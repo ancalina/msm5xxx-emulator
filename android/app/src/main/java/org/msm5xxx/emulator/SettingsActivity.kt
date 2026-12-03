@@ -171,6 +171,7 @@ class SettingsActivity : ComponentActivity() {
 
                 SectionTitle(R.string.library_session_settings)
                 PreferenceSwitch(preferences, "virtual_network", false, R.string.virtual_network) { virtualNetwork = it }
+                NetworkControls(preferences)
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.network_time)) },
                     supportingContent = {

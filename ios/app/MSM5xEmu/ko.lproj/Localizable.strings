@@ -215,3 +215,8 @@
 "Shortcut 2" = "바로가기 2";
 "Shortcut 3" = "바로가기 3";
 "Shortcut 4" = "바로가기 4";
+"network_signal" = "신호 세기 (%)";
+"network_sid" = "SID (-1 = 자동)";
+"network_nid" = "NID (-1 = 자동)";
+"network_timezone" = "UTC 시차 (30분 단위; -33 = 자동)";
+"Network controls notice" = "다음 부팅부터 적용됩니다. 신호 막대 표시는 펌웨어에 따라 다릅니다.";

@@ -270,4 +270,9 @@
     <string name="key_shortcut_2">Shortcut 2</string>
     <string name="key_shortcut_3">Shortcut 3</string>
     <string name="key_shortcut_4">Shortcut 4</string>
+    <string name="network_signal" formatted="false">Signal strength (%)</string>
+    <string name="network_sid">SID (-1 = Automatic)</string>
+    <string name="network_nid">NID (-1 = Automatic)</string>
+    <string name="network_timezone">UTC offset (half hours; -33 = Automatic)</string>
+    <string name="network_controls_notice">Changes take effect at the next boot. Signal bars depend on the firmware.</string>
 </resources>

@@ -8,6 +8,13 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex, _crc30
 
 
 class NetworkTimeControlTests(unittest.TestCase):
+    def test_explicit_timezone_survives_clock_refresh(self):
+        message = replace_sync_time(host_sync_message_hex(1037837100), 1700000000, -16)
+        value = int(message, 16)
+        self.assertEqual((value >> (208 - 158 - 6)) & 63, 48)
+        self.assertEqual((value >> (208 - 164 - 1)) & 1, 0)
+        self.assertEqual(value & ((1 << 30) - 1), _crc30(value >> 30, 178))
+
     def test_replace_clock_preserves_network_fields_and_crc(self):
         before = int(host_sync_message_hex(1037837100), 16)
         after = int(replace_sync_time(f'{before:052x}', 1700000000), 16)

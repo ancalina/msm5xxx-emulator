@@ -28,6 +28,8 @@ _LEAP_SECONDS = tuple((calendar.timegm((year, month, 1, 0, 0, 0)), offset) for y
 # 1972년 11월 21일
 DEFAULT_NETWORK_TIME = calendar.timegm((2002, 11, 21, 0, 5, 0))
 DEFAULT_LTM_OFF = 18                   # +9 h in 30-minute units
+NETWORK_CONTROL_RANGES = {"network_signal": (0, 100), "network_sid": (-1, 32767),
+                          "network_nid": (-1, 65535), "network_timezone": (-33, 31)}
 
 
 def _crc30(value: int, bits: int) -> int:
@@ -88,16 +90,19 @@ def network_sync_message_hex(utc: float, ltm_off: int, daylt: int = 0) -> str:
     return sync_message_hex(int((utc - _GPS_EPOCH + leap) / 0.08), leap, ltm_off, daylt)
 
 
-def host_sync_message_hex(now: float | None = None) -> str:
+def host_sync_message_hex(now: float | None = None, ltm_off: int | None = None) -> str:
     """Sync message carrying the host clock, local offset and daylight flag."""
     now = time.time() if now is None else now
     local = time.localtime(now)
     # LTM_OFF is in 30-minute units and already includes daylight saving.
-    return network_sync_message_hex(now, round(local.tm_gmtoff / 1800), 1 if local.tm_isdst > 0 else 0)
+    return network_sync_message_hex(now, round(local.tm_gmtoff / 1800) if ltm_off is None else ltm_off,
+                                    1 if ltm_off is None and local.tm_isdst > 0 else 0)
 
 
 def virtual_cell_scenario(enabled: bool = False, *, host_time: bool = False,
-                          now: float | None = None, start_time: float | None = None) -> dict | None:
+                          now: float | None = None, start_time: float | None = None,
+                          network_signal: int = 100, network_sid: int = -1,
+                          network_nid: int = -1, network_timezone: int = -33) -> dict | None:
     """Return fresh parameters; existing firmware signatures decide support.
 
     The announced network time is a fixed default so guest behaviour stays deterministic;
@@ -105,6 +110,14 @@ def virtual_cell_scenario(enabled: bool = False, *, host_time: bool = False,
     """
     if type(enabled) is not bool:
         raise TypeError("enabled must be a bool")
+    controls = {"network_signal": network_signal, "network_sid": network_sid,
+                "network_nid": network_nid, "network_timezone": network_timezone}
+    for key, value in controls.items():
+        if type(value) is not int:
+            raise TypeError(f"{key} must be an int")
+        minimum, maximum = NETWORK_CONTROL_RANGES[key]
+        if not minimum <= value <= maximum:
+            raise ValueError(f"{key} outside supported range")
     if start_time is not None:
         if isinstance(start_time, bool) or not isinstance(start_time, numbers.Real):
             raise TypeError("start_time must be a number")
@@ -115,18 +128,19 @@ def virtual_cell_scenario(enabled: bool = False, *, host_time: bool = False,
         return None
     # Ideal decoded input has no RF, SIP or successful-call guarantee.
     # shortcut: ideal decoded payload; replace after signaling and voice calibration.
-    return {
+    ltm_off = None if network_timezone == -33 else network_timezone
+    scenario = {
         'allow_receive_only': True,
         'pilot_phase': 130088,
-        'raw_energy': 64000,
+        'raw_energy': 64000 * network_signal // 100,
         'virtual_delay_ns': 1000000,
         'decoder_init_delay_ns': 80000000,
-        'sync_message_hex': (host_sync_message_hex(start_time) if start_time is not None else
-                             host_sync_message_hex(now) if host_time else
-                             network_sync_message_hex(DEFAULT_NETWORK_TIME, DEFAULT_LTM_OFF)),
+        'sync_message_hex': (host_sync_message_hex(start_time, ltm_off) if start_time is not None else
+                             host_sync_message_hex(now, ltm_off) if host_time else
+                             network_sync_message_hex(DEFAULT_NETWORK_TIME, DEFAULT_LTM_OFF if ltm_off is None else ltm_off)),
         'paging_messages_hex': list(_PAGING_MESSAGES),
-        'sid': 2222,
-        'nid': 65535,
+        'sid': 2222 if network_sid == -1 else network_sid,
+        'nid': 65535 if network_nid == -1 else network_nid,
         'channel': 29,
         'tx_init_delay_ns': 1000000,
         'tx_frame_period_ns': 20000000,
@@ -135,3 +149,8 @@ def virtual_cell_scenario(enabled: bool = False, *, host_time: bool = False,
         'traffic_decoder_probe': True,
         'traffic_frame_hex': 'auto',
     }
+    if network_sid != -1:
+        scenario['automatic_sid'] = False
+    if ltm_off is not None:
+        scenario['ltm_off'] = ltm_off
+    return scenario

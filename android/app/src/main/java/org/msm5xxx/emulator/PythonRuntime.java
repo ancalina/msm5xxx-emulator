@@ -117,6 +117,13 @@ final class PythonRuntime {
                         .put("virtual_network", virtualNetwork)
                         .put("network_host_time", networkHostTime)
                         .put("network_start_time", networkStartTime == null ? JSONObject.NULL : networkStartTime);
+                android.content.SharedPreferences networkPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+                JSONObject networkControls = new JSONObject();
+                for (String key : new String[] { "network_signal", "network_sid", "network_nid", "network_timezone" }) {
+                    int fallback = key.equals("network_signal") ? 100 : key.equals("network_timezone") ? -33 : -1;
+                    networkControls.put(key, networkPreferences.getInt(key, fallback));
+                }
+                request.put("network_controls", networkControls);
                 String identity = new JSONObject(profileJson).getJSONObject("firmware").getString("sha256");
                 String edits = context.getSharedPreferences("detailed-settings", Context.MODE_PRIVATE)
                         .getString(identity, "{}");

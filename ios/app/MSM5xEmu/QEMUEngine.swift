@@ -215,6 +215,10 @@ final class QEMUEngine: ObservableObject {
                     "qemu": "qemu-system-arm",
                     "state": persistentState ? support.appendingPathComponent("state").path : NSNull(),
                     "settings": settings,
+                    "network_controls": Dictionary(uniqueKeysWithValues:
+                        ["network_signal", "network_sid", "network_nid", "network_timezone"].map { key in
+                            (key, UserDefaults.standard.object(forKey: key) as? Int ?? (key == "network_signal" ? 100 : key == "network_timezone" ? -33 : -1))
+                        }),
                     "experimental_rex": experimentalRex, "virtual_network": virtualNetwork,
                     "network_host_time": networkHostTime, "network_start_time": networkStartTime as Any? ?? NSNull()]
                 let json = try JSONSerialization.data(withJSONObject: request)

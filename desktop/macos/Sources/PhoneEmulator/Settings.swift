@@ -24,12 +24,24 @@ struct ApplicationSettings: View {
 struct GeneralSettings: View {
     @ObservedObject private var appearance = AppPreferences.shared
     @ObservedObject var library: LibraryModel
+    @State private var networkDraft: [String: String] = [:]
     var body: some View {
         Form {
             Section {
                 settingToggle("persistent_state")
                 settingToggle("virtual_network")
                 settingToggle("network_host_time")
+                ForEach(["network_signal", "network_sid", "network_nid", "network_timezone"], id: \.self) { key in
+                    HStack {
+                        TextField(L(key), text: Binding(
+                            get: { networkDraft[key] ?? String(library.settings[key]?.int ?? (key == "network_signal" ? 100 : key == "network_timezone" ? -33 : -1)) },
+                            set: { networkDraft[key] = $0 }))
+                            .accessibilityLabel(Text(L(key)))
+                        Button(L("apply")) {
+                            if let value = Int(networkDraft[key] ?? "") { save(key, .number(Double(value))) }
+                        }.disabled(Int(networkDraft[key] ?? "") == nil)
+                    }.disabled(library.generalSettingsSaving)
+                }
                 HStack(alignment: .firstTextBaseline) {
                     TextField(L("network_start_time"), text: Binding(
                         get: { library.networkTimeDraft ?? library.settings["network_start_time"]?.string ?? "" },

@@ -199,7 +199,7 @@ def start_session(request_json):
     global _scanout_sent, _session_log, _original_stderr, _log_offset, _log_next
     from msm5xxx_emulator.backend.profile import KEYS
     from msm5xxx_emulator.detection import detect
-    from msm5xxx_emulator.qemu.virtual_cell import virtual_cell_scenario
+    from msm5xxx_emulator.qemu.virtual_cell import virtual_cell_scenario, NETWORK_CONTROL_RANGES
     from msm5xxx_emulator.qemu.transport import Transport
 
     if _session is not None:
@@ -207,13 +207,17 @@ def start_session(request_json):
     request = json.loads(request_json)
     required = {"experimental_rex", "firmware", "profile", "qemu", "state"}
     if (not isinstance(request, dict) or not required <= request.keys()
-            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "session_log", "settings", "ma_hw_backend"}):
+            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "network_controls", "session_log", "settings", "ma_hw_backend"}):
         raise ValueError("invalid session request")
     virtual_network = request.get("virtual_network", False)
     if type(virtual_network) is not bool:
         raise ValueError("invalid virtual network setting")
     if type(request.get("network_host_time", True)) is not bool:
         raise ValueError("invalid network time setting")
+    controls = request.get("network_controls", {})
+    if not isinstance(controls, dict) or controls.keys() - NETWORK_CONTROL_RANGES.keys():
+        raise ValueError("invalid network controls")
+    virtual_cell_scenario(False, **controls)
     firmware = Path(request["firmware"])
     qemu = Path(request["qemu"])
     state_value = request["state"]
@@ -241,7 +245,7 @@ def start_session(request_json):
         qemu, firmware, state, experimental_rex, config=config,
         ma_hw_backend=request.get("ma_hw_backend", {}),
         audio_stream=True, virtual_cell=virtual_cell_scenario(virtual_network, host_time=request.get("network_host_time", True),
-                                          start_time=request.get("network_start_time")),
+                                          start_time=request.get("network_start_time"), **controls),
     )
     input_bits = [
         bit for bit in KEYS.values()

@@ -162,6 +162,7 @@ internal fun EmulatorSettings(activity: MainActivity, onClose: () -> Unit) {
                     modifier = Modifier.clickable { activity.showNetworkTimeDialog() }
                 )
                 SettingToggle(R.string.persistent_state, persistent) { persistent = it }
+                NetworkControls(preferences)
                 SettingToggle(R.string.experimental_rex, experimental, enabled = identity != null) { experimental = it }
                 SettingToggle(R.string.keep_running_background, background) { background = it }
                 ListItem(headlineContent = { Text(stringResource(R.string.ui_language)) }, trailingContent = {
@@ -272,6 +273,31 @@ internal fun EmulatorSettings(activity: MainActivity, onClose: () -> Unit) {
                 TextButton(onClick = { iconDialog = false }) { Text(stringResource(R.string.cancel)) }
             }
         )
+    }
+}
+
+@Composable
+internal fun NetworkControls(preferences: android.content.SharedPreferences) {
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(stringResource(R.string.network_controls_notice))
+        listOf(
+            Triple("network_signal", R.string.network_signal, 0..100),
+            Triple("network_sid", R.string.network_sid, -1..32767),
+            Triple("network_nid", R.string.network_nid, -1..65535),
+            Triple("network_timezone", R.string.network_timezone, -33..31)
+        ).forEach { (key, label, range) ->
+            val fallback = if (key == "network_signal") 100 else range.first
+            var draft by rememberSaveable(key) { mutableStateOf(preferences.getInt(key, fallback).toString()) }
+            var saved by remember(key) { mutableStateOf(preferences.getInt(key, fallback)) }
+            val number = draft.toIntOrNull()
+            OutlinedTextField(value = draft, onValueChange = { draft = it },
+                label = { Text(stringResource(label)) }, singleLine = true,
+                isError = number == null || number !in range,
+                modifier = Modifier.fillMaxWidth())
+            TextButton(enabled = number != null && number in range && number != saved, onClick = {
+                number?.let { preferences.edit().putInt(key, it).apply(); saved = it }
+            }) { Text(stringResource(R.string.save)) }
+        }
     }
 }
 

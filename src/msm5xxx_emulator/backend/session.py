@@ -14,13 +14,14 @@ from .profile import (_clean_saved_model, detect_profile, manual_keymap, merge_s
                       parse_network_start_time)
 from ..gui.settings import parse_settings_values, settings_values, validate_settings_values
 from ..qemu.transport import Transport
-from ..qemu.virtual_cell import virtual_cell_scenario
+from ..qemu.virtual_cell import NETWORK_CONTROL_RANGES, virtual_cell_scenario
 from ..state_io import atomic_write_text, exclusive_path_lock
 from msm5xxx_emulator.detection.registry import device_domain
 
 STATE_ROOT = device_domain('storage.configuration').DEFAULT_STATE_ROOT
 LAST_CONFIG = STATE_ROOT / "last_config.json"
 DEFAULTS = {"persistent_state": True, "virtual_network": False, "network_host_time": True,
+            "network_signal": 100, "network_sid": -1, "network_nid": -1, "network_timezone": -33,
             "network_start_time": "", "experimental_rex": False, "ui_language": "auto", "check_updates_on_start": True,
             "ma_hw_backend": {}}
 
@@ -35,6 +36,10 @@ def saved_settings() -> dict:
 
 def setting(key: str):
     value = saved_settings().get(key, DEFAULTS[key])
+    if key in NETWORK_CONTROL_RANGES:
+        minimum, maximum = NETWORK_CONTROL_RANGES[key]
+        if type(value) is not int or not minimum <= value <= maximum:
+            return DEFAULTS[key]
     return value if type(value) is type(DEFAULTS[key]) else DEFAULTS[key]
 
 
@@ -86,6 +91,7 @@ class Session:
             setting("experimental_rex"), config=config,
             ma_hw_backend=setting("ma_hw_backend"),
             virtual_cell=virtual_cell_scenario(setting("virtual_network"), host_time=setting("network_host_time"),
+                                               **{key: setting(key) for key in ("network_signal", "network_sid", "network_nid", "network_timezone")},
                                                start_time=parse_network_start_time(setting("network_start_time"))))
         self._stop = threading.Event()
         self._thread = threading.Thread(target=transport.replay, args=(self._stop,), daemon=True)
@@ -185,7 +191,9 @@ class Session:
         transport = self.transport
         if transport is not None and setting("virtual_network"):
             timestamp = None if setting("network_host_time") else parse_network_start_time(setting("network_start_time"))
-            transport.update_network_time(timestamp, refresh=True)
+            timezone = setting("network_timezone")
+            transport.update_network_time(timestamp, refresh=True,
+                                          ltm_off=None if timezone == -33 else timezone)
 
     def stop(self):
         """Power off; returns the last frame for the library thumbnail."""

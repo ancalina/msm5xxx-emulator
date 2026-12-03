@@ -542,4 +542,8 @@
   <data name="desktop_shortcut" xml:space="preserve"><value>바탕 화면 바로 가기 만들기</value></data>
   <data name="install_welcome" xml:space="preserve"><value>MSM5xxx 에뮬레이터에 오신 것을 환영합니다</value></data>
   <data name="done" xml:space="preserve"><value>완료</value></data>
+  <data name="network_signal" xml:space="preserve"><value>신호 세기 (%)</value></data>
+  <data name="network_sid" xml:space="preserve"><value>SID (-1 = 자동)</value></data>
+  <data name="network_nid" xml:space="preserve"><value>NID (-1 = 자동)</value></data>
+  <data name="network_timezone" xml:space="preserve"><value>UTC 시차 (30분 단위; -33 = 자동)</value></data>
 </root>

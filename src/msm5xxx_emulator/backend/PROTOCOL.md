@@ -32,7 +32,7 @@ one for the library window.
 | --- | --- | --- |
 | `hello` | – | `{protocol, language, state_root}` |
 | `ui.layout` | – | `{language, keys:[{label, bit, row, column, text, accessible_name}], metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
-| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, experimental_rex, ui_language}` |
+| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language}` |
 | `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM` |
 | `library.scan` | – | `{folders:[path], entries:[{path, name, model, chipset, size, available, last_booted, thumbnail, sha256}]}` (hashes and detects new files: slow) |
 | `library.add_file` | `path` | `null` |
@@ -43,7 +43,7 @@ one for the library window.
 | `session.start` | – | `{title, model, chipset, width, height, firmware_sha256, keys:[bit], native_keys:[bit]}` (detection + QEMU launch: slow). `width/height` are the detected profile; the real LCD size comes with frames. `keys` is the bits that work now, including manual mappings. `native_keys` is the firmware-supported set without mappings. A client that stores mappings itself must treat `native_keys` as the firmware set; clearing a mapping then drops a key that was not in `native_keys`, with no restart |
 | `session.stop` | – | `null`; powers off and saves the library thumbnail |
 | `session.frame` | `since=-1, secondary_since=-1` | `{running, seq, [width, height, rgb], [secondary:{seq, enabled, preview, [width, height, rgb]}]}`; `rgb` is base64 of `width*height*3` bytes (R, G, B rows, top-down), present only when `seq` differs from `since`. Poll at 30 Hz |
-| `session.state` | – | `{running, chipset, width, height, fold, virtual_cell, metrics:{run, pc, lcd, frame}, input_error}`; `fold`: `null` (no lid), `true` open, `false` closed. Poll at 10 Hz |
+| `session.state` | – | `{running, chipset, width, height, fold, virtual_cell, virtual_cell_reason, metrics:{run, pc, lcd, frame}, input_error}`; `fold`: `null` (no lid), `true` open, `false` closed. `virtual_cell_reason`: rejection or receive-only limit, otherwise `null`. Poll at 10 Hz |
 | `session.key` | `bit, pressed` | `bool` (accepted). Hold each press at least `key_hold_ms` before releasing |
 | `session.keys` | – | `[bit]`; the same bits as `session.start`'s `keys`. Call it after changing or clearing a mapping when the client does not keep `native_keys` and mappings separately. No restart needed |
 | `session.fold` | – | `null`; toggles the lid |
@@ -97,3 +97,5 @@ park/wake counters. Admission requires the idle self-branch, unmasked
 interrupts and every other task blocked. QEMU observes all virtual timers. The opt-in disables host real-time alignment
 and host sleeps; guest clock/timer ordering remains emulated. Unsupported
 signatures retain the default clock settings.
+
+Network controls apply at the next boot: `network_signal` is 0–100 percent of the ideal decoded energy (default 100; the firmware determines bars); `network_sid` is -1 (signature-selected default) or 0–32767; `network_nid` is -1 (default 65535) or 0–65535; `network_timezone` is -33 (existing automatic offset) or -32–31 signed half hours from UTC. Defaults preserve existing cell messages and RF selection. An explicit offset also applies when refreshing network time.

@@ -453,6 +453,7 @@ struct ContentView: View {
             NavigationView {
                 Form {
                     AppIconPicker(text: text)
+                    NetworkControlsView(text: text)
                     Toggle(text("Persistent device state"), isOn: $persistentState)
                     Picker(text("UI language"), selection: $uiLanguage) {
                         Text(text("Auto (System)")).tag("auto")

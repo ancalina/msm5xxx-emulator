@@ -583,6 +583,7 @@ struct FirmwareLibraryView: View {
                     }
                     Toggle(text("Persistent device state"), isOn: $persistentState)
                 }
+                NetworkControlsView(text: text)
             }
             .navigationTitle(text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
@@ -788,5 +789,38 @@ struct FirmwareLibraryView: View {
                     dismissButton: .default(Text(text("Done"))))
             }
 
+    }
+}
+
+struct NetworkControlsView: View {
+    let text: (String) -> String
+    var body: some View {
+        Section(footer: Text(text("Network controls notice"))) {
+            NetworkControlField(key: "network_signal", range: 0...100, fallback: 100, text: text)
+            NetworkControlField(key: "network_sid", range: -1...32767, fallback: -1, text: text)
+            NetworkControlField(key: "network_nid", range: -1...65535, fallback: -1, text: text)
+            NetworkControlField(key: "network_timezone", range: -33...31, fallback: -33, text: text)
+        }
+    }
+}
+
+private struct NetworkControlField: View {
+    let key: String
+    let range: ClosedRange<Int>
+    let text: (String) -> String
+    @AppStorage private var value: Int
+    @State private var draft = ""
+    init(key: String, range: ClosedRange<Int>, fallback: Int, text: @escaping (String) -> String) {
+        self.key = key; self.range = range; self.text = text
+        _value = AppStorage(wrappedValue: fallback, key)
+    }
+    var body: some View {
+        HStack {
+            TextField(text(key), text: $draft)
+                .keyboardType(.numbersAndPunctuation)
+                .accessibilityLabel(Text(text(key)))
+            Button(text("Save")) { if let number = Int(draft), range.contains(number) { value = number } }
+                .disabled(Int(draft).map { !range.contains($0) || $0 == value } ?? true)
+        }.onAppear { draft = String(value) }
     }
 }

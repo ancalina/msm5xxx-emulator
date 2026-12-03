@@ -43,6 +43,26 @@ class BackendServerTests(unittest.TestCase):
         self.assertEqual(layout["key_hold_ms"], 150)
         self.assertEqual({m["key"] for m in layout["metrics"]}, {"run", "pc", "lcd", "frame"})
 
+    def test_cell_reason_reports_rejection_and_receive_only_limit(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock, patch
+        from msm5xxx_emulator.backend import server
+        backend = server.Backend(Path("/nonexistent/qemu"))
+        transport = SimpleNamespace(
+            process=Mock(poll=lambda: None), config=SimpleNamespace(chipset="MSM5000"),
+            decoder=Mock(display_snapshot=lambda: (1, 1, b"\0\0\0"), input_error=None),
+            virtual_cell_reject_reason=None, virtual_cell_limit_reason=None)
+        session = Mock(transport=transport, fold_state=lambda: None)
+        session.metrics.side_effect = lambda: {"virtual_cell": "configured", "run": "0"}
+        with patch.object(backend, "_session", return_value=session), patch.object(server, "setting", return_value=True):
+            for reject, limit, expected in (("tick-image-mismatch", None, "tick-image-mismatch"),
+                    (None, "receive-only:tx-unmatched", "receive-only:tx-unmatched"), (None, None, None)):
+                transport.virtual_cell_reject_reason = reject
+                transport.virtual_cell_limit_reason = limit
+                self.assertEqual(backend.session_state()["virtual_cell_reason"], expected)
+            with patch.object(server, "setting", return_value=False):
+                self.assertIsNone(backend.session_state()["virtual_cell_reason"])
+
     def test_settings_round_trip_and_validation(self):
         replies = self.run_lines(
             {"id": 1, "method": "settings.set", "params": {"key": "virtual_network", "value": True}},
