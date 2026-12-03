@@ -248,10 +248,10 @@ def _at(image,dispatch,context,boot,ram_base,ram_size):
     _need(not any(lo<hi2 and lo2<hi for lo,hi in data for lo2,hi2 in code),'table-code-overlap')
     return dict(grammar='descriptor-row734-low5-6x5-v1',family='descriptor-row734-byte-ring32-v1', admission= 'temporary-evidence-gated',descriptor_pointer=descriptor,descriptor_source=dsrc,
         presence_sites= [single+ meta['presence'],multi+0x82],row_sense_sites= [single+meta['sense'],multi+0xc4], boot_sense_site=boot['read_pc'],rows=6,columns=5,no_key=31,senses=senses,
-        row_values=row_values,row_tables=list(row_tables), row_mask=0x9f,row_output=0x03000728, row_select=0x03000734,sense_address=0x0300072c,event_table=
+        row_values=row_values,row_tables=list(row_tables), row_mask=0x9f,row_output=0x03000728, row_select=0x03000734,row_active_level=1,row_output_level=0,sense_address=0x0300072c,event_table=
         event_table,event_codes=events, provisional_mappings=mappings,dispatcher=dispatch,single_scanner=single, multi_scanner=multi, single_form=form,timer=timer,consumer=consumer,
         boot_source={name:boot[name]for name in ('signature','root','normal_entry','predicate_entry','initialization_entry')}, boot_guard_intervals= [[entry['address'],entry['address']+len(entry['hex'])//2]for
-        entry in boot['expected_code']], auxiliary_status=dict(address=0x03000720,width=2,mask=4,level=4,physical_identity= 'unverified'), timing='unverified',key_state=key_state,
+        entry in boot['expected_code']], auxiliary_status=dict(address=0x03000720,width=2,mask=4,level=4,active_level=0,event_codes=[0x51,0x75],physical_identity= 'unverified'), timing='unverified',key_state=key_state,
         runtime_controller_guards=dict(descriptor_fields =expected,row_tables=list(row_tables),row_values=row_values, preserve_input_upper_bits=True,
         preserve_all_control_writes=True,UI_mode_gates_contacts=False), code_intervals= [list(p)for p in sorted(set(code))], literal_intervals= [list(p)for p in
         sorted(set(pools))],data_intervals= [list(p)for p in data], semantic_limit=

@@ -3030,7 +3030,7 @@ class Transport:
             self.input_host_events = int.from_bytes(record[8:12], "little")
             self.input_active_reads = int.from_bytes(record[12:16], "little")
         elif record[0] == BOARD_STATUS_TELEMETRY:
-            profile = self.config.board_status_input
+            profile = self._board_input_profile()
             address = int.from_bytes(record[4:8], "little")
             if (profile is not None and address == profile.address
                     and record[2] == profile.mask and record[3] == 0
@@ -3289,8 +3289,20 @@ class Transport:
 
 
 
+    def _board_input_profile(self):
+        profile = self.config.board_status_input
+        matrix = getattr(self, 'matrix_input_profile', None)
+        if profile is None and isinstance(matrix, dict) and matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
+            aux = matrix.get('auxiliary_status', {})
+            if (aux.get('address'), aux.get('mask'), aux.get('level')) == (0x03000720, 4, 4):
+                return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
+        return profile
+
     def can_set_fold(self) -> bool:
         profile = self.config.board_status_input
+        matrix = getattr(self, 'matrix_input_profile', None)
+        if isinstance(matrix, dict) and matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
+            return False
         if (getattr(self, "_sd840_status_source_closed", False)
                 or getattr(self, "_kp2100_status_source_closed", False)):
             # The default is source-proven; its edge IRQ is not modeled yet.
@@ -3314,10 +3326,28 @@ class Transport:
             return False
         profile = self.config.board_status_input
         level = profile.default if opened else profile.default ^ profile.mask
+        return self._set_board_input_level(level)
+
+    def set_auxiliary_input(self, pressed: bool) -> bool:
+        """Set the separately detected raw auxiliary contact without a label."""
+        profile = getattr(self, 'matrix_input_profile', None)
+        status = self._board_input_profile()
+        if (type(pressed) is not bool or not isinstance(profile, dict)
+                or profile.get('grammar') != 'descriptor-row734-low5-6x5-v1'
+                or status is None or self.board_status_snapshot is None):
+            return False
+        aux = profile.get('auxiliary_status', {})
+        if ((aux.get('address'), aux.get('mask'), aux.get('level')) !=
+                (status.address, status.mask, status.default)
+                or (status.address, status.mask, status.default) != (0x03000720, 4, 4)):
+            return False
+        return self._set_board_input_level(status.default ^ (status.mask if pressed else 0))
+
+    def _set_board_input_level(self, level: int) -> bool:
         try:
             self.input_socket.sendall(bytes((HOST_BOARD_STATUS, level, 0, 0)))
         except OSError as error:
-            self.decoder.input_error = f"QEMU fold transport failed: {error}"
+            self.decoder.input_error = f"QEMU board input transport failed: {error}"
             return False
         self.decoder.input_error = ""
         return True

@@ -3781,6 +3781,30 @@ class RAMBootstrapTransportTests(unittest.TestCase):
 
 
 class FoldInputTransportTests(unittest.TestCase):
+    def test_unclassified_auxiliary_contact_has_independent_native_readback(self):
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        transport.matrix_input_profile = dict(grammar='descriptor-row734-low5-6x5-v1',
+            auxiliary_status=dict(address=0x03000720, mask=4, level=4))
+        transport.board_status_snapshot = None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.input_socket = mock.Mock()
+        transport.matrix_held = {('matrix-cell', 1, 2): (0, 1, 2)}
+        self.assertFalse(transport.set_auxiliary_input(True))
+        packet = bytes((10, 4, 4, 0)) + struct.pack('<III', 0x03000720, 0, 0)
+        transport._replay_record(packet)
+        self.assertFalse(transport.can_set_fold())
+        self.assertTrue(transport.set_auxiliary_input(True))
+        self.assertTrue(transport.set_auxiliary_input(False))
+        self.assertEqual(transport.input_socket.sendall.call_args_list,
+                         [mock.call(bytes((0x81, 0, 0, 0))), mock.call(bytes((0x81, 4, 0, 0)))])
+        self.assertEqual(len(transport.matrix_held), 1)
+        transport.input_socket.sendall.side_effect = OSError('closed')
+        self.assertFalse(transport.set_auxiliary_input(True))
+        self.assertIn('closed', transport.decoder.input_error)
+        transport.matrix_input_profile['auxiliary_status']['mask'] = 8
+        self.assertFalse(transport.set_auxiliary_input(True))
+
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(

@@ -39,6 +39,9 @@ scan coordinates through the same native input path as labeled keys. It applies
 the detected row permutation and column sense levels without requiring an event
 table. Cell and labeled-key presses share the one-contact limit; release uses
 the remembered contact. Electrical-only profiles expose no inferred key labels.
+Source-qualified row734 scanners also expose their separate GPIO720 bit-2
+contact through `set_auxiliary_input(pressed)`. Its physical identity remains
+unclassified, and it is independent of the held matrix cell.
 
 QEMU owns persistent NOR/EEPROM state. The desktop
 default is `~/.msm5xxx-emulator/qemu-state`; `--state-dir` overrides that root.
