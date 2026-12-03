@@ -114,6 +114,41 @@ def _row_wires(outputs, *, width=8, descending=True):
     return selected, order
 
 
+def direct_row_wiring(image, entry, loop, sense, row):
+    """Recover physical pins from a direct scanner's already-proven row loop."""
+    initial = _entry_values(image, entry, loop) or {}
+    facts = facts_for(image)
+    shadows = {literal.value for pc in range(loop, sense, 2)
+               if (literal := facts.literal(CodeAddress(pc))) is not None
+               and 0x01000000 <= literal.value < 0x03000000}
+    outputs, dependencies = [], set()
+    for index in range(6):
+        registers = dict(initial)
+        registers[a.ARM_REG_R0 + row] = _Bits.constant(index)
+        result = _row_outputs(image, loop, sense, registers, -0x10000, 0,
+            byte_memory=tuple((address, 1) for address in sorted(shadows)),
+            byte_ports=_PORTS, preserved_registers={a.ARM_REG_R0 + row: index})
+        if result is None:
+            return None
+        outputs.append(result[0])
+        dependencies.update(result[1])
+    wiring = _row_wires(outputs)
+    if wiring is None:
+        return None
+    ports, order = wiring
+    result = {"row_ports": [port for port, _ in ports],
+            "row_masks": [mask for _, mask in ports],
+            "row_wire_order": order, "row_active_level": 0,
+            "byte_shadows": sorted(shadows),
+            "row_wiring_dependencies": sorted(dependencies)}
+    presence = _presence(image, entry, loop, 0x03000694, ports,
+                         tuple((address, 1) for address in sorted(shadows)))
+    if presence is not None:
+        result['presence_site'] = presence[0]
+        result['row_wiring_dependencies'] = sorted(dependencies | set(presence[1]))
+    return result
+
+
 def _presence(image, entry, loop, address, masks, byte_memory):
     facts = facts_for(image)
     candidates = []
@@ -220,6 +255,17 @@ def find_byte_row_scanners(image, config):
             "single_key_column_sense": [14, 13, 11, 7],
             "dependencies": sorted(dependencies), "ram_dependencies": sorted(ram_dependencies),
             "byte_shadows": sorted(shadows)})
+    if not found and getattr(config, 'load_address', None) == 0:
+        from .matrix import find_direct_matrix_scanners
+        for profile in find_direct_matrix_scanners(image):
+            if (profile.get('grammar') != 'direct-low-nibble-6-row-v1'
+                    or not profile.get('row_ports') or 'presence_site' not in profile):
+                continue
+            found.append({**profile, 'grammar': GRAMMAR,
+                'sense_address': profile['register'],
+                'dependencies': sorted(set(profile['row_wiring_dependencies']) | {
+                    (profile['function'], profile['sense_site'] + 26 - profile['function']),
+                    (profile['event_table'], 24), (profile['column_table'], 16)})})
     return found
 
 

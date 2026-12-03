@@ -33,6 +33,20 @@ class FiveColumnFallbackTests(unittest.TestCase):
             "machine,matrix-halfword-five-wires=synthetic")
         self.assertIs(self.owner.matrix_input_profile, self.profile)
 
+    def test_electrical_fallback_does_not_require_event_labels(self):
+        physical = dict(self.profile, admission='electrical-wiring-only', event_codes=[])
+        physical.pop('event_table')
+        with patch('msm5xxx_emulator.detection.devices.input.machine.five_column_row_property',
+                   return_value=(None, None)), patch(
+                   'msm5xxx_emulator.detection.devices.input.machine.five_column_wiring_property',
+                   return_value=('matrix-halfword-five-wires=synthetic', physical)):
+            self.assertEqual(project_five_column_fallback(self.owner, 'machine', b''),
+                             'machine,matrix-halfword-five-wires=synthetic')
+            self.assertIs(self.owner.matrix_input_profile, physical)
+            self.owner.matrix_input_profile = None
+            self.owner.decoder.direct_input_profile['descriptor_pointer'] += 4
+            self.assertEqual(project_five_column_fallback(self.owner, 'machine', b''), 'machine')
+
     def test_admitted_input_and_explicit_claim_retain_precedence(self):
         self.assertEqual(self.project(input_claimed=True), "machine")
         self.owner.matrix_input_profile = {"grammar": "existing"}

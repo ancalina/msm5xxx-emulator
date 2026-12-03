@@ -10,7 +10,7 @@ from .dispatch_rows import dispatch_row_property
 from .pair_rows import pair_row_property
 from .external_rows import external_row_property
 from .mapped_seven_rows import mapped_seven_row_property
-from .five_column_rows import five_column_row_property
+from .five_column_rows import five_column_row_property, five_column_wiring_property
 from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property
 from .stack_contact import stack_contact_property
@@ -279,12 +279,15 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Seven-row keypad: reset-owned selector map and numeric lookup source-closed")
     if self.matrix_input_profile is None and direct is None:
+        status_claimed = sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed
         property_value, profile = five_column_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=status_claimed)
+        if property_value is None and not status_claimed:
+            property_value, profile = five_column_wiring_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
-            self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor, row loop and numeric lookup source-closed")
+            self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor and electrical row loop source-closed")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = halfword_jump_row_property(detector_image, self.config,
             status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
@@ -399,20 +402,23 @@ def project_five_column_fallback(self, machine, detector_image, *,
             or not isinstance(direct, dict)):
         return machine
     property_value, profile = five_column_row_property(detector_image, self.config)
+    if property_value is None:
+        property_value, profile = five_column_wiring_property(detector_image, self.config)
     if property_value is None or not isinstance(profile, dict):
         return machine
     matches = {
         "descriptor_pointer": "descriptor", "register": "sense_address",
-        "rows": "rows", "columns": "columns", "event_table": "event_table",
-        "event_codes": "event_codes",
+        "rows": "rows", "columns": "columns",
         "single_key_column_sense": "single_key_column_sense",
     }
+    if profile.get("admission") != "electrical-wiring-only":
+        matches.update(event_table="event_table", event_codes="event_codes")
     if any(direct.get(old) != profile.get(new) or direct.get(old) is None
            for old, new in matches.items()):
         return machine
     self.matrix_input_profile = profile
     self.config.detection_notes.append(
-        "Five-column keypad: static candidate matched to reset-owned row wiring and event lookup")
+        "Five-column keypad: static candidate matched to reset-owned electrical row wiring")
     machine += "," + property_value
     irq_owners = ("rex_c80_profile", "rex_read_consume_profile",
                   "rex_w1c_profile", "rex_stack_w1c_profile")

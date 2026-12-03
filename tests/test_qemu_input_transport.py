@@ -161,6 +161,33 @@ def user_event_cell(transport, event):
     return _manual_event_position(transport.matrix_input_profile, event) is not None
 
 class QEMUInputTransportTests(unittest.TestCase):
+    def test_unlabelled_cells_use_the_existing_contact_path_and_release_state(self):
+        transport = object.__new__(MODULE.Transport)
+        profile = dict(grammar='halfword-five-column-rows-v1', rows=6, columns=5,
+            no_key=31, single_key_column_sense=[30, 29, 27, 23, 15],
+            row_wire_order=[3, 0, 1, 2, 4, 5], event_codes=[])
+        transport.matrix_input_profile = profile
+        transport.matrix_held, transport.sideband_held = {}, set()
+        transport.decoder = SimpleNamespace(input_error='')
+        packets = []
+        transport.input_socket = SimpleNamespace(sendall=packets.append)
+        for row in range(6):
+            for column, sense in enumerate(profile['single_key_column_sense']):
+                self.assertTrue(transport.set_matrix_cell(row, column, True))
+                self.assertEqual(packets[-1], bytes((0x80, 1, profile['row_wire_order'][row], sense)))
+                count = len(packets)
+                self.assertTrue(transport.set_matrix_cell(row, column, True))
+                self.assertEqual(len(packets), count)
+                self.assertFalse(transport.set_matrix_cell((row + 1) % 6, column, True))
+                self.assertTrue(transport.set_matrix_cell(row, column, False))
+                self.assertEqual(packets[-1], bytes((0x80, 0, 0, 0)))
+        for row, column in ((-1, 0), (6, 0), (0, 5), (True, 0)):
+            self.assertFalse(transport.set_matrix_cell(row, column, True))
+        self.assertTrue(transport.set_matrix_cell(0, 0, True))
+        transport.matrix_input_profile = None
+        self.assertTrue(transport.set_matrix_cell(0, 0, False))
+        self.assertEqual(transport.matrix_held, {})
+
     def test_sv130_low5_property_from_real_qemu_decoder(self):
         from msm5xxx_emulator.detection.registry import device_domain
         detect = boot_plan.detect

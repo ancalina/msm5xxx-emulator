@@ -879,7 +879,7 @@ class Transport:
         self.native_audio_reset_epoch = 0
         self.matrix_input_profile: dict[str, object] | None = None
         self.matrix_input_sideband_producer: dict[str, object] | None = None
-        self.matrix_held: dict[int, tuple[int, int, int]] = {}
+        self.matrix_held: dict[int | tuple[str, int, int], tuple[int, int, int]] = {}
         self.sideband_held: set[int] = set()
         self.state_imports: list[str] = []
         self.config.flash_state = str(temporary / "primary.flash.json")
@@ -3377,8 +3377,24 @@ class Transport:
 
     def set_key(self, bit: int, pressed: bool,
                 event_code: int | None = None) -> bool:
+        sideband = self._sideband_input_producer(bit, event_code) if pressed else None
+        position = self._matrix_input_position(bit, event_code) if pressed else None
+        return self._set_input_contact(bit, pressed, position, sideband)
+
+    def set_matrix_cell(self, row: int, column: int, pressed: bool) -> bool:
+        """Set a zero-based scan cell without a key label or event table."""
+        if type(row) is not int or type(column) is not int or row < 0 or column < 0:
+            return False
         profile = self.matrix_input_profile
-        if profile is None and (pressed or bit not in self.sideband_held):
+        if pressed and (profile is None
+                or profile.get('grammar') in ('encoded-two-port-keypad-v1', 'encoded-inline-two-port-keypad-v1')
+                or row >= profile['rows'] or column >= profile['columns']):
+            return False
+        return self._set_input_contact(('matrix-cell', row, column), pressed, (0, row, column), None)
+
+    def _set_input_contact(self, bit, pressed, position, sideband):
+        profile = self.matrix_input_profile
+        if profile is None and pressed:
             return False
         if pressed:
             if bit in self.matrix_held or bit in self.sideband_held:
@@ -3388,8 +3404,6 @@ class Transport:
                     "direct input supports one key at a time"
                 )
                 return False
-            sideband = self._sideband_input_producer(bit, event_code)
-            position = self._matrix_input_position(bit, event_code)
             if sideband is not None:
                 packet = sideband_input_command(sideband, True)
             elif position is not None:

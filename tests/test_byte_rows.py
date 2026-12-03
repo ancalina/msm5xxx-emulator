@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.input.byte_rows import (
     byte_row_property,
+    direct_row_wiring,
     find_byte_row_scanners,
 )
 from msm5xxx_emulator.detection.devices.input.event_projection import (
@@ -162,6 +163,58 @@ def _fixture(*, clear=True, masks=None, row_order=None, sense=0x03000694,
 
 
 class ByteRowScannerTests(unittest.TestCase):
+    def test_irq_protected_shadow_helper_restores_its_saved_row_register(self):
+        from msm5xxx_emulator.detection.devices.input.row_execution import _Bits
+        image = bytearray(0x1400)
+        _bl(image, 0x100, 0x200)
+        _put16(image, 0x200, 0xb580)
+        _bl(image, 0x202, 0x1000)
+        for offset, word in enumerate((0x490e, 0x780a, 0x233f, 0x439a, 0x700a,
+                                        0x7809, 0x4f0c, 0x7039, 0x2800, 0xd101)):
+            _put16(image, 0x206 + offset * 2, word)
+        _bl(image, 0x21a, 0x1020)
+        _put16(image, 0x21e, 0xbd80)
+        _put32(image, 0x240, 0x01001000)
+        _put32(image, 0x244, 0x03000660)
+        _irq(image, 0x1000, False)
+        _irq(image, 0x1020, True)
+        from capstone import arm as a
+        result = _row_outputs(bytes(image), 0x100, 0x104,
+                              {a.ARM_REG_R7: _Bits.constant(3)}, -0x10000, 0,
+                              byte_memory=((0x01001000, 1),), byte_ports=(0x03000660,),
+                              preserved_registers={a.ARM_REG_R7: 3})
+        self.assertIsNotNone(result)
+        self.assertEqual(result[0][0x03000660].zero & 255, 0x3f)
+        _put16(image, 0x21e, 0xbd40)  # A different restore mask cannot preserve r7.
+        self.assertIsNone(_row_outputs(bytes(image), 0x100, 0x104, {}, -0x10000, 0,
+                                      byte_memory=((0x01001000, 1),), byte_ports=(0x03000660,)))
+
+    def test_leaf_shadow_commit_preserves_unknown_pins_and_rejects_counter_write(self):
+        image = bytearray(0x400)
+        _bl(image, 0x100, 0x200)
+        for offset, word in enumerate((0x4807, 0x233f, 0x7801, 0x4399,
+                                        0x7001, 0x7801, 0x4805, 0x7001, 0x4770)):
+            _put16(image, 0x200 + offset * 2, word)
+        _put32(image, 0x220, 0x01001000)
+        _put32(image, 0x224, 0x03000660)
+        result = _row_outputs(bytes(image), 0x100, 0x104, {}, -0x10000, 0,
+                              byte_memory=((0x01001000, 1),), byte_ports=(0x03000660,))
+        self.assertIsNotNone(result)
+        pins = result[0][0x03000660]
+        self.assertEqual((pins.zero & 255, pins.one & 255), (0x3f, 0))
+        _put16(image, 0x202, 0x2500)  # A callee-saved row counter is not a leaf scratch register.
+        self.assertIsNone(_row_outputs(bytes(image), 0x100, 0x104, {}, -0x10000, 0,
+                                      byte_memory=((0x01001000, 1),), byte_ports=(0x03000660,)))
+
+    def test_direct_wiring_is_independent_of_event_labels(self):
+        image, sites = _fixture(row_order=[3, 0, 5, 1, 4, 2])
+        wiring = direct_row_wiring(bytes(image), 0x200, sites['loop'], sites['sense'], 5)
+        self.assertIsNotNone(wiring)
+        self.assertEqual(wiring['row_wire_order'], [1, 3, 5, 0, 4, 2])
+        self.assertEqual(wiring['row_active_level'], 0)
+        image[sites['event_base']:sites['event_base'] + 24] = bytes(24)
+        self.assertEqual(direct_row_wiring(bytes(image), 0x200, sites['loop'], sites['sense'], 5), wiring)
+
     def setUp(self):
         self.config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                       ram_size=0x00800000, flash_size=0x2400,

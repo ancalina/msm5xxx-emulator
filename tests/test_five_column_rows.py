@@ -9,6 +9,7 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.devices.input.five_column_rows import (
     GRAMMAR,
     five_column_row_property,
+    five_column_wiring_property,
 )
 from msm5xxx_emulator.detection.devices.input.startup_copy import (
     reset_linked_input_copy,
@@ -273,6 +274,32 @@ def _fixture(*, bad_clear=False, clobber_counter=False,
 
 
 class FiveColumnRowsTests(unittest.TestCase):
+    def test_electrical_wiring_survives_a_missing_event_table(self):
+        from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import matrix_input_command
+        from msm5xxx_emulator.detection.devices.input.event_projection import _matrix_input_position
+        image, expected = _fixture()
+        image[expected['table']:expected['table'] + 30] = bytes(30)
+        self.assertEqual(five_column_row_property(image, self.config), (None, None))
+        prop, profile = five_column_wiring_property(image, self.config)
+        self.assertIsNotNone(prop)
+        self.assertEqual(profile['event_codes'], [])
+        self.assertEqual(profile['row_wire_order'], list(range(6)))
+        self.assertIsNone(_matrix_input_position(SimpleNamespace(matrix_input_profile=profile), 11, None))
+        self.assertEqual(matrix_input_command(profile, (0, 5, 4), True), bytes((0x80, 1, 5, 15)))
+
+    def test_retained_first_row_and_split_sixth_wire(self):
+        from msm5xxx_emulator.detection.devices.input.five_column_rows import _row_wires
+        from msm5xxx_emulator.detection.devices.input.row_execution import _Bits
+        ports = (0x03000724, 0x03000728)
+        outputs = []
+        for row in (3, 0, 1, 2, 4, 5):
+            lows = (0x4000 if row == 5 else 0, 8 | (1 << row if row < 5 else 0))
+            outputs.append({port: _Bits(0xffff0000 | low, mask & ~low)
+                            for port, mask, low in zip(ports, (0x4000, 31), lows)})
+        self.assertEqual(_row_wires(outputs), (list(ports), [0x4000, 31], [4, 1, 2, 3, 5, 0]))
+        outputs[2][ports[1]] = _Bits(0xffff0000 | 8, 31 & ~8)
+        self.assertIsNone(_row_wires(outputs))
+
     def setUp(self):
         self.config = SimpleNamespace(load_address=0, ram_base=0x01000000,
             ram_size=0x00800000, flash_size=0x5000, board_status_input=None)
@@ -348,6 +375,15 @@ class FiveColumnRowsTests(unittest.TestCase):
         prop, profile = five_column_row_property(image, self.config)
         self.assertTrue(prop.startswith("matrix-halfword-five-wires="))
         self.assertEqual(profile["read_sites"], [expected["presence"], expected["sample"]])
+
+    def test_descriptor_constants_survive_an_early_return_before_the_row_loop(self):
+        image, _ = _fixture()
+        _branch(image, 0x610, 0, 0x614)
+        for offset, word in enumerate((0xbcf0, 0xbc08, 0x4718)):
+            _put16(image, 0x614 + offset * 2, word)
+        prop, profile = five_column_row_property(image, self.config)
+        self.assertIsNotNone(prop)
+        self.assertEqual((profile['rows'], profile['columns']), (6, 5))
 
     def test_event_early_exit_without_counter_reentry_is_valid(self):
         image, _ = _fixture(event_early_exit=True)

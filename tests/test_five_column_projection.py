@@ -10,6 +10,18 @@ HOST_INPUT = device_domain("input.transport_projection").HOST_INPUT
 
 
 class FiveColumnProjectionTests(unittest.TestCase):
+    def test_descriptor_contacts_follow_scan_order_before_encoding_pins(self):
+        profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1', rows=6, columns=5,
+            no_key=31, single_key_column_sense=[30, 29, 27, 23, 15],
+            row_order=[3, 0, 1, 2, 4, 5])
+        for row, pin in enumerate(profile['row_order']):
+            for column in range(5):
+                self.assertEqual(matrix_input_command(profile, (0, row, column), True),
+                                 bytes((HOST_INPUT, 1, pin, 31 ^ (1 << column))))
+        profile['row_order'] = [0] * 6
+        with self.assertRaises(ValueError):
+            matrix_input_command(profile, (0, 0, 0), True)
+
     def setUp(self):
         self.indices = [2, 7, 12, 17, 22, 27, 4, 9, 14, 19, 24, 29]
         self.events = list(b"123456789*0#")

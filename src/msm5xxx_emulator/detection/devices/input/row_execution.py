@@ -153,9 +153,73 @@ def _clear_outputs(image, helper, masks, *, descriptor=-0x10000,
     return result[1] | {(helper, 2), (finish, 6)}
 
 
+def _byte_shadow_call(image, target, registers, shadow, byte_memory, byte_ports):
+    """Execute a leaf or balanced IRQ-protected byte shadow commit."""
+    if target is None or not byte_ports:
+        return None
+    facts = facts_for(image)
+    function = facts.function(CodeAddress(target), budget=128)
+    if not function.complete or function.unresolved or function.truncated:
+        return None
+    sites = sorted(function.instructions, key=lambda site: site.address)
+    if not sites:
+        return None
+    finish = sites[-1].address
+    framed = _word(image, target) == 0xb580  # PUSH {r7,lr}.
+    if framed:
+        if _word(image, finish) == 0xbd80:  # POP {r7,pc}.
+            epilogue = 2
+        elif tuple(_word(image, finish - 4 + offset) for offset in (0, 2, 4)) == (0xbc80, 0xbc08, 0x4718):
+            finish -= 4
+            epilogue = 6
+        else:
+            return None
+    elif _word(image, finish) in (0x4770, 0x46f7):  # BX LR / MOV PC,LR.
+        epilogue = 2
+    else:
+        return None
+    body = target + 2 if framed else target
+    for site in sites:
+        if not body <= site.address < finish:
+            continue
+        ins = facts.decode(site)
+        if ins is None or ins.id in (a.ARM_INS_BX, a.ARM_INS_BLX):
+            return None
+        if ins.id == a.ARM_INS_BL:
+            if not framed or _irq(image, facts.thumb_call_target(site.address)) is None:
+                return None
+            continue
+        try:
+            _, written = ins.regs_access()
+        except Exception:
+            return None
+        forbidden = set(range(a.ARM_REG_R4, a.ARM_REG_R12 + 1)) | {a.ARM_REG_SP, a.ARM_REG_LR}
+        if framed:
+            forbidden.remove(a.ARM_REG_R7)
+        if ins.id != a.ARM_INS_B:
+            forbidden.add(a.ARM_REG_PC)
+        if forbidden.intersection(written):
+            return None
+    memory = {address: value for address, value in shadow.items()
+              if any(start <= address < start + size for start, size in byte_memory)}
+    result = _row_outputs(image, body, finish, registers, -0x10000, 0,
+        byte_memory=byte_memory, byte_ports=byte_ports, initial_memory=memory,
+        capture_memory=True)
+    if result is None:
+        return None
+    outputs, dependencies, final_memory = result
+    final_registers = dict(registers)
+    for register in (a.ARM_REG_R0, a.ARM_REG_R1, a.ARM_REG_R2, a.ARM_REG_R3, a.ARM_REG_R12):
+        final_registers.pop(register, None)
+    dependencies.add((finish, epilogue))
+    if framed:
+        dependencies.add((target, 2))
+    return outputs, dependencies, final_registers, final_memory
+
+
 def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                  capture_load=False, capture_end=None,
-                 capture_registers=False,
+                 capture_registers=False, capture_memory=False,
                  preserved_registers: dict[int, int] | None = None,
                  initial_stack: dict[int, int] | None = None,
                  copied_row=None, ram_dependencies=None,
@@ -196,6 +260,7 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
     pending = [(entry, initial, stack, {}, None)]
     seen, results, dependencies = set(), [], set()
     captured_registers = []
+    captured_memory = []
     capture_set = (None if capture_registers is True else
                    set(capture_registers) if capture_registers else set())
     graph = {}
@@ -233,6 +298,8 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                            for slot, value in initial_stack.items())):
                 return None
             results.append(outputs)
+            if capture_memory:
+                captured_memory.append(dict(shadow))
             if capture_registers:
                 captured_registers.append(dict(registers) if capture_set is None else
                     {register: registers.get(register, _Bits()) for register in capture_set})
@@ -278,6 +345,15 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                     prior = shadow.get(address, _Bits(0xffff0000, 0))
                     shadow[address] = prior.logical("and", _Bits.constant(~0x3f00))
             if spans is None:
+                leaf = _byte_shadow_call(image, target, registers, shadow, byte_memory, byte_ports)
+                if leaf is not None:
+                    leaf_outputs, leaf_dependencies, registers, leaf_memory = leaf
+                    outputs.update(leaf_outputs)
+                    shadow.update(leaf_memory)
+                    dependencies.update(leaf_dependencies)
+                    flags = None
+                    enqueue(key, (next_pc, registers, shadow, outputs, flags))
+                    continue
                 from .arithmetic_calls import prove_small_divmod
                 divisor = registers.get(a.ARM_REG_R0, _Bits()).value()
                 dividend = registers.get(a.ARM_REG_R1, _Bits()).value()
@@ -495,6 +571,13 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
     if capture_registers and (not captured_registers or any(
             state != captured_registers[0] for state in captured_registers)):
         return None
+    if capture_memory and (not captured_memory or any(
+            state != captured_memory[0] for state in captured_memory)):
+        return None
+    if capture_registers and capture_memory:
+        return results[0], dependencies, captured_registers[0], captured_memory[0]
+    if capture_memory:
+        return results[0], dependencies, captured_memory[0]
     if capture_registers:
         return results[0], dependencies, captured_registers[0]
     return results[0], dependencies

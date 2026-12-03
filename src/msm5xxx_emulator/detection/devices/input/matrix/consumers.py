@@ -309,6 +309,12 @@ def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dic
             "event_table": load_address + event_table, "event_codes": list(image[event_table:event_table + 0x18]), "event_table_formula":
             "event_codes[column * 6 + row]", "fingerprint": fingerprint, "fingerprint_size": function_size, "fingerprint_scope": "linear-prefix",
             "fingerprint_boundary": boundary, }
+        from ..byte_rows import direct_row_wiring
+        wiring = direct_row_wiring(image, start, row_loop_start, site, row_register)
+        if wiring is not None:
+            if 'presence_site' in wiring:
+                wiring['presence_site'] += load_address
+            found[start].update(wiring)
         sideband = _samsung_sideband_51_metadata(image, start, sink, load_address)
         if not sideband:
             sideband = _samsung_sideband_51_family_metadata(image, start, site, sink, load_address)

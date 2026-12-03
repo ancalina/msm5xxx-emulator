@@ -21,7 +21,7 @@ _ROW_PORTS = (0x03000660, 0x03000664, 0x03000668,
 _KEYS = b"123456789*0#"
 
 
-def _values(image, entry, use):
+def _values(image, entry, use, function=None):
     """Collect constants only from a closed, source-reachable entry prefix."""
     values = _region_values(image, entry, use)
     if values is not None:
@@ -34,6 +34,8 @@ def _values(image, entry, use):
             stops.update(target for target in _thumb_successors(image, pc, len(image))
                          if not entry <= target < use)
     region = closed_input_region(image, entry, tuple(sorted(stops)))
+    if region is None and function is not None and function.complete and not function.unresolved and not function.truncated:
+        region = function
     if region is None:
         return None
     facts = facts_for(image)
@@ -101,7 +103,7 @@ def _descriptor_reads(image, function_start, function_end, config, function):
         if _thumb_function_start(image, pc) != function_start:
             continue
         descriptor_reg = ins.operands[1].mem.base
-        values = _values(image, function_start, pc)
+        values = _values(image, function_start, pc, function)
         descriptor = values.get(descriptor_reg, _Bits()).value() if values is not None else None
         if (descriptor is None or descriptor & 3
                 or not config.ram_base <= descriptor <= config.ram_base + config.ram_size - 0x38):
@@ -357,17 +359,35 @@ def _row_wires(outputs):
             zeros |= output[port].zero
             ones |= output[port].one
         masks.append(zeros & ones & 0xffff)
+    retained = None
+    if sum(mask.bit_count() for mask in masks) == len(outputs) - 1:
+        common = []
+        for port, mask in zip(ports, masks):
+            low = 0xffff
+            for output in outputs:
+                low &= output[port].zero
+            common.extend((port, 1 << bit) for bit in range(16)
+                          if low & ~mask & (1 << bit))
+        if len(common) != 1:
+            return None
+        retained = common[0]
+        masks[ports.index(retained[0])] |= retained[1]
     wires = [(port, 1 << bit) for port, mask in zip(ports, masks)
              for bit in range(16) if mask & (1 << bit)]
     if len(wires) != len(outputs) or any(not mask for mask in masks):
         return None
     order = []
-    for output in outputs:
+    for row, output in enumerate(outputs):
         if any((output[port].zero | output[port].one) & mask != mask
                for port, mask in zip(ports, masks)):
             return None
         low = [index for index, (port, wire) in enumerate(wires)
                if output[port].zero & wire]
+        if retained is not None and row:
+            retained_index = wires.index(retained)
+            if retained_index not in low:
+                return None
+            low.remove(retained_index)
         if len(low) != 1:
             return None
         order.append(low[0])
@@ -376,7 +396,8 @@ def _row_wires(outputs):
     return ports, masks, order
 
 
-def _scan(image, config):
+def _scan(image, config, *, wiring_only=False):
+    image = bytes(image)
     facts = facts_for(image)
     found = []
     for sample_pc in _sample_sites(image):
@@ -444,9 +465,12 @@ def _scan(image, config):
                 continue
             if row_count not in (5, 6):
                 continue
-            entry_values = _values(image, function_start, entry)
-            if entry_values is None or entry_values.get(row_register, _Bits()).value() != 0:
+            entry_values = _values(image, function_start, entry, function)
+            if entry_values is None or entry_values.get(row_register, _Bits()).value() not in (None, 0):
                 continue
+            # _footer proves the unique zero initializer and every backedge.
+            # Whole-function flow merges later row values at this loop header.
+            entry_values[row_register] = _Bits.constant(0)
             descriptor_registers = [register for register, value in entry_values.items()
                                     if value.value() == descriptor]
             if not descriptor_registers:
@@ -480,7 +504,25 @@ def _scan(image, config):
             if not prior:
                 continue
             presence_site = max(prior)
-            sample_values = _values(image, function_start, sample_pc + 2)
+            if wiring_only:
+                all_reads = tuple(reads)
+                if len(all_reads) > 8:
+                    continue
+                dependencies = set(code_dependencies) | set(copy.evidence) | {(descriptor_source, 0x38)}
+                dependencies.update((site.address, facts.decode(site).size) for site in function.instructions)
+                dependencies.update((literal.pool, 4) for literal in function.literals)
+                found.append({"grammar": GRAMMAR, "function": function_start,
+                    "rows": row_count, "columns": 5, "descriptor": descriptor,
+                    "descriptor_source": descriptor_source, "presence_site": presence_site,
+                    "sense_site": sample_pc, "read_sites": list(all_reads),
+                    "row_counter_register": row_register - a.ARM_REG_R0,
+                    "row_loop": entry, "row_ports": row_ports, "row_masks": row_masks,
+                    "row_wire_order": row_order, "sense_address": words[0x34],
+                    "no_key": 31, "single_key_column_sense": list(_COLUMN_SENSE),
+                    "event_codes": [], "admission": "electrical-wiring-only",
+                    "dependencies": sorted(dependencies)})
+                continue
+            sample_values = _values(image, function_start, sample_pc + 2, function)
             if sample_values is None:
                 continue
             sample_descriptors = tuple(register for register, value in sample_values.items()
@@ -554,7 +596,7 @@ def _scan(image, config):
                 "no_key": 31, "single_key_column_sense": list(_COLUMN_SENSE),
                 "dependencies": sorted(dependencies)})
     unique = {(profile["descriptor"], profile["presence_site"],
-               profile["sense_site"], profile["event_load_site"]): profile
+               profile["sense_site"], profile.get("event_load_site")): profile
               for profile in found}
     return list(unique.values())
 
@@ -564,6 +606,21 @@ def five_column_row_property(image, config, *, status_descriptor_claimed=False):
     if status_descriptor_claimed or getattr(config, "load_address", None) != 0:
         return None, None
     profiles = _scan(image, config)
+    return _property(image, config, profiles)
+
+
+def find_five_column_wiring(image, config):
+    """Recover electrical rows and senses independently of event translation."""
+    return _scan(image, config, wiring_only=True)
+
+
+def five_column_wiring_property(image, config):
+    if getattr(config, "load_address", None) != 0:
+        return None, None
+    return _property(image, config, find_five_column_wiring(image, config))
+
+
+def _property(image, config, profiles):
     if len(profiles) != 1:
         return None, None
     profile = profiles[0]
@@ -585,7 +642,6 @@ def five_column_row_property(image, config, *, status_descriptor_claimed=False):
     fields.extend(value for pair in ports for value in pair)
     fields.extend(site for site in profile["read_sites"]
                   if site not in (profile["presence_site"], profile["sense_site"]))
-    profile["source_sites"] = [{"presence_site": profile["presence_site"],
-        "sense_site": profile["sense_site"], "event_load_site": profile["event_load_site"],
-        "event_sink_site": profile["event_sink_site"], "read_sites": list(profile["read_sites"])}]
+    profile["source_sites"] = [{key: profile[key] for key in
+        ("presence_site", "sense_site", "event_load_site", "event_sink_site", "read_sites") if key in profile}]
     return "matrix-halfword-five-wires=" + ":".join(f"{value:x}" for value in fields), profile

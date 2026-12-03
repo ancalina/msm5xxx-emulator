@@ -34,6 +34,12 @@ register/memory seeding, and transports LCD writes plus accepted physical input
 edges over a loopback TCP chardev. A second loopback chardev releases the paused
 QEMU startup through GDB. Per-MMIO Python callbacks are not used.
 
+`Transport.set_matrix_cell(row, column, pressed)` accepts zero-based firmware
+scan coordinates through the same native input path as labeled keys. It applies
+the detected row permutation and column sense levels without requiring an event
+table. Cell and labeled-key presses share the one-contact limit; release uses
+the remembered contact. Electrical-only profiles expose no inferred key labels.
+
 QEMU owns persistent NOR/EEPROM state. The desktop
 default is `~/.msm5xxx-emulator/qemu-state`; `--state-dir` overrides that root.
 Applying boot settings restarts QEMU. Different firmware images use separate
