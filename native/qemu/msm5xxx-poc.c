@@ -2422,10 +2422,11 @@ static void msm5xxx_poc_set_uart_register_file(Object *obj, const char *value, E
 }
 
 /* The source-qualified ready bridge already identifies these classic UART
- * aliases. Whole-port state replaces PC-local, delayed readiness responses. */
+ * aliases. Existing UART owners keep their admission and status semantics. */
 static void msm5xxx_poc_uart_register_file_from_ready(MSM5xxxPOCMachineState *s)
 {
-    if (s->uart_console_enabled || !s->ready_poll_enabled ||
+    if (s->uart_console_enabled || s->uart2_tx_ready_enabled ||
+        !s->ready_poll_enabled ||
         s->ready_poll_lcd_enabled || s->ready_status_mask != 8 ||
         (s->ready_status_address != 0x030007b4 &&
          s->ready_status_address != 0x03000f14)) {

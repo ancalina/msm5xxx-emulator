@@ -220,5 +220,6 @@ and other M/N/D/MND clocks require additional source/transaction evidence.
 
 The classic ready bridge selects the FIFO only for its qualified bit-3 UART
 SR aliases at 0x030007b4 or 0x03000f14; other GPIO/LCD ready bridges retain
-their contracts. UART state applies at every caller PC, including RX timeout
+their contracts. Existing console and UART2 TX-ready owners keep their ports;
+automatic binding does not overlap them. UART state applies at every caller PC, including RX timeout
 loops, so the generic poll delay never creates UART input or readiness.

@@ -67,7 +67,7 @@ typedef struct {
     uint32_t primary_nor_size;
     MemoryRegion msm, ready_status,nor;
     uint32_t ready_status_address, ready_status_mask;
-    bool ready_poll_enabled, ready_poll_lcd_enabled;
+    bool ready_poll_enabled, ready_poll_lcd_enabled, uart2_tx_ready_enabled;
 } MSM5xxxPOCMachineState;
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
@@ -765,13 +765,14 @@ int main(void) {
         msm5xxx_uart_receive(&s.uart_registers,0xa5);
         assert((read_at(&s,8,4)&1) && read_at(&s,0xc,4)==0xa5 && !(read_at(&s,8,4)&1));
     }
-    for(unsigned bad=0;bad<4;bad++) {
+    for(unsigned bad=0;bad<5;bad++) {
         s=(MSM5xxxPOCMachineState){0};s.ready_poll_enabled=true;
         s.ready_status_address=0x030007b4;s.ready_status_mask=8;
         if(bad==0)s.ready_poll_enabled=false;
         if(bad==1)s.ready_poll_lcd_enabled=true;
         if(bad==2)s.ready_status_mask=4;
         if(bad==3)s.ready_status_address=0x03001000;
+        if(bad==4)s.uart2_tx_ready_enabled=true;
         msm5xxx_poc_uart_register_file_from_ready(&s);assert(!s.uart_console_enabled);
     }
     s=fresh();occupied=s;s.ready_poll_enabled=true;s.ready_status_address=0x030007b4;s.ready_status_mask=8;
