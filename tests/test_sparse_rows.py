@@ -616,6 +616,27 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertEqual(matrix_input_command(profile, None, False),
                          bytes((HOST_INPUT, 0, 0, 0)))
 
+    def test_unlabeled_table_keeps_independent_rows_columns_and_raw_cells(self):
+        image = bytearray(_image())
+        original = find_sparse_row_scanners(image)[0]
+        table = original['event_table']
+        image[table:table + 24] = bytes(24)
+        image[table + 5] = ord('1')
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x00800000, flash_size=len(image))
+        prop, profile = sparse_row_property(image, config)
+        self.assertIsNotNone(prop)
+        self.assertFalse(profile['labels_verified'])
+        self.assertEqual(profile['row_active_level'], 0)
+        for key in ('row_ports', 'row_masks', 'row_wire_order', 'rows', 'columns',
+                    'sense_address', 'no_key', 'single_key_column_sense'):
+            self.assertEqual(profile[key], original[key])
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertIsNone(_matrix_input_position(owner, 11, None))
+        self.assertEqual(_matrix_input_position(owner, 11, ord('1')), (ord('1'), 5, 0))
+        self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
+                         bytes((HOST_INPUT, 1, profile['row_wire_order'][5], 7)))
+
     def test_public_finder_uses_reset_linked_copy_when_shared_layout_is_unavailable(self):
         image = _image()
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,

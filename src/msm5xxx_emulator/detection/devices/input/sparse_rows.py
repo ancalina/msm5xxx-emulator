@@ -137,9 +137,11 @@ def _scan_loop(image, sense, compare_offset=6):
                     break
             if (valid and len(addresses) == 4 * rows
                     and addresses == list(range(addresses[0], addresses[0] + 4 * rows))):
-                events = list(image[addresses[0]:addresses[0] + 4 * rows])
-                if all(events.count(event) == 1 for event in b"123456789*0#"):
-                    matches.append((row, slot, rows, end, finish, loop, load, addresses[0], dependencies))
+                matches.append((row, slot, rows, end, finish, loop, load, addresses[0], dependencies))
+    labeled = [match for match in matches
+               if all(image[match[7]:match[7] + 4 * match[2]].count(event) == 1
+                      for event in b"123456789*0#")]
+    matches = labeled or matches
     return matches[0] if len(matches) == 1 else None
 
 
@@ -343,8 +345,9 @@ def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
             "descriptor": descriptor, "presence_site": presences[0], "sense_site": sense, "sense_address": sense_address,
             "row_loop": loop, "event_load_site": event_load, "event_register": event_register,
             "row_counter": {"register": row} if row_slot is None else {"stack_offset": row_slot},
-            "row_ports": ports, "row_masks": masks, "row_wire_order": order,
+            "row_ports": ports, "row_masks": masks, "row_wire_order": order, "row_active_level": 0,
             "event_codes": events, "event_table": events_at, "no_key": 15,
+            "labels_verified": all(events.count(event) == 1 for event in b"123456789*0#"),
             "single_key_column_sense": [14, 13, 11, 7],
             "copy_source": source, "copy_target": target, "copy_size": size,
             "descriptor_source": descriptor_rom,
@@ -365,6 +368,10 @@ def _coalesce_wire_profiles(profiles):
         return None
     if len(profiles) == 1:
         return profiles[0]
+    if any(profile.get("labels_verified") is False for profile in profiles):
+        # shortcut: unlabeled paths need one unique scanner; upgrade when their
+        # shared physical coordinates are independently proved across modes.
+        return None
     profiles = sorted(profiles, key=lambda profile: (profile["presence_site"], profile["sense_site"]))
     first = profiles[0]
     def cells(profile):

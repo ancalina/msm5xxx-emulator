@@ -250,8 +250,9 @@ def find_byte_row_scanners(image, config):
             "sense_address": literal + 4, "presence_site": presence[0], "sense_site": sense,
             "event_load_site": event_load, "event_register": _word(image, event_load) & 7,
             "event_table": events_at, "event_codes": list(image[events_at:events_at + 24]),
+            "labels_verified": all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
             "row_ports": [port for port, _ in ports], "row_masks": [mask for _, mask in ports],
-            "row_wire_order": order, "row_loop": loop, "no_key": 15,
+            "row_wire_order": order, "row_loop": loop, "no_key": 15, "row_active_level": 0,
             "single_key_column_sense": [14, 13, 11, 7],
             "dependencies": sorted(dependencies), "ram_dependencies": sorted(ram_dependencies),
             "byte_shadows": sorted(shadows)})

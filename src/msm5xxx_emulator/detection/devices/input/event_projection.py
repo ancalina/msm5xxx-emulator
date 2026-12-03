@@ -45,6 +45,8 @@ def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | N
 
 def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple[int, int, int] | None:
         profile = self.matrix_input_profile
+        if profile is not None and profile.get("labels_verified") is False:
+            return None
         if profile is not None and profile.get("grammar") in ("encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1"):
             event = dict(zip(range(11, 23), b"123456789*0#")).get(bit) if event_code is None else event_code
             tokens, codes = profile.get("event_tokens"), profile.get("event_codes")

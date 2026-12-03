@@ -323,13 +323,20 @@ class ByteRowScannerTests(unittest.TestCase):
         image, _ = _fixture(clobber_row=True)
         self.assertEqual(find_byte_row_scanners(image, self.config), [])
 
-    def test_rejects_bad_numeric_table_and_ambiguous_digit_mapping(self):
+    def test_bad_column_lookup_rejects_but_unlabeled_events_keep_wiring(self):
         bad_lookup = bytearray(16)
         image, _ = _fixture(lookup=bad_lookup)
         self.assertEqual(find_byte_row_scanners(image, self.config), [])
         image, points = _fixture()
         image[points["event_base"] + 1] = ord("1")
-        self.assertEqual(find_byte_row_scanners(image, self.config), [])
+        prop, profile = byte_row_property(image, self.config)
+        self.assertTrue(prop.startswith('matrix-gpio='))
+        self.assertFalse(profile['labels_verified'])
+        self.assertEqual(profile['row_active_level'], 0)
+        self.assertEqual((profile['rows'], profile['columns']), (6, 4))
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertIsNone(_matrix_input_position(owner, 12, None))
+        self.assertIsNone(_matrix_input_position(owner, 11, ord('1')))
 
     def test_reports_permuted_physical_row_order(self):
         image, _ = _fixture(row_order=(3, 0, 1, 2, 4, 5))
