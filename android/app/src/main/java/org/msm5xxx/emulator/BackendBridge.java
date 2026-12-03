@@ -226,10 +226,10 @@ final class BackendBridge {
 
     private static boolean[] parseInputBits(JSONArray values)
             throws JSONException {
-        if (values.length() > 23) {
+        if (values.length() > 29) {
             throw new JSONException("too many input bits");
         }
-        boolean[] result = new boolean[23];
+        boolean[] result = new boolean[29];
         for (int index = 0; index < values.length(); index++) {
             int bit = values.getInt(index);
             if (bit < 0 || bit >= result.length || result[bit]) {

@@ -81,8 +81,8 @@ private struct KeyPressReceipt: Sendable { let acceptedAt: TimeInterval }
                 _ = try await backend.call("session.open", ["firmware": .string(firmware.id)])
                 opened = true
             }
-            await reloadLayout()
             let result = try await backend.call("session.start")
+            await reloadLayout()
             guard !closed else { _ = try? await backend.call("session.stop"); return }
             title = result["title"].string; chipset = result["chipset"].string
             available = Set(result["native_keys"].array.map(\.int))

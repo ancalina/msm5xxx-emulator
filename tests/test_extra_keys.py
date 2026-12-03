@@ -1,0 +1,104 @@
+"""Optional slots use unused physical table cells, never a firmware identity."""
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from msm5xxx_emulator.detection.devices.input.event_projection import (
+    _matrix_input_position, extra_key_events,
+)
+from msm5xxx_emulator.detection.devices.input.transport_projection import matrix_input_command
+
+
+class ExtraKeysTests(unittest.TestCase):
+    def owner(self, extras=()):
+        events = list(b'123456789*0#') + list(extras)
+        events += [0] * (30 - len(events))
+        return SimpleNamespace(matrix_input_profile=dict(
+            grammar='halfword-five-column-rows-v1', rows=6, columns=5,
+            no_key=31, event_codes=events, row_wire_order=[2, 3, 4, 5, 1, 0],
+            single_key_column_sense=[30, 29, 27, 23, 15]))
+
+    def test_core_only_and_missing_table_leave_layout_unchanged(self):
+        self.assertEqual(extra_key_events(self.owner()), {})
+        self.assertEqual(extra_key_events(SimpleNamespace(matrix_input_profile=None)), {})
+        self.assertIsNone(_matrix_input_position(self.owner(), 25, None))
+
+    def test_unique_unused_cells_get_stable_generic_slots(self):
+        owner = self.owner([0x88, 0x87])
+        self.assertEqual(extra_key_events(owner), {23: 0x87, 24: 0x88})
+        self.assertEqual(_matrix_input_position(owner, 23, None), (0x87, 1, 2))
+        self.assertEqual(matrix_input_command(owner.matrix_input_profile,
+            _matrix_input_position(owner, 23, None), True), bytes((0x80, 1, 3, 27)))
+        self.assertEqual(matrix_input_command(owner.matrix_input_profile, None, False), bytes((0x80, 0, 0, 0)))
+
+    def test_duplicates_fillers_invalid_wiring_and_capacity(self):
+        owner = self.owner([0x87, 0x87, 0xff, 31])
+        self.assertEqual(extra_key_events(owner), {})
+        owner = self.owner(range(0x80, 0x87))
+        self.assertEqual(extra_key_events(owner), dict(zip(range(23, 29), range(0x80, 0x86))))
+        owner.matrix_input_profile['row_wire_order'] = [0] * 6
+        self.assertEqual(extra_key_events(owner), {})
+
+    def test_core_contact_exclusion(self):
+        owner = self.owner([0x87, 0x88])
+        owner.matrix_input_profile['token_cells'] = [
+            dict(event=0x87, row=0, column=2, token='X'),
+            dict(event=0x88, row=1, column=2, token='Y')]
+        self.assertEqual(extra_key_events(owner), {23: 0x87, 24: 0x88})
+        from msm5xxx_emulator.detection.devices.input import event_projection
+        original = event_projection._evidenced_matrix_position
+        with patch.object(event_projection, '_evidenced_matrix_position',
+                          side_effect=lambda self, bit, code: (0x87, 0, 2) if bit == 0 and code is None else original(self, bit, code)):
+            self.assertEqual(extra_key_events(owner), {23: 0x88})
+
+    def test_encoded_contacts_use_tokens_and_unique_physical_codes(self):
+        owner = SimpleNamespace(matrix_input_profile=dict(
+            grammar='encoded-two-port-keypad-v1', rows=0, no_key=255,
+            event_tokens=[ord('1'), 0x87], event_codes=[0x21, 0x42]))
+        self.assertEqual(extra_key_events(owner), {23: 0x87})
+        self.assertEqual(matrix_input_command(owner.matrix_input_profile,
+            _matrix_input_position(owner, 23, None), True), bytes((0x80, 1, 2, 2)))
+        with self.assertRaises(ValueError):
+            matrix_input_command(dict(grammar='encoded-two-port-keypad-v1',
+                event_tokens=[256], event_codes=[0x42]), (256, 2, 2), True)
+        owner.matrix_input_profile['event_codes'][1] = 0x21
+        self.assertEqual(extra_key_events(owner), {})
+
+    def test_slots_fill_only_existing_empty_cells_in_both_languages(self):
+        from msm5xxx_emulator.gui.locale import UI_TEXT
+        expected = [(1, 1), (1, 3), (0, 2), (3, 1), (3, 3), (4, 2)]
+        for language in ('ko', 'en'):
+            data = UI_TEXT[language]
+            core = {(row, column) for _, row, column in data['_layout']}
+            extras = [(row, column) for _, row, column in data['_extra_layout']]
+            self.assertEqual(extras, expected)
+            self.assertFalse(core.intersection(extras))
+            self.assertEqual(max(row for row, _ in core | set(extras)), max(row for row, _ in core))
+
+    def test_backend_layout_and_contact_transport(self):
+        from msm5xxx_emulator.backend.server import Backend
+        from msm5xxx_emulator.qemu.transport import Transport
+        from pathlib import Path
+        owner = self.owner([0x87])
+        transport = Transport.__new__(Transport)
+        transport.matrix_input_profile = owner.matrix_input_profile
+        transport._sideband_input_producer = lambda bit, code: None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.matrix_held, transport.sideband_held = {}, set()
+        packets = []
+        transport.input_socket = SimpleNamespace(sendall=packets.append)
+        backend = Backend(Path('qemu'))
+        self.assertEqual(len(backend.ui_layout()['keys']), 23)
+        backend.session = SimpleNamespace(transport=transport)
+        self.assertEqual([key['bit'] for key in backend.ui_layout()['keys'] if key['bit'] >= 23], [23])
+        keys = backend.ui_layout()['keys']
+        self.assertEqual(len(keys), 24)
+        self.assertEqual([(key['row'], key['column']) for key in keys if key['bit'] == 23], [(1, 1)])
+        from msm5xxx_emulator.gui.locale import UI_TEXT
+        for language in ('ko', 'en'):
+            with patch('msm5xxx_emulator.backend.server._language', return_value=language):
+                key = next(key for key in backend.ui_layout()['keys'] if key['bit'] == 23)
+            self.assertEqual(key['accessible_name'], UI_TEXT['ko']['_key_text'][language]['soft-left'])
+        self.assertTrue(transport.set_key(23, True))
+        self.assertTrue(transport.set_key(23, False))
+        self.assertEqual(packets, [bytes((0x80, 1, 2, 27)), bytes((0x80, 0, 0, 0))])

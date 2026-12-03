@@ -18,7 +18,7 @@ from ..detection.registry import device_domain
 detect = boot_plan.detect
 DEFAULT_STATE_ROOT = device_domain('storage.configuration').DEFAULT_STATE_ROOT
 LOGGER = logging.getLogger("gui")
-KEYS = UI_TEXT["ko"]["_keys"]
+KEYS = {**UI_TEXT["ko"]["_keys"], **UI_TEXT["ko"]["_extra_keys"]}
 GUI_ZERO_DISABLE_FIELDS = boot_plan.DISABLEABLE_ADDRESS_FIELDS | {
     "audio_play_address", "fast_boot_address",
 }

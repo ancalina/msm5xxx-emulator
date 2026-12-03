@@ -197,7 +197,7 @@ def _replay(transport, stop):
 def start_session(request_json):
     global _session, _session_stop, _session_thread, _session_error
     global _scanout_sent, _session_log, _original_stderr, _log_offset, _log_next
-    from msm5xxx_emulator.core.constants import HANDSET_KEY_COUNT
+    from msm5xxx_emulator.backend.profile import KEYS
     from msm5xxx_emulator.detection import detect
     from msm5xxx_emulator.qemu.virtual_cell import virtual_cell_scenario
     from msm5xxx_emulator.qemu.transport import Transport
@@ -244,7 +244,7 @@ def start_session(request_json):
                                           start_time=request.get("network_start_time")),
     )
     input_bits = [
-        bit for bit in range(HANDSET_KEY_COUNT)
+        bit for bit in KEYS.values()
         if transport.can_set_key(bit)
     ]
     stop = threading.Event()

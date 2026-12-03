@@ -127,7 +127,7 @@ def probe():
 
 def start_session(request_json):
     global _control, _session_spec, _display_update_lock
-    from msm5xxx_emulator.core.constants import HANDSET_KEY_COUNT
+    from msm5xxx_emulator.backend.profile import KEYS
     from msm5xxx_emulator.detection import detect
     from msm5xxx_emulator.qemu.transport import Transport, IOSLauncher
     from msm5xxx_emulator.qemu.virtual_cell import virtual_cell_scenario
@@ -191,7 +191,7 @@ def start_session(request_json):
     thread.start()
     return shared._json({"schema": 1, "width": int(config.width),
                          "height": int(config.height),
-                         "input_bits": [bit for bit in range(HANDSET_KEY_COUNT)
+                         "input_bits": [bit for bit in KEYS.values()
                                         if transport.can_set_key(bit)],
                          "process_running": transport.process.poll() is None,
                          "audio_admitted": _audio_admitted(transport)})

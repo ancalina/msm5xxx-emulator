@@ -500,6 +500,9 @@ impl Emulator {
         self.update_controls();
     }
     fn build_keypad(self: &Rc<Self>, layout: &Value) {
+        self.keypad.clear();
+        self.buttons.borrow_mut().clear();
+        self.metrics.borrow_mut().clear();
         self.hold_ms
             .set(layout["key_hold_ms"].as_u64().unwrap_or(150));
         if let Some(keys) = layout["keyboard"].as_object() {
@@ -672,6 +675,9 @@ impl Emulator {
                 .collect(),
         );
         self.started.replace(started);
+        let layout = self.backend.call("ui.layout", json!({})).await?;
+        self.build_keypad(&layout);
+        self.fit();
         let _ = gtk::RecentManager::default().add_item(&gio::File::for_path(&self.path).uri());
         self.banner.set_revealed(false);
         self.input_error.borrow_mut().take();

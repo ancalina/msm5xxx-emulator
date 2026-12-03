@@ -101,6 +101,12 @@ impl Keypad {
             .property("valign", gtk::Align::End)
             .build()
     }
+    pub fn clear(&self) {
+        for cell in self.imp().cells.take() {
+            cell.widget.unparent();
+        }
+        self.queue_resize();
+    }
     pub fn content_width(&self) -> i32 {
         self.imp().dimensions().0.iter().sum::<i32>() + 12
     }

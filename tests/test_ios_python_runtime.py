@@ -110,7 +110,7 @@ class IOSRuntimeTests(unittest.TestCase):
                 family="ma2", static_status="accepted")),
             audio_native=False, audio_native_ma5_pcm=False,
             audio_stream_status="pending", audio_stream_enabled=True,
-            take_native_audio=lambda timeout: b"", can_set_key=lambda bit: False,
+            take_native_audio=lambda timeout: b"", can_set_key=lambda bit: bit == 28,
             process=SimpleNamespace(poll=lambda: None))
         request = {"firmware": "synthetic", "profile": profile, "qemu": "q",
                    "state": None, "experimental_rex": False, "virtual_network": True,
@@ -121,6 +121,7 @@ class IOSRuntimeTests(unittest.TestCase):
              patch("msm5xxx_emulator.qemu.transport.IOSLauncher"), \
              patch.object(self.runtime.threading, "Thread"):
             result = json.loads(self.runtime.start_session(json.dumps(request)))
+        self.assertEqual(result["input_bits"], [28])
         self.assertTrue(result["audio_admitted"])
         self.assertTrue(factory.call_args.kwargs["audio_stream"])
         self.assertTrue(factory.call_args.kwargs["audio_pcm"])

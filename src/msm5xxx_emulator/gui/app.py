@@ -125,6 +125,8 @@ class Window(ControlsMixin, DisplayViewMixin):
                                 style="Phone.TButton", takefocus=False)
             button.grid(row=row, column=column, padx=2, pady=1)
             self.key_buttons[label] = button
+            if label in UI_TEXT["ko"]["_extra_keys"]:
+                button.grid_remove()
             button.bind("<ButtonPress-1>",
                         lambda _event, key=label: self._mouse_key_press(key))
             button.bind("<ButtonRelease-1>",

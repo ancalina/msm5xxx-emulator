@@ -122,10 +122,11 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
         tokens, codes = profile.get("event_tokens"), profile.get("event_codes")
         if (not isinstance(tokens, list) or not isinstance(codes, list)
                 or len(tokens) != len(codes) or tokens.count(_event) != 1
-                or _event not in b"123456789*0#"):
+                or type(_event) is not int or not 0 < _event < 255 or _event == profile.get("no_key")):
             raise ValueError("encoded key event is unavailable")
         code = codes[tokens.index(_event)]
         if (type(code) is not int or not 0 <= code <= 255 or code & 15 == 15
+                or (_event not in b"123456789*0#" and codes.count(code) != 1)
                 or (row, column) != (code >> 5, code & 31)):
             raise ValueError("encoded key ports disagree with source lookup")
         return bytes((HOST_INPUT, 1, row, column))

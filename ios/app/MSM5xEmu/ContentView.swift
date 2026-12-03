@@ -59,6 +59,8 @@ struct ContentView: View {
         [("*", 20), ("0", 21), ("#", 22)],
     ]
 
+    private static let extraKeys = ["Left function key", "Right function key", "Shortcut 1", "Shortcut 2", "Shortcut 3", "Shortcut 4"]
+
     private static func bypassLibraryOnLaunch() -> Bool {
         if UserDefaults.standard.bool(forKey: "pending_boot") { return true }
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return false }
@@ -285,6 +287,17 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity).frame(height: 44)
         } else {
             Menu {
+                // The compact keypad has no empty cells; optional contacts use its existing menu.
+                ForEach(23..<29, id: \.self) { bit in
+                    if engine.inputBits.contains(bit) {
+                        Button(text(Self.extraKeys[bit - 23])) {
+                            engine.key(bit, pressed: true)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                engine.key(bit, pressed: false)
+                            }
+                        }.disabled(!engine.running || engine.starting || engine.paused)
+                    }
+                }
                 Toggle(text("Virtual network"), isOn: Binding(
                     get: { virtualNetwork },
                     set: { value in

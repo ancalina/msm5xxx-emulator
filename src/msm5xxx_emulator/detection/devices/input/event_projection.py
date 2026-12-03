@@ -4,6 +4,10 @@ from __future__ import annotations
 REQUIRES = { "SAMSUNG_RING32_KEY_EVENTS": ("input.selection", "SAMSUNG_RING32_KEY_EVENTS"), }
 
 def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int, int, int] | None:
+    if event_code is None and 23 <= bit <= 28:
+        event_code = extra_key_events(self).get(bit)
+        if event_code is None:
+            return None
     position = _evidenced_matrix_position(self, bit, event_code)
     return position if position is not None or event_code is None else _manual_event_position(self.matrix_input_profile, event_code)
 
@@ -12,6 +16,15 @@ def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | N
     when no key semantics were proven for it."""
     if profile is None or type(event_code) is not int or event_code in {0, 0xFF, profile.get("no_key")}:
         return None
+    if profile.get("grammar") in ("encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1"):
+        tokens, codes = profile.get("event_tokens"), profile.get("event_codes")
+        if (not 0 < event_code < 255 or not isinstance(tokens, list) or not isinstance(codes, list)
+                or len(tokens) != len(codes) or tokens.count(event_code) != 1):
+            return None
+        code = codes[tokens.index(event_code)]
+        if type(code) is not int or not 0 <= code <= 255 or code & 15 == 15 or codes.count(code) != 1:
+            return None
+        return event_code, code >> 5, code & 31
     cells = [cell for cell in profile.get("token_cells") or () if isinstance(cell, dict) and cell.get("event") == event_code]
     if len(cells) == 1 and type(cells[0].get("row")) is int and type(cells[0].get("column")) is int:
         return event_code, cells[0]["row"], cells[0]["column"]
@@ -222,3 +235,39 @@ def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[st
             return None
         producer = self.decoder._direct_sideband_producer(bit, event_code)
         return (producer if producer == self.matrix_input_sideband_producer else None)
+
+
+def extra_key_events(self) -> dict[int, int]:
+    """Unused, uniquely addressable table contacts; no inferred function names."""
+    from .transport_projection import matrix_input_command
+    profile = self.matrix_input_profile
+    if not isinstance(profile, dict):
+        return {}
+    used = set()
+    for bit in range(23):
+        position = _evidenced_matrix_position(self, bit, None)
+        if position is not None:
+            used.add(position[1:])
+    encoded = profile.get("grammar") in ("encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1")
+    events = profile.get("event_tokens" if encoded else "event_codes") or ()
+    cells = profile.get("token_cells") or ()
+    candidates = set(event for event in events if type(event) is int)
+    candidates.update(cell["event"] for cell in cells
+                      if isinstance(cell, dict) and type(cell.get("event")) is int)
+    result = {}
+    for event in sorted(candidates):
+        if not 0 < event < 255 or event == profile.get("no_key"):
+            continue
+        position = _manual_event_position(profile, event)
+        if position is None or position[1:] in used:
+            continue
+        try:
+            matrix_input_command(profile, position, True)
+        except (ValueError, KeyError, TypeError, IndexError):
+            continue
+        # Slot names describe GUI positions, not inferred firmware functions.
+        result[23 + len(result)] = event
+        used.add(position[1:])
+        if len(result) == 6:
+            break
+    return result

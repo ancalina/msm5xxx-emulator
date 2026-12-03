@@ -27,7 +27,7 @@ LAST_CONFIG = DEFAULT_STATE_ROOT / "last_config.json"
 
 
 
-KEYS = UI_TEXT["ko"]["_keys"]
+KEYS = {**UI_TEXT["ko"]["_keys"], **UI_TEXT["ko"]["_extra_keys"]}
 
 
 
@@ -59,7 +59,7 @@ def _log_manual_key_mapping(
 
 
 
-LAYOUT = tuple(tuple(item) for item in UI_TEXT["ko"]["_layout"])
+LAYOUT = tuple(tuple(item) for item in UI_TEXT["ko"]["_layout"] + UI_TEXT["ko"]["_extra_layout"])
 
 
 METRIC_TEXT = UI_TEXT["ko"]["_metric_text"]
@@ -99,7 +99,7 @@ class ControlsMixin:
         return UI_TEXT[self.ui_language][key]
 
     def _key_text(self, key: str) -> str:
-        return KEY_TEXT[self.ui_language].get(key, key)
+        return UI_TEXT["ko"]["_extra_key_text"][self.ui_language].get(key, KEY_TEXT[self.ui_language].get(key, key))
 
     def _settings_text(self, text: str) -> str:
         return SETTINGS_ENGLISH.get(text, text) if self.ui_language == "en" else text

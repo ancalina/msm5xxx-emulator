@@ -222,14 +222,27 @@
     }
   },
   "_key_text": {
-    "ko": {},
+    "ko": {
+      "soft-left": "왼쪽 기능 키",
+      "soft-right": "오른쪽 기능 키",
+      "shortcut-1": "바로가기 1",
+      "shortcut-2": "바로가기 2",
+      "shortcut-3": "바로가기 3",
+      "shortcut-4": "바로가기 4"
+    },
     "en": {
       "메뉴": "Menu",
       "취소": "Cancel",
       "통화": "Call",
       "종료": "End",
       "볼륨-": "Vol-",
-      "볼륨+": "Vol+"
+      "볼륨+": "Vol+",
+      "soft-left": "Left function key",
+      "soft-right": "Right function key",
+      "shortcut-1": "Shortcut 1",
+      "shortcut-2": "Shortcut 2",
+      "shortcut-3": "Shortcut 3",
+      "shortcut-4": "Shortcut 4"
     }
   },
   "_settings_english": {
@@ -590,5 +603,63 @@
   "fold_access_open": "폴더 열기",
   "fold_access_close": "폴더 닫기",
   "menu_access": "메뉴",
-  "refresh_network_time": "통신망 시간 새로고침"
+  "refresh_network_time": "통신망 시간 새로고침",
+  "_extra_keys": {
+    "soft-left": 23,
+    "soft-right": 24,
+    "shortcut-1": 25,
+    "shortcut-2": 26,
+    "shortcut-3": 27,
+    "shortcut-4": 28
+  },
+  "_extra_layout": [
+    [
+      "soft-left",
+      1,
+      1
+    ],
+    [
+      "soft-right",
+      1,
+      3
+    ],
+    [
+      "shortcut-1",
+      0,
+      2
+    ],
+    [
+      "shortcut-2",
+      3,
+      1
+    ],
+    [
+      "shortcut-3",
+      3,
+      3
+    ],
+    [
+      "shortcut-4",
+      4,
+      2
+    ]
+  ],
+  "_extra_key_text": {
+    "ko": {
+      "soft-left": "좌",
+      "soft-right": "우",
+      "shortcut-1": "키1",
+      "shortcut-2": "키2",
+      "shortcut-3": "키3",
+      "shortcut-4": "키4"
+    },
+    "en": {
+      "soft-left": "Fn L",
+      "soft-right": "Fn R",
+      "shortcut-1": "Fn 1",
+      "shortcut-2": "Fn 2",
+      "shortcut-3": "Fn 3",
+      "shortcut-4": "Fn 4"
+    }
+  }
 }

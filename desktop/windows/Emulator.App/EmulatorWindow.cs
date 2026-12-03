@@ -330,6 +330,7 @@ public sealed class EmulatorWindow : DesktopWindow
         Title = firmware.Name;
         var result = (await backend.CallAsync("session.start")).As<SessionStarted>();
         if (IsClosing) return;
+        await ReloadLayoutAsync();
         chipset = result.Chipset; firmwareKeys = (result.NativeKeys ?? []).ToHashSet();
         mappings.Clear();
         foreach (var key in layout!.Keys)
