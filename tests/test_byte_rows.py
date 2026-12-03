@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from msm5xxx_emulator.detection.devices.input.byte_rows import (
     byte_row_property,
     direct_row_wiring,
+    direct_row_wiring_from_profile,
     find_byte_row_scanners,
 )
 from msm5xxx_emulator.detection.devices.input.event_projection import (
@@ -244,6 +245,22 @@ class ByteRowScannerTests(unittest.TestCase):
         prop, admitted = byte_row_property(image, self.config)
         self.assertTrue(prop.startswith("matrix-gpio="))
         self.assertEqual(admitted, profile)
+
+    def test_direct_profile_requires_the_same_proven_row_loop_and_lookup(self):
+        image, points = _fixture(row_order=[3, 0, 5, 1, 4, 2])
+        _, source = byte_row_property(image, self.config)
+        direct = {key: source[key] for key in
+                  ('event_table', 'event_codes', 'rows', 'columns', 'no_key')}
+        direct.update(grammar='direct-low-nibble-6-row-v1',
+                      sense_site=source['sense_site'] - 2,
+                      row_loop_start=source['row_loop'], register=source['sense_address'])
+        wiring = direct_row_wiring_from_profile(image, self.config, direct)
+        self.assertEqual(wiring['row_wire_order'], source['row_wire_order'])
+        for key in ('event_table', 'row_loop_start', 'sense_site', 'register'):
+            self.assertIsNone(direct_row_wiring_from_profile(
+                image, self.config, dict(direct, **{key: direct[key] + 2})))
+        image[points['clear_call']] ^= 1
+        self.assertIsNone(direct_row_wiring_from_profile(image, self.config, direct))
 
     def test_row_output_byte_memory_is_preserved_and_unknown_writes_reject(self):
         code = bytearray(0x80)

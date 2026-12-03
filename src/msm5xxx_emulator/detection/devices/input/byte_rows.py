@@ -295,3 +295,23 @@ def byte_row_property(image, config, *, status_descriptor_claimed=False):
         fields.extend((port, mask))
     fields.extend([0, 0] * (3 - len(profile["row_ports"])))
     return "matrix-gpio=" + ":".join(f"{value:x}" for value in fields), profile
+
+
+def direct_row_wiring_from_profile(image, config, direct):
+    """Join a reset-owned byte row map to its exact direct event lookup."""
+    if (direct.get('grammar') != 'direct-low-nibble-6-row-v1'
+            or direct.get('row_ports') or getattr(config, 'load_address', None) != 0):
+        return None
+    value, wiring = byte_row_property(image, config)
+    if value is None or wiring is None:
+        return None
+    pairs = [('row_loop', 'row_loop_start'), ('sense_address', 'register'),
+             ('event_table', 'event_table'), ('event_codes', 'event_codes'),
+             ('rows', 'rows'), ('columns', 'columns'), ('no_key', 'no_key')]
+    if (wiring['sense_site'] != direct.get('sense_site', -2) + 2
+            or any(wiring.get(left) != direct.get(right) for left, right in pairs)):
+        return None
+    return {**{key: wiring[key] for key in
+               ('row_ports', 'row_masks', 'row_wire_order', 'byte_shadows')},
+            'row_active_level': 0,
+            'row_wiring_dependencies': wiring['dependencies']}

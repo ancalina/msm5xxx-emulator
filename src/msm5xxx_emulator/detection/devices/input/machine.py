@@ -5,7 +5,7 @@ from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from .table_rows import table_row_property
 from .sparse_rows import sparse_row_property
 from .encoded_ports import encoded_ports_property
-from .byte_rows import byte_row_property
+from .byte_rows import byte_row_property, direct_row_wiring_from_profile
 from .dispatch_rows import dispatch_row_property
 from .pair_rows import pair_row_property
 from .external_rows import external_row_property
@@ -71,6 +71,9 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         machine += (f",sd810-fold-irq={group:x}:{vector:x}:{callback:x}:"
                     f"{slot:x}:{handler:x}")
     if (direct is not None and direct is not legacy_keypad and direct.get("grammar") == "direct-low-nibble-6-row-v1" and int(direct.get("sense_bits", 0)) == 4):
+        wiring = direct_row_wiring_from_profile(detector_image, self.config, direct)
+        if wiring is not None:
+            direct.update(wiring)
         register = int(direct["register"])
         reset = next((value[0] for address, value in STABLE_MSM_MMIO if address == register and len(value) == 1), None)
         if reset is not None:

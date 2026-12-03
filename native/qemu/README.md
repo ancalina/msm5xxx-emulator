@@ -44,6 +44,8 @@ contact through `set_auxiliary_input(pressed)`. Its physical identity remains
 unclassified, and it is independent of the held matrix cell.
 Halfword wire models read physical row-latch state for byte and halfword sense
 accesses, including readers outside the matched scanner.
+Direct scanners retain reset-proven copied row wiring when their scan loop and
+event lookup match the byte GPIO detector.
 
 QEMU owns persistent NOR/EEPROM state. The desktop
 default is `~/.msm5xxx-emulator/qemu-state`; `--state-dir` overrides that root.
