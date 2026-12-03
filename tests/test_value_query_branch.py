@@ -20,6 +20,23 @@ def arm_words(*values):
 
 
 class BranchValueQueryTests(unittest.TestCase):
+    def test_unknown_logical_result_invalidates_stale_nz_but_preserves_unshifted_carry(self):
+        for opcode in (0x4008, 0x4308, 0x4048):  # ANDS, ORRS, EORS r0,r1.
+            with self.subTest(opcode=hex(opcode)):
+                mask = 0 if opcode == 0x4308 else 0x10
+                facts = FirmwareFacts(thumb_words(
+                    0x8820, 0x2100 | mask, opcode, 0xD100, 0x4770, 0x4770))
+                function = facts.function(CodeAddress(0), initial_registers={a.ARM_REG_R4: BASE})
+                self.assertIn(CodeAddress(8), function.instructions)
+                self.assertIn(CodeAddress(10), function.instructions)
+                # CMP establishes C=1; neither the load nor unshifted logical op changes it.
+                facts = FirmwareFacts(thumb_words(
+                    0x2A01, 0x8820, 0x2100 | mask, opcode, 0xD200, 0x4770, 0x4770))
+                function = facts.function(CodeAddress(0), initial_registers={
+                    a.ARM_REG_R4: BASE, a.ARM_REG_R2: 1})
+                self.assertNotIn(CodeAddress(10), function.instructions)
+                self.assertIn(CodeAddress(12), function.instructions)
+
     def test_flag_setting_data_operations_link_the_read_and_preserve_unknown_carry(self):
         # LDRH r0,[r4]; MOV r1,#2; ANDS r0,r1; BNE; two returns.
         facts = FirmwareFacts(thumb_words(

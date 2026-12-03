@@ -196,7 +196,9 @@ def concrete_status_flags(instruction, operands, value, previous):
         elif len(operands) in (2, 3):
             left, right = ((value(operands[0]), value(operands[1])) if len(operands) == 2 else (value(operands[1]), value(operands[2])))
             if type(left) is not int or type(right) is not int:
-                return preserved({_FLAG_V})
+                carry = (preserved({_FLAG_C}) if not shifted and operands[-1].type == a.ARM_OP_REG
+                         else unknown((_FLAG_C,)))
+                return {**unknown((_FLAG_N, _FLAG_Z)), **carry, **preserved({_FLAG_V})}
             if ins_id == a.ARM_INS_AND:
                 result = left & right
             elif ins_id == a.ARM_INS_ORR:
