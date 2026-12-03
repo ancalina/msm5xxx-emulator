@@ -467,11 +467,23 @@ class ReadyPollDetectionTests(unittest.TestCase):
         self.assertEqual([member["entries"] for member in duplicate["variants"]],
                          [[8], [len(rotated_fixture()) + 8]])
 
-    def test_uart_rx_helper_is_not_promoted_to_ready_poll(self) -> None:
+    def test_rotated_poll_keeps_timeout_loops_without_uart_followup(self) -> None:
         profile = find_ready_poll_profile(rotated_with_uart_rx_fixture())
 
         self.assertEqual(profile["signature"],
-                         "thumb-lsrs-bcc-pulse-rotated-v1")
+                         "thumb-byte-ready-pulse-variants-v1")
+        # The helper contains two closed bit-0 pulse loops, independently of
+        # the rotated bit-3 poll. Its function entry is not a UART followup.
+        self.assertEqual([
+            (member["signature"], member["entries"], member["mask"])
+            for member in profile["variants"]
+        ], [
+            ("thumb-lsrs-bcc-pulse-rotated-v1", [8], 8),
+            ("thumb-lsrs-bhs-timeout-pulse-v1", [0xC0], 1),
+            ("thumb-lsrs-bhs-timeout-pulse-v1", [0xD8], 1),
+        ])
+        for member in profile["variants"]:
+            self.assertNotIn("followup_entry", member)
         self.assertNotIn("followup_entry", profile)
 
     def test_timeout_bit0_helper_admits_both_loop_heads(self) -> None:
