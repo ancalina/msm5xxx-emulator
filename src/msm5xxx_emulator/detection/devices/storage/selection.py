@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from .atmel_primary import find_atmel_primary_profile
 
 def select_primary(self, detector_image):
     primary_profile = find_primary_fsd_amd_x16_nor(detector_image[:self.config.flash_size], self.config.flash_id_address, self.config.flash_size,)
@@ -22,6 +23,16 @@ def select_primary(self, detector_image):
     mapped_primary_profile, mapped_primary_reject = (mapped_primary_intel_x16_nor_profile(bytes(self.decoder.flash.data), self.config.flash_size, self.config.ram_base,))
     probe_profile, probe_reject = primary_probe_x16_nor_profile(detector_image, self.config.primary_flash_probe_address, self.config.load_address, self.config.flash_size,
         0, self.config.ram_base, self.config.ram_image_offset, self.config.ram_image_size, self.config.ram_size,)
+    if (self.config.load_address == 0 and all(profile is None for profile in
+            (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
+        candidate = find_fs_device_nor_profile(detector_image, self.config.flash_id_address)
+        if candidate is not None and candidate[0] + candidate[1] == self.config.flash_size:
+            probe_profile = candidate
+    if (self.config.load_address == 0 and self.config.flash_size == 0x200000 and
+            all(profile is None for profile in
+                (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
+        probe_profile = find_atmel_primary_profile(
+            detector_image, self.config.ram_base, self.config.ram_size)
     if not direct_protocol_conflict and all(profile is None for profile in (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile)):
         seeded_profile, seeded_reject = seeded_amd_x16_nor_profile(detector_image, self.config.load_address, self.config.flash_size, self.config.ram_base, self.config.ram_size,)
         if seeded_profile is not None:
@@ -208,7 +219,7 @@ REQUIRES = {'PRIMARY_FLASH_PROBE_SIGNATURE': ('storage.boot_rules', 'PRIMARY_FLA
     'direct_amd_x16_nor_profile'), 'direct_intel_x16_nor_profile': ('storage.rules', 'direct_intel_x16_nor_profile'), 'find_guarded_middle_nand_profile': ('storage.guarded_middle_nand',
     'find_guarded_middle_nand_profile'), 'find_middle_nand_profile': ('storage.middle_nand', 'find_middle_nand_profile'), 'find_primary_fsd_amd_x16_nor': ('storage.rules',
     'find_primary_fsd_amd_x16_nor'), 'find_static_middle_nand_profile': ('storage.static_middle_nand', 'find_static_middle_nand_profile'),
-    'mapped_primary_intel_x16_nor_profile': ('storage.rules', 'mapped_primary_intel_x16_nor_profile'), 'primary_probe_x16_nor_profile': ('storage.rules',
+    'mapped_primary_intel_x16_nor_profile': ('storage.rules', 'mapped_primary_intel_x16_nor_profile'), 'find_fs_device_nor_profile': ('storage.rules', 'find_fs_device_nor_profile'), 'primary_probe_x16_nor_profile': ('storage.rules',
     'primary_probe_x16_nor_profile'), 'qemu_native_nand_profile': ('storage.transport_projection', 'qemu_native_nand_profile'), 'qemu_raw_nand_main_profile': ('storage.transport_projection',
     'qemu_raw_nand_main_profile'), 'seeded_amd_x16_nor_profile': ('storage.rules', 'seeded_amd_x16_nor_profile'), 'select_primary_x16_nor_profile': ('storage.transport_projection',
     'select_primary_x16_nor_profile'), 'find_sharp_intel_profile': ('storage.sharp_intel', 'find_sharp_intel_profile'), 'select_legacy_nv_nor': ('storage.nv_nor',

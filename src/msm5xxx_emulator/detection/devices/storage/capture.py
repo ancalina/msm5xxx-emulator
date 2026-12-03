@@ -139,10 +139,15 @@ from .boot_extent import boot_nor_extent
 from .boot_rules import MAX_FLASH_SIZE
 from msm5xxx_emulator.detection.image_view import ADDRESS_SPACE
 from msm5xxx_emulator.detection.layout_queries import referenced_flash_extent
+from .boot_extent import boot_copy_tail_nor_extent
 
 def capture_primary_extent(image, requested_load_address, requested_flash_size, scan_ram_base, detection_notes):
     compound_fujitsu = (find_compound_fujitsu_layout(image, requested_load_address) if requested_flash_size is None else None)
     required_flash_extent = referenced_flash_extent(image, requested_load_address)
+    copied_tail_extent = boot_copy_tail_nor_extent(image, requested_load_address)
+    if copied_tail_extent:
+        required_flash_extent = max(required_flash_extent, copied_tail_extent)
+        detection_notes.append("reset-consumed application data extends primary NOR beyond the short capture trailer")
     boot_extent = boot_nor_extent(image, requested_load_address)
     if boot_extent:
         required_flash_extent = max(required_flash_extent, boot_extent)

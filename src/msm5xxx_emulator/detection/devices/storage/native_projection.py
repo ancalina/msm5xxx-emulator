@@ -2,10 +2,12 @@
 
 def primary_fragment(base, size, sector_size, id0, id1, primary_regions):
     fragment = ""
-    fragment += (
-        f",primary-x16-nor={base:x}:{size:x}:{sector_size:x}:"
-        f"{id0:x}:{id1:x}"
-    )
+    if base == 0:
+        fragment += (f",experimental-whole-primary-x16-nor={size:x}:"
+                     f"{sector_size:x}:{id0:x}:{id1:x}")
+    else:
+        fragment += (f",primary-x16-nor={base:x}:{size:x}:{sector_size:x}:"
+                     f"{id0:x}:{id1:x}")
     if primary_regions is not None:
         fragment += "".join(
             f":{count:x}:{length:x}"

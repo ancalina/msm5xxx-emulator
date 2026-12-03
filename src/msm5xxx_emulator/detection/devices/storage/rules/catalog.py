@@ -85,8 +85,8 @@ FS_DEVICE_LOOKUP_TAIL = bytes.fromhex("07e080310a89498909041143b94203d0043001680
 FS_DEVICE_OUTER_RESET = bytes.fromhex("002727606760")
 FS_DEVICE_LOOKUP_PREFIX = bytes.fromhex("90b5104810494069096840004718")
 
-def find_fs_device_flash_id(image: bytes, flash_id_address: int | None) -> int | None:
-    """Return the uniquely linked fs_dev NOR descriptor ID."""
+def _fs_device_descriptor(image: bytes, flash_id_address: int | None):
+    """Resolve the uniquely linked fs_dev descriptor and copied ID reader."""
     from . import FLASH_ID_SIGNATURE, FS_DEVICE_LOOKUP_PREFIX, FS_DEVICE_LOOKUP_TAIL, FS_DEVICE_OUTER_RESET, PAGE, facts_for, find_all, parse_sector_table, struct
     signature_sites = find_all(image, FLASH_ID_SIGNATURE)
     if flash_id_address is None or len(signature_sites) != 1:
@@ -138,7 +138,34 @@ def find_fs_device_flash_id(image: bytes, flash_id_address: int | None) -> int |
         if (outer >= 0 and image[outer:outer + 4] == b"\x90\xb5\x08\x4c" and facts_for(image).thumb_literal_value(outer + 2, 4) == module_base and facts_for(image).thumb_call_target(outer
             + 10) == lookup and image[outer + 0xE:outer + 0x12] == b"\x60\x60\x00\x28" and struct.unpack_from("<H", image, outer + 0x12)[0] & 0xFF00 == 0xD100):
             outers.append(outer)
-    return device_id if len(outers) == 1 else None
+    return ((device_id, base_words * 2, usable_words * 2, sectors,
+             signature_site, entry, lookup, outers[0]) if len(outers) == 1 else None)
+
+
+def find_fs_device_flash_id(image: bytes, flash_id_address: int | None) -> int | None:
+    descriptor = _fs_device_descriptor(image, flash_id_address)
+    return descriptor[0] if descriptor is not None else None
+
+
+def find_fs_device_nor_profile(image: bytes, flash_id_address: int | None):
+    """Bind a source-selected Am29LV800BT bank, including its reserved sectors."""
+    from . import struct
+    descriptor = _fs_device_descriptor(image, flash_id_address)
+    if descriptor is None:
+        return None
+    identity, base, size, sectors, reader, table, lookup, outer = descriptor
+    if (reader + 0x46 > len(image) or identity != 0x22da0001 or
+            image[reader + 0x28:reader + 0x2c] != bytes.fromhex('25800be0') or
+            struct.unpack_from('<6I', image, reader + 0x2c) !=
+            (0xf0, 0xaa, 0x55, 0x90, 0xaaa, 0x554) or
+            image[reader + 0x44:reader + 0x46] != bytes.fromhex('30bd') or
+            size > 0x100000 or any(sector != 0x10000 for sector in sectors)):
+        return None
+    # Am29LV800BT: 1 MiB, fifteen 64 KiB sectors and its top boot sectors.
+    # The fs_dev usable span omits reserved sectors that the driver also reads.
+    regions = ((15, 0x10000), (1, 0x8000), (2, 0x2000), (1, 0x4000))
+    return base, 0x100000, regions, 1, 0x22da
+
 
 def flash_id_for_size(size: int) -> int | None:
     """Return a firmware-supported AMD NOR ID for a complete dump."""

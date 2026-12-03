@@ -19,7 +19,7 @@ from .catalog import (FUJITSU_MB84VD2219X_IDS, FUJITSU_X16_BULK_WRITE_MAX_SIZE, 
     CATALOG_AMD_X16_PROFILE, PRIMARY_FSD_AMD_X16_ID_ROUTINE, FUJITSU_X16_BULK_WRITE_HASHED_SHAPES, FUJITSU_X16_BULK_WRITE_LEGACY_PREFIX,
     FUJITSU_X16_BULK_WRITE_LEGACY_CALLS, FUJITSU_X16_BULK_WRITE_LEGACY_HASH, PAGE, DIRECT_INTEL_X16_CALLER_PREFIX, DIRECT_AMD_X16_PROBE_SIGNATURE,
     DIRECT_AMD_X16_CALLER_PREFIX, MAPPED_PRIMARY_INTEL_X16_SIGNATURES, PRIMARY_STATIC_TABLE_COPY_PATTERN, FUJITSU_X16_BULK_WRITE_PATTERNS, FLASH_IDS_BY_SIZE,
-    FS_DEVICE_LOOKUP_TAIL, FS_DEVICE_OUTER_RESET, FS_DEVICE_LOOKUP_PREFIX, find_fs_device_flash_id, flash_id_for_size, _primary_fsd_amd_x16_writer_at,
+    FS_DEVICE_LOOKUP_TAIL, FS_DEVICE_OUTER_RESET, FS_DEVICE_LOOKUP_PREFIX, find_fs_device_flash_id, find_fs_device_nor_profile, flash_id_for_size, _primary_fsd_amd_x16_writer_at,
     find_primary_fsd_amd_x16_nor, _adjacent_amd_x16_writer_at, find_adjacent_amd_x16_nor, _record_amd_x16_shape_at)
 from .amd import (seeded_amd_x16_nor_profile, find_record_amd_x16_nor, find_catalog_amd_x16_nor, direct_amd_x16_nor_profile, _direct_x16_descriptor_profile,
     direct_intel_x16_nor_profile, mapped_primary_intel_x16_nor_profile)

@@ -49,3 +49,29 @@ def boot_nor_extent(image: bytes, load_address: int = 0) -> int:
         return 0
     return 0x1000000
 REQUIRES = {'detect_chipset': ('identity.chipset', 'detect_chipset')}
+
+
+# Complete reset call sequence and its Thumb RW/BSS copier; literal pools and
+# the consumed application descriptor are validated independently below.
+# shortcut: only this closed reset/copier layout; upgrade when a relocated layout is proven.
+_COPY_TAIL_SPANS = ((232, 360, 'f0fedd64e6da19d34a251d6f19fa3b6b0ff48d8c7a769b265f1d54bcfa05dfe2'), (4048, 4232, '552f10832e9fe1345d020b95c373fa04070a3adf6a9462fdd87a6b6d9ff91481'))
+
+
+def boot_copy_tail_nor_extent(image: bytes, load_address: int = 0) -> int:
+    """Keep a reset-consumed NOR tail from being classified as captured RAM."""
+    if load_address != 0 or not 0x200000 < len(image) <= 0x210000:
+        return 0
+    for start, end, digest in _COPY_TAIL_SPANS:
+        if hashlib.sha256(image[start:end]).hexdigest() != digest:
+            return 0
+    if (struct.unpack_from('<I', image)[0] != 0xea000038 or
+            struct.unpack_from('<3I', image, 0x338) != (0xfd1, 0x164, 0x168) or
+            struct.unpack_from('<3I', image, 0x10a0) !=
+            (0x10024, 0x10028, 0x10020)):
+        return 0
+    source, target, size = struct.unpack_from('<3I', image, 0x10020)
+    if (target != 0x01000000 or size == 0 or size & 3 or
+            not 0x10000 <= source < 0x200000 < source + size <= len(image) or
+            target + size > 0x01800000):
+        return 0
+    return 0x400000

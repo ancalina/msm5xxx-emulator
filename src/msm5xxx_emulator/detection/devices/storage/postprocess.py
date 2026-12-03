@@ -2,7 +2,7 @@
 from __future__ import annotations
 from msm5xxx_emulator.detection.layout_queries import find_missing_overlays, find_runtime_overlays
 
-from .rules import primary_probe_x16_nor_profile
+from .rules import primary_probe_x16_nor_profile, find_fs_device_nor_profile
 from .efs_nor import find_inline_efs_nor_profile
 from msm5xxx_emulator.detection.layout_queries import plausible_ram_seed_size
 
@@ -15,6 +15,10 @@ def extend_primary_span(config, layout):
     if layout.requested_flash_size is None:
         probe_profile, _probe_reject = primary_probe_x16_nor_profile(layout.image, config.primary_flash_probe_address, config.load_address, config.flash_size, 0,
             config.ram_base, config.ram_image_offset, config.ram_image_size, config.ram_size,)
+        if probe_profile is None and config.load_address == 0 and not config.ram_image_size:
+            candidate = find_fs_device_nor_profile(layout.image, config.flash_id_address)
+            if candidate is not None and candidate[0] == config.flash_size:
+                probe_profile = candidate
         if probe_profile is not None:
             tail_base, tail_size, _regions, _id0, _id1 = probe_profile
             physical_flash_size = tail_base + tail_size

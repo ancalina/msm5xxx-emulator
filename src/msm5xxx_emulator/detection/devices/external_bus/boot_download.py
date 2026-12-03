@@ -2,6 +2,8 @@
 from __future__ import annotations
 from msm5xxx_emulator.detection.facts import facts_for
 import struct
+from msm5xxx_emulator.detection.contracts import BodySpec
+from .observations.reset import _reset_called
 from msm5xxx_emulator.core.config import BoardStatusInput
 
 # GPIO+0xC bit 2: high skips the UART framed downloader.
@@ -80,6 +82,35 @@ def direct_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | N
         return None
     return BoardStatusInput(0x03000694, 4, 4)
 
+# The same halfword GPIO register accepts row configuration writes and reads
+# externally pulled input pins. Echoing 0x47f7 as an input asserts a service chord.
+_CHORD_GATE = BodySpec.thumb(0x52, {
+    0: 0xb580, 2: 0x2002, 6: 0x8288, 8: 0x8108, 12: 0x8188,
+    16: 0x8008, 20: 0x8208, 24: 0x8088, 26: 0x1c08, 28: 0x8980,
+    30: 0x0707, 32: 0x0f3f, 34: 0x2f07, 36: 0xd106, 44: 0x2001,
+    46: 0xbc80, 48: 0xbc08, 50: 0x4718, 52: 0x2f0d, 54: 0xd10a,
+    58: 0x8880, 60: 0x08c0, 62: 0xd304, 70: 0x2002, 72: 0xe7f1,
+    74: 0x2000, 76: 0xe7ef, 78: 0x2000, 80: 0xe7ed,
+}, literals=((4, 1), (10, 0), (14, 0), (18, 0), (22, 0),
+             (38, 0), (56, 0), (64, 0)), calls=(40, 66))
+
+
+def chord_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | None:
+    """Admit the reset-called 7/d key-chord service-mode predicate."""
+    body = _CHORD_GATE.match(facts_for(image), at)
+    if body is None:
+        return None
+    values, targets = dict(body.values), dict(body.targets)
+    if (tuple(values[off] for off in (4, 10, 14, 18, 22, 38, 56, 64)) !=
+            (0x03000660, 0x47f7, 0xfbff, 0x2d12, 0xbeff,
+             40000, 0x03000660, 40000) or
+            targets[40] != targets[66] or
+            not 0 <= targets[40] <= len(image) - 2 or
+            (at | 1) not in (_reset_called(image) or set())):
+        return None
+    return BoardStatusInput(0x0300066c, 0x0f, 0x0f)
+
+
 def find_boot_download_inputs(image: bytes) -> set[BoardStatusInput]:
     found, at = set(), 0
     marker = struct.pack('<H', 0xB500)  # PUSH {lr}.
@@ -95,6 +126,12 @@ def find_boot_download_inputs(image: bytes) -> set[BoardStatusInput]:
     marker = struct.pack('<H', 0x2010)  # MOV r0, #0x10, row/direction selector.
     while (at := image.find(marker, at)) >= 0:
         result = direct_boot_download_input_at(image, at)
+        if result is not None:
+            found.add(result)
+        at += 2
+    at = 0
+    while (at := image.find(b"\x80\xb5\x02\x20", at)) >= 0:
+        result = chord_boot_download_input_at(image, at)
         if result is not None:
             found.add(result)
         at += 2

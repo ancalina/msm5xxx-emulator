@@ -150,6 +150,32 @@ class DescriptorFlashIDTests(unittest.TestCase):
                     find_fs_device_flash_id(bytes(changed), address)
                 )
 
+    def test_copied_amd_reader_binds_an_unmapped_nv_bank(self) -> None:
+        image, address, descriptor = _fixture()
+        struct.pack_into('<2I', image, descriptor - 0x78, 0x10000, 0x10000)
+        struct.pack_into('<I', image, descriptor + 8, 0x22da0001)
+        struct.pack_into('<2I', image, descriptor + 0x14, 0x100000, 0x10000)
+        image[0x1828:0x182c] = bytes.fromhex('25800be0')
+        struct.pack_into('<6I', image, 0x182c, 0xf0, 0xaa, 0x55, 0x90, 0xaaa, 0x554)
+        image[0x1844:0x1846] = bytes.fromhex('30bd')
+        profile = device_domain('storage.rules').find_fs_device_nor_profile
+        expected = (0x200000, 0x100000,
+                    ((15, 0x10000), (1, 0x8000), (2, 0x2000), (1, 0x4000)), 1, 0x22da)
+        self.assertEqual(profile(bytes(image), address), expected)
+        cfg = _config(0x22da0001)
+        cfg.flash_id_address = address
+        cfg.primary_flash_probe_address = None
+        cfg.secondary_flash_address = None
+        layout = SimpleNamespace(requested_flash_size=None, image=bytes(image), overrides=None)
+        device_domain('storage.postprocess').extend_primary_span(cfg, layout)
+        self.assertEqual((cfg.flash_size, cfg.ram_image_offset, cfg.ram_image_size),
+                         (0x300000, 0x300000, 0))
+        for offset in (0x1828, 0x1830, 0x1844, descriptor + 8,
+                       descriptor - 0x74, 0x30a):
+            changed = bytearray(image)
+            changed[offset] ^= 1
+            self.assertIsNone(profile(bytes(changed), address), offset)
+
     def test_overrides_do_not_replace_descriptor_id(self) -> None:
         descriptor_id = 0x12340001
         config = _config(descriptor_id)
