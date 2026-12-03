@@ -5842,10 +5842,8 @@ static uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint64_t backing;
-    CPUState *cpu = current_cpu;
     uint16_t output = 0, result;
     unsigned row = 0;
-    uint32_t pc;
 
     if (!size || size > sizeof(backing) ||
         offset > MSM5XXX_POC_MSM_SIZE ||
@@ -5855,75 +5853,37 @@ static uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
     }
     backing = msm5xxx_poc_halfword_backing_read(s,
         s->matrix_input_address - MSM5XXX_POC_MSM_BASE + offset, size);
-    if (!offset && size == 1 && !s->matrix_input_gpio_mask[1] &&
-        !s->matrix_input_gpio_mask[2]) {
-        /* One GPIO bank: the actual output latch selects the physical row.
-         * Presence scans, individual rows, and idle reads share the circuit;
-         * no CPU register, PC, debounce state, or task signal is inspected. */
-        unsigned bits = s->matrix_input_gpio_mask[0];
-        unsigned row_bit;
-        unsigned level = msm5xxx_poc_halfword_backing_read(s,
-            s->matrix_input_gpio_port[0] - MSM5XXX_POC_MSM_BASE, 1);
-        unsigned low = 0xf;
-        backing |= s->matrix_input_sideband_mask;
-        if (s->matrix_input_pressed &&
-            s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
-            backing &= ~s->matrix_input_sideband_mask;
-            s->matrix_input_active_reads++;
-        } else if (s->matrix_input_pressed && s->matrix_input_row < 6) {
-            for (unsigned i = 0; i < s->matrix_input_row && bits; i++) {
-                bits &= bits - 1;
-            }
-            row_bit = bits & -bits;
-            if (row_bit && !(level & row_bit)) {
-                low = s->matrix_input_sense;
-                s->matrix_input_active_reads++;
-            }
-        }
-        return (backing & ~(uint64_t)0xf) | low;
-    }
-    if (offset || size != 1 || !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) ||
-        !cpu->running || !cpu->neg.can_do_io) {
+    if (offset || size != 1) {
         return backing;
     }
-    pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-    if (s->matrix_input_sideband_mask) {
-        backing |= s->matrix_input_sideband_mask;
-        if (s->matrix_input_pressed &&
-            s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
-            backing &= ~s->matrix_input_sideband_mask;
-            s->matrix_input_active_reads++;
-        }
+    backing |= s->matrix_input_sideband_mask;
+    if (s->matrix_input_pressed &&
+        s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
+        backing &= ~s->matrix_input_sideband_mask;
+        s->matrix_input_active_reads++;
     }
-    if (pc != s->matrix_input_presence_site &&
-        pc != s->matrix_input_sense_site) {
-        return backing;
-    }
+    /* Every bank belongs to the same circuit. Actual output latches select
+     * rows during presence, individual-row, and other firmware reads. */
     for (unsigned port = 0; port < 3; port++) {
+        if (!s->matrix_input_gpio_mask[port]) {
+            continue;
+        }
         unsigned value = msm5xxx_poc_halfword_backing_read(s,
             s->matrix_input_gpio_port[port] - MSM5XXX_POC_MSM_BASE, 1);
-
         for (unsigned bit = 1; bit <= 0x80; bit <<= 1) {
             if (s->matrix_input_gpio_mask[port] & bit) {
                 if (value & bit) {
-                    output |= 1U << row;
+                    output |= 1U << (row + 8);
                 }
                 row++;
             }
         }
     }
-    if (!msm5xxx_poc_mapped_halfword_sense(backing, output,
-            (1U << s->matrix_input_rows) - 1,
-            pc == s->matrix_input_presence_site,
-            s->matrix_input_pressed &&
-                s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW,
-            s->matrix_input_row, s->matrix_input_sense, &result)) {
-        s->matrix_input_rejections++;
-        return backing;
-    }
-    if (s->matrix_input_pressed &&
-        s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW &&
-        (result & 0xf) != 0xf) {
+    result = msm5xxx_poc_halfword_sense(backing, output,
+        s->matrix_input_pressed &&
+            s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW,
+        s->matrix_input_row, s->matrix_input_sense);
+    if (s->matrix_input_pressed && (result & 0xf) != 0xf) {
         s->matrix_input_active_reads++;
     }
     return result;

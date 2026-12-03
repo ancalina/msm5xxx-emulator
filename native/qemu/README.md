@@ -45,7 +45,8 @@ Source-qualified row734 scanners also expose their separate GPIO720 bit-2
 contact through `set_auxiliary_input(pressed)`. Its physical identity remains
 unclassified, and it is independent of the held matrix cell.
 Halfword wire models read physical row-latch state for byte and halfword sense
-accesses, including readers outside the matched scanner.
+accesses, including readers outside the matched scanner. Byte GPIO models also
+use the physical latches across all detected row banks.
 Direct scanners retain reset-proven copied row wiring when their scan loop and
 event lookup match the byte GPIO detector.
 
