@@ -357,6 +357,8 @@ class ByteRowScannerTests(unittest.TestCase):
             self.assertEqual((profile['rows'], profile['columns']), (6, 4))
             self.assertFalse(profile['labels_verified'])
             self.assertNotIn('event_codes', profile)
+            from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import matrix_input_command
+            self.assertEqual(matrix_input_command(profile, (None, 5, 3), True)[2:], bytes((5, 7)))
             self.assertEqual(profile['key_table_status'], 'not-source-closed')
             self.assertIsNone(_matrix_input_position(SimpleNamespace(matrix_input_profile=profile), 12, None))
         image, points = _fixture()
