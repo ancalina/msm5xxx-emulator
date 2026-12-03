@@ -109,7 +109,14 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
         sites.append(candidate + 2)  # Actual LDRH, not its pointer load.
     if len(set(sites)) != len(sites):
         return None, "ambiguous-sense-roles"
+    order = profile.get('row_order')
+    if (not isinstance(order, list) or any(type(pin) is not int for pin in order)
+            or sorted(order) != list(range(6))):
+        return None, 'row-order-unclosed'
+    wiring = dict(row_ports=[0x03000728, 0x03000724], row_masks=[0x1f, 0x4000],
+                  row_wire_order=list(order), row_active_level=0)
     if len(sites) == 3:
+        profile.update(wiring)
         return f"matrix-low5={descriptor:x}:{sites[0]:x}:{sites[1]:x}:{sites[2]:x}", None
     suffix = ""
     contact_sites = (qemu_sd840_low5_contacts(image, config, profile) or qemu_sd9210_low5_contacts(image, config, profile))
@@ -139,6 +146,7 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
             return None, "contact-initializer-unclosed"
         contact_sites.append(config.load_address + init + 2)
         suffix = ":" + ":".join(f"{site:x}" for site in contact_sites)
+    profile.update(wiring)
     return f"matrix-low5={descriptor:x}:{sites[0]:x}:{sites[1]:x}{suffix}", None
 
 def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, object],) -> tuple[int, int, int] | None:

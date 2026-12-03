@@ -5442,6 +5442,32 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
     CPUState *cpu = current_cpu;
     uint32_t pc;
 
+    if (s->matrix_input_wires && s->matrix_input_electrical && !offset &&
+        (size == 1 || size == 2)) {
+        uint16_t value;
+
+        /* Physical row latches drive the sense plane at every reader. */
+        if (s->experimental_matrix_contact_enabled && qemu_in_vcpu_thread() &&
+            cpu && cpu == CPU(s->cpu) && cpu->running && cpu->neg.can_do_io &&
+            s->cpu->env.thumb) {
+            pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
+            if (msm5xxx_poc_matrix_wire_contact(s, backing, pc,
+                    msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 8),
+                    msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x34),
+                    &value)) {
+                backing = value;
+            }
+        }
+        if (!msm5xxx_poc_matrix_wire_sense(s, backing, &value)) {
+            s->matrix_input_rejections++;
+            return backing;
+        }
+        if (s->matrix_input_pressed &&
+            (value & s->matrix_input_no_key) != s->matrix_input_no_key) {
+            s->matrix_input_active_reads++;
+        }
+        return value;
+    }
     if (s->matrix_input_wires && !offset && qemu_in_vcpu_thread() &&
         cpu == CPU(s->cpu) && cpu->running && cpu->neg.can_do_io &&
         s->cpu->env.thumb) {
@@ -18936,8 +18962,8 @@ static void msm5xxx_poc_init(MachineState *machine)
 
     if (s->matrix_input_electrical &&
         (!s->matrix_input_enabled || !s->matrix_input_halfword ||
-         s->matrix_input_row_mask != 0x3b03)) {
-        error_report("matrix-halfword-electrical requires a seven-row matrix");
+         (!s->matrix_input_wires && s->matrix_input_row_mask != 0x3b03))) {
+        error_report("matrix-halfword-electrical requires row wires or a seven-row matrix");
         exit(EXIT_FAILURE);
     }
     if (s->direct_lcd_enabled && (upper_nor_enabled ||
@@ -23864,6 +23890,7 @@ static void msm5xxx_poc_set_matrix_halfword_wires_common(Object *obj,
         return;
     }
     s->matrix_input_wires = true;
+    s->matrix_input_electrical = true;
     if (five_senses) {
         s->matrix_input_no_key = 0x1f;
         s->matrix_input_sense_bitmap = (1U << 30) | (1U << 29) |

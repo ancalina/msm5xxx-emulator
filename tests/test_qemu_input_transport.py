@@ -795,6 +795,7 @@ class QEMUInputTransportTests(unittest.TestCase):
                                  board_status_input=None)
         profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1', rows=6,
                        columns=5, sense_bits=5, no_key=31,
+                       row_order=list(range(6)),
                        single_key_column_sense=[30, 29, 27, 23, 15],
                        register=0x300072c, descriptor_pointer=0x1800100,
                        descriptor_mmio_provenance='ROM descriptor initializer',
@@ -804,6 +805,11 @@ class QEMUInputTransportTests(unittest.TestCase):
         helper = MODULE.qemu_low5_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
                          ('matrix-low5=1800100:12:22', None))
+        self.assertEqual(profile['row_ports'], [0x03000728, 0x03000724])
+        self.assertEqual(profile['row_masks'], [31, 0x4000])
+        self.assertEqual(profile['row_wire_order'], list(range(6)))
+        self.assertEqual(helper(bytes(image), config, dict(profile, row_order=[0] * 6)),
+                         (None, 'row-order-unclosed'))
         # This exact descriptor scanner performs two separately decoded row
         # reads; both must be redirected so its row-zero branch sees the same
         # five-bit electrical input as the primary row scan.

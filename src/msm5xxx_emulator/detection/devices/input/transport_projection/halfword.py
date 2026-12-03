@@ -137,7 +137,8 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
         raise ValueError("invalid detector-resolved matrix position")
     if profile.get("grammar") == "lg-descriptor-low5-6x5-raw-v1":
         order = profile.get("row_order")
-        if not isinstance(order, list) or sorted(order) != list(range(rows)):
+        if (not isinstance(order, list) or any(type(pin) is not int for pin in order)
+                or sorted(order) != list(range(rows))):
             raise ValueError("invalid detector-resolved descriptor row order")
         row = order[row]
     if profile.get("grammar") in ("sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):

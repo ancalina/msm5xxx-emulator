@@ -18,9 +18,10 @@ class FiveColumnProjectionTests(unittest.TestCase):
             for column in range(5):
                 self.assertEqual(matrix_input_command(profile, (0, row, column), True),
                                  bytes((HOST_INPUT, 1, pin, 31 ^ (1 << column))))
-        profile['row_order'] = [0] * 6
-        with self.assertRaises(ValueError):
-            matrix_input_command(profile, (0, 0, 0), True)
+        for order in ([0] * 6, [None, 1, 2, 3, 4, 5], [False, 1, 2, 3, 4, 5]):
+            profile['row_order'] = order
+            with self.assertRaises(ValueError):
+                matrix_input_command(profile, (0, 0, 0), True)
 
     def setUp(self):
         self.indices = [2, 7, 12, 17, 22, 27, 4, 9, 14, 19, 24, 29]
