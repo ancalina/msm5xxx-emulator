@@ -114,3 +114,35 @@ class SharedCallKeyTests(unittest.TestCase):
         self.assertEqual(_matrix_input_position(owner, 7, None), (0x51, 1, 1))
         profile["provisional_mappings"] = {}
         self.assertIsNone(_matrix_input_position(owner, 2, None))  # evidence-gated grammar decides
+
+
+class MatrixContactTests(unittest.TestCase):
+    def transport(self, profile):
+        from msm5xxx_emulator.qemu.transport import Transport
+        t = object.__new__(Transport)
+        t.matrix_input_profile = profile
+        t.matrix_held, t.sideband_held = {}, set()
+        t.decoder = SimpleNamespace(input_error="")
+        t.packets = []
+        t.input_socket = SimpleNamespace(sendall=t.packets.append)
+        return t
+
+    def test_grid_and_one_contact_at_a_time(self):
+        profile = {"grammar": "byte-row-six-keypad-v1", "rows": 2, "no_key": 0xFF,
+                   "row_wire_order": [0, 1], "column_senses": [0xE, 0xD],
+                   "event_codes": [0x31, 0x52, 0xFF, 0x50]}
+        t = self.transport(profile)
+        with patch("msm5xxx_emulator.qemu.transport.matrix_senses", return_value=[0xE, 0xD]), \
+                patch("msm5xxx_emulator.qemu.transport.matrix_input_command",
+                      side_effect=lambda profile, position, pressed: bytes((0x80, int(pressed), *(position[1:] if position else (0, 0))))):
+            self.assertEqual(t.matrix_grid(), {"rows": 2, "columns": 2, "codes": [[0x31, None], [0x52, 0x50]]})
+            self.assertTrue(t.set_matrix_contact(1, 1, True))
+            self.assertFalse(t.set_matrix_contact(0, 0, True))
+            self.assertTrue(t.set_matrix_contact(1, 1, False))
+            self.assertFalse(t.set_matrix_contact(1, 1, False))
+            self.assertFalse(t.set_matrix_contact(2, 0, True))
+        self.assertEqual(t.packets, [bytes((0x80, 1, 1, 1)), bytes((0x80, 0, 0, 0))])
+
+    def test_no_matrix(self):
+        self.assertIsNone(self.transport(None).matrix_grid())
+        self.assertIsNone(self.transport({"grammar": "encoded-two-port-keypad-v1"}).matrix_grid())

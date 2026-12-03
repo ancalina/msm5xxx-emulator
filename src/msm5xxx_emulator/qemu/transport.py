@@ -3231,6 +3231,52 @@ class Transport:
                  or self._matrix_input_position(bit, event_code)
                  is not None))
 
+    def matrix_grid(self) -> dict | None:
+        """Rows, columns and ROM table codes of the detected physical matrix, for a raw contact pad."""
+        profile = self.matrix_input_profile
+        if not isinstance(profile, dict) or profile.get("grammar") in (
+                "encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1"):
+            return None
+        try:
+            rows, columns = int(profile["rows"]), len(matrix_senses(profile))
+        except (KeyError, TypeError, ValueError):
+            return None
+        if rows <= 0 or columns <= 0:
+            return None
+        codes = profile.get("event_codes") if isinstance(profile.get("event_codes"), list) else []
+        cells = {(c["row"], c["column"]): c["event"] for c in profile.get("token_cells") or ()
+                 if isinstance(c, dict) and type(c.get("row")) is int and type(c.get("column")) is int}
+        def code(row, column):
+            value = cells.get((row, column)) if cells else (codes[column * rows + row] if column * rows + row < len(codes) else None)
+            return value if type(value) is int and value not in (0, 0xFF, profile.get("no_key")) else None
+        return {"rows": rows, "columns": columns,
+                "codes": [[code(r, c) for c in range(columns)] for r in range(rows)]}
+
+    def set_matrix_contact(self, row: int, column: int, pressed: bool) -> bool:
+        """Close or open one raw matrix contact; same one-key rule as set_key."""
+        grid = self.matrix_grid()
+        if pressed:
+            if grid is None or not (0 <= row < grid["rows"] and 0 <= column < grid["columns"]):
+                return False
+            if self.matrix_held or self.sideband_held:
+                self.decoder.input_error = "direct input supports one key at a time"
+                return False
+            position = (grid["codes"][row][column] or 0, row, column)
+        elif -1 not in self.matrix_held:
+            return False
+        try:
+            packet = matrix_input_command(self.matrix_input_profile, position if pressed else None, pressed)
+            self.input_socket.sendall(packet)
+        except (OSError, ValueError) as error:
+            self.decoder.input_error = f"matrix contact failed: {error}"
+            return False
+        if pressed:
+            self.matrix_held[-1] = position
+        else:
+            self.matrix_held.pop(-1, None)
+        self.decoder.input_error = ""
+        return True
+
     def set_key(self, bit: int, pressed: bool,
                 event_code: int | None = None) -> bool:
         profile = self.matrix_input_profile

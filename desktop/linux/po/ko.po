@@ -383,3 +383,21 @@ msgstr "백그라운드에서 다운로드를 계속합니다. 준비되면 앱�
 
 msgid "An Update Is Already Being Installed"
 msgstr "이미 업데이트를 설치하고 있습니다"
+
+msgid "Input Matrix…"
+msgstr "입력 매트릭스…"
+
+msgid "Input Matrix"
+msgstr "입력 매트릭스"
+
+msgid "No input matrix was detected for this firmware."
+msgstr "이 펌웨어에서 입력 매트릭스를 찾지 못했습니다."
+
+msgid "Row"
+msgstr "행"
+
+msgid "Column"
+msgstr "열"
+
+msgid "Hold a cell to close that row and column contact."
+msgstr "칸을 누르고 있으면 그 행과 열의 접점이 닫힙니다."

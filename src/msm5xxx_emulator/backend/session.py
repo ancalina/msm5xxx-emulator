@@ -144,6 +144,12 @@ class Session:
         code = self.key_event(bit)
         return (not pressed or transport.can_set_key(bit, code)) and transport.set_key(bit, pressed, code)
 
+    def matrix_grid(self) -> dict | None:
+        return self.transport.matrix_grid() if self.transport is not None else None
+
+    def set_matrix_contact(self, row: int, column: int, pressed: bool) -> bool:
+        return self.transport is not None and self.transport.set_matrix_contact(row, column, pressed)
+
     # Live state
     def frame(self):
         return self.transport.decoder.display_snapshot() if self.transport is not None else None

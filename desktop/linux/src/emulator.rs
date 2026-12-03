@@ -402,6 +402,7 @@ impl Emulator {
         model.append_section(None, &network);
         let tools = gio::Menu::new();
         tools.append(Some(&text.tr("Edit Key Layout")), Some("win.edit-keys"));
+        tools.append(Some(&text.tr("Input Matrix…")), Some("win.matrix"));
         tools.append(Some(&text.tr("Settings…")), Some("win.settings"));
         model.append_section(None, &tools);
         model
@@ -437,6 +438,15 @@ impl Emulator {
                 move || {
                     this.secondary.present();
                 }
+            ),
+        );
+        widgets::action(
+            &self.window,
+            "matrix",
+            glib::clone!(
+                #[weak(rename_to=this)]
+                self,
+                move || this.matrix_window()
             ),
         );
         widgets::action(

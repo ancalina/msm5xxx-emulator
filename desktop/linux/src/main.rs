@@ -6,6 +6,7 @@ mod i18n;
 mod icons;
 mod keypad;
 mod library;
+mod matrix;
 mod settings;
 #[cfg(debug_assertions)]
 mod verify;

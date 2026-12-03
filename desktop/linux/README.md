@@ -151,6 +151,8 @@ it for toolkit-owned system dialogs; app windows and Settings labels update live
 - Right-click a key, or enable **Edit Key Layout**, then activate it to enter a decimal
   or hexadecimal event byte. Empty clears a mapping. Unavailable keys can be edited in
   edit mode. **Done** exits editing. `session.keys` refreshes availability after a change.
+- **Input Matrix…** opens a separate window with one button per detected row/column
+  contact (`session.matrix`); holding a button closes that contact (`session.contact`).
 - A qualified secondary LCD opens once automatically per boot at its measured minimum:
   a 1× LCD content area plus native window chrome, widened if needed for header controls.
   Its window remains resizable. GTK letterboxes

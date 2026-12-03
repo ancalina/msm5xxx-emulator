@@ -217,6 +217,13 @@ class Backend:
         """Same list as session.start's keys, for a refresh after a mapping edit."""
         return self._available_keys(self._session())
 
+    def session_matrix(self) -> dict | None:
+        """Raw input matrix (rows, columns, ROM table code per cell) or None when none was detected."""
+        return self._session().matrix_grid()
+
+    def session_contact(self, row: int, column: int, pressed: bool) -> bool:
+        return self._session().set_matrix_contact(int(row), int(column), bool(pressed))
+
     def session_fold(self) -> None:
         error = self._session().toggle_fold()
         if error:
