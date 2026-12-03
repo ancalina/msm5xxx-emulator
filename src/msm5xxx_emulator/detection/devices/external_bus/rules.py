@@ -1,5 +1,6 @@
 """Compose external-device properties from independent code evidence."""
 from __future__ import annotations
+from .boot_upload import find_boot_upload
 import struct
 from msm5xxx_emulator.detection.devices.external_bus.observations import (detect_boot_strap, detect_boot_gpio_bit9, detect_boot_uart, detect_external_cs0a,
     detect_external_cs09, detect_external_lcd, detect_external_ram, detect_external_status, detect_external_windows)
@@ -231,6 +232,10 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
     windows, _ = detect_external_windows(image)
     windows = windows or {}
     capabilities: dict[str, dict] = {}
+    upload = find_boot_upload(image)
+    if upload is not None:
+        capabilities['boot_upload'] = _capability(upload, base=0x02820000, size=8)
+
     bootstrap_nand = find_boot_nand(image)
     if bootstrap_nand is not None:
         capabilities['bootstrap_nand'] = _capability(
@@ -391,6 +396,9 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
     if window51 is not None:
         capabilities.setdefault("lcd_trace_18", _capability(window51["evidence"], base=0x18000000))
     props: dict[str, bool | int] = {}
+    if upload is not None:
+        props['experimental-boot-upload'] = True
+
     if indexed is not None:
         props["external-indexed-18"] = True
     if window51 is not None:

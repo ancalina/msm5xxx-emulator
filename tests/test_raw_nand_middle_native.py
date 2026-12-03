@@ -220,6 +220,13 @@ int main(void) {
         msm5xxx_poc_set_raw_nand_main(&s, rejected[i], &error);
         assert(error && memcmp(&s, &before, sizeof(s)) == 0);
     }
+    memset(&s, 0, sizeof(s)); error = NULL;
+    msm5xxx_poc_set_raw_nand_ready(&s, "3000728:800", &error);
+    assert(!error && s.raw_nand_ready_mask == 0x800);
+    s.raw_nand_status = 0x40;
+    assert((msm5xxx_poc_raw_nand_ready_read(&s, 0, 2) & 0x800) != 0);
+    s.raw_nand_status = 0x80;
+    assert((msm5xxx_poc_raw_nand_ready_read(&s, 0, 2) & 0x800) == 0);
     const char *invalid_ready[] = {"3000728:10", "3000720:1", "300072c:1", "3000728"};
     for (unsigned i = 0; i < sizeof(invalid_ready) / sizeof(invalid_ready[0]); i++) {
         memset(&s, 0, sizeof(s)); error = NULL;

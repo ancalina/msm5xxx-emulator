@@ -17,10 +17,14 @@
  
      /* block update buffer */
      unsigned char *blk_bytes;
-@@ -112,6 +122,213 @@
-     }
- };
- 
+@@ -108,6 +118,259 @@
+     .fields = (const VMStateField[]) {
+         VMSTATE_VBUFFER_UINT32(blk_bytes, PFlashCFI01, 0, NULL, writeblock_size),
+         VMSTATE_UINT32(blk_offset, PFlashCFI01),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
 +/* Optional Sharp partition configuration latch. This does not add partition
 + * timing or asynchronous read-while-write execution to the CFI01 model. */
 +static bool pflash_sharp_pcr_needed(void *opaque)
@@ -106,6 +110,44 @@
 +    }
 +};
 +
++/* Intel 28F160C3 bottom-boot backing uses 8 KiB lock units. */
++static bool pflash_intel_c3_geometry(const PFlashCFI01 *pfl)
++{
++    return pfl->ident0 == 0x89 && pfl->ident1 == 0x88c3 &&
++           pfl->bank_width == 2 && pfl->device_width == 2 &&
++           pfl->sector_len == 0x2000 && pfl->nb_blocs == 0x100;
++}
++
++static uint64_t pflash_block_length(const PFlashCFI01 *pfl, hwaddr offset)
++{
++    return pflash_intel_c3_geometry(pfl) && offset >= 0x10000 ?
++           0x10000 : pfl->sector_len;
++}
++
++static hwaddr pflash_block_offset(const PFlashCFI01 *pfl, hwaddr offset)
++{
++    return offset & ~(pflash_block_length(pfl, offset) - 1);
++}
++
++static void pflash_intel_c3_cfi(PFlashCFI01 *pfl)
++{
++    if (!pflash_intel_c3_geometry(pfl)) {
++        return;
++    }
++    /* Make room for the second region without losing the PRI extension. */
++    memmove(pfl->cfi_table + 0x35, pfl->cfi_table + 0x31, 0x0f);
++    pfl->cfi_table[0x15] = 0x35;
++    pfl->cfi_table[0x2c] = 2;
++    pfl->cfi_table[0x2d] = 7;
++    pfl->cfi_table[0x2e] = 0;
++    pfl->cfi_table[0x2f] = 0x20;
++    pfl->cfi_table[0x30] = 0;
++    pfl->cfi_table[0x31] = 30;
++    pfl->cfi_table[0x32] = 0;
++    pfl->cfi_table[0x33] = 0;
++    pfl->cfi_table[0x34] = 1;
++}
++
 +static uint8_t pflash_sharp_block_state(PFlashCFI01 *pfl, hwaddr offset)
 +{
 +    if (!pfl->sharp_locks_enabled) {
@@ -126,18 +168,26 @@
 +        return false;
 +    }
 +    if (width != 2 || value != cmd || (offset & 1) ||
-+        offset != pfl->sharp_pcr_setup_address || !pfl->sector_len ||
++        !pfl->sector_len ||
++        (pflash_intel_c3_geometry(pfl) ?
++         pflash_block_offset(pfl, offset) !=
++         pflash_block_offset(pfl, pfl->sharp_pcr_setup_address) :
++         offset != pfl->sharp_pcr_setup_address) ||
 +        !pfl->sharp_lock_state || offset / pfl->sector_len >= pfl->nb_blocs) {
 +        pfl->status |= 0xb0; /* Ready, invalid command sequence. */
 +        return true;
 +    }
-+    uint8_t *state = &pfl->sharp_lock_state[offset / pfl->sector_len];
-+    if (cmd == 1) {
-+        *state |= 1;
-+    } else if (cmd == 0x2f) {
-+        *state |= 3;
-+    } else if (!(*state & 2) || pfl->sharp_wp_high) {
-+        *state &= ~1;
++    hwaddr start = pflash_block_offset(pfl, offset);
++    uint64_t length = pflash_block_length(pfl, offset);
++    for (uint64_t at = start; at < start + length; at += pfl->sector_len) {
++        uint8_t *state = &pfl->sharp_lock_state[at / pfl->sector_len];
++        if (cmd == 1) {
++            *state |= 1;
++        } else if (cmd == 0x2f) {
++            *state |= 3;
++        } else if (!(*state & 2) || pfl->sharp_wp_high) {
++            *state &= ~1;
++        }
 +    }
 +    pfl->status |= 0x80;
 +    return true;
@@ -224,14 +274,10 @@
 +    .needed = pflash_sharp_status_mirror_needed,
 +    .fields = (const VMStateField[]) {
 +        VMSTATE_UINT8_EQUAL(sharp_status_mirror, PFlashCFI01, "Sharp status wiring differs"),
-+        VMSTATE_END_OF_LIST()
-+    }
-+};
-+
- static const VMStateDescription vmstate_pflash = {
-     .name = "pflash_cfi01",
-     .version_id = 1,
-@@ -126,6 +343,10 @@
+         VMSTATE_END_OF_LIST()
+     }
+ };
+@@ -126,6 +389,10 @@
      },
      .subsections = (const VMStateDescription * const []) {
          &vmstate_pflash_blk_write,
@@ -242,7 +288,7 @@
          NULL
      }
  };
-@@ -229,6 +450,20 @@
+@@ -229,6 +496,20 @@
          resp = pfl->ident1;
          trace_pflash_device_id(pfl->name, resp);
          break;
@@ -263,7 +309,7 @@
      default:
          trace_pflash_device_info(pfl->name, offset);
          return 0;
-@@ -308,6 +543,9 @@
+@@ -308,6 +589,9 @@
               */
              ret |= pfl->status << 16;
          }
@@ -273,7 +319,7 @@
          trace_pflash_read_status(pfl->name, ret);
          break;
      case 0x90:
-@@ -402,6 +640,48 @@
+@@ -402,6 +686,49 @@
      }
  }
  
@@ -289,7 +335,7 @@
 +    if (width == 2 && value == 0x20 && !(offset & 1) && pfl->sector_len &&
 +        !(pfl->sector_len & (pfl->sector_len - 1)) &&
 +        offset / pfl->sector_len < pfl->nb_blocs) {
-+        pfl->sharp_erase_address = offset & ~(pfl->sector_len - 1);
++        pfl->sharp_erase_address = pflash_block_offset(pfl, offset);
 +    }
 +    return true;
 +}
@@ -305,15 +351,16 @@
 +    if (address == UINT64_MAX || !pfl->sector_len || width != 2 ||
 +        value != 0xd0 || (offset & 1) ||
 +        offset / pfl->sector_len >= pfl->nb_blocs ||
-+        (offset & ~(pfl->sector_len - 1)) != address) {
++        pflash_block_offset(pfl, offset) != address) {
 +        pfl->status |= 0xb0;
 +    } else if (pflash_sharp_block_state(pfl, address) & 1) {
 +        pfl->status |= 0xa2;
 +    } else if (pfl->ro) {
 +        pfl->status |= 0xa0;
 +    } else {
-+        memset((uint8_t *)pfl->storage + address, 0xff, pfl->sector_len);
-+        pflash_update(pfl, address, pfl->sector_len);
++        uint64_t length = pflash_block_length(pfl, address);
++        memset((uint8_t *)pfl->storage + address, 0xff, length);
++        pflash_update(pfl, address, length);
 +        pfl->status |= 0x80;
 +    }
 +    return true;
@@ -322,7 +369,7 @@
  /* copy current flash content to block update buffer */
  static void pflash_blk_write_start(PFlashCFI01 *pfl, hwaddr offset)
  {
-@@ -409,6 +689,13 @@
+@@ -409,6 +736,13 @@
  
      trace_pflash_write_block_start(pfl->name, pfl->counter);
      pfl->blk_offset = offset & mask;
@@ -336,7 +383,7 @@
      memcpy(pfl->blk_bytes, pfl->storage + pfl->blk_offset,
             pfl->writeblock_size);
  }
-@@ -418,6 +705,10 @@
+@@ -418,6 +752,10 @@
  {
      g_assert(pfl->blk_offset != -1);
      trace_pflash_write_block_flush(pfl->name);
@@ -347,7 +394,7 @@
      memcpy(pfl->storage + pfl->blk_offset, pfl->blk_bytes,
             pfl->writeblock_size);
      pflash_update(pfl, pfl->blk_offset, pfl->writeblock_size);
-@@ -436,6 +727,10 @@
+@@ -436,6 +774,10 @@
  {
      uint8_t *p;
  
@@ -358,7 +405,7 @@
      if (pfl->blk_offset != -1) {
          /* block write: redirect writes to block update buffer */
          if ((offset < pfl->blk_offset) ||
-@@ -484,12 +779,17 @@
+@@ -484,12 +826,17 @@
              trace_pflash_write(pfl->name, "single byte program (0)");
              break;
          case 0x20: /* Block erase */
@@ -377,7 +424,7 @@
                  memset(p + offset, 0xff, pfl->sector_len);
                  pflash_update(pfl, offset, pfl->sector_len);
              } else {
-@@ -497,11 +797,21 @@
+@@ -497,11 +844,21 @@
              }
              pfl->status |= 0x80; /* Ready! */
              break;
@@ -401,7 +448,7 @@
              trace_pflash_write(pfl->name, "block unlock");
              break;
          case 0x70: /* Status Register */
-@@ -549,7 +859,9 @@
+@@ -549,7 +906,9 @@
          case 0x28:
              if (cmd == 0xd0) { /* confirm */
                  pfl->wcycle = 0;
@@ -412,7 +459,7 @@
              } else if (cmd == 0xff) { /* Read Array */
                  goto mode_read_array;
              } else
-@@ -571,7 +883,12 @@
+@@ -571,7 +930,12 @@
              pfl->wcycle++;
              break;
          case 0x60:
@@ -426,7 +473,7 @@
                  pfl->wcycle = 0;
                  pfl->status |= 0x80;
              } else if (cmd == 0x01) {
-@@ -652,6 +969,7 @@
+@@ -652,6 +1016,7 @@
                    "\n", __func__, offset, pfl->wcycle, pfl->cmd, value);
  
   mode_read_array:
@@ -434,7 +481,7 @@
      trace_pflash_mode_read_array(pfl->name);
      memory_region_rom_device_set_romd(&pfl->mem, true);
      pfl->wcycle = 0;
-@@ -806,6 +1124,37 @@
+@@ -806,6 +1171,37 @@
      uint64_t total_len;
      int ret;
  
@@ -472,7 +519,15 @@
      if (pfl->sector_len == 0) {
          error_setg(errp, "attribute \"sector-length\" not specified or zero.");
          return;
-@@ -891,12 +1240,23 @@
+@@ -869,6 +1265,7 @@
+     pfl->cmd = 0x00;
+     pfl->status = 0x80; /* WSM ready */
+     pflash_cfi01_fill_cfi_table(pfl);
++    pflash_intel_c3_cfi(pfl);
+ 
+     pfl->blk_bytes = g_malloc(pfl->writeblock_size);
+     pfl->blk_offset = -1;
+@@ -891,12 +1288,23 @@
       * This model deliberately ignores this delay.
       */
      pfl->status = 0x80;
@@ -496,7 +551,7 @@
      /* num-blocks is the number of blocks actually visible to the guest,
       * ie the total size of the device divided by the sector length.
       * If we're emulating flash devices wired in parallel the actual
-@@ -945,12 +1305,19 @@
+@@ -945,12 +1353,19 @@
      set_bit(DEVICE_CATEGORY_STORAGE, dc->categories);
  }
  

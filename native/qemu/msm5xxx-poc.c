@@ -14,6 +14,7 @@
  */
 
 #include "qemu/osdep.h"
+#include "msm5xxx-boot-upload.h"
 #include <math.h>
 #include "qapi/error.h"
 #include "qapi/visitor.h"
@@ -341,6 +342,9 @@ struct MSM5xxxPOCMachineState {
     bool experimental_contract_window_0b;
     bool experimental_contract_window_18, experimental_contract_window_1c;
     bool external_uart, external_uart_tx_log;
+    bool boot_upload_enabled;
+    MemoryRegion boot_upload_region;
+    MSM5xxxBootUpload boot_upload;
     bool external_lcd_18, external_lcd_1a, external_lcd_1c;
     bool external_lcd_18_window;
     bool external_lcd_18_dcs;
@@ -15707,6 +15711,9 @@ static void msm5xxx_poc_reset(void *opaque)
     }
     memset(s->lcd_backing, 0, sizeof(s->lcd_backing));
     msm5xxx_poc_direct_lcd_reset(s);
+    if (s->boot_upload_enabled && s->boot_upload.program) {
+        msm5xxx_boot_upload_reset(&s->boot_upload);
+    }
     s->uart2_tx_ready_backing = 0;
     memset(s->lcd_reads, 0, sizeof(s->lcd_reads));
     memset(s->lcd_writes, 0, sizeof(s->lcd_writes));
@@ -15925,6 +15932,13 @@ static void msm5xxx_poc_set_whole_primary_x16(Object *obj, const char *value,
         error_setg(errp, "invalid whole-primary x16 virtual geometry or IDs");
         return;
     }
+    if (parsed[2] == 0x89 && parsed[3] == 0x88c3 &&
+        (parsed[0] != 0x200000 || parsed[1] != 0x2000 || regions != 2 ||
+         counts[0] != 8 || lengths[0] != 0x2000 ||
+         counts[1] != 31 || lengths[1] != 0x10000)) {
+        error_setg(errp, "Intel 28F160C3 requires its bottom-boot geometry");
+        return;
+    }
     s->whole_primary_x16_size = parsed[0];
     s->whole_primary_x16_sector = parsed[1];
     s->whole_primary_x16_id0 = parsed[2];
@@ -15971,6 +15985,28 @@ static bool msm5xxx_poc_configure_whole_primary(MSM5xxxPOCMachineState *s,
     s->primary_x16_nor_enabled = true;
     return true;
 }
+
+static uint64_t msm5xxx_poc_boot_upload_read(void *opaque, hwaddr offset,
+                                           unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    return msm5xxx_boot_upload_read(&s->boot_upload, offset);
+}
+
+static void msm5xxx_poc_boot_upload_write(void *opaque, hwaddr offset,
+                                         uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_boot_upload_write(&s->boot_upload, offset, value);
+}
+
+static const MemoryRegionOps msm5xxx_poc_boot_upload_ops = {
+    .read = msm5xxx_poc_boot_upload_read,
+    .write = msm5xxx_poc_boot_upload_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+};
 
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
                                                unsigned size)
@@ -18180,6 +18216,7 @@ EXTERNAL_BOOL_PROPERTY(experimental_contract_window_18,
                        experimental_contract_window_18)
 EXTERNAL_BOOL_PROPERTY(experimental_contract_window_1c,
                        experimental_contract_window_1c)
+EXTERNAL_BOOL_PROPERTY(boot_upload, boot_upload_enabled)
 EXTERNAL_BOOL_PROPERTY(external_uart, external_uart)
 EXTERNAL_BOOL_PROPERTY(external_uart_tx_log, external_uart_tx_log)
 EXTERNAL_BOOL_PROPERTY(external_lcd_18, external_lcd_18)
@@ -19050,13 +19087,17 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
     }
     if (s->primary_x16_nor_enabled) {
-        DeviceState *dev = qdev_new(TYPE_PFLASH_CFI02);
+        /* The source-selected Intel C3 uses command set 1, not AMD unlocks. */
+        bool intel_c3 = s->whole_primary_x16_enabled &&
+                        s->primary_x16_nor_id0 == 0x89 &&
+                        s->primary_x16_nor_id1 == 0x88c3;
+        DeviceState *dev = qdev_new(intel_c3 ? TYPE_PFLASH_CFI01 : TYPE_PFLASH_CFI02);
         unsigned region;
 
         /* The descriptor-selected Toshiba 0x84 device uses DQ7 to detect
          * completion of erase suspend.  Keep other primary NOR profiles on
          * their existing status behavior. */
-        if (s->whole_primary_x16_enabled ||
+        if (!intel_c3 && (s->whole_primary_x16_enabled ||
             (s->primary_x16_write_while_suspended &&
              s->primary_x16_nor_id0 == 0x98 &&
              s->primary_x16_nor_id1 == 0x84 &&
@@ -19066,7 +19107,7 @@ static void msm5xxx_poc_init(MachineState *machine)
              s->primary_x16_nor_block_count[1] == 8 &&
              s->primary_x16_nor_region_size[1] == 0x2000 &&
              s->primary_x16_nor_block_count[2] == 31 &&
-             s->primary_x16_nor_region_size[2] == 0x10000)) {
+             s->primary_x16_nor_region_size[2] == 0x10000))) {
             qdev_prop_set_bit(dev, "suspended-ready-dq7", true);
         }
 
@@ -19081,7 +19122,7 @@ static void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
         qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
-        if (s->primary_x16_nor_region_count) {
+        if (s->primary_x16_nor_region_count && !intel_c3) {
             for (region = 0; region < s->primary_x16_nor_region_count;
                  region++) {
                 g_autofree char *blocks =
@@ -19101,23 +19142,40 @@ static void msm5xxx_poc_init(MachineState *machine)
                 dev, "num-blocks",
                 s->primary_x16_nor_size / s->primary_x16_nor_sector_size
             );
-            qdev_prop_set_uint32(dev, "sector-length",
-                                 s->primary_x16_nor_sector_size);
+            if (intel_c3) {
+                qdev_prop_set_uint64(dev, "sector-length", s->primary_x16_nor_sector_size);
+            } else {
+                qdev_prop_set_uint32(dev, "sector-length", s->primary_x16_nor_sector_size);
+            }
         }
         qdev_prop_set_uint8(dev, "width", 2);
-        qdev_prop_set_uint8(dev, "mappings", 1);
-        qdev_prop_set_uint8(dev, "big-endian", 0);
+        if (intel_c3) {
+            qdev_prop_set_uint8(dev, "device-width", 2);
+            qdev_prop_set_uint8(dev, "max-device-width", 2);
+            qdev_prop_set_bit(dev, "big-endian", false);
+            qdev_prop_set_bit(dev, "sharp-locks", true);
+            qdev_prop_set_bit(dev, "defer-erase-confirm", true);
+        } else {
+            qdev_prop_set_uint8(dev, "mappings", 1);
+            qdev_prop_set_uint8(dev, "big-endian", 0);
+            qdev_prop_set_uint16(dev, "unlock-addr0", 0x555);
+            qdev_prop_set_uint16(dev, "unlock-addr1", 0x2aa);
+        }
         qdev_prop_set_uint16(dev, "id0", s->primary_x16_nor_id0);
         qdev_prop_set_uint16(dev, "id1", s->primary_x16_nor_id1);
         qdev_prop_set_uint16(dev, "id2", 0);
         qdev_prop_set_uint16(dev, "id3", 0);
-        qdev_prop_set_uint16(dev, "unlock-addr0", 0x555);
-        qdev_prop_set_uint16(dev, "unlock-addr1", 0x2aa);
-        if (s->primary_x16_write_while_suspended) {
+        if (s->primary_x16_write_while_suspended && !intel_c3) {
             qdev_prop_set_bit(dev, "write-while-suspended", true);
         }
         qdev_prop_set_string(dev, "name", "msm5xxx-poc.primary-nor");
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+        if (intel_c3) {
+            /* Closed NV-only driver: instruction bytes below NV stay immutable. */
+            s->cpu->legacy_nor_instructions = memory_region_get_ram_ptr(
+                sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0));
+            s->cpu->legacy_nor_instruction_size = 0x180000;
+        }
         sysbus_mmio_map_overlap(SYS_BUS_DEVICE(dev), 0,
                                 s->primary_x16_nor_base, 1);
     }
@@ -19742,6 +19800,21 @@ static void msm5xxx_poc_init(MachineState *machine)
             &error_fatal);
         memory_region_add_subregion_overlap(get_system_memory(), 0x1c000000,
                                             &s->experimental_contract_region_1c, -100);
+    }
+    if (s->boot_upload_enabled) {
+        uint64_t audio_end = (uint64_t)s->audio_base + s->audio_data_offset + 1;
+        if (s->direct_lcd_enabled ||
+            (s->audio_enabled && s->audio_base < 0x02820008 && audio_end > 0x02820000)) {
+            error_report("boot upload conflicts with LCD/audio control");
+            exit(EXIT_FAILURE);
+        }
+        s->boot_upload.program = g_malloc0(0x400000);
+        msm5xxx_boot_upload_reset(&s->boot_upload);
+        memory_region_init_io(&s->boot_upload_region, OBJECT(machine),
+                              &msm5xxx_poc_boot_upload_ops, s,
+                              "msm5xxx-poc.boot-upload", 8);
+        memory_region_add_subregion(get_system_memory(), 0x02820000,
+                                    &s->boot_upload_region);
     }
     if (s->external_uart_tx_log && !s->external_uart) {
         error_report("external UART TX logging requires external-uart=on");
@@ -24663,7 +24736,7 @@ static void msm5xxx_poc_set_raw_nand_ready(Object *obj, const char *value,
 
     if (s->msm.name || s->raw_nand_ready_address ||
         sscanf(value, "%x:%x%c", &address, &mask, &trailing) != 2 ||
-        !((address == 0x03000728 && mask == 1) ||
+        !((address == 0x03000728 && (mask == 1 || mask == 0x800)) ||
           (address == 0x03000720 && (mask == 0x10 || mask == 2)))) {
         error_setg(errp, "raw-nand-ready requires a closed middle NAND GPIO ADDRESS:MASK");
         return;
@@ -25904,6 +25977,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_experimental_contract_window_1c);
     object_class_property_set_description(oc, "experimental-contract-window-1c",
         "Experimental contract: enable 4 KiB read/write RAM at 0x1c000000");
+    object_class_property_add_bool(oc, "experimental-boot-upload",
+        msm5xxx_poc_get_boot_upload, msm5xxx_poc_set_boot_upload);
     object_class_property_add_bool(oc, "external-uart",
         msm5xxx_poc_get_external_uart, msm5xxx_poc_set_external_uart);
     object_class_property_set_description(oc, "external-uart",

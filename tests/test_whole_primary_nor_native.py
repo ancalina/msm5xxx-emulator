@@ -80,6 +80,12 @@ int main(void) {
     assert(s.whole_primary_x16_realized && !s.primary_x16_nor_enabled);
     text=msm5xxx_poc_get_whole_primary_x16(&s,&err);assert(!strcmp(text,""));g_free(text);
     msm5xxx_poc_set_whole_primary_x16(&s,"200000:10000:1:22",&err);assert(err && !s.whole_primary_x16_enabled);err=NULL;
+    /* C3 chooses command set 1 only with its real bottom-boot geometry. */
+    s=fresh();select_device(&s,"200000:2000:89:88c3:8:2000:1f:10000");
+    assert(msm5xxx_poc_configure_whole_primary(&s,&err));
+    assert(s.primary_x16_nor_region_count==2 && s.primary_x16_nor_id1==0x88c3);
+    s=fresh();msm5xxx_poc_set_whole_primary_x16(&s,"200000:10000:89:88c3",&err);
+    assert(err && !s.whole_primary_x16_enabled);err=NULL;
     /* No dependency on property application order; validation uses final context. */
     s=fresh();s.memory_profile_enabled=false;s.primary_nor_size=0;
     select_device(&s,"200000:10000:1:22");

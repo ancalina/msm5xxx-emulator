@@ -40,3 +40,23 @@ class BootCopyTailExtentTests(unittest.TestCase):
             changed = bytearray(image)
             changed[offset] ^= 1
             self.assertEqual(boot_copy_tail_nor_extent(bytes(changed)), 0, offset)
+
+    def test_nv_relative_reader_binds_the_full_amd_device(self):
+        from msm5xxx_emulator.detection.devices.storage.boot_primary import find_tail_primary_profile
+        image = self.image()
+        image[0x38608:0x38670] = bytes.fromhex(
+            '88b516481649006b096840004018f02255235b01c1184a81aa234b81552715239b01c318'
+            '9f8290234b81078800ab1f80408858804a810b480be0a0318a8800ab1b889a4204d100aa'
+            '5288c9888a4203d0043001680029f0d1006888bd946f14001009000120090001'
+        )
+        descriptor = 0x146f14
+        struct.pack_into('<2I', image, 0x1ff920, descriptor, 0)
+        struct.pack_into('<40I', image, descriptor + 4, 23, *([0x10000] * 15), *([0x2000] * 8), *([0] * 16))
+        struct.pack_into('<5I', image, descriptor + 0xa4, 0x22500001, 0, 1, 0x180000, 0x80000)
+        struct.pack_into('<6I', image, descriptor + 0xb8, 0x385cd, 0x38701, 0x38671, 0x386d5, 0x38825, 0x388f1)
+        self.assertEqual(find_tail_primary_profile(bytes(image), 0x1000000, 0x80000),
+                         (0, 0x400000, ((63, 0x10000), (8, 0x2000)), 1, 0x2250))
+        for offset in (0x38608, 0x38664, 0x1ff920, descriptor + 0xa4, descriptor + 0xc0):
+            changed = bytearray(image)
+            changed[offset] ^= 1
+            self.assertIsNone(find_tail_primary_profile(bytes(changed), 0x1000000, 0x80000), offset)

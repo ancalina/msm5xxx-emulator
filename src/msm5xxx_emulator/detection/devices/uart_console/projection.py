@@ -1,11 +1,12 @@
 """UART console machine-property and loaded-source admission."""
 from __future__ import annotations
+from .boot_challenge import SIGNATURE as _BOOT_UART, find_boot_uart_profile
 from ...contracts import loaded_source_matches, source_class_limit
 
 _UART_WORD_FLAG_FF_SIGNATURE = "thumb-byte-uart-word-flag-fixed-ff-mixed-v1"
 _UART_PROBE_FF_DD_SIGNATURE = "thumb-byte-uart-finite-ff-dd-console-v1"
 _UART_PROBE_FF_CC_SIGNATURE = "thumb-byte-uart-finite-ff-cc-99-console-v1"
-_UART_SOURCE_GUARDED_SIGNATURES = (_UART_WORD_FLAG_FF_SIGNATURE, _UART_PROBE_FF_DD_SIGNATURE, _UART_PROBE_FF_CC_SIGNATURE,)
+_UART_SOURCE_GUARDED_SIGNATURES = (_BOOT_UART, _UART_WORD_FLAG_FF_SIGNATURE, _UART_PROBE_FF_DD_SIGNATURE, _UART_PROBE_FF_CC_SIGNATURE,)
 SOURCE_GUARDED_SIGNATURES = _UART_SOURCE_GUARDED_SIGNATURES
 
 def requires_loaded_source(profile) -> bool:
@@ -15,6 +16,8 @@ def permits_tail_padding(profile) -> bool:
     return (isinstance(profile, dict) and profile.get('signature') == _UART_PROBE_FF_CC_SIGNATURE)
 
 def resource_windows(profile):
+    if isinstance(profile, dict) and profile.get('signature') == _BOOT_UART:
+        return ((profile.get('base'), 0x24),)
     return (((profile.get('base'), 0x24), (profile.get('pulse_address'), 1)) if isinstance(profile, dict) else ())
 
 def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | None, str | None]:
@@ -24,6 +27,11 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
     if not isinstance(profile, dict):
         return None, "malformed-profile"
     signature = profile.get("signature")
+    if signature == _BOOT_UART:
+        if (profile.get('base') == 0x03000f0c and profile.get('primary_entry') == 0x1b80 and
+                type(image_size) is int and image_size >= 0x3380):
+            return 'experimental-uart-register-file=3000f0c', None
+        return None, 'malformed-boot-uart-profile'
     expected = { "thumb-uart-sync-console-v1": (2, 0x99), "thumb-uart-byte-sync-console-v1": (1, 0xFF), "thumb-uart-byte-tfwr16-sync-console-v1": (1, 0xFF),
         "thumb-uart-sync-console-dd-v1": (2, 0xDD), _UART_WORD_FLAG_FF_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_DD_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_CC_SIGNATURE:
         (2, 0xFF), }.get(signature) if isinstance(signature, str) else None
@@ -92,6 +100,15 @@ def qemu_loaded_uart_console_property(profile: dict, original: bytes, loaded: by
     wire, reason = qemu_uart_console_property(profile, len(loaded))
     if wire is None:
         return None, reason
+    if profile['signature'] == _BOOT_UART:
+        if (getattr(config, 'load_address', None) != 0 or getattr(config, 'entry', None) != 0 or
+                getattr(config, 'ram_bootstrap_profile', None) is not None or
+                len(loaded) != getattr(config, 'flash_size', None) or
+                not loaded_source_matches(profile, original, loaded) or
+                find_boot_uart_profile(original) != profile or
+                find_boot_uart_profile(loaded) != profile):
+            return None, 'console-loaded-source-mismatch'
+        return wire, None
     limit = source_class_limit(original, config)
     if (limit is not None and limit < config.flash_size and profile["signature"] == _UART_PROBE_FF_CC_SIGNATURE and getattr(config, "chipset", None) in ("MSM5100",
         "MSM5105") and getattr(config, "image_offset", None) == 0 and not getattr(config, "missing_overlays", None) and not getattr(config, "ram_image_size", 0)

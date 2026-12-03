@@ -21,7 +21,7 @@ def _mapping(role, base, size=0x1000, *, shared=None, allocation=True, allocatio
 def _pin(role, bit):
     return ExternalProperty("boolean", role, claim=ResourceClaim("gpio", role, 0x03000720, 0x03000724, mask=1 << bit))
 
-EXTERNAL_BUS_CONTRACTS = MappingProxyType({ "external-lcd-18-dcs": ExternalProperty("boolean", "lcd_18_window"), "external-lcd-18-window": ExternalProperty("boolean", "lcd_18_window"), "external-lcd-18-data-offset": ExternalProperty("integer", "lcd_18_window"), "external-indexed-18": ExternalProperty("boolean", "indexed_18"), "external-cs09": _mapping("external_cs09", 0x09000000, shared= "cs09-strap"), "external-cs0a": _mapping("external_cs0a",
+EXTERNAL_BUS_CONTRACTS = MappingProxyType({ "experimental-boot-upload": _mapping("boot_upload", 0x02820000, 8, allocation=False), "external-lcd-18-dcs": ExternalProperty("boolean", "lcd_18_window"), "external-lcd-18-window": ExternalProperty("boolean", "lcd_18_window"), "external-lcd-18-data-offset": ExternalProperty("integer", "lcd_18_window"), "external-indexed-18": ExternalProperty("boolean", "indexed_18"), "external-cs09": _mapping("external_cs09", 0x09000000, shared= "cs09-strap"), "external-cs0a": _mapping("external_cs0a",
     0x0A000000), "external-window-08c": _mapping("window_08c", 0x08C00000), "external-window-1a": _mapping("window_1a", 0x1A000000, shared="window-panel-1a"),
     "experimental-contract-status-0b408": _mapping("status_0b000408", 0x0B000408, 2, shared= "window-status-0b", allocation_base=0x0B000000),
     "experimental-contract-window-0b": _mapping("window_0b", 0x0B000000, shared="window-status-0b"), "experimental-contract-window-18": _mapping("window_18",

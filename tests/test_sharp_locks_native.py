@@ -12,7 +12,7 @@ class SharpLockTests(unittest.TestCase):
         added = '\n'.join(line[1:] for line in patch.splitlines()
                           if line.startswith('+') and not line.startswith('+++'))
         helpers = []
-        for name in ('pflash_sharp_block_state', 'pflash_sharp_lock_command',
+        for name in ('pflash_intel_c3_geometry', 'pflash_block_length', 'pflash_block_offset', 'pflash_sharp_block_state', 'pflash_sharp_lock_command',
                      'pflash_sharp_program_blocked'):
             start = added.index(name + '(')
             start = added.rfind('static ', 0, start)
@@ -33,6 +33,8 @@ typedef struct {
  uint8_t *sharp_lock_state,status;
  uint64_t sector_len,sharp_pcr_setup_address;
  uint32_t nb_blocs;
+ uint16_t ident0,ident1;
+ uint8_t bank_width,device_width;
 } PFlashCFI01;
 ''' + '\n'.join(helpers) + r'''
 int main(void) {

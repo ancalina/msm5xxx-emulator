@@ -26,10 +26,14 @@ class AndroidRuntimeCacheTests(unittest.TestCase):
                      tree / 'stage_qemu_source.sh',
                      tree / 'qemu-10.2.1-icount-advance.patch',
                      tree / 'qemu-10.2.1-cfi02-write-while-suspended.patch',
+                     tree / 'qemu-10.2.1-cfi01-sharp-pcr.patch',
+                     tree / 'qemu-10.2.1-cfi01-w18.patch',
              tree / 'qemu-10.2.1-dsound-playback-only.patch',
                           tree / 'qemu-10.2.1-arm-legacy-alignment.patch',
+             tree / 'qemu-10.2.1-arm-nor-instructions.patch',
                      tree / 'qemu-10.2.1-android-host.patch', tree / 'msm5xxx-poc.c',
                      tree / 'msm5xxx-poc-input.c', tree / 'msm5xxx-poc-internal.h',
+                     tree / 'msm5xxx-boot-upload.h',
                      assets / 'os.py']
             files += [jni / name for name in ('libqemu-system-arm.so', 'libglib-2.0.so',
                       'libintl.so', 'libpython3.14.so', 'libc++_shared.so', 'libcapstone.so')]
@@ -50,7 +54,11 @@ class AndroidRuntimeCacheTests(unittest.TestCase):
                 for p in (cache.ROOT / 'build_glib_android.sh', tree / 'msm5xxx-poc.c',
                           tree / 'msm5xxx-poc-input.c', tree / 'msm5xxx-poc-internal.h',
                           tree / 'qemu-10.2.1-dsound-playback-only.patch',
+                          tree / 'qemu-10.2.1-cfi01-sharp-pcr.patch',
+                          tree / 'qemu-10.2.1-cfi01-w18.patch',
+                          tree / 'msm5xxx-boot-upload.h',
                           tree / 'qemu-10.2.1-arm-legacy-alignment.patch',
+             tree / 'qemu-10.2.1-arm-nor-instructions.patch',
                           jni / 'libqemu-system-arm.so', jni / 'libcapstone.so',
                           assets / 'os.py'):
                     p.write_bytes(b'mutated')

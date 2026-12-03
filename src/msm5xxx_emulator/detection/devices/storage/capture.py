@@ -86,7 +86,9 @@ def capture_nand(layout, nand_bad_block_address, nand_read_address, nand_write_a
     if layout.ram_bootstrap_profile is not None and native_nand_profile is None:
         layout.detection_notes.append("reset-linked NAND candidate rejected: complete read/program/erase/"
             "transfer ownership is not closed; native fallback retained")
-    direct_middle_nand = (find_static_middle_nand_profile(layout.primary_image) if find_table7_matrix(layout.primary_image) is not None else None)
+    direct_middle_nand = find_static_middle_nand_profile(layout.primary_image)
+    if direct_middle_nand is not None and direct_middle_nand["ready_mask"] == 1 and find_table7_matrix(layout.primary_image) is None:
+        direct_middle_nand = None
     guarded_nand = find_guarded_middle_nand_profile(layout.primary_image)
     nand_enabled = (guarded_nand is not None or direct_middle_nand is not None or native_nand_profile is not None or raw_nand_ports or any(item is not None for
         item in (nand_bad_block_address, nand_read_address, nand_write_address)))

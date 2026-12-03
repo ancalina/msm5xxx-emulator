@@ -1,5 +1,6 @@
 """UART console ownership and its detector profiles."""
 
+from .boot_challenge import find_boot_uart_profile
 from .legacy_dd import _DD_MASKS
 from .legacy_probe import (_CLOCK_SPECS, _FFCC_ROOT, _PROBE_APP, _PROBE_DIVIDE, _PROBE_MEMCPY_44, _PROBE_RESET, _PROBE_SPECS, _PROBE_TEMPLATE,
     _find_previous_uart_console_profile, _probe_shape, _probe_specs, find_legacy_uart_console_profile)
@@ -9,6 +10,8 @@ from ...arm import thumb_bl_target
 
 def find_uart_console_profile(image, ready_profile=None, *, chipset=None):
     """Resolve the UART-owned evidence and its narrowly scoped admission."""
+    if profile := find_boot_uart_profile(image):
+        return profile, None
     profile, reason = find_legacy_uart_console_profile(image, ready_profile)
     if (chipset is not None and profile is not None and profile.get("clock_guard", {}).get("config_diagnostic") is not None and chipset not in ("MSM5100",
         "MSM5105")):

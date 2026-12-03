@@ -1,0 +1,97 @@
+--- a/target/arm/cpu.h
++++ b/target/arm/cpu.h
+@@ -916,6 +916,10 @@
+ 
+     CPUARMState env;
+ 
++    /* Optional board-owned immutable NOR instruction view, MMU-off only. */
++    const uint8_t *legacy_nor_instructions;
++    uint32_t legacy_nor_instruction_size;
++
+     /* Coprocessor information */
+     GHashTable *cp_regs;
+     /* For marshalling (mostly coprocessor) register state between the
+--- a/include/exec/translator.h
++++ b/include/exec/translator.h
+@@ -242,6 +242,10 @@
+  */
+ void translator_fake_ld(DisasContextBase *db, const void *data, size_t len);
+ 
++/* Alternate instruction bytes at an explicit address, including split Thumb. */
++void translator_fake_ld_at(DisasContextBase *db, vaddr pc,
++                           const void *data, size_t len);
++
+ /**
+  * translator_st
+  * @db: disassembly context
+--- a/accel/tcg/translator.c
++++ b/accel/tcg/translator.c
+@@ -515,8 +515,14 @@
+     return val;
+ }
+ 
++void translator_fake_ld_at(DisasContextBase *db, vaddr pc,
++                           const void *data, size_t len)
++{
++    db->fake_insn = true;
++    record_save(db, pc, data, len);
++}
++
+ void translator_fake_ld(DisasContextBase *db, const void *data, size_t len)
+ {
+-    db->fake_insn = true;
+-    record_save(db, db->pc_first, data, len);
+-}
++    translator_fake_ld_at(db, db->pc_first, data, len);
++}
+--- a/target/arm/tcg/arm_ldst.h
++++ b/target/arm/tcg/arm_ldst.h
+@@ -23,10 +23,37 @@
+ #include "exec/translator.h"
+ #include "qemu/bswap.h"
+ 
++/* shortcut: immutable source-qualified NOR prefix, MMU off; upgrade to a
++ * coherent instruction cache before executing mutable NOR code in this mode.
++ * Data accesses still use the flash command/status interface. */
++static inline bool arm_ld_immutable_nor(CPUARMState *env, DisasContextBase *s,
++                                      target_ulong addr, bool sctlr_b,
++                                      void *data, unsigned size)
++{
++#ifndef CONFIG_USER_ONLY
++    ARMCPU *cpu = env_archcpu(env);
++    if (!cpu->legacy_nor_instructions || s->host_addr[0] || sctlr_b ||
++        (env->cp15.sctlr_el[1] & SCTLR_M) ||
++        (size != 2 && size != 4) || size > cpu->legacy_nor_instruction_size ||
++        (addr & (size - 1)) || addr > cpu->legacy_nor_instruction_size - size) {
++        return false;
++    }
++    memcpy(data, cpu->legacy_nor_instructions + addr, size);
++    translator_fake_ld_at(s, addr, data, size);
++    return true;
++#else
++    return false;
++#endif
++}
++
+ /* Load an instruction and return it in the standard little-endian order */
+ static inline uint32_t arm_ldl_code(CPUARMState *env, DisasContextBase *s,
+                                     target_ulong addr, bool sctlr_b)
+ {
++    uint32_t value;
++    if (arm_ld_immutable_nor(env, s, addr, sctlr_b, &value, sizeof(value))) {
++        return le32_to_cpu(value);
++    }
+     return translator_ldl_swap(env, s, addr, bswap_code(sctlr_b));
+ }
+ 
+@@ -41,6 +68,10 @@
+         addr ^= 2;
+     }
+ #endif
++    uint16_t value;
++    if (arm_ld_immutable_nor(env, s, addr, sctlr_b, &value, sizeof(value))) {
++        return le16_to_cpu(value);
++    }
+     return translator_lduw_swap(env, s, addr, bswap_code(sctlr_b));
+ }
+ 

@@ -80,10 +80,13 @@ def qemu_raw_nand_main_profile(image: bytes, config: object,) -> tuple[tuple[int
             getattr(config, "ram_size", None) != 0x800000 or getattr(config, "upper_flash_address", None) is not None):
             return None, "guarded-middle-aperture-mapping-conflict"
         return (0x01800000, 0x01900000, 0x01a00000, 0x2000000, 512, 32, 2), None
-    direct_middle = (find_static_middle_nand_profile(image) if find_table7_matrix(image) is not None else None)
+    direct_middle = find_static_middle_nand_profile(image)
+    if direct_middle is not None and direct_middle["ready_mask"] == 1 and find_table7_matrix(image) is None:
+        direct_middle = None
     if direct_middle is not None:
         if (getattr(config, "load_address", None) != 0 or getattr(config, "flash_size", 0) > 0x01000000 or getattr(config, "ram_base", None) != 0x01000000 or
-            getattr(config, "ram_size", None) != 0x800000 or getattr(config, "upper_flash_address", None) is not None):
+            getattr(config, "ram_size", None) != 0x800000 or
+            getattr(config, "upper_flash_address", None) is not None):
             return None, "direct-middle-aperture-mapping-conflict"
         return (0x01800000, 0x01900000, 0x01A00000, 0x1000000, 512, 32, 2), None
     middle = find_middle_nand_profile(image)

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import struct
-from .atmel_primary import find_atmel_primary_profile
+from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 
 def select_primary(self, detector_image):
     primary_profile = find_primary_fsd_amd_x16_nor(detector_image[:self.config.flash_size], self.config.flash_id_address, self.config.flash_size,)
@@ -31,7 +31,12 @@ def select_primary(self, detector_image):
     if (self.config.load_address == 0 and self.config.flash_size == 0x200000 and
             all(profile is None for profile in
                 (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
-        probe_profile = find_atmel_primary_profile(
+        probe_profile = find_boot_primary_profile(
+            detector_image, self.config.ram_base, self.config.ram_size)
+    if (self.config.load_address == 0 and self.config.flash_size == 0x400000 and
+            all(profile is None for profile in
+                (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
+        probe_profile = find_tail_primary_profile(
             detector_image, self.config.ram_base, self.config.ram_size)
     if not direct_protocol_conflict and all(profile is None for profile in (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile)):
         seeded_profile, seeded_reject = seeded_amd_x16_nor_profile(detector_image, self.config.load_address, self.config.flash_size, self.config.ram_base, self.config.ram_size,)

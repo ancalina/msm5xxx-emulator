@@ -12,7 +12,7 @@ class SharpEraseTests(unittest.TestCase):
         added = '\n'.join(line[1:] for line in patch.splitlines()
                           if line.startswith('+') and not line.startswith('+++'))
         helpers = []
-        for name in ('pflash_deferred_erase_enabled', 'pflash_sharp_block_state', 'pflash_sharp_program_frame',
+        for name in ('pflash_intel_c3_geometry', 'pflash_block_length', 'pflash_block_offset', 'pflash_intel_c3_cfi', 'pflash_sharp_lock_command', 'pflash_deferred_erase_enabled', 'pflash_sharp_block_state', 'pflash_sharp_program_frame',
                      'pflash_sharp_erase_start', 'pflash_sharp_erase_finish'):
             start = added.index(name + '(')
             start = added.rfind('static ', 0, start)
@@ -30,10 +30,12 @@ class SharpEraseTests(unittest.TestCase):
 #include <string.h>
 typedef uint64_t hwaddr;
 typedef struct {
- bool sharp_pcr_enabled,sharp_locks_enabled,defer_erase_confirm,ro;
+ bool sharp_pcr_enabled,sharp_locks_enabled,defer_erase_confirm,ro,sharp_wp_high;
  uint8_t *sharp_lock_state,status;
- uint64_t sector_len,sharp_erase_address;
+ uint64_t sector_len,sharp_erase_address,sharp_pcr_setup_address;
  uint32_t nb_blocs;
+ uint16_t ident0,ident1;
+ uint8_t bank_width,device_width,cfi_table[0x52];
  void *storage;
 } PFlashCFI01;
 static unsigned updates;static uint64_t updated_address,updated_size;
@@ -88,6 +90,32 @@ int main(void) {
  assert(pflash_sharp_erase_start(&s,0,0x20,2));assert(storage[0]==0x6b && !updates);
  assert(pflash_sharp_erase_finish(&s,0,0xd0,2));assert(storage[0]==0xff && updates==1);
  assert(storage[0x1000]==0x6b);
+ /* Intel C3: small bottom boot blocks, independently locked 64K main blocks. */
+ static uint8_t c3_storage[0x200000],c3_locks[0x100];
+ memset(c3_storage,0x5a,sizeof(c3_storage));memset(c3_locks,1,sizeof(c3_locks));
+ PFlashCFI01 c3={.sector_len=0x2000,.nb_blocs=0x100,.ident0=0x89,.ident1=0x88c3,
+ .bank_width=2,.device_width=2,.storage=c3_storage,.sharp_lock_state=c3_locks,
+ .sharp_locks_enabled=true,.defer_erase_confirm=true};
+ c3.sharp_pcr_setup_address=0x1fffe;
+ assert(pflash_sharp_lock_command(&c3,0x10000,0xd0,2));
+ for(unsigned i=0;i<0x100;i++)assert(c3_locks[i]==(i>=8 && i<16 ? 0:1));
+ pflash_sharp_erase_start(&c3,0x1fffe,0x20,2);
+ pflash_sharp_erase_finish(&c3,0x18000,0xd0,2);
+ assert(updated_address==0x10000 && updated_size==0x10000);
+ for(unsigned i=0;i<sizeof(c3_storage);i++)assert(c3_storage[i]==(i>=0x10000 && i<0x20000 ? 0xff:0x5a));
+ c3.sharp_pcr_setup_address=0x2000;
+ pflash_sharp_lock_command(&c3,0x3ffe,0xd0,2);
+ assert(c3_locks[0]==1 && c3_locks[1]==0 && c3_locks[2]==1);
+ pflash_sharp_erase_start(&c3,0x2000,0x20,2);pflash_sharp_erase_finish(&c3,0x3ffe,0xd0,2);
+ assert(updated_address==0x2000 && updated_size==0x2000 && c3_storage[0x1fff]==0x5a && c3_storage[0x4000]==0x5a);
+ c3.status=0;pflash_sharp_erase_start(&c3,0x20000,0x20,2);pflash_sharp_erase_finish(&c3,0x20000,0xd0,2);
+ assert(c3.status==0xa2 && c3_storage[0x20000]==0x5a);
+ c3.status=0;pflash_sharp_erase_start(&c3,0x10000,0x20,2);pflash_sharp_erase_finish(&c3,0x20000,0xd0,2);
+ assert(c3.status==0xb0 && c3_storage[0x20000]==0x5a);
+ memcpy(c3.cfi_table+0x31,"PRI11",5);pflash_intel_c3_cfi(&c3);
+ assert(c3.cfi_table[0x15]==0x35 && c3.cfi_table[0x2c]==2 && c3.cfi_table[0x2d]==7);
+ assert(c3.cfi_table[0x2f]==0x20 && c3.cfi_table[0x31]==30 && c3.cfi_table[0x34]==1);
+ assert(!memcmp(c3.cfi_table+0x35,"PRI11",5));
  return 0;
 }
 '''

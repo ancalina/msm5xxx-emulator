@@ -2387,7 +2387,7 @@ class QEMUInputTransportTests(unittest.TestCase):
             primary_init,
         )
         self.assertIn(
-            "if (s->primary_x16_write_while_suspended) {", primary_init,
+            "if (s->primary_x16_write_while_suspended && !intel_c3) {", primary_init,
         )
         self.assertIn(
             'object_class_property_add_bool(\n'
