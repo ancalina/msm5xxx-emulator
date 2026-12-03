@@ -147,8 +147,26 @@ class MachineMonitor:
                 if match is None or int(match[1], 16) != address:
                     raise RuntimeError("battery calibration read failed")
                 values.append(int(match[2], 16))
+            correction = 0
+            if 'correction' in profile:
+                address = profile['correction']
+                if type(address) is not int or not 0 <= address <= 0xfffffff8:
+                    raise ValueError("invalid battery correction address")
+                reply = self._command('human-monitor-command', {
+                    'command-line': f'xp /2wx {address:#x}'})
+                match = re.fullmatch(r'([0-9a-fA-F]+):\s+0x([0-9a-fA-F]{8})\s+0x([0-9a-fA-F]{8})',
+                                     reply.strip()) if isinstance(reply, str) else None
+                if match is None or int(match[1], 16) != address:
+                    raise RuntimeError("battery correction read failed")
+                corrected, raw = int(match[2], 16), int(match[3], 16)
+                # shortcut: clipped samples wait for an unclipped conversion,
+                # extend when a proven producer needs saturation inversion.
+                if not 0 < raw <= corrected < 255 or corrected - raw > 42:
+                    return 0, 0, 0
+                correction = corrected - raw
         adjustment = profile.get('bar_adjustment', 0)
-        return values[0], values[1] + adjustment, values[2] + adjustment
+        return (values[0] - correction, values[1] + adjustment - correction,
+                values[2] + adjustment - correction)
 
     def close(self):
         for channel in (self.reader, self.socket, self.listener):

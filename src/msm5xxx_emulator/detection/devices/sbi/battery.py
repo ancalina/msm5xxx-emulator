@@ -67,6 +67,44 @@ _LAYOUTS = (
      (6, 166, 174, 198), (14, 16, 20, 26, 28, 42, 76, 78, 104, 152), (26, 14, 12), 42, 16, 8, -1),
 )
 
+_CORRECTED_BARS = (
+    'f272df52ef657a7e2a69d7a78845c7f7f3992eb532a3d5b6cf15fb6ff6e0869a',
+    'a30af987b13c8d870fb0ed1f3670e0730968be3972ce90557dfea7fab74c7b4b',
+)
+
+
+def _correction_source(image, facts, ram_base, ram_size):
+    # This complete producer caches the ADC byte and its load-corrected value,
+    # then averages 15 samples before publishing the icon's event 0x13.
+    calls = (68, 76, 100, 128, 136, 160, 174, 240, 268, 278, 286, 294, 370, 374, 482, 504, 534)
+    literals = (2, 4, 148, 150, 164, 178, 202, 222, 272, 304, 392, 408, 422, 508)
+    matches = []
+    for anchor in find_all(image, bytes.fromhex('0020f71d1937')):
+        entry = anchor - 6
+        if entry < 0 or entry & 1 or entry + 544 > len(image):
+            continue
+        body = bytearray(image[entry:entry + 544])
+        for offset in literals:
+            if struct.unpack_from('<H', body, offset)[0] & 0xf800 != 0x4800:
+                break
+            body[offset] = 0
+        else:
+            if any((target := facts.thumb_call_target(entry + offset)) is None or
+                   not 0 <= target < len(image) for offset in calls):
+                continue
+            for offset in calls:
+                body[offset:offset + 4] = bytes(4)
+            if hashlib.sha256(body).hexdigest() != '7b836e06b7e4ab3bb1701455b071b0535f543e20245285b8122617c6832388e1':
+                continue
+            cache = facts.thumb_literal_value(entry + 272, 4)
+            if cache is None or not ram_base <= cache + 12 <= ram_base + ram_size - 8:
+                continue
+            pools = {((entry + offset + 4) & ~3) + image[entry + offset] * 4 for offset in literals}
+            if not all(pool + 4 <= len(image) for pool in pools):
+                continue
+            matches.append((cache + 12, (entry, entry + 544), tuple((p, p + 4) for p in sorted(pools))))
+    return matches[0] if len(matches) == 1 else None
+
 
 def validate_level(level):
     if type(level) is not int or not -1 <= level <= 100:
@@ -130,9 +168,18 @@ def find_battery_profile(image, ram_base, ram_size):
                     continue
                 pools = {((entry + offset + 4) & ~3) + image[entry + offset] * 4
                          for offset in literals}
-                matches.append({'entry': entry, 'empty': addresses[0], 'bar1': addresses[1],
+                correction = _correction_source(image, facts, ram_base, ram_size) if expected in _CORRECTED_BARS else None
+                if expected in _CORRECTED_BARS and correction is None:
+                    continue
+                profile = {'entry': entry, 'empty': addresses[0], 'bar1': addresses[1],
                                 'bar2': addresses[2], 'margin': margin, 'selector': selector,
                                 'bar_adjustment': adjustment,
                                 'code_intervals': ((entry, entry + size), (reader, reader + reader_size)),
-                                'literal_intervals': tuple((pool, pool + 4) for pool in sorted(pools))})
+                                'literal_intervals': tuple((pool, pool + 4) for pool in sorted(pools))}
+                if correction is not None:
+                    address, code, literals_ = correction
+                    profile['correction'] = address
+                    profile['code_intervals'] += (code,)
+                    profile['literal_intervals'] += literals_
+                matches.append(profile)
     return matches[0] if len(matches) == 1 else None

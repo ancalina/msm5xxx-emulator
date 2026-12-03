@@ -14,6 +14,8 @@ class BatteryTests(unittest.TestCase):
                          [194, 173, 194, 214])
         self.assertEqual(raw_for_level(100, 174, 192, 202, 7), 210)
         self.assertEqual(raw_for_level(0, 80, 100, 120, 7), 79)
+        self.assertEqual([raw_for_level(n, 124, 156, 176, 24) for n in (0, 50, 100)],
+                         [123, 162, 201])
         for value in (True, None, 1.5, -2, 101):
             with self.assertRaises(ValueError):
                 validate_level(value)
@@ -48,9 +50,16 @@ class BatteryTests(unittest.TestCase):
         image = bytearray(0x400000)
         image[0x10050:0x100f8] = snippet('test_battery', 'x700_reader')
         image[0xfd614:0xfd6f8] = snippet('test_battery', 'x700_bars')
+        image[0x14aff0:0x14b230] = snippet('test_battery', 'x700_correction')
         profile = find_battery_profile(bytes(image), 0x1000000, 0x800000)
         self.assertEqual((profile['empty'], profile['bar_adjustment'], profile['margin']),
                          (0x12ae9fb, -1, 24))
+        self.assertEqual(profile['correction'], 0x12cfa1c)
+        changed = bytearray(image)
+        changed[0x14aff0 + 68] ^= 1
+        self.assertFalse(loaded_source_matches(profile, bytes(image), bytes(changed)))
+        changed[0x14aff0 + 12] ^= 1
+        self.assertIsNone(find_battery_profile(bytes(changed), 0x1000000, 0x800000))
         # The alert flag literal is adjacent in RAM but does not own empty calibration.
         pool = ((0xfd614 + 154 + 4) & ~3) + image[0xfd614 + 154] * 4
         image[pool:pool + 4] = (int.from_bytes(image[pool:pool + 4], 'little') + 256).to_bytes(4, 'little')

@@ -45,6 +45,22 @@ class NetworkTimeControlTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'read failed'):
             monitor.battery_curve(profile)
 
+    def test_battery_curve_inverts_the_source_owned_load_correction(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        profile = dict(empty=0x100, bar1=0x200, bar2=0x201,
+                       bar_adjustment=-1, correction=0x300)
+        calibration = ['100: 0x80', '200: 0xa1', '201: 0xb5']
+        monitor._command = Mock(side_effect=calibration + ['300: 0x000000aa 0x000000a6'])
+        self.assertEqual(monitor.battery_curve(profile), (124, 156, 176))
+        self.assertEqual(monitor._command.call_args.args[1], {'command-line': 'xp /2wx 0x300'})
+        for corrected, raw in ((0, 0), (255, 250), (100, 194), (237, 194)):
+            monitor._command = Mock(side_effect=calibration + [f'300: 0x{corrected:08x} 0x{raw:08x}'])
+            self.assertEqual(monitor.battery_curve(profile), (0, 0, 0))
+        monitor._command = Mock(side_effect=calibration + ['304: 0x000000aa 0x000000a6'])
+        with self.assertRaisesRegex(RuntimeError, 'correction read failed'):
+            monitor.battery_curve(profile)
+
     def test_replace_clock_preserves_network_fields_and_crc(self):
         before = int(host_sync_message_hex(1037837100), 16)
         after = int(replace_sync_time(f'{before:052x}', 1700000000), 16)

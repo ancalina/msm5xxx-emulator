@@ -40,6 +40,12 @@ are:
 A rising transition uses the firmware's hysteresis and previous bar state.
 The source-verified full cut `F` clears that hysteresis; the profile stores
 its margin `M = F - B2 - 1`. Some routines rise one bar per update.
+Two matched routines also have a source-qualified producer that adds a load
+correction before averaging 15 samples. The emulator reads its adjacent raw
+and corrected samples, subtracts that correction from all three thresholds,
+and uses the same mapping below. Uninitialized or clipped samples remain
+pending until an unclipped conversion is available. This firmware can take
+about 150 seconds to publish a changed average.
 The emulator reads these actual firmware calibration bytes through the existing QEMU monitor; it does not
 replace calibration, cached readings, bar state, or guest code.
 
