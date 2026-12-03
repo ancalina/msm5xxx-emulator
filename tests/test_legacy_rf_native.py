@@ -20,7 +20,7 @@ typedef uint64_t hwaddr;
 typedef struct {int unused;} MemoryRegion;
 typedef struct {uint64_t (*read)(void *,hwaddr,unsigned);void (*write)(void *,hwaddr,uint64_t,unsigned);int endianness;struct{int min_access_size,max_access_size;}valid,impl;} MemoryRegionOps;
 #define DEVICE_LITTLE_ENDIAN 0
-typedef struct { MemoryRegion msm;uint32_t legacy_rf_shift,legacy_rf_integer;uint16_t legacy_cell_channel;uint8_t legacy_rf_bits;bool legacy_rf_integer_valid,legacy_rf_tuned;} MSM5xxxPOCMachineState;
+typedef struct { MemoryRegion msm;uint32_t legacy_rf_shift,legacy_rf_integer,legacy_profile[9];uint16_t legacy_cell_channel;uint8_t legacy_rf_bits,legacy_rf_reference;bool legacy_rf_integer_valid,legacy_rf_tuned;} MSM5xxxPOCMachineState;
 static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s) {(void)s;return true;}
 static uint8_t memory[0x800];
 static uint8_t *memory_region_get_ram_ptr(MemoryRegion*m){(void)m;return memory;}
@@ -33,6 +33,16 @@ static void emit(MSM5xxxPOCMachineState *s,uint32_t word,unsigned bits){
  msm5xxx_poc_legacy_rf_write(s,0,port|0x1000,2);
  msm5xxx_poc_legacy_rf_write(s,0,0x200,2);
 }
+static void emit_low(MSM5xxxPOCMachineState *s,uint32_t word,unsigned bits){
+ uint16_t old=0;
+ for(unsigned i=0;i<bits;i++){
+  uint16_t port=((word>>i)&1)<<6;
+  msm5xxx_poc_legacy_rf_low_edge(s,old,port);
+  msm5xxx_poc_legacy_rf_low_edge(s,port,port|0x80);
+  msm5xxx_poc_legacy_rf_low_edge(s,port|0x80,port);old=port;
+ }
+ msm5xxx_poc_legacy_rf_low_edge(s,old,old|0x100);
+}
 int main(void){
  MSM5xxxPOCMachineState s={0};s.legacy_cell_channel=750;
  emit(&s,0x382,22);assert(!s.legacy_rf_tuned && s.legacy_rf_integer_valid);
@@ -41,6 +51,23 @@ int main(void){
  s.legacy_cell_channel=625;emit(&s,0x229e47,24);assert(s.legacy_rf_tuned);
  emit(&s,0x229e4b,24);assert(!s.legacy_rf_tuned);
  emit(&s,0x229e47,24);assert(s.legacy_rf_tuned);
+ s.legacy_rf_tuned=false;s.legacy_profile[7]=0x118;
+ emit(&s,0x229e47,24);assert(!s.legacy_rf_tuned);
+ s.legacy_rf_shift=s.legacy_rf_bits=0;
+ /* Golden transactions observed by executing the original ROM init/tune routines. */
+ emit_low(&s,0x858f10,24);assert(s.legacy_rf_reference==1);
+ emit_low(&s,0x4a4000,24);assert(!s.legacy_rf_integer_valid);
+ emit_low(&s,0x4a4658,24);assert(!s.legacy_rf_tuned);
+ emit_low(&s,0x3de2dc,24);assert(s.legacy_rf_tuned);
+ emit_low(&s,0x858f90,24);assert(s.legacy_rf_tuned&&s.legacy_rf_reference==1);
+ emit_low(&s,0x4a4658,24);emit_low(&s,0x3e0c7c,24);assert(!s.legacy_rf_tuned);
+ emit_low(&s,0xa91710,24);assert(s.legacy_rf_reference==2);
+ emit_low(&s,0x5ec658,24);emit_low(&s,0x3de2dc,24);assert(s.legacy_rf_tuned);
+ emit_low(&s,0x856a10,24);assert(!s.legacy_rf_tuned&&s.legacy_rf_reference==3);
+ emit_low(&s,0x4a4658,24);emit_low(&s,0x36aaaa,24);assert(s.legacy_rf_tuned);
+ emit_low(&s,0x4a4658,24);emit_low(&s,0x36aaaa,25);assert(!s.legacy_rf_tuned);
+ emit_low(&s,0x800000,24);assert(!s.legacy_rf_reference);
+ emit_low(&s,0x4a4658,24);emit_low(&s,0x3de2dc,24);assert(!s.legacy_rf_tuned);
  return 0;
 }
 '''

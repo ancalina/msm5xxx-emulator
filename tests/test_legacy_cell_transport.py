@@ -15,6 +15,7 @@ class LegacyCellTransportTests(unittest.TestCase):
             (firmware_path('T030TEDT09_5.177_JTAG - Old Phone Preservation.bin'),22,17500,750),
             (firmware_path('incoming-msm5xxx-all-manufacturers-20260726','Audiovox','CDM-8500',
                            'T050VMDM01_3.191_JTAG','T050VMDM01_3.191_JTAG.bin'),24,4120,625),
+            (firmware_path('SC-7080 (57.01.00.17) 16MB Memory Dump.bin'),24,4120,625),
         ]
         for image, bits, sid, channel in cases:
             with self.subTest(image=image.name):
@@ -27,6 +28,8 @@ class LegacyCellTransportTests(unittest.TestCase):
                 self.assertEqual(reason,'legacy-receive-only')
                 values=dict(item.split('=',1) for item in prop.split(','))
                 self.assertEqual(values['legacy-cdma'],'on')
+                self.assertEqual(int(values['legacy-profile'].split(':')[7], 16),
+                                 bits | (0x100 if profile.get('pll_lsb') else 0))
                 self.assertEqual(int(values['legacy-search'].split(':')[-1],16),channel)
                 parts=values['legacy-decoder'].split(':')
                 sync=int(parts[1],16); neighbor=bytes.fromhex(parts[4]); paging=int(parts[5],16)

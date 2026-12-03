@@ -577,6 +577,11 @@ static const uint8_t lengths[4]={33,19,9,9};
     assert(s.decoder_init_active&&s.decoder_radio_tick==0);
     epoch=s.decoder_sync_epoch;assert(decoder_timer.deadline==(int64_t)epoch+6666667);
     set32(ram+0xe4,0x1401);assert(msm5xxx_poc_decoder_paging_gate(&s,&mask)&&mask==0x10);
+    uint8_t saved_status_call[10];memcpy(saved_status_call,rom+0x14d4,10);
+    set16(rom+0x14d6,0x1c38);bl(0x14d8,0x1100);set16(rom+0x14dc,0x46c0);
+    assert(msm5xxx_poc_decoder_paging_gate(&s,&mask));
+    rom[0x14d6]^=1;assert(!msm5xxx_poc_decoder_paging_gate(&s,&mask));rom[0x14d6]^=1;
+    memcpy(rom+0x14d4,saved_status_call,10);
     uint8_t saved_ram[sizeof(ram)];memcpy(saved_ram,ram,sizeof(ram));
     for(unsigned tick=1;tick<=12;tick++) {
         now=epoch+msm5xxx_radio_deadline(tick);s.rex_irq_pending[0]=0;

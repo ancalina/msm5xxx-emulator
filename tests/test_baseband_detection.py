@@ -396,6 +396,20 @@ class BasebandDetectionTests(unittest.TestCase):
                     rejected = find_search1_abort_profile(bytes(changed), tick)
                     self.assertFalse(rejected["accepted"], (at, rejected))
 
+    def test_paging_status_call_with_short_argument_setup(self):
+        from corpus import firmware_path
+        image = firmware_path('SCH-X250.bin').read_bytes()
+        tick = find_rex_5ms_sleep_timer(image)[1]
+        profile = find_paging_decoder_profile(image, tick)
+        self.assertTrue(profile['accepted'], profile)
+        isr = profile['isr']
+        self.assertEqual(device_domain('baseband.rules').facts_for(image).thumb_call_target(
+            isr + 0xd8), profile['status_reader'])
+        for at in (isr + 0xd6, isr + 0xd8, profile['status_reader'] + 10):
+            changed = bytearray(image)
+            changed[at] ^= 1
+            self.assertFalse(find_paging_decoder_profile(bytes(changed), tick)['accepted'])
+
     def test_paging_decoder_coupled_readers_irq_mode_and_carry(self):
         self.assertFalse(find_paging_decoder_profile(b"", 0)["accepted"])
         root = FIRMWARE_ROOT

@@ -1016,11 +1016,12 @@ struct MSM5xxxPOCMachineState {
     uint32_t legacy_search_hits;
     MemoryRegion legacy_rf_gpio;
     uint32_t legacy_rf_shift, legacy_rf_integer;
+    uint8_t legacy_rf_reference;
     uint16_t legacy_cell_channel;
     uint8_t legacy_rf_bits;
     bool legacy_rf_integer_valid, legacy_rf_tuned;
     bool legacy_profile_enabled, legacy_profile_checked, legacy_profile_valid;
-    uint32_t legacy_profile[9];
+    uint32_t legacy_profile[9]; /* PLL encoding: bit 8 selects LSB-first 24-bit GPIO. */
     bool legacy_decoder_enabled;
     char *legacy_decoder_description;
     uint8_t legacy_sync[26];
@@ -9802,7 +9803,9 @@ static bool msm5xxx_poc_decoder_paging_gate(MSM5xxxPOCMachineState *s,
         !msm5xxx_poc_thumb_literal(s, status, 1, s->decoder_paging_count) ||
         !msm5xxx_poc_thumb_literal(s, status + 2, 2, 0x03000a40) ||
         !msm5xxx_poc_thumb_literal(s, status + 8, 2, 0x03000a60) ||
-        !msm5xxx_poc_decoder_bl(s, isr + 0xda - shift, &target) || target != status ||
+        !((msm5xxx_poc_decoder_bl(s, isr + 0xda - shift, &target) && target == status) ||
+          (!shift && msm5xxx_poc_decoder_bl(s, isr + 0xd8, &target) &&
+           target == status && msm5xxx_poc_guest_u32(isr + 0xd4) >> 16 == 0x1c38)) ||
         !msm5xxx_poc_decoder_bl(s, isr + 0x162 - shift, &target) || target != reader ||
         !msm5xxx_poc_decoder_bl(s, isr + 0x1e2 - shift, &target) || target != init) {
         return false;
@@ -11397,17 +11400,124 @@ static void msm5xxx_poc_sbi_reject(MSM5xxxPOCMachineState *s)
     s->sbi_read_full = false;
 }
 
+static bool msm5xxx_poc_legacy_low24_gate(MSM5xxxPOCMachineState *s,
+                                          uint32_t entry, uint32_t *descriptor)
+{
+    static const uint16_t signature[][2] = {
+        {0x0,0xb5ff}, {0x2,0x1c07}, {0x4,0x2001}, {0x6,0x1c16},
+        {0x8,0x1c1d}, {0x1e,0x23ff}, {0x22,0x3301}, {0x2c,0x8011},
+        {0x3c,0x2380}, {0x48,0x8011}, {0x62,0x2340}, {0x6e,0x8011},
+        {0x7c,0x2340}, {0x88,0x8011}, {0x98,0x2380}, {0xa4,0x8011},
+        {0xb4,0x2380}, {0xc0,0x8011}, {0xce,0x7f}, {0xd2,0x87f},
+        {0xe6,0x22ff}, {0xea,0x3201}, {0xf4,0x8011},
+    };
+    static const uint16_t literals[][2] = {
+        {0x1c,4}, {0x3a,4}, {0x60,2}, {0x7a,2},
+        {0x96,2}, {0xb2,2}, {0xe4,7},
+    };
+    uint8_t code[32];
+    uint32_t target, other, pool, address;
+    unsigned i;
+
+    if ((uint64_t)entry + 0x204 > s->primary_nor_size ||
+        !msm5xxx_poc_thumb_literal(s, entry + 6, 5, 19680) ||
+        !msm5xxx_poc_thumb_literal(s, entry + 0x1ba, 2, 0x3fffff) ||
+        !msm5xxx_poc_decoder_bl(s, entry + 0x1ca, &target) ||
+        !msm5xxx_poc_decoder_bl(s, entry + 0x1da, &other) || target != other ||
+        (uint64_t)target + 0xf6 > s->primary_nor_size) {
+        return false;
+    }
+    cpu_physical_memory_read(entry, code, 4);
+    if (lduw_le_p(code) != 0xb5f0 || lduw_le_p(code + 2) != 0xb088) {
+        return false;
+    }
+    cpu_physical_memory_read(entry + 0x1ac, code, 30);
+    if (memcmp(code, "\x07\x23\x70\x68\x5b\x02\x98\x43\x03\x21\x49\x02\x08\x43", 14) ||
+        memcmp(code + 16, "\x70\x60\x01\x32\x10\x43\x00\x27\x3b\x1c\x00\x22\x18\x21", 14)) {
+        return false;
+    }
+    cpu_physical_memory_read(entry + 0x1d2, code, 8);
+    if (memcmp(code, "\x3b\x1c\x00\x22\x18\x21\x30\x68", 8)) {
+        return false;
+    }
+    for (i = 0; i < G_N_ELEMENTS(signature); i++) {
+        cpu_physical_memory_read(target + signature[i][0], code, 2);
+        if (lduw_le_p(code) != signature[i][1]) {
+            return false;
+        }
+    }
+    cpu_physical_memory_read(target + 0x1c, code, 2);
+    if ((lduw_le_p(code) & 0xff00) != 0x4c00) {
+        return false;
+    }
+    pool = ((target + 0x20) & ~3U) + (lduw_le_p(code) & 0xff) * 4;
+    if ((uint64_t)pool + 4 > s->primary_nor_size) {
+        return false;
+    }
+    address = msm5xxx_poc_guest_u32(pool);
+    if ((address & 3) || address < 0x01000000 || address > 0x01fffff0) {
+        return false;
+    }
+    for (i = 0; i < G_N_ELEMENTS(literals); i++) {
+        if (!msm5xxx_poc_thumb_literal(s, target + literals[i][0], literals[i][1], address)) {
+            return false;
+        }
+    }
+    *descriptor = address;
+    return true;
+}
+
+static bool msm5xxx_poc_legacy_fifo_copy_gate(MSM5xxxPOCMachineState *s,
+                                            uint32_t entry)
+{
+    static const uint32_t words[] = {
+        0xe52de004, 0xe3a03000, 0xea000004, 0xe1d0e0b0,
+        0xe1a0c003, 0xe1a0c08c, 0xe181e0bc, 0xe2833001,
+        0xe1530002, 0xbafffff8, 0xe49de004, 0xe12fff1e,
+    };
+    uint8_t code[16];
+    uint32_t target;
+    unsigned i;
+
+    if ((uint64_t)entry + sizeof(code) > s->primary_nor_size) {
+        return false;
+    }
+    cpu_physical_memory_read(entry, code, sizeof(code));
+    if (lduw_le_p(code + 6) == 0x8804 && lduw_le_p(code + 14) == 0x53cc) {
+        return true;
+    }
+    if (lduw_le_p(code) != 0x4778 || lduw_le_p(code + 2) != 0x46c0 ||
+        msm5xxx_poc_guest_u32(entry + 4) != 0xe51ff004) {
+        return false;
+    }
+    target = msm5xxx_poc_guest_u32(entry + 8);
+    if ((target & 3) || target < MSM5XXX_POC_IRAM_BASE ||
+        (uint64_t)target + sizeof(words) >
+        MSM5XXX_POC_IRAM_BASE + MSM5XXX_POC_IRAM_SIZE) {
+        return false;
+    }
+    /* The copied loop reads a fixed halfword port into r1[0..r2).
+     * Recheck mutable IRAM at every access, including after reset. */
+    for (i = 0; i < G_N_ELEMENTS(words); i++) {
+        if (msm5xxx_poc_guest_u32(target + i * 4) != words[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
 {
-    uint32_t *p = s->legacy_profile, target;
-    uint8_t writer[48], consumer[22], decoder[20], helper[16], mode[14], pll[6];
+    uint32_t *p = s->legacy_profile, target, descriptor;
+    uint8_t writer[48], consumer[22], decoder[20], mode[14], pll[6];
     unsigned i, stores = 0;
 
     if (!s->legacy_cdma || !s->legacy_profile_enabled) {
         return false;
     }
     if (s->legacy_profile_checked) {
-        return s->legacy_profile_valid;
+        return s->legacy_profile_valid &&
+               msm5xxx_poc_legacy_fifo_copy_gate(s, p[4]);
     }
     s->legacy_profile_checked = true;
     if (p[0] < 18 || p[2] < 6 * 28 || p[0] + 48 > s->primary_nor_size ||
@@ -11440,13 +11550,11 @@ static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
     cpu_physical_memory_read(p[0], writer, sizeof(writer));
     cpu_physical_memory_read(p[1], consumer, sizeof(consumer));
     cpu_physical_memory_read(p[3], decoder, sizeof(decoder));
-    cpu_physical_memory_read(p[4], helper, sizeof(helper));
     if (lduw_le_p(writer + 2) != 0x3920 || lduw_le_p(consumer + 2) != 0x3920 ||
         lduw_le_p(consumer + 4) != 0x8b8d || lduw_le_p(consumer + 6) != 0x8b8b ||
         lduw_le_p(consumer + 18) != 0x870d || lduw_le_p(consumer + 20) != 0x860b ||
         lduw_le_p(decoder + 4) != 0x2100 || lduw_le_p(decoder + 6) != 0x8311 ||
-        lduw_le_p(decoder + 12) != 0x2206 || lduw_le_p(decoder + 14) != 0x3830 ||
-        lduw_le_p(helper + 6) != 0x8804 || lduw_le_p(helper + 14) != 0x53cc) {
+        lduw_le_p(decoder + 12) != 0x2206 || lduw_le_p(decoder + 14) != 0x3830) {
         return false;
     }
     for (i = 4; i < sizeof(writer); i += 2) {
@@ -11468,14 +11576,15 @@ static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
     if ((p[7] == 24 && (lduw_le_p(pll) != 0x2701 ||
                         lduw_le_p(pll + 2) != 0x05ff ||
                         lduw_le_p(pll + 4) != 0x0b3e)) ||
+        (p[7] == 0x118 && !msm5xxx_poc_legacy_low24_gate(s, p[8], &descriptor)) ||
         (p[7] == 22 && (lduw_le_p(pll) != 0xb5ff ||
                         lduw_le_p(pll + 2) != 0x1c07 ||
                         lduw_le_p(pll + 4) != 0x2001)) ||
-        (p[7] != 22 && p[7] != 24)) {
+        (p[7] != 22 && p[7] != 24 && p[7] != 0x118)) {
         return false;
     }
     s->legacy_profile_valid = true;
-    return true;
+    return msm5xxx_poc_legacy_fifo_copy_gate(s, p[4]);
 }
 
 static uint64_t msm5xxx_poc_legacy_rf_read(void *opaque, hwaddr offset,
@@ -11494,7 +11603,8 @@ static void msm5xxx_poc_legacy_rf_write(void *opaque, hwaddr offset,
     uint16_t old = msm5xxx_poc_backing_read(backing, 0x724, 2);
 
     msm5xxx_poc_backing_write(backing, 0x724 + offset, value, size);
-    if (!msm5xxx_poc_legacy_gate(s) || offset || size != 2) {
+    if (!msm5xxx_poc_legacy_gate(s) || s->legacy_profile[7] == 0x118 ||
+        offset || size != 2) {
         return;
     }
     if ((old ^ value) & 0x200) {
@@ -11544,6 +11654,52 @@ static const MemoryRegionOps msm5xxx_poc_legacy_rf_ops = {
     .valid.min_access_size = 1, .valid.max_access_size = 2,
     .impl.min_access_size = 1, .impl.max_access_size = 2,
 };
+
+/* GPIO 0x720 serializer: data 6, clock 7, latch 8; LSB first. */
+static void msm5xxx_poc_legacy_rf_low_edge(MSM5xxxPOCMachineState *s,
+                                         uint16_t old, uint16_t value)
+{
+    if (!(value & 0x100) && !(old & 0x80) && (value & 0x80)) {
+        if (s->legacy_rf_bits < 24) {
+            s->legacy_rf_shift |= !!(value & 0x40) << s->legacy_rf_bits;
+        }
+        if (s->legacy_rf_bits < 25) {
+            s->legacy_rf_bits++;
+        }
+    }
+    if (!(old & 0x100) && (value & 0x100)) {
+        uint32_t word = s->legacy_rf_shift;
+        if (s->legacy_rf_bits == 24 && (word & 0xc00000) == 0x800000) {
+            uint32_t counter = word & ~0x80U;
+            uint8_t reference = counter == 0x858f10 ? 1 :
+                                counter == 0xa91710 ? 2 :
+                                counter == 0x856a10 ? 3 : 0;
+            /* The source also toggles bit 7 without changing the counter.
+             * shortcut: power/lock timing is ideal; model it when a consumer
+             * needs a physical PLL settling or power transition. */
+            if (!reference || reference != s->legacy_rf_reference) {
+                s->legacy_rf_integer_valid = s->legacy_rf_tuned = false;
+            }
+            s->legacy_rf_reference = reference;
+        } else if (s->legacy_rf_bits == 24 && (word & 0xc00000) == 0x400000) {
+            uint32_t control = s->legacy_rf_reference == 2 ? 0x5ec600 : 0x4a4600;
+            s->legacy_rf_integer = word & 0x1ff;
+            s->legacy_rf_integer_valid = s->legacy_rf_reference &&
+                                        (word & 0xfffe00) == control;
+            s->legacy_rf_tuned = false;
+        } else if (s->legacy_rf_bits == 24 && !(word & 0xc00000) &&
+                   s->legacy_rf_integer_valid) {
+            uint32_t frequency = 1719620 + 50 * s->legacy_cell_channel -
+                                 (s->legacy_rf_reference == 3 ? 2220 : 0);
+            uint32_t fraction = (uint64_t)(frequency % 19680) * 0x400000 / 19680;
+            s->legacy_rf_tuned = s->legacy_rf_integer == frequency / 19680 &&
+                                 word == fraction;
+            s->legacy_rf_integer_valid = false;
+        }
+        s->legacy_rf_shift = 0;
+        s->legacy_rf_bits = 0;
+    }
+}
 
 static void msm5xxx_poc_legacy_decoder_tick(void *opaque)
 {
@@ -13347,6 +13503,14 @@ static uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
         return s->search1_position;
     case 0x264:
         return s->legacy_search_hits;
+    case 0x268: {
+        bool valid = msm5xxx_poc_legacy_gate(s);
+        return valid | (s->legacy_rf_tuned << 1) |
+               (s->legacy_rf_integer_valid << 2) | (s->legacy_decoder_mode << 8) |
+               (s->legacy_rf_reference << 16);
+    }
+    case 0x26c:
+        return s->legacy_frame;
     case 0x150:
         return s->finger_latches;
     case 0x154:
@@ -15667,7 +15831,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->search2_submits = s->search2_completions = s->search2_result_reads = 0;
     s->legacy_search_hits = 0;
     s->legacy_rf_shift = s->legacy_rf_integer = 0;
-    s->legacy_rf_bits = 0;
+    s->legacy_rf_bits = s->legacy_rf_reference = 0;
     s->legacy_rf_integer_valid = s->legacy_rf_tuned = false;
     s->search2_rejections = 0;
     s->search2_reject_reason = s->search2_reject_pc = 0;
@@ -16629,6 +16793,22 @@ static uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_gpio_input_merge(s, address, value, size);
 }
 
+static void msm5xxx_poc_legacy_rf_gpio_write(MSM5xxxPOCMachineState *s,
+                                            uint16_t old, uint16_t value)
+{
+    uint32_t descriptor;
+
+    if (s->legacy_cdma && s->legacy_profile_enabled &&
+        s->legacy_profile[7] == 0x118 &&
+        msm5xxx_poc_legacy_low24_gate(s, s->legacy_profile[8], &descriptor) &&
+        descriptor >= s->ram_base &&
+        (uint64_t)descriptor + 16 <= s->ram_base + MACHINE(s)->ram_size &&
+        msm5xxx_poc_guest_u32(descriptor) == 0x03000720 &&
+        msm5xxx_poc_legacy_gate(s)) {
+        msm5xxx_poc_legacy_rf_low_edge(s, old, value);
+    }
+}
+
 static void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
                                         uint64_t value, unsigned size)
 {
@@ -16637,6 +16817,7 @@ static void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
     hwaddr bank = s->experimental_contract_gpio_pmic_serial ? 0x6e8 : 0x720;
     hwaddr bank_size = s->experimental_contract_gpio_pmic_serial ? 0x3c : 4;
     uint64_t writable, all;
+    uint16_t rf_old = msm5xxx_poc_backing_read(msm, 0x720, 2);
 
     if (offset >= bank_size || size == 0 || size > bank_size - offset) {
         return;
@@ -16676,6 +16857,10 @@ static void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(msm, 0x720 + offset,
         (msm5xxx_poc_backing_read(msm, 0x720 + offset, size) & ~writable) |
         (value & writable), size);
+    if (!offset && size == 2) {
+        msm5xxx_poc_legacy_rf_gpio_write(s, rf_old,
+            msm5xxx_poc_backing_read(msm, 0x720, 2));
+    }
 }
 
 static const MemoryRegionOps msm5xxx_poc_gpio_bank_ops = {
@@ -20444,7 +20629,9 @@ static void msm5xxx_poc_init(MachineState *machine)
             );
         }
     }
-    if ((s->gpio_ready_bit21 || s->experimental_contract_gpio_bit9_low ||
+    if ((s->gpio_ready_bit21 ||
+         (s->legacy_cdma && s->legacy_profile_enabled && s->legacy_profile[7] == 0x118) ||
+         s->experimental_contract_gpio_bit9_low ||
          s->experimental_contract_gpio_pmic_serial) &&
         !(s->board_status_input_enabled &&
           s->board_status_input_address == 0x03000720 &&
@@ -25598,7 +25785,7 @@ static void msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,
         }
         parsed[i] = number;
     }
-    if (parsed[7] != 22 && parsed[7] != 24) {
+    if (parsed[7] != 22 && parsed[7] != 24 && parsed[7] != 0x118) {
         error_setg(errp, "legacy-profile requires a supported PLL encoding");
         return;
     }

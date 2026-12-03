@@ -122,6 +122,9 @@ static void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
 }
 static uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
                                            unsigned size);
+static void msm5xxx_poc_legacy_rf_gpio_write(MSM5xxxPOCMachineState *s,
+                                            uint16_t old, uint16_t value)
+{ (void)s;(void)old;(void)value; }
 static void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
                                         uint64_t value, unsigned size);
 static void pmic_gpio_write(MSM5xxxPOCMachineState *s, uint32_t offset,

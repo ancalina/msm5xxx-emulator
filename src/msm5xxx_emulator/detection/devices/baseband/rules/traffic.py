@@ -212,7 +212,18 @@ def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
                 _u16(image, pc + 14) != 0x3830):
                 continue
             target = facts_for(image).thumb_call_target(pc + 16)
-            if (target is not None and _load_store(_u16(image, target + 6)) == ('ldrh', 4, 0, 0) and _u16(image, target + 14) == (0x5200 | 7 << 6 | 1 << 3 | 4)):
+            if target is None:
+                continue
+            direct = (_load_store(_u16(image, target + 6)) == ('ldrh', 4, 0, 0)
+                      and _u16(image, target + 14) == (0x5200 | 7 << 6 | 1 << 3 | 4))
+            copied = False
+            if (0 <= target <= len(image) - 16
+                    and image[target:target + 8] == bytes.fromhex('7847c04604f01fe5')):
+                address = struct.unpack_from('<I', image, target + 8)[0]
+                # shortcut: IRAM FIFO bodies are verified live, use reset-copy
+                # provenance when this startup route is modeled.
+                copied = not address & 3 and 0x03800000 <= address <= 0x03a00000 - 48
+            if direct or copied:
                 readers.append((pc, target))
         decoder, fifo_copy = one(readers, 'legacy-decoder-reader')
         modes = {}
@@ -231,16 +242,51 @@ def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
             if target is not None and any(_u16(image, q) == 0x2116 and facts_for(image).thumb_call_target(q + 2) == target for q in range(pc + 4, min(pc + 64,
                 len(image) - 4), 2)):
                 serial22.add(target)
-        if len(fixed24) == 1 and not serial22:
+        serial_signature = (
+            (0x0, 0xb5ff), (0x2, 0x1c07), (0x4, 0x2001), (0x6, 0x1c16),
+            (0x8, 0x1c1d), (0x1e, 0x23ff), (0x22, 0x3301), (0x2c, 0x8011),
+            (0x3c, 0x2380), (0x48, 0x8011), (0x62, 0x2340), (0x6e, 0x8011),
+            (0x7c, 0x2340), (0x88, 0x8011), (0x98, 0x2380), (0xa4, 0x8011),
+            (0xb4, 0x2380), (0xc0, 0x8011), (0xce, 0x7f), (0xd2, 0x87f),
+            (0xe6, 0x22ff), (0xea, 0x3201), (0xf4, 0x8011),
+        )
+        serial_literals = (
+            (0x1c, 0x4), (0x3a, 0x4), (0x60, 0x2), (0x7a, 0x2),
+            (0x96, 0x2), (0xb2, 0x2), (0xe4, 0x7),
+        )
+        pll_lsb = False
+        low24 = []
+        for match in occurrences(bytes.fromhex('f0b588b0')):
+            if (image[match + 0x1ac:match + 0x1ba] != bytes.fromhex('072370685b029843032149020843')
+                    or image[match + 0x1bc:match + 0x1ca] != bytes.fromhex('70600132104300273b1c00221821')
+                    or image[match + 0x1d2:match + 0x1da] != bytes.fromhex('3b1c002218213068')
+                    or _literal(image, match + 6, 5, 0) != 19680
+                    or _literal(image, match + 0x1ba, 2, 0) != 0x3fffff):
+                continue
+            target = facts_for(image).thumb_call_target(match + 0x1ca)
+            if (target is None or target != facts_for(image).thumb_call_target(match + 0x1da)
+                    or not 0 <= target <= len(image) - 0xf6):
+                continue
+            if any(_u16(image, target + offset) != op for offset, op in serial_signature):
+                continue
+            gpio_descriptor = _literal(image, target + 0x1c, 4, 0)
+            if (gpio_descriptor is not None and not gpio_descriptor & 3
+                    and 0x01000000 <= gpio_descriptor <= 0x01fffff0
+                    and all(_literal(image, target + offset, reg, 0) == gpio_descriptor
+                            for offset, reg in serial_literals)):
+                low24.append(match)
+        if len(fixed24) == 1 and not serial22 and not low24:
             pll_bits, pll = 24, fixed24[0]
-        elif not fixed24 and len(serial22) == 1:
+        elif not fixed24 and len(serial22) == 1 and not low24:
             pll_bits, pll = 22, next(iter(serial22))
             if (_u16(image, pll), _u16(image, pll + 2), _u16(image, pll + 4)) != (0xb5ff, 0x1c07, 0x2001):
                 raise ValueError('legacy-pll-serializer-mismatch')
+        elif not fixed24 and not serial22 and len(low24) == 1:
+            pll_bits, pll, pll_lsb = 24, low24[0], True
         else:
             raise ValueError('legacy-pll-signature-ambiguous')
         return {'signature': 'legacy-c80-search2-dec5000-v1', 'accepted': True, 'writer': writer, 'consumer': consumer, 'mask_i': masks_i, 'mask_q': masks_q,
             'descriptor': descriptor, 'decoder': decoder, 'fifo_copy': fifo_copy, 'sync_mode': sync_mode, 'paging_mode': paging_mode, 'pll_bits': pll_bits,
-            'pll': pll}
+            'pll': pll, **({'pll_lsb': True} if pll_lsb else {})}
     except ValueError as exc:
         return {'signature': 'legacy-c80-search2-dec5000-v1', 'accepted': False, 'reject_reason': str(exc)}

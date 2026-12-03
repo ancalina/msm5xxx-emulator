@@ -103,6 +103,10 @@ def find_paging_decoder_profile(image: bytes, tick_position: int) -> dict[str, o
     elif (calls[reader][0] != isr + 0x162 or _u16(image, isr) != 0xb5fc or not code(isr + 0x15c, "f81d0130061c") or not code(isr + 0x1bc, "0220b880")):
         return reject("paging-isr-reader-shape")
     status = facts_for(image).thumb_call_target(isr + 0xda - shift)
+    # This ISR variant shortens the status argument setup by one halfword;
+    # the reader, initializer and complete status callee keep their ABI.
+    if status is None and not shift and _u16(image, isr + 0xd6) == 0x1c38:
+        status = facts_for(image).thumb_call_target(isr + 0xd8)
     initializer = facts_for(image).thumb_call_target(isr + 0x1e2 - shift)
     if status is None or initializer is None:
         return reject("paging-isr-callees")

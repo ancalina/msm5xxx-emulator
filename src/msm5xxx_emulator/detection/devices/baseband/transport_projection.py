@@ -145,7 +145,8 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
             return None, "legacy-pcs-channel-unsupported"
         profile_keys = ("writer", "consumer", "descriptor", "decoder", "fifo_copy", "sync_mode", "paging_mode", "pll_bits", "pll")
         words = lambda values: ":".join(format(value, "x") for value in values)
-        properties = ["legacy-cdma=on", "legacy-profile=" + words(legacy_profile[key] for key in profile_keys), "legacy-search=" + words((scenario["pilot_phase"],
+        properties = ["legacy-cdma=on", "legacy-profile=" + words(legacy_profile[key] | (0x100 if key == "pll_bits" and legacy_profile.get("pll_lsb") else 0)
+            for key in profile_keys), "legacy-search=" + words((scenario["pilot_phase"],
             scenario["raw_energy"], legacy_profile["mask_i"], legacy_profile["mask_q"], channel)), "legacy-decoder=" + format(sys_time, "x") + ":" + ":".join(packet.hex()
             for packet in packets),]
         limited = "legacy-receive-only" if tx_delay is not None or access_response or traffic_decoder else None
