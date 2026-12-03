@@ -107,6 +107,28 @@ class StartupResetCfgCopyTests(unittest.TestCase):
         self.assertEqual(copy.source_address(0x01000018, 4), 0x518)
         self.assertIn((0x300, 12), copy.evidence)
 
+    def test_forward_unsigned_body_with_direct_cursor_updates(self):
+        image = _branched_copy_fixture()
+        _put16(image, 0x108, 0x46c0)  # full size, no division
+        _put16(image, 0x10a, 0x1846)  # ADDS r6,r0,r1: direct end definition
+        _put16(image, 0x10c, 0x46c0)  # NOP
+        _branch(image, 0x11c, 3, 0x12c)  # BLO body
+        _unconditional(image, 0x11e, 0x134)
+        _put16(image, 0x120, 0x3404)  # ADDS r4,#4
+        _put16(image, 0x122, 0x3504)  # ADDS r5,#4
+        _unconditional(image, 0x124, 0x11a)
+        copy = reset_linked_copy(image, ((0x01000018, 4),), **self.options)
+        self.assertIsNotNone(copy)
+        self.assertEqual((copy.source, copy.target, copy.size),
+                         (0x500, 0x01000000, 0x80))
+        for site, word in ((0x122, 0x3404),  # duplicate target update
+                           (0x122, 0x3508),  # wrong stride
+                           (0x120, 0x3604)):  # clobbered end register
+            bad = bytearray(image)
+            _put16(bad, site, word)
+            self.assertIsNone(reset_linked_copy(
+                bad, ((0x01000018, 4),), **self.options))
+
     def test_copy_rejects_orphan_mismatched_store_and_wrong_loop_edge(self):
         for image in (_branched_copy_fixture(orphan=True),
                       _branched_copy_fixture(bad_store=True),

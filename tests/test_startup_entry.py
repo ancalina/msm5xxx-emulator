@@ -36,6 +36,19 @@ def reset_entry_fixture(*, bad_stack_path=False, missing_return=False,
 
 
 class StartupEntryTests(unittest.TestCase):
+    def test_even_lr_requires_leaf_thumb_mov_pc_lr_return(self):
+        image = bytearray(reset_entry_fixture())
+        struct.pack_into('<I', image, 0x88, 0x5c)
+        struct.pack_into('<H', image, 0x100, 0x46f7)  # MOV PC,LR keeps Thumb
+        entries = manual_interworking_entries(FirmwareFacts(image))
+        self.assertEqual(len(entries), 1)
+        self.assertIn(CodeAddress(0x5c, 'thumb'), entries[0].return_targets)
+        struct.pack_into('<H', image, 0x100, 0x4770)  # BX LR switches to ARM
+        self.assertEqual(manual_interworking_entries(FirmwareFacts(image)), ())
+        struct.pack_into('<H', image, 0x100, 0x4686)  # MOV LR,r0 clobbers caller LR
+        struct.pack_into('<H', image, 0x102, 0x46f7)
+        self.assertEqual(manual_interworking_entries(FirmwareFacts(image)), ())
+
     def test_reset_vector_and_interworking_entry_carry_mode_stack(self):
         facts = FirmwareFacts(reset_entry_fixture())
         self.assertEqual(reset_vector_entry(facts), CodeAddress(0x40, 'arm'))

@@ -52,6 +52,25 @@ def _literal_word(facts: FirmwareFacts, site: CodeAddress, instruction):
         return None
     return pool, struct.unpack('<I', raw)[0]
 
+def _thumb_preserves_even_return(facts, target, pointer):
+    """An even LR stays Thumb only with a leaf MOV PC,LR return."""
+    if pointer & 1 or pointer & 3 or facts.view.read(
+            pointer, 2, phase=target.phase, bank=target.bank) != b"\x78\x47":
+        return False
+    function = facts.function(target, budget=1024,
+                              initial_registers={}, symbolic_registers={})
+    outgoing = {left for left, _right in function.control_edges}
+    terminals = set(function.instructions) - outgoing
+    if not function.complete or function.unresolved or not terminals:
+        return False
+    for site in function.instructions:
+        instruction = facts.decode(site)
+        if instruction is None or a.ARM_REG_LR in instruction.regs_access()[1]:
+            return False
+    return all(facts.view.read(site.address, 2, phase=site.phase,
+                               bank=site.bank) == b"\xf7\x46"
+               for site in terminals)
+
 def _manual_wrapper(facts: FirmwareFacts, function: FunctionFacts, transfer: CodeAddress, target: CodeAddress):
     """Validate LDR/TST/conditional-return-loads/BX around one handoff."""
     if transfer.isa != 'arm' or target.isa not in ('arm', 'thumb'):
@@ -86,6 +105,10 @@ def _manual_wrapper(facts: FirmwareFacts, function: FunctionFacts, transfer: Cod
     return_targets = []
     for instruction, (pool, pointer) in zip(returns, return_words):
         isa = 'thumb' if pointer & 1 else 'arm'
+        if (instruction.cc == a.ARM_CC_NE and isa == 'arm'
+                and target.isa == 'thumb'
+                and _thumb_preserves_even_return(facts, target, pointer)):
+            isa = 'thumb'
         if (isa != ('thumb' if instruction.cc == a.ARM_CC_NE else 'arm') or facts.decode(CodeAddress(pointer & ~ 1, isa, transfer.phase, transfer.bank)) is None):
             return None
         return_targets.append(CodeAddress(pointer & ~1, isa, transfer.phase, transfer.bank))

@@ -359,7 +359,7 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
         branch = instruction_by_site.get(branch_site)
         if (destination_register is None or end_register is None
                 or branch is None or branch.id != a.ARM_INS_B
-                or branch.cc != a.ARM_CC_HS or len(branch.operands) != 1
+                or branch.cc not in (a.ARM_CC_HS, a.ARM_CC_LO) or len(branch.operands) != 1
                 or _imm(branch, 0) is None):
             continue
         body_branch_site = following(branch_site)
@@ -368,7 +368,10 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                 or body_branch.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
                 or len(body_branch.operands) != 1):
             continue
-        body_site = CodeAddress(_imm(body_branch, 0), compare_site.isa,
+        body_target, exit_target = ((_imm(body_branch, 0), _imm(branch, 0))
+                                    if branch.cc == a.ARM_CC_HS else
+                                    (_imm(branch, 0), _imm(body_branch, 0)))
+        body_site = CodeAddress(body_target, compare_site.isa,
                                 compare_site.phase, compare_site.bank)
         load = instruction_by_site.get(body_site)
         if (load is None or load.id != a.ARM_INS_LDR
@@ -398,35 +401,40 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                 or body_exit.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
                 or len(body_exit.operands) != 1):
             continue
-        source_step_site = CodeAddress(_imm(body_exit, 0), compare_site.isa,
-                                       compare_site.phase, compare_site.bank)
-        source_step = instruction_by_site.get(source_step_site)
-        source_alias_site = following(source_step_site)
-        source_alias = instruction_by_site.get(source_alias_site)
-        destination_step_site = following(source_alias_site)
-        destination_step = instruction_by_site.get(destination_step_site)
-        destination_alias_site = following(destination_step_site)
-        destination_alias = instruction_by_site.get(destination_alias_site)
-        back_site = following(destination_alias_site)
+        step_site = CodeAddress(_imm(body_exit, 0), compare_site.isa,
+                                compare_site.phase, compare_site.bank)
+        # Both compiler forms update each cursor exactly once: either direct
+        # ADD cursor,#4, or ADD temporary,cursor,#4 followed by a plain alias.
+        update_sites, updated = [], set()
+        for _ in range(2):
+            step = instruction_by_site.get(step_site)
+            if (step is None or step.id != a.ARM_INS_ADD
+                    or step.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
+                    or len(step.operands) not in (2, 3)
+                    or any(op.shift.type or op.subtracted for op in step.operands)):
+                break
+            cursor = _reg(step, 0 if len(step.operands) == 2 else 1)
+            if (cursor not in (source_register, destination_register)
+                    or cursor in updated
+                    or (_reg(step, 0) != cursor and _reg(step, 0) in
+                        (source_register, destination_register, end_register))
+                    or _imm(step, len(step.operands) - 1) != 4):
+                break
+            update_sites.append(step_site)
+            next_site = following(step_site)
+            if _reg(step, 0) != cursor:
+                alias = instruction_by_site.get(next_site)
+                if _alias_input(alias, cursor) != _reg(step, 0):
+                    break
+                update_sites.append(next_site)
+                next_site = following(next_site)
+            updated.add(cursor)
+            step_site = next_site
+        back_site = step_site
         back = instruction_by_site.get(back_site)
-        source_temp = _reg(source_step, 0)
-        destination_temp = _reg(destination_step, 0)
-        if (source_step is None or source_step.id != a.ARM_INS_ADD
-                or source_step.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
-                or len(source_step.operands) != 3
-                or _reg(source_step, 1) != source_register
-                or _imm(source_step, 2) != 4
-                or source_temp is None
-                or _alias_input(source_alias, source_register) != source_temp
-                or destination_step is None
-                or destination_step.id != a.ARM_INS_ADD
-                or destination_step.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
-                or len(destination_step.operands) != 3
-                or _reg(destination_step, 1) != destination_register
-                or _imm(destination_step, 2) != 4
-                or destination_temp is None
-                or _alias_input(destination_alias, destination_register)
-                    != destination_temp
+        if (updated != {source_register, destination_register}
+                or len({source_register, destination_register,
+                        end_register, value_register}) != 4
                 or back is None or back.id != a.ARM_INS_B
                 or back.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
                 or len(back.operands) != 1
@@ -436,29 +444,24 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                 or edges.get(branch_site) != {body_branch_site,
                     CodeAddress(_imm(branch, 0), compare_site.isa,
                                 compare_site.phase, compare_site.bank)}
-                or edges.get(body_branch_site) != {body_site}
+                or edges.get(body_branch_site) != {CodeAddress(
+                    _imm(body_branch, 0), compare_site.isa,
+                    compare_site.phase, compare_site.bank)}
                 or edges.get(body_site) != {store_site}
                 or edges.get(store_site) != {body_exit_site}
-                or edges.get(body_exit_site) != {source_step_site}
-                or edges.get(source_step_site) != {source_alias_site}
-                or edges.get(source_alias_site) != {destination_step_site}
-                or edges.get(destination_step_site) != {destination_alias_site}
-                or edges.get(destination_alias_site) != {back_site}
+                or edges.get(body_exit_site) != {update_sites[0]}
+                or any(edges.get(left) != {right} for left, right in
+                       zip(update_sites, (*update_sites[1:], back_site)))
                 or edges.get(back_site) != {compare_site}
                 or (back_site.address, compare_site.address)
                     not in function.back_edges):
             continue
         loop_nodes = {compare_site, branch_site, body_branch_site, body_site,
-                      store_site, body_exit_site, source_step_site,
-                      source_alias_site, destination_step_site,
-                      destination_alias_site, back_site}
-        if CodeAddress(_imm(branch, 0), compare_site.isa,
+                      store_site, body_exit_site, *update_sites, back_site}
+        if CodeAddress(exit_target, compare_site.isa,
                        compare_site.phase, compare_site.bank) in loop_nodes:
             continue
-        if not all(function.dominates(compare_site, site) for site in
-                   (branch_site, body_branch_site, body_site, store_site,
-                    body_exit_site, source_step_site, source_alias_site,
-                    destination_step_site, destination_alias_site, back_site)):
+        if not all(function.dominates(compare_site, site) for site in loop_nodes):
             continue
         if facts.reaching_definitions(function, branch_site, a.ARM_REG_CPSR) != (compare_site,):
             continue
@@ -486,39 +489,11 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                                 destination_register, cut_edges=cut_edges)
                     != destination_cell):
             continue
-        end_defs = facts.reaching_definitions(
-            function, compare_site, end_register, cut_edges=cut_edges)
-        if end_defs is None or len(end_defs) != 1:
+        bound = _closed_end(facts, function, fields, compare_site, end_register,
+                            destination_cell, size_cell, cut_edges)
+        if bound is None or bound[0] != initial_end:
             continue
-        end_site = end_defs[0]
-        end_ins = instruction_by_site.get(end_site)
-        end_input = _alias_input(end_ins, end_register)
-        if end_input is None:
-            continue
-        sum_defs = facts.reaching_definitions(function, end_site, end_input)
-        if sum_defs is None or len(sum_defs) != 1:
-            continue
-        sum_site = sum_defs[0]
-        add = instruction_by_site.get(sum_site)
-        if (add is None or add.id != a.ARM_INS_ADD
-                or add.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
-                or len(add.operands) != 3 or _reg(add, 0) != end_input
-                or any(op.shift.type or op.subtracted for op in add.operands)):
-            continue
-        origins = []
-        for index in (1, 2):
-            register = _reg(add, index)
-            if register is None:
-                origins = []
-                break
-            origins.append(_origin_cell(facts, function, fields, sum_site,
-                                        register))
-        if None in origins or set(origins) != {destination_cell, size_cell}:
-            continue
-        code_sites = (compare_site, branch_site, body_branch_site, body_site,
-                      store_site, body_exit_site, source_step_site,
-                      source_alias_site, destination_step_site,
-                      destination_alias_site, back_site, end_site, sum_site)
+        code_sites = (*loop_nodes, bound[1])
         evidence = {(source_cell, 12), (source, size)}
         evidence.update((site.address, instruction_by_site[site].size)
                         for site in code_sites)
@@ -528,7 +503,7 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                         for sites in fields.values() for site in sites)
         evidence.discard((source, size))
         evidence.add((source, written_size))
-        exit_site = CodeAddress(_imm(branch, 0), compare_site.isa,
+        exit_site = CodeAddress(exit_target, compare_site.isa,
                                 compare_site.phase, compare_site.bank)
         return written_size, tuple(sorted(evidence)), exit_site
     return None
