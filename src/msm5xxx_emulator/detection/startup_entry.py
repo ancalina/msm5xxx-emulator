@@ -61,11 +61,17 @@ def _thumb_preserves_even_return(facts, target, pointer):
                               initial_registers={}, symbolic_registers={})
     outgoing = {left for left, _right in function.control_edges}
     terminals = set(function.instructions) - outgoing
-    if not function.complete or function.unresolved or not terminals:
+    if not function.complete or function.truncated or function.unresolved or not terminals:
         return False
+    # shortcut: stackless Thumb leaves only; extend with a closed frame/mode
+    # proof before admitting stacked or interworking even-LR return leaves.
     for site in function.instructions:
         instruction = facts.decode(site)
-        if instruction is None or a.ARM_REG_LR in instruction.regs_access()[1]:
+        if (site.isa != 'thumb' or instruction is None or instruction.size != 2
+                or a.ARM_REG_SP in instruction.regs_access()[0]
+                or {a.ARM_REG_LR, a.ARM_REG_SP} & set(instruction.regs_access()[1])
+                or instruction.group(CS_GRP_CALL) or instruction.group(CS_GRP_INT)
+                or instruction.id in (a.ARM_INS_MSR, getattr(a, 'ARM_INS_CPS', -1))):
             return False
     return all(facts.view.read(site.address, 2, phase=site.phase,
                                bank=site.bank) == b"\xf7\x46"

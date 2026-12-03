@@ -45,9 +45,10 @@ class StartupEntryTests(unittest.TestCase):
         self.assertIn(CodeAddress(0x5c, 'thumb'), entries[0].return_targets)
         struct.pack_into('<H', image, 0x100, 0x4770)  # BX LR switches to ARM
         self.assertEqual(manual_interworking_entries(FirmwareFacts(image)), ())
-        struct.pack_into('<H', image, 0x100, 0x4686)  # MOV LR,r0 clobbers caller LR
-        struct.pack_into('<H', image, 0x102, 0x46f7)
-        self.assertEqual(manual_interworking_entries(FirmwareFacts(image)), ())
+        for word in (0x4686, 0x4685, 0x9000):  # MOV LR,r0 / MOV SP,r0 / STR r0,[SP]
+            struct.pack_into('<H', image, 0x100, word)
+            struct.pack_into('<H', image, 0x102, 0x46f7)
+            self.assertEqual(manual_interworking_entries(FirmwareFacts(image)), ())
 
     def test_reset_vector_and_interworking_entry_carry_mode_stack(self):
         facts = FirmwareFacts(reset_entry_fixture())
