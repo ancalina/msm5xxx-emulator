@@ -264,4 +264,10 @@
     <string name="update_download_prompt">Version %1$s is available. Download the APK and open the system installer? Your library, settings and saved state are kept.</string>
     <string name="update_download">Download and install</string>
     <string name="update_downloading">Downloading update…</string>
+    <string name="key_soft_left">Left function key</string>
+    <string name="key_soft_right">Right function key</string>
+    <string name="key_shortcut_1">Shortcut 1</string>
+    <string name="key_shortcut_2">Shortcut 2</string>
+    <string name="key_shortcut_3">Shortcut 3</string>
+    <string name="key_shortcut_4">Shortcut 4</string>
 </resources>

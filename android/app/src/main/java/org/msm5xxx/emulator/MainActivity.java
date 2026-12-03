@@ -1794,6 +1794,19 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
+    boolean supportsExtraKey(int bit) {
+        BackendBridge.Session current = session;
+        return current != null && bit >= 23 && bit < 29 && current.supportsKey(bit);
+    }
+
+    void pressExtraKey(int bit) {
+        BackendBridge.Session current = session;
+        if (current == null || bit < 23 || bit >= 29 || !current.supportsKey(bit)) return;
+        String source = "menu:" + bit;
+        pressInput(source, current, bit, manualKeyEvent(current.identity(), bit));
+        releaseInput(source, current, true);
+    }
+
     private void showMoreMenu() {
         if (editingInputMapping) setInputMappingEditing(false);
         else composeContent.showActions();

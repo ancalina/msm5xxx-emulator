@@ -78,6 +78,27 @@ class AndroidFramePartsTests(unittest.TestCase):
         self.runtime = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.runtime)
 
+    def test_optional_slot_uses_the_physical_contact_transport(self):
+        from msm5xxx_emulator.qemu.transport import Transport
+        transport = Transport.__new__(Transport)
+        transport.matrix_input_profile = dict(
+            grammar='halfword-five-column-rows-v1', rows=6, columns=5, no_key=31,
+            event_codes=list(b'123456789*0#') + [0x87] + [0] * 17,
+            row_wire_order=[2, 3, 4, 5, 1, 0],
+            single_key_column_sense=[30, 29, 27, 23, 15])
+        transport._sideband_input_producer = lambda bit, event: None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.matrix_held, transport.sideband_held = {}, set()
+        packets = []
+        transport.input_socket = SimpleNamespace(sendall=packets.append)
+        self.runtime._session = transport
+        query = dict(bit=23, event_code=None)
+        self.assertTrue(json.loads(self.runtime.can_session_key(json.dumps(query)))['accepted'])
+        for pressed in (True, False):
+            response = self.runtime.set_session_key(json.dumps(dict(query, pressed=pressed)))
+            self.assertTrue(json.loads(response)['accepted'])
+        self.assertEqual(packets, [bytes((0x80, 1, 2, 27)), bytes((0x80, 0, 0, 0))])
+
     def test_key_response_exposes_send_boundaries_without_stale_duplicate(self):
         transport = SimpleNamespace(can_set_key=lambda bit, event: True,
                                     input_send_completed_ns=0)

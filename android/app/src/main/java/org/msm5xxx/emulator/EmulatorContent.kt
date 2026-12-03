@@ -160,6 +160,17 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                                     }
                                 })
                         }
+                        // shortcut: compact grid has no empty cells; use grid slots when its layout provides them.
+                        listOf(R.string.key_soft_left, R.string.key_soft_right,
+                            R.string.key_shortcut_1, R.string.key_shortcut_2,
+                            R.string.key_shortcut_3, R.string.key_shortcut_4).forEachIndexed { index, label ->
+                            val bit = 23 + index
+                            if (activity.supportsExtraKey(bit)) {
+                                DropdownMenuItem(text = { Text(stringResource(label)) },
+                                    enabled = running && !starting,
+                                    onClick = { if (menu) { menu = false; activity.pressExtraKey(bit) } })
+                            }
+                        }
                     }
                     DropdownMenu(expanded = timeMenu, onDismissRequest = { timeMenu = false }) {
                         val host = activity.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)

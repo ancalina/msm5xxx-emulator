@@ -264,4 +264,10 @@
     <string name="update_download_prompt">버전 %1$s을 사용할 수 있습니다. APK를 다운로드하고 시스템 설치 프로그램을 여시겠습니까? 라이브러리, 설정 및 저장 상태는 유지됩니다.</string>
     <string name="update_download">다운로드 및 설치</string>
     <string name="update_downloading">업데이트 다운로드 중…</string>
+    <string name="key_soft_left">왼쪽 기능 키</string>
+    <string name="key_soft_right">오른쪽 기능 키</string>
+    <string name="key_shortcut_1">바로가기 1</string>
+    <string name="key_shortcut_2">바로가기 2</string>
+    <string name="key_shortcut_3">바로가기 3</string>
+    <string name="key_shortcut_4">바로가기 4</string>
 </resources>

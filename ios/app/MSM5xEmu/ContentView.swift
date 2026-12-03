@@ -287,17 +287,6 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity).frame(height: 44)
         } else {
             Menu {
-                // The compact keypad has no empty cells; optional contacts use its existing menu.
-                ForEach(23..<29, id: \.self) { bit in
-                    if engine.inputBits.contains(bit) {
-                        Button(text(Self.extraKeys[bit - 23])) {
-                            engine.key(bit, pressed: true)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-                                engine.key(bit, pressed: false)
-                            }
-                        }.disabled(!engine.running || engine.starting || engine.paused)
-                    }
-                }
                 Toggle(text("Virtual network"), isOn: Binding(
                     get: { virtualNetwork },
                     set: { value in
@@ -342,6 +331,17 @@ struct ContentView: View {
                     }
                 }
                 Button(text("Settings…")) { settingsPresentation = UUID(); showingSettings = true }
+                // shortcut: compact grid has no empty cells; use grid slots when its layout provides them.
+                ForEach(23..<29, id: \.self) { bit in
+                    if engine.inputBits.contains(bit) {
+                        Button(text(Self.extraKeys[bit - 23])) {
+                            engine.key(bit, pressed: true)
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                                engine.key(bit, pressed: false)
+                            }
+                        }.disabled(!engine.running || engine.starting || engine.paused)
+                    }
+                }
             } label: {
                 Image(systemName: "ellipsis").font(.title2).foregroundColor(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

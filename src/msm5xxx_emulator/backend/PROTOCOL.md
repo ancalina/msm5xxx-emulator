@@ -53,7 +53,7 @@ one for the library window.
 | `session.key_mapping` | `bit` | `int` or `null` |
 | `session.set_key_mapping` | `bit, value` | saved code or `null`; `value` `""` clears, else decimal, `0x..` or zero-prefixed hex byte |
 
-Call `ui.layout` again after `session.start`: it includes optional bits 23–28 only when the detected table has unused, unique physical contacts. In ascending event-byte order, those contacts fill soft-left (1,1), soft-right (1,3), shortcut 1 (0,2), shortcut 2 (3,1), shortcut 3 (3,3), and shortcut 4 (4,2). These are positional slot names, without a claim about the firmware function. The 23 core keys and keyboard bindings stay unchanged. Optional keys use the same matrix contact press/release path, including source-validated encoded contacts. Compact mobile layouts may expose contacts in their existing More menu.
+Call `ui.layout` again after `session.start`: it includes optional bits 23–28 only when the detected table has unused, unique physical contacts. In ascending event-byte order, those contacts fill soft-left (1,1), soft-right (1,3), shortcut 1 (0,2), shortcut 2 (3,1), shortcut 3 (3,3), and shortcut 4 (4,2). These are positional slot names, without a claim about the firmware function. The 23 core keys and keyboard bindings stay unchanged. Optional keys use the same matrix contact press/release path, including source-validated encoded contacts. Android and iOS expose these contacts in their existing More menus because their compact seven-row grids have no empty cells.
 
 Changes to `settings.*` that affect a running machine (`persistent_state`, `virtual_network`,
 `network_host_time`, `network_start_time`, `experimental_rex`) take effect on restart
