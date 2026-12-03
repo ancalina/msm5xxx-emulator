@@ -794,12 +794,19 @@ struct FirmwareLibraryView: View {
 
 struct NetworkControlsView: View {
     let text: (String) -> String
+    @AppStorage("network_timezone") private var timeZone = -33
     var body: some View {
         Section(footer: Text(text("Network controls notice"))) {
             NetworkControlField(key: "network_signal", range: 0...100, fallback: 100, text: text)
             NetworkControlField(key: "network_sid", range: -1...32767, fallback: -1, text: text)
             NetworkControlField(key: "network_nid", range: -1...65535, fallback: -1, text: text)
-            NetworkControlField(key: "network_timezone", range: -33...31, fallback: -33, text: text)
+            Picker(text("network_timezone"), selection: $timeZone) {
+                Text(text("network_automatic")).tag(-33)
+                ForEach(-32..<32, id: \.self) { offset in
+                    let minutes = abs(offset) * 30
+                    Text(String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", minutes / 60, minutes % 60)).tag(offset)
+                }
+            }
         }
     }
 }
@@ -815,12 +822,16 @@ private struct NetworkControlField: View {
         _value = AppStorage(wrappedValue: fallback, key)
     }
     var body: some View {
-        HStack {
-            TextField(text(key), text: $draft)
-                .keyboardType(.numbersAndPunctuation)
-                .accessibilityLabel(Text(text(key)))
-            Button(text("Save")) { if let number = Int(draft), range.contains(number) { value = number } }
-                .disabled(Int(draft).map { !range.contains($0) || $0 == value } ?? true)
+        VStack(alignment: .leading) {
+            Text(text(key)).font(.subheadline).accessibilityHidden(true)
+            HStack {
+                TextField("", text: $draft)
+                    .keyboardType(.numbersAndPunctuation)
+                    .accessibilityLabel(Text(text(key)))
+                Button(text("Save")) { if let number = Int(draft), range.contains(number) { value = number } }
+                    .disabled(Int(draft).map { !range.contains($0) || $0 == value } ?? true)
+                    .buttonStyle(.borderless)
+            }
         }.onAppear { draft = String(value) }
     }
 }

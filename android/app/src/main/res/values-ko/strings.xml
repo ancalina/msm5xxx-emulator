@@ -271,8 +271,9 @@
     <string name="key_shortcut_3">바로가기 3</string>
     <string name="key_shortcut_4">바로가기 4</string>
     <string name="network_signal" formatted="false">신호 세기 (%)</string>
-    <string name="network_sid">SID (-1 = 자동)</string>
-    <string name="network_nid">NID (-1 = 자동)</string>
-    <string name="network_timezone">UTC 시차 (30분 단위; -33 = 자동)</string>
+    <string name="network_sid">SID (0–32767; -1 = 자동)</string>
+    <string name="network_nid">NID (0–65535; -1 = 자동)</string>
+    <string name="network_timezone">통신망 시간대</string>
     <string name="network_controls_notice">다음 부팅부터 적용됩니다. 신호 막대 표시는 펌웨어에 따라 다릅니다.</string>
+    <string name="network_automatic">자동</string>
 </resources>

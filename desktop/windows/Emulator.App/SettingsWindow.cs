@@ -83,7 +83,7 @@ internal sealed class SettingsWindow : DesktopWindow
             }
             foreach (var (key, minimum, maximum) in new[] {
                 ("network_signal", 0, 100), ("network_sid", -1, 32767),
-                ("network_nid", -1, 65535), ("network_timezone", -33, 31) })
+                ("network_nid", -1, 65535) })
             {
                 var saved = current.GetProperty(key).GetInt32();
                 var number = new NumberBox { Minimum = minimum, Maximum = maximum, Value = saved,
@@ -109,6 +109,35 @@ internal sealed class SettingsWindow : DesktopWindow
                 };
                 form.Children.Add(number);
             }
+            var zone = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+            var automaticZone = new ComboBoxItem();
+            zone.Items.Add(automaticZone);
+            for (var offset = -32; offset <= 31; offset++)
+                zone.Items.Add(new ComboBoxItem { Content = $"UTC{(offset < 0 ? "-" : "+")}{Math.Abs(offset) / 2:00}:{Math.Abs(offset) % 2 * 30:00}" });
+            var savedZone = current.GetProperty("network_timezone").GetInt32();
+            zone.SelectedIndex = savedZone + 33;
+            var zoneChanging = false;
+            translate.Add(() =>
+            {
+                zone.Header = Text["network_timezone"]; automaticZone.Content = Text["network_automatic"];
+                AutomationProperties.SetName(zone, Text["network_timezone"]);
+            });
+            zone.SelectionChanged += async (_, _) =>
+            {
+                if (zoneChanging || zone.SelectedIndex < 0) return;
+                var value = zone.SelectedIndex - 33;
+                if (value == savedZone) return;
+                await ChangeAsync(zone, async () =>
+                {
+                    try
+                    {
+                        await backend.CallAsync("settings.set", new { key = "network_timezone", value }); savedZone = value;
+                        if (restart is not null) await restart();
+                    }
+                    catch { zoneChanging = true; zone.SelectedIndex = savedZone + 33; zoneChanging = false; throw; }
+                });
+            };
+            form.Children.Add(zone);
             savedTime = current.GetProperty("network_start_time").GetString() ?? "";
             networkTime.Text = savedTime;
             translate.Add(() =>

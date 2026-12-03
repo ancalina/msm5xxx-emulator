@@ -31,17 +31,28 @@ struct GeneralSettings: View {
                 settingToggle("persistent_state")
                 settingToggle("virtual_network")
                 settingToggle("network_host_time")
-                ForEach(["network_signal", "network_sid", "network_nid", "network_timezone"], id: \.self) { key in
-                    HStack {
-                        TextField(L(key), text: Binding(
-                            get: { networkDraft[key] ?? String(library.settings[key]?.int ?? (key == "network_signal" ? 100 : key == "network_timezone" ? -33 : -1)) },
-                            set: { networkDraft[key] = $0 }))
-                            .accessibilityLabel(Text(L(key)))
-                        Button(L("apply")) {
-                            if let value = Int(networkDraft[key] ?? "") { save(key, .number(Double(value))) }
-                        }.disabled(Int(networkDraft[key] ?? "") == nil)
+                ForEach(["network_signal", "network_sid", "network_nid"], id: \.self) { key in
+                    LabeledContent(L(key)) {
+                        HStack {
+                            TextField("", text: Binding(
+                                get: { networkDraft[key] ?? String(library.settings[key]?.int ?? (key == "network_signal" ? 100 : -1)) },
+                                set: { networkDraft[key] = $0 }))
+                                .accessibilityLabel(Text(L(key)))
+                            Button(L("apply")) {
+                                if let value = Int(networkDraft[key] ?? "") { save(key, .number(Double(value))) }
+                            }.disabled(Int(networkDraft[key] ?? "") == nil)
+                        }
                     }.disabled(library.generalSettingsSaving)
                 }
+                Picker(L("network_timezone"), selection: Binding(
+                    get: { library.settings["network_timezone"]?.int ?? -33 },
+                    set: { save("network_timezone", .number(Double($0))) })) {
+                    Text(L("network_automatic")).tag(-33)
+                    ForEach(-32..<32, id: \.self) { offset in
+                        let minutes = abs(offset) * 30
+                        Text(String(format: "UTC%@%02d:%02d", offset < 0 ? "-" : "+", minutes / 60, minutes % 60)).tag(offset)
+                    }
+                }.disabled(library.generalSettingsSaving)
                 HStack(alignment: .firstTextBaseline) {
                     TextField(L("network_start_time"), text: Binding(
                         get: { library.networkTimeDraft ?? library.settings["network_start_time"]?.string ?? "" },

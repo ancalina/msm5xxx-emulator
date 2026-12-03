@@ -200,6 +200,7 @@
 
 "automatic_updates" = "Automatically check for updates";
 "network_signal" = "Signal strength (%)";
-"network_sid" = "SID (-1 = Automatic)";
-"network_nid" = "NID (-1 = Automatic)";
-"network_timezone" = "UTC offset (half hours; -33 = Automatic)";
+"network_sid" = "SID (0–32767; -1 = Automatic)";
+"network_nid" = "NID (0–65535; -1 = Automatic)";
+"network_timezone" = "Network time zone"; -33 = Automatic)";
+"network_automatic" = "Automatic";

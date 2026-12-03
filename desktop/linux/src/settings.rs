@@ -174,13 +174,12 @@ fn build(
     }
     for (key, label, minimum, maximum) in [
         ("network_signal", "Signal Strength (%)", 0.0, 100.0),
-        ("network_sid", "SID (-1 = Automatic)", -1.0, 32767.0),
-        ("network_nid", "NID (-1 = Automatic)", -1.0, 65535.0),
-        ("network_timezone", "UTC Offset (Half Hours; -33 = Automatic)", -33.0, 31.0),
+        ("network_sid", "SID (0–32767; -1 = Automatic)", -1.0, 32767.0),
+        ("network_nid", "NID (0–65535; -1 = Automatic)", -1.0, 65535.0),
     ] {
         let row = adw::SpinRow::with_range(minimum, maximum, 1.0);
         row.set_title(&text.tr(label));
-        row.set_value(values[key].as_i64().unwrap_or(if key == "network_signal" { 100 } else if key == "network_timezone" { -33 } else { -1 }) as f64);
+        row.set_value(values[key].as_i64().unwrap_or(if key == "network_signal" { 100 } else { -1 }) as f64);
         let saved = Rc::new(Cell::new(row.value()));
         let changing = Rc::new(Cell::new(false));
         row.connect_value_notify(glib::clone!(
@@ -221,6 +220,53 @@ fn build(
         ));
         boot.add(&row);
     }
+    let zones = gtk::StringList::new(&[]);
+    zones.append(&text.tr("Automatic"));
+    for offset in -32i32..=31 {
+        let minutes = offset.abs() * 30;
+        zones.append(&format!("UTC{}{:02}:{:02}", if offset < 0 { "-" } else { "+" }, minutes / 60, minutes % 60));
+    }
+    let zone = adw::ComboRow::builder()
+        .title(text.tr("Network Time Zone"))
+        .model(&zones)
+        .selected((values["network_timezone"].as_i64().unwrap_or(-33) + 33) as u32)
+        .build();
+    let saved_zone = Rc::new(Cell::new(zone.selected()));
+    let zone_changing = Rc::new(Cell::new(false));
+    zone.connect_selected_notify(glib::clone!(
+        #[strong] backend,
+        #[strong] error_owner,
+        #[strong] text,
+        #[weak] dialog,
+        move |row| {
+            let selected = row.selected();
+            if zone_changing.get() || selected == u32::MAX || selected == saved_zone.get() { return; }
+            row.set_sensitive(false);
+            glib::spawn_future_local(glib::clone!(
+                #[strong] backend,
+                #[strong] error_owner,
+                #[strong] text,
+                #[strong] dialog,
+                #[strong] row,
+                #[strong] saved_zone,
+                #[strong] zone_changing,
+                async move {
+                    let value = selected as i64 - 33;
+                    match backend.call("settings.set", json!({"key":"network_timezone","value":value})).await {
+                        Ok(_) => saved_zone.set(selected),
+                        Err(e) => {
+                            zone_changing.set(true);
+                            row.set_selected(saved_zone.get());
+                            zone_changing.set(false);
+                            settings_message(&dialog, &error_owner, &text, &text.tr("Settings Error"), &e);
+                        }
+                    }
+                    row.set_sensitive(true);
+                }
+            ));
+        }
+    ));
+    boot.add(&zone);
     let time = adw::EntryRow::builder()
         .title(text.tr("Network Start Time (Blank = Off)"))
         .text(values["network_start_time"].as_str().unwrap_or(""))

@@ -44,6 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -283,8 +285,7 @@ internal fun NetworkControls(preferences: android.content.SharedPreferences) {
         listOf(
             Triple("network_signal", R.string.network_signal, 0..100),
             Triple("network_sid", R.string.network_sid, -1..32767),
-            Triple("network_nid", R.string.network_nid, -1..65535),
-            Triple("network_timezone", R.string.network_timezone, -33..31)
+            Triple("network_nid", R.string.network_nid, -1..65535)
         ).forEach { (key, label, range) ->
             val fallback = if (key == "network_signal") 100 else range.first
             var draft by rememberSaveable(key) { mutableStateOf(preferences.getInt(key, fallback).toString()) }
@@ -297,6 +298,31 @@ internal fun NetworkControls(preferences: android.content.SharedPreferences) {
             TextButton(enabled = number != null && number in range && number != saved, onClick = {
                 number?.let { preferences.edit().putInt(key, it).apply(); saved = it }
             }) { Text(stringResource(R.string.save)) }
+        }
+        var zone by rememberSaveable { mutableStateOf(preferences.getInt("network_timezone", -33)) }
+        var zoneMenu by remember { mutableStateOf(false) }
+        val automatic = stringResource(R.string.network_automatic)
+        fun zoneLabel(offset: Int): String {
+            if (offset == -33) return automatic
+            val minutes = kotlin.math.abs(offset) * 30
+            return String.format(java.util.Locale.ROOT, "UTC%s%02d:%02d",
+                if (offset < 0) "-" else "+", minutes / 60, minutes % 60)
+        }
+        Box {
+            ListItem(headlineContent = { Text(stringResource(R.string.network_timezone)) },
+                supportingContent = { Text(zoneLabel(zone)) },
+                modifier = Modifier.clickable { zoneMenu = true })
+            DropdownMenu(expanded = zoneMenu, onDismissRequest = { zoneMenu = false }) {
+                (-33..31).forEach { offset ->
+                    DropdownMenuItem(text = { Text(zoneLabel(offset)) },
+                        leadingIcon = { RadioButton(selected = zone == offset, onClick = null) },
+                        modifier = Modifier.semantics { selected = zone == offset },
+                        onClick = {
+                            preferences.edit().putInt("network_timezone", offset).apply()
+                            zone = offset; zoneMenu = false
+                        })
+                }
+            }
         }
     }
 }

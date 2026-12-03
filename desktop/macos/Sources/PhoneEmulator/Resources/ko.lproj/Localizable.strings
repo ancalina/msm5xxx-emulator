@@ -200,6 +200,7 @@
 
 "automatic_updates" = "자동으로 업데이트 확인";
 "network_signal" = "신호 세기 (%)";
-"network_sid" = "SID (-1 = 자동)";
-"network_nid" = "NID (-1 = 자동)";
-"network_timezone" = "UTC 시차 (30분 단위; -33 = 자동)";
+"network_sid" = "SID (0–32767; -1 = 자동)";
+"network_nid" = "NID (0–65535; -1 = 자동)";
+"network_timezone" = "통신망 시간대"; -33 = 자동)";
+"network_automatic" = "자동";
