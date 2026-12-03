@@ -510,6 +510,9 @@ class DistributedMatrixTests(unittest.TestCase):
         self.assertEqual(status,'static-candidate')
         self.assertEqual((profile['presence_site'],profile['sense_site']),(0x4cc,0x712))
         self.assertEqual(profile['row_values'][5],[0x62,6,0])
+        self.assertEqual(profile['row_ports'], [port['address'] for port in profile['gpio_ports']])
+        self.assertEqual((profile['row_masks'], profile['row_wire_order'],
+                          profile['row_active_level']), ([0x62, 6, 0x80], list(range(6)), 0))
         self.assertEqual(profile['producer']['wrap_mask'],31)
         self.assertEqual(profile['producer']['ring'],0x1002300)
         self.assertEqual((profile['scanner_state_size'], profile['batch_state'],

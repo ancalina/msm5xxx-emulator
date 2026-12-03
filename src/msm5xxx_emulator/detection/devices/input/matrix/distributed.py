@@ -137,7 +137,10 @@ def resolve_distributed_matrix_input(image: bytes, load_address: int = 0):
         candidates.append({'grammar': 'distributed-six-byte-numeric-v1', 'function': start, 'scanner_state': scanner_state, 'scanner_state_size': 0xA,
             'batch_state': batch_state, 'batch_state_size': 0xE, 'presence_site': global_load + 2, 'sense_site': sense_load + 2, 'register': base + 52,
             'register_width': 1, 'no_key': 15, 'rows': 6, 'columns': 4, 'sense_bits': 4, 'single_key_column_sense': list(SINGLE_KEY_COLUMN_SENSE), 'gpio_ports':
-            ports, 'row_values':[[p['value'] for p in row] for row in rows], 'global_values':[0, 0, 0], 'event_table': table, 'event_codes': events,
+            ports, 'row_values':[[p['value'] for p in row] for row in rows],
+            'row_ports': [port['address'] for port in ports], 'row_masks': [port['mask'] for port in ports],
+            'row_wire_order': list(range(6)), 'row_active_level': 0,
+            'global_values':[0, 0, 0], 'event_table': table, 'event_codes': events,
             'token_cells':[{'token': chr(v), 'event': v, 'row': events.index(v) % 6, 'column': events.index(v) // 6} for v in ASCII_KEY_EVENTS],
             'event_transfer': {'batch_store': sense_load + 56, 'single_pick': pick, 'move': move, 'call': move + 2}, 'producer': producer, 'runtime_admitted':
             False, 'limits': 'Temporary opt-in numeric-only static class; GPIO owner/readback and natural input consumption require runtime validation.' })

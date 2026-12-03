@@ -246,7 +246,8 @@ def qemu_kp_low5_property(image: bytes, config: object, profile: dict[str, objec
     for field in ("function", "sense_site", "presence_site", "contact_site", "contact2_site"):
         if profile.get(field) != source[field] + load:
             return None
-    if (profile.get("descriptor_pointer") != source["descriptor_pointer"] or profile.get("event_codes") != source["event_codes"] or profile.get("single_key_column_sense")
+    if (any(profile.get(field) != source[field] for field in ('row_ports', 'row_masks', 'row_wire_order', 'row_active_level')) or
+        profile.get("descriptor_pointer") != source["descriptor_pointer"] or profile.get("event_codes") != source["event_codes"] or profile.get("single_key_column_sense")
         != source["single_key_column_sense"] or profile.get("descriptor_mmio_provenance") != source["descriptor_mmio_provenance"] or (profile.get("rows"),
         profile.get("columns"), profile.get("no_key")) != (6, 5, 31) or profile.get("register") != 0x0300072c or bridge.get("scanner") != profile["function"]):
         return None

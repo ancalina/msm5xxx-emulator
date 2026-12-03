@@ -1237,19 +1237,31 @@ int main(void) {
     assert(partial_owner_rejected(&s));
     s.eeprom_gpio_enabled=false;
     for(unsigned row=0;row<6;row++) {
-        unsigned p728=0x1e, p720=0x600;
-        if(row<4) p728 &= ~(1u<<(row+1));
-        else p720 &= ~(row==4 ? 0x400 : 0x200);
         for(unsigned c=0;c<5;c++) {
             const unsigned senses[]={30,29,27,23,15};
-            assert(msm5xxx_poc_kp_low5_sense(0x73e0,p728,p720,false,true,row,senses[c],&value));
-            assert(value==(0x73e0|senses[c]));
-            assert(msm5xxx_poc_kp_low5_sense(0x73e0,0,0,true,true,row,senses[c],&value));
-            assert(value==(0x73e0|senses[c]));
+            s.matrix_input_pressed=true;s.matrix_input_row=row;s.matrix_input_sense=senses[c];
+            for(unsigned selected=0;selected<64;selected++) {
+                unsigned p728=0x1e & ~((selected & 15)<<1);
+                unsigned p720=0x600 & ~((selected & 16 ? 0x400:0) | (selected & 32 ? 0x200:0));
+                unsigned expected=0x73e0 | (selected & (1u<<row) ? senses[c]:31);
+                assert(msm5xxx_poc_kp_low5_sense(0x73e0,p728,p720,true,row,senses[c],&value));
+                assert(value==expected);
+                put(0x728,p728);put(0x720,p720);put(0x72c,0x73e0);
+                for(unsigned site=0;site<5;site++) {
+                    pc=2*site;
+                    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==expected);
+                    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==(expected&255));
+                }
+                vcpu=false;current_cpu=NULL;
+                assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==expected);
+                current_cpu=&cpu_state;vcpu=true;
+            }
         }
     }
-    assert(!msm5xxx_poc_kp_low5_sense(0x73e0,0,0,false,false,0,30,&value));
-    assert(!msm5xxx_poc_kp_low5_sense(0x73e0,0x1e,0x600,true,false,0,30,&value));
+    assert(!msm5xxx_poc_kp_low5_sense(0x73e0,0,0,true,6,30,&value));
+    assert(!msm5xxx_poc_kp_low5_sense(0x73e0,0,0,true,0,31,&value));
+    s.matrix_input_pressed=false;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0x73ff);
 
     /* Independent six-row/four-column read plane and contact approximation. */
 

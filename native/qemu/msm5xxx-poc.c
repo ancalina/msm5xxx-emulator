@@ -4009,7 +4009,7 @@ static bool msm5xxx_poc_low5_sense(uint16_t backing, uint16_t output728,
 }
 
 static bool msm5xxx_poc_kp_low5_sense(uint16_t backing, uint16_t output728,
-                                      uint16_t output720, bool presence,
+                                      uint16_t output720,
                                       bool pressed, unsigned row, unsigned sense,
                                       uint16_t *result)
 {
@@ -4018,11 +4018,9 @@ static bool msm5xxx_poc_kp_low5_sense(uint16_t backing, uint16_t output728,
         ((output720 & 0x200) ? 0 : 0x20);
 
     *result = backing;
-    if ((presence ? selected != 0x3f :
-         (!selected || (selected & (selected - 1)))) ||
-        (pressed && (row >= 6 ||
+    if (pressed && (row >= 6 ||
          !(sense == 30 || sense == 29 || sense == 27 ||
-           sense == 23 || sense == 15)))) {
+           sense == 23 || sense == 15))) {
         return false;
     }
     *result = (backing & 0xffe0) |
@@ -5507,6 +5505,22 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
         }
         return backing;
     }
+    if (s->matrix_input_kp_low5 && !offset && (size == 1 || size == 2)) {
+        uint16_t value;
+
+        if (!msm5xxx_poc_kp_low5_sense(backing,
+                msm5xxx_poc_halfword_backing_read(s, 0x728, 2),
+                msm5xxx_poc_halfword_backing_read(s, 0x720, 2),
+                s->matrix_input_pressed, s->matrix_input_row,
+                s->matrix_input_sense, &value)) {
+            s->matrix_input_rejections++;
+            return backing;
+        }
+        if (s->matrix_input_pressed && (value & 31) != 31) {
+            s->matrix_input_active_reads++;
+        }
+        return value;
+    }
     if (offset || size != 2 || !qemu_in_vcpu_thread() ||
         cpu != CPU(s->cpu) || !cpu->running || !cpu->neg.can_do_io) {
         return backing;
@@ -5572,39 +5586,6 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
                 msm5xxx_poc_halfword_backing_read(s, 0x728, 2),
                 (msm5xxx_poc_halfword_backing_read(s, 0x720, 2) & 0x10) ?
                     0x4000 : 0,
-                pc == s->matrix_input_presence_site,
-                s->matrix_input_pressed, s->matrix_input_row,
-                s->matrix_input_sense, &value)) {
-            s->matrix_input_rejections++;
-            return backing;
-        }
-        if (s->matrix_input_pressed && (value & 31) != 31) {
-            s->matrix_input_active_reads++;
-        }
-        return value;
-    }
-
-    if (s->matrix_input_kp_low5) {
-        uint16_t value;
-        if (msm5xxx_poc_guest_u32(s->matrix_input_descriptor) !=
-                MSM5XXX_POC_MSM_BASE + 0x720 ||
-            msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x20) !=
-                MSM5XXX_POC_MSM_BASE + 0x728 ||
-            msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x34) !=
-                MSM5XXX_POC_MSM_BASE + 0x72c) {
-            return backing;
-        }
-        if (pc == s->matrix_input_contact_site ||
-            pc == s->matrix_input_kp_contact2) {
-            return backing | 0x10;
-        }
-        if (pc != s->matrix_input_presence_site &&
-            pc != s->matrix_input_sense_site) {
-            return backing;
-        }
-        if (!msm5xxx_poc_kp_low5_sense(backing,
-                msm5xxx_poc_halfword_backing_read(s, 0x728, 2),
-                msm5xxx_poc_halfword_backing_read(s, 0x720, 2),
                 pc == s->matrix_input_presence_site,
                 s->matrix_input_pressed, s->matrix_input_row,
                 s->matrix_input_sense, &value)) {

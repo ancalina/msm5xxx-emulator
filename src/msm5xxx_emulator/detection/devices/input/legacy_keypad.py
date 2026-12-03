@@ -54,6 +54,7 @@ def find_legacy_six_row_keypad(image):
             continue
         candidates.append(dict(grammar='direct-low-nibble-6-row-v1', signature='legacy-six-row-gpio660-v1', event_sink_family='source-legacy-debounced-key-event',
             sense_site=entry+0x2e,register=0x03000694, row_register=4, row_output=0x03000660,row_mask=0x3f,presence_site=entry-0x20, rows=6,columns=4,
+            row_ports=[0x03000660], row_masks=[0x3f], row_wire_order=list(range(6)), row_active_level=0,
             sense_bits=4,no_key=15, single_key_column_sense=list(senses),event_codes=events,event_table=table-24, provisional_mappings={bit:{'event':v,'rule':'ASCII-digit-unique-source-cell'}
             for bit,v in zip(range(11,23),b'123456789*0#')}, board_init=board[0],event_sink=sink, source_intervals= [[entry,entry+ _SCAN_SIZE],[table-24,table+16],[board[0]-0x5a,board[0]-0x5a+len(_BOARD_BASE)],[board[0],board[0]+
             _BOARD_SIZE]]))

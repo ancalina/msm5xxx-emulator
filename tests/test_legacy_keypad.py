@@ -72,6 +72,9 @@ class LegacyKeypadTests(unittest.TestCase):
              patch.object(legacy_keypad, '_BOARD_HASH', board_hash):
             profile = find_legacy_six_row_keypad(image)
             self.assertEqual(profile['row_output'], 0x03000660)
+            self.assertEqual((profile['row_ports'], profile['row_masks'],
+                              profile['row_wire_order'], profile['row_active_level']),
+                             ([0x03000660], [0x3f], list(range(6)), 0))
             for offset in (0x100, 0x500, 0x6e4, 0x368 + 12):
                 altered = bytearray(image)
                 altered[offset] ^= 1

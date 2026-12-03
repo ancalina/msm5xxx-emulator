@@ -51,5 +51,7 @@ def find_kp2600_scanner(image: bytes, config: object) -> dict[str, object] | Non
     return {'grammar': 'lg-descriptor-low5-6x5-raw-v1', 'family': 'lg-kp2600-numeric-v1', 'event_sink_family': 'lg-kp2600-numeric-v1', 'function': 0x6d550,
         'descriptor_pointer': 0x019462c4, 'descriptor_mmio_provenance': provenance['kind'], 'raw_enqueue': 0x6cd7c, 'event_sink_validation':
         'validated-raw-enqueue-callsites', 'rows': 6, 'columns': 5, 'no_key': 31, 'sense_bits': 5, 'register': 0x0300072c, 'event_codes': events,
+        'row_ports': [0x03000728, 0x03000724], 'row_masks': [0x1f, 0x4000],
+        'row_order': [1, 2, 3, 4, 0, 5], 'row_wire_order': [1, 2, 3, 4, 0, 5], 'row_active_level': 0,
         'single_key_column_sense': senses, 'provisional_mappings': {bit: { 'event': event, 'rule': 'ascii-table-entry'} for bit, event in zip(range(11, 23),
         ASCII_KEY_EVENTS)}}

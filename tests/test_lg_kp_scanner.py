@@ -22,6 +22,10 @@ class LGKPLegacyScannerTest(unittest.TestCase):
                 scanner = find_kp_legacy_scanner(image)
                 self.assertIsNotNone(scanner)
                 self.assertEqual(scanner["descriptor_pointer"], 0x010bd680)
+                self.assertEqual((scanner['row_ports'], scanner['row_masks'],
+                                  scanner['row_wire_order'], scanner['row_active_level']),
+                                 ([0x03000728, 0x03000720], [0x1e, 0x600],
+                                  [0, 1, 2, 3, 5, 4], 0))
                 self.assertEqual(scanner["single_key_column_sense"], [30, 29, 27, 23, 15])
                 config = detect(path)
                 config.model = None

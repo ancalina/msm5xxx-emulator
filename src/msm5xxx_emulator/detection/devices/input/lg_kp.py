@@ -61,7 +61,9 @@ def find_kp_legacy_scanner(image: bytes) -> dict[str, object] | None:
             start + 0x62, "sense_site": start + 0x194, "contact_site": start + 0x50, "contact2_site": start + 0x1a6, "sense_sites":[start + 0x5e, start + 0x194],
             "global_sense_sites":[start + 0x5e], "row_sense_sites":[start + 0x194], "row_register": 4, "row_register_evidence": "identity-six-row-loop",
             "event_table": event_address, "event_codes": event_codes, "column_map": columns[1], "column_table": columns[0], "raw_enqueue": sinks[0],
-            "raw_enqueue_callsites": callsites, "raw_enqueue_callsite": callsites[0], "rows": 6, "columns": 5, "sense_bits": 5, "no_key": 31, "absolute_roles":
+            "raw_enqueue_callsites": callsites, "raw_enqueue_callsite": callsites[0], "rows": 6, "columns": 5, "sense_bits": 5, "no_key": 31,
+            "row_ports": [0x03000728, 0x03000720], "row_masks": [0x1e, 0x600],
+            "row_wire_order": [0, 1, 2, 3, 5, 4], "row_active_level": 0, "absolute_roles":
             {"control": 0x03000720, "row_drive": 0x03000728, "sense": 0x0300072c}, "provisional_mappings": { bit: {"event": event, "rule": "ascii-table-entry"}
             for bit, event in zip(range(11, 23), b"123456789*0#") }, "single_key_column_sense":[next(value for value in (30, 29, 27, 23, 15) if columns[1][value]
             == column) for column in range(5)], })

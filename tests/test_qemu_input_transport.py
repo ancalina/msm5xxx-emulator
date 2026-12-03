@@ -192,6 +192,11 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertTrue(transport.set_matrix_cell(0, 2, False))
         self.assertEqual(MODULE.matrix_input_command(transport.matrix_input_profile,
             (ord('1'), 3, 2), True), bytes((0x80, 1, 3, 27)))
+        transport.matrix_input_profile['row_order'] = [1, 2, 3, 4, 0, 5]
+        for row, wire in enumerate(transport.matrix_input_profile['row_order']):
+            self.assertTrue(transport.set_matrix_cell(row, 4, True))
+            self.assertEqual(packets[-1], bytes((0x80, 1, wire, 15)))
+            self.assertTrue(transport.set_matrix_cell(row, 4, False))
         transport.matrix_input_profile['row_order'] = [0] * 6
         self.assertFalse(transport.set_matrix_cell(0, 0, True))
         transport.matrix_input_profile = profile

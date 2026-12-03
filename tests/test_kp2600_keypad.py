@@ -28,6 +28,11 @@ class KP2600KeypadTests(unittest.TestCase):
 
     def test_numeric_positions_follow_split_rows(self):
         self.assertIsNotNone(self.profile)
+        self.assertEqual((self.profile['row_ports'], self.profile['row_masks'],
+                          self.profile['row_wire_order'], self.profile['row_order'],
+                          self.profile['row_active_level']),
+                         ([0x03000728, 0x03000724], [0x1f, 0x4000],
+                          [1, 2, 3, 4, 0, 5], [1, 2, 3, 4, 0, 5], 0))
         positions = InputMixin._direct_matrix_positions(self.profile)
         self.assertEqual(positions[11], (ord('1'), 1, 3))
         self.assertEqual(positions[21], (ord('0'), 4, 2))
