@@ -224,7 +224,7 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                  initial_stack: dict[int, int] | None = None,
                  copied_row=None, ram_dependencies=None,
                  byte_memory=(), initial_memory=None, byte_ports=(),
-                 unknown_halfword_inputs=()):
+                 unknown_halfword_inputs=(), stack_tables=()):
     """Abstractly execute a bounded row switch; unknown instructions reject it.
 
     Shadow halfwords retain unknown unrelated pins. Only bits established by
@@ -247,13 +247,20 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
         return None
     input_sites = frozenset(input_sites)
     initial = dict(initial)
-    frame_model = capture_load or initial_stack is not None
+    frame_model = capture_load or initial_stack is not None or bool(stack_tables)
     if frame_model:
         initial[a.ARM_REG_SP] = _Bits.constant(0xffff0000)
     if any(not any(start <= address < start + size for start, size in byte_memory)
            for address in (initial_memory or {})):
         return None
+    if any(type(offset) is not int or type(source) is not int or type(size) is not int
+           or offset < 0 or size <= 0 or offset + size > 0x100
+           or not 0 <= source <= len(image) - size for offset, source, size in stack_tables):
+        return None
     stack = dict(initial_memory or {})
+    for offset, source, size in stack_tables:
+        stack.update({0xffff0000 + offset + index: _Bits.constant(image[source + index])
+                      for index in range(size)})
     stack.update({0xffff0000 + slot: _Bits.constant(value)
                   for slot, value in (initial_stack or {}).items()})
     limit = capture_end if capture_load and capture_end is not None else sense
@@ -414,6 +421,13 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
             if capture_load and pc == sense:
                 if width != 1:
                     return None
+                local = [(source + address - 0xffff0000 - offset)
+                         for offset, source, size in stack_tables
+                         if 0xffff0000 + offset <= address < 0xffff0000 + offset + size]
+                if local:
+                    if len(local) != 1:
+                        return None
+                    address = local[0]
                 if copied_row is not None and copied_row[2] <= address < copied_row[2] + copied_row[3]:
                     if ram_dependencies is not None:
                         ram_dependencies.add((address, 1))
@@ -423,7 +437,13 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                 dependencies.add((address, 1))
                 results.append(address)
                 continue
-            if frame_model and 0xffff0000 <= address < 0xffff0100:
+            if width == 1 and any(0xffff0000 + off <= address < 0xffff0000 + off + length
+                                  for off, _source, length in stack_tables):
+                value = shadow.get(address, _Bits())
+                for off, source, length in stack_tables:
+                    if 0xffff0000 + off <= address < 0xffff0000 + off + length:
+                        dependencies.add((source + address - 0xffff0000 - off, 1))
+            elif frame_model and 0xffff0000 <= address < 0xffff0100:
                 if width != 4 or address not in shadow:
                     return None
                 value = shadow[address]

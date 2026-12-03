@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from msm5xxx_emulator.detection.startup_aligned_copy import aligned_copy_evidence
+from msm5xxx_emulator.detection.startup_aligned_copy import aligned_copy_evidence, bounded_copy_evidence
 
 
 BASE = 0x100
@@ -120,6 +120,27 @@ def _prove(image, *, entry=BASE, source=SOURCE, destination=DESTINATION,
 
 
 class StartupAlignedCopyTests(unittest.TestCase):
+    def test_thumb_byte_copy_and_word_slices_keep_opaque_provenance(self):
+        code = struct.pack('<7H', 0x780b, 0x7003, 0x3001, 0x3101,
+                           0x3a01, 0xd1f9, 0x46f7)
+        options = dict(entry=BASE | 1, source=SOURCE + 1,
+                       destination=DESTINATION + 1, size=7,
+                       code_start=BASE, code_size=len(code))
+        proof = bounded_copy_evidence(_image(code), **options)
+        self.assertEqual(proof['copied_bytes'], 7)
+        for site, word in ((2, 0x8003),  # STRH cannot widen one source byte
+                           (6, 0x3102),  # source skips a byte
+                           (8, 0x2b00)):  # data-dependent branch is unknown
+            bad = bytearray(code)
+            struct.pack_into('<H', bad, site, word)
+            self.assertIsNone(bounded_copy_evidence(_image(bad), **options))
+        split = struct.pack('<9H', 0x680b, 0x7003, 0x0a1b, 0x7043,
+                            0x0a1b, 0x7083, 0x0a1b, 0x70c3, 0x46f7)
+        proof = bounded_copy_evidence(_image(split), BASE | 1,
+            SOURCE, DESTINATION, 4, code_start=BASE, code_size=len(split))
+        self.assertEqual(proof['transfer_spans'],
+                         ((0, 1, 0), (1, 1, 1), (2, 1, 2), (3, 1, 3)))
+
     def test_chunk_and_tail_copy_preserves_frame_and_registers(self):
         proof = _prove(_image(_chunked_copy()))
         self.assertIsNotNone(proof)

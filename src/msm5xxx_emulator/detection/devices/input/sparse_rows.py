@@ -95,7 +95,7 @@ def _stack_counter_initialized(image, entry, loop, row, slot):
     return reaches() and not reaches(loop - 4) and not reaches(loop - 2)
 
 
-def _scan_loop(image, sense, compare_offset=6, *, copied_row=None, ram_dependencies=None):
+def _scan_loop(image, sense, compare_offset=6, *, copied_row=None, ram_dependencies=None, stack_tables=()):
     """Prove the row backedge and every column/row lookup address."""
     facts = facts_for(image)
     matches = []
@@ -123,7 +123,7 @@ def _scan_loop(image, sense, compare_offset=6, *, copied_row=None, ram_dependenc
                         initial[a.ARM_REG_R0 + row] = _Bits.constant(index)
                     result = _row_outputs(image, sense + 2, load, initial, -0x10000, 0,
                         capture_load=True, capture_end=finish,
-                        copied_row=copied_row, ram_dependencies=ram_dependencies,
+                        copied_row=copied_row, ram_dependencies=ram_dependencies, stack_tables=stack_tables,
                         initial_stack=None if slot is None else {slot: index})
                     if result is None:
                         valid = False

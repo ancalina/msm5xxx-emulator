@@ -1,4 +1,4 @@
-"""Source-step an aligned, register-argument ARM memcpy implementation."""
+"""Source-step leaf copies with bounded memory and opaque byte provenance."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -15,6 +15,7 @@ _PRESERVED = tuple(range(a.ARM_REG_R4, a.ARM_REG_R11 + 1))
 @dataclass(frozen=True)
 class _Byte:
     offset: int
+    width: int
 
 
 @dataclass(frozen=True)
@@ -62,23 +63,21 @@ def _read_word(image, address):
 
 
 def aligned_copy_evidence(image, entry, source, destination, size, *,
-                          code_start, code_size,
-                          stack_pointer=0x70000000):
-    """Prove an aligned call of at most one MiB copies each source byte once.
+                          code_start, code_size, stack_pointer=0x70000000):
+    """Keep the aligned startup-copy contract at this public boundary."""
+    if any(type(value) is not int or value & 3
+           for value in (source, destination, size)):
+        return None
+    return bounded_copy_evidence(image, entry, source, destination, size,
+        code_start=code_start, code_size=code_size, stack_pointer=stack_pointer)
 
-    Larger transfers must be split by a separately proved wrapper and checked
-    as bounded chunks.
 
-    `entry` is an address into `image`; bit zero selects Thumb interworking,
-    and an even address starts in ARM state. `code_start:code_start+code_size`
-    bounds all executed instructions. `stack_pointer` is the concrete entry
-    SP used for stack-sensitive branches and spill checks. The supplied
-    arguments are concrete, but source data is represented only by opaque
-    byte tags.
+def bounded_copy_evidence(image, entry, source, destination, size, *,
+                          code_start, code_size, stack_pointer=0x70000000):
+    """Source-step a leaf copy with opaque byte provenance and a closed frame.
 
-    Returns executed source spans, compressed transfer spans, stack-frame
-    size, and preserved registers, or ``None`` on unsupported instructions,
-    paths, memory accesses, or incomplete/nonlinear copies.
+    Every destination byte must be written once, in source order. Payload
+    values never choose a branch; unknown payload flags reject that path.
     """
     if (not isinstance(image, (bytes, bytearray)) or type(entry) is not int
             or type(source) is not int or type(destination) is not int
@@ -95,8 +94,7 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
             or stack_pointer & 3
             or source < 0 or size <= 0 or size > (1 << 20)
             or source + size > len(image)
-            or source & 3 or destination < 0 or destination + size > 0x100000000
-            or destination & 3 or size & 3
+            or destination < 0 or destination + size > 0x100000000
             or (source < destination + size and destination < source + size)
             or (destination < code_end and code_start < destination + size)):
         return None
@@ -143,6 +141,9 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
 
     def set_nz(result, carry=None, overflow=None):
         nonlocal flags
+        if isinstance(result, _Byte):
+            flags = (None, None, None, None)
+            return
         value = integer(result) & 0xffffffff
         old = flags if flags is not None else (None, None, None, None)
         flags = (bool(value & 0x80000000), value == 0,
@@ -157,9 +158,11 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
 
     def read_memory(address, width, *, stack_access=False):
         nonlocal transfer_seen
-        if width != 4 or address & 3:
-            raise ValueError("only aligned word reads are supported")
+        if width not in (1, 2, 4) or address % width:
+            raise ValueError("unaligned memory read")
         if stack_access:
+            if width != 4:
+                raise ValueError("only complete stack words can be restored")
             if (address < stack_base - 0x10000 or address + width > stack_base
                     or (source < address + width and address < source + size)
                     or (destination < address + width
@@ -170,13 +173,15 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
             return stack[address]
         if source <= address and address + width <= source + size:
             transfer_seen = True
-            return _Byte(address - source)
+            return _Byte(address - source, width)
         raise ValueError("read outside payload or modeled stack")
 
     def write_memory(address, width, value, *, stack_access=False):
-        if width != 4 or address & 3:
-            raise ValueError("only aligned word writes are supported")
+        if width not in (1, 2, 4) or address % width:
+            raise ValueError("unaligned memory write")
         if stack_access:
+            if width != 4:
+                raise ValueError("only complete stack words can be saved")
             if (address < stack_base - 0x10000 or address + width > stack_base
                     or (source < address + width and address < source + size)
                     or (destination < address + width
@@ -185,7 +190,7 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
             stack[address] = value
             return
         if destination <= address and address + width <= destination + size:
-            if not isinstance(value, _Byte):
+            if not isinstance(value, _Byte) or value.width < width:
                 raise ValueError("destination write lacks source-byte provenance")
             writes.append((value.offset, width, address - destination))
             return
@@ -232,7 +237,7 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                 raise ValueError("calls are outside this leaf proof")
 
             if ins.id in (a.ARM_INS_PUSH, a.ARM_INS_POP):
-                if _read_word(image, pc) & (1 << 22):
+                if not thumb and _read_word(image, pc) & (1 << 22):
                     raise ValueError("user-bank stack transfers are unsupported")
                 listed = [operand.reg for operand in ins.operands
                           if operand.type == a.ARM_OP_REG]
@@ -273,8 +278,8 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                 if not registers or len(registers) != len(ins.operands) - 1:
                     raise ValueError("invalid multiple register list")
                 word = _read_word(image, pc)
-                if ((word >> 24) & 1 or not (word >> 23) & 1
-                        or (word >> 22) & 1
+                if ((not thumb and ((word >> 24) & 1 or not (word >> 23) & 1
+                                    or (word >> 22) & 1))
                         or base_reg in registers or a.ARM_REG_PC in registers):
                     raise ValueError("only increasing-address non-PC block transfers are supported")
                 if (registers != sorted(registers, key=_register_rank)
@@ -340,6 +345,11 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                     raise ValueError("unsupported data operation")
                 dst = ins.operands[0].reg
                 if dst == a.ARM_REG_PC:
+                    if (ins.id == a.ARM_INS_MOV and len(ins.operands) == 2
+                            and ins.operands[1].type == a.ARM_OP_REG
+                            and ins.operands[1].reg == a.ARM_REG_LR
+                            and regs[a.ARM_REG_LR] == _RETURN):
+                        break
                     raise ValueError("unmodeled PC write")
                 old_value = operand_value(
                     ins, ins.operands[1],
@@ -350,6 +360,9 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                         and len(ins.operands) == 3
                         and ins.operands[2].shift.value):
                     raise ValueError("shifted data operands are unsupported")
+                if (len(ins.operands) == 2 and ins.id not in
+                        (a.ARM_INS_MOV, a.ARM_INS_LSL, a.ARM_INS_LSR)):
+                    right, old_value = old_value, regs[dst]
                 if ins.id == a.ARM_INS_MOV:
                     result = old_value
                 elif (ins.id in (a.ARM_INS_LSL, a.ARM_INS_LSR)
@@ -357,7 +370,7 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                     left = integer(old_value)
                     shift = ins.operands[1].shift.value
                     result = (left << shift) if ins.id == a.ARM_INS_LSL else (left >> shift)
-                elif len(ins.operands) == 3:
+                elif right is not None:
                     left = old_value
                     if ins.id == a.ARM_INS_ADD:
                         result = integer(left) + integer(right)
@@ -371,13 +384,20 @@ def aligned_copy_evidence(image, entry, source, destination, size, *,
                         result = integer(left) ^ integer(right)
                     elif ins.id == a.ARM_INS_LSL:
                         result = integer(left) << integer(right)
+                    elif isinstance(left, _Byte):
+                        shift = integer(right)
+                        if shift <= 0 or shift % 8 or shift >= left.width * 8:
+                            raise ValueError("unsupported payload slice")
+                        result = _Byte(left.offset + shift // 8, left.width - shift // 8)
                     else:
                         result = integer(left) >> integer(right)
                 else:
                     raise ValueError(f"unsupported data operation arity: {ins.mnemonic} {ins.op_str} at {pc:#x}")
                 regs[dst] = result & 0xffffffff if type(result) is int else result
                 if ins.update_flags or ins.mnemonic.endswith("s"):
-                    if ins.id == a.ARM_INS_SUB:
+                    if isinstance(result, _Byte):
+                        set_nz(result)
+                    elif ins.id == a.ARM_INS_SUB:
                         sub_flags(old_value, right, result)
                     elif ins.id == a.ARM_INS_ADD:
                         left, right_value = integer(old_value), integer(right)

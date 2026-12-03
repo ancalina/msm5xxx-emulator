@@ -28,6 +28,25 @@ def fixture():
 
 
 class DirectSenseRowsTests(unittest.TestCase):
+    def test_all_high_scan_slot_is_not_a_sixth_physical_row(self):
+        image = fixture()
+        clears = [pc for pc in range(0x500, 0x5c4, 2)
+                  if struct.unpack_from('<H', image, pc)[0] == 0x4388]
+        self.assertEqual(len(clears), 6)
+        _put16(image, clears[-1], 0x4308)  # final arm leaves all rows high
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x800000, flash_size=len(image))
+        value, profile = sparse_row_property(image, config)
+        self.assertIsNotNone(value)
+        self.assertEqual(profile['rows'], 5)
+        self.assertEqual(profile['scan_slot_count'], 6)
+        self.assertEqual(profile['scan_slot_order'], [0, 1, 2, 3, 4])
+        self.assertEqual(profile['inactive_scan_slots'], [5])
+        self.assertEqual(profile['row_wire_order'], [2, 0, 4, 1, 3])
+        self.assertEqual(profile['event_codes'],
+                         [0x80 + column * 6 + row for column in range(4) for row in range(5)])
+        self.assertEqual(matrix_input_command(profile, (None, 4, 3), True)[2:], bytes((3, 7)))
+
     def test_copied_unlabeled_grid_retains_physical_geometry(self):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x800000, flash_size=0x5000)

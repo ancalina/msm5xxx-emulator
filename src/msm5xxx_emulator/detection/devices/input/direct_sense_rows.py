@@ -8,6 +8,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _Bits, _region_values, _row_outputs
 from .startup_copy import reset_linked_input_copy
+from .stack_lookup import stack_lookup_tables
 
 
 def _direct_reads(facts, function, address):
@@ -83,9 +84,14 @@ def find_direct_sense_rows(image, config):
                          and function.dominates(CodeAddress(site), CodeAddress(loop))]
             if not presences:
                 continue
-            descriptors = sorted({value.value() for value in initial.values()
-                if value.value() is not None and value.value() & 3 == 0
-                and config.ram_base <= value.value() <= config.ram_base + config.ram_size - 0x38})
+            stack_proof = stack_lookup_tables(image, entry, loop)
+            tables, table_evidence = stack_proof if stack_proof is not None else ((), ())
+            values = {value.value() for value in initial.values()}
+            values.update(literal.value for literal in function.literals
+                          if loop <= literal.instruction.address < sense)
+            descriptors = sorted(value for value in values if type(value) is int
+                and value & 3 == 0
+                and config.ram_base <= value <= config.ram_base + config.ram_size - 0x38)
             for descriptor in descriptors:
                 copy = reset_linked_input_copy(image, ((descriptor, 0x38),),
                     ram_base=config.ram_base, ram_size=config.ram_size,
@@ -98,15 +104,15 @@ def find_direct_sense_rows(image, config):
                 copied = (copy.source, copy.source, copy.target, copy.size)
                 ram_dependencies = set()
                 scan = _scan_loop(image, sense, copied_row=copied,
-                                 ram_dependencies=ram_dependencies)
+                                 ram_dependencies=ram_dependencies, stack_tables=tables)
                 if scan is None or scan[:6] != (row, slot, rows, end, finish, loop):
                     continue
-                outputs, dependencies = [], set(copy.evidence) | set(scan[8])
+                outputs, dependencies = [], set(copy.evidence) | set(scan[8]) | set(table_evidence)
                 for index in range(rows):
                     registers = {**initial, a.ARM_REG_R0 + row: _Bits.constant(index)}
                     result = _row_outputs(image, loop, sense, registers, descriptor, rom,
                         preserved_registers={a.ARM_REG_R0 + row: index},
-                        copied_row=copied, ram_dependencies=ram_dependencies)
+                        copied_row=copied, ram_dependencies=ram_dependencies, stack_tables=tables)
                     if result is None:
                         break
                     outputs.append(result[0]); dependencies.update(result[1])
@@ -120,21 +126,31 @@ def find_direct_sense_rows(image, config):
                     for index, port in enumerate(ports):
                         masks[index] |= output.get(port, _Bits()).zero & 0xffff
                 wires = [(port, 1 << bit) for port, mask in zip(ports, masks) for bit in range(16) if mask & 1 << bit]
-                order = []
-                for output in outputs:
+                order, active_slots, inactive_slots = [], [], []
+                for slot_index, output in enumerate(outputs):
                     if any((output.get(port, _Bits()).zero | output.get(port, _Bits()).one) & mask != mask for port, mask in zip(ports, masks)):
                         break
                     selected = [index for index, (port, bit) in enumerate(wires) if output.get(port, _Bits()).zero & bit]
+                    if not selected:
+                        inactive_slots.append(slot_index)
+                        continue
                     if len(selected) != 1:
                         break
-                    order.append(selected[0])
-                if len(wires) != rows or sorted(order) != list(range(rows)):
+                    order.append(selected[0]); active_slots.append(slot_index)
+                physical_rows = len(wires)
+                if (physical_rows not in _GRAMMARS
+                        or len(active_slots) + len(inactive_slots) != rows
+                        or sorted(order) != list(range(physical_rows))):
                     continue
                 while len(ports) < 2:
                     ports.append(0); masks.append(0)
-                events = list(image[scan[7]:scan[7] + 4 * rows])
+                raw_events = list(image[scan[7]:scan[7] + 4 * rows])
+                events = [raw_events[column * rows + slot_index]
+                          for column in range(4) for slot_index in active_slots]
                 dependencies.update(((entry, finish - entry), (rom, 0x38), (scan[7], 4 * rows)))
-                found.append(dict(grammar=_GRAMMARS[rows], rows=rows, columns=4,
+                found.append(dict(grammar=_GRAMMARS[physical_rows], rows=physical_rows, columns=4,
+                    scan_slot_count=rows, scan_slot_order=active_slots, inactive_scan_slots=inactive_slots,
+                    event_table_scan_stride=rows,
                     descriptor=descriptor, descriptor_source=rom, presence_site=max(presences),
                     sense_site=sense, sense_address=0x0300066c, read_sites=reads,
                     row_loop=loop, row_counter={'register': row}, row_ports=ports,

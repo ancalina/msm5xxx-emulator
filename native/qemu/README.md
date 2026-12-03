@@ -56,6 +56,8 @@ Sparse halfword and byte GPIO rows also remain available when the addressed
 event grid lacks verified digit labels; raw cells do not infer those labels.
 Descriptor row shadows can also use direct byte sense reads and reset-copied
 lookup tables. Five-row scans retain their source-proved pin permutation.
+Source-proved stack lookup copies preserve their byte provenance. Scan slots
+that drive every row inactive are excluded from the physical cell coordinates.
 
 QEMU owns persistent NOR/EEPROM state. The desktop
 default is `~/.msm5xxx-emulator/qemu-state`; `--state-dir` overrides that root.
