@@ -63,6 +63,8 @@ MA7_HW_TRANSLATE_CORE="$ROOT/msm5xxx-ma7-hw-translate.c"
 MA7_HW_TRANSLATE_HEADER="$ROOT/msm5xxx-ma7-hw-translate.h"
 SMALL_NAND_CORE="$ROOT/msm5xxx-small-page-nand.c"
 SPI_NV_CORE="$ROOT/msm5xxx-spi-nv.c"
+PMIC_SERIAL_CORE="$ROOT/msm5xxx-pmic-serial.c"
+PMIC_SERIAL_HEADER="$ROOT/msm5xxx-pmic-serial.h"
 SMALL_NAND_HEADER="$ROOT/msm5xxx-small-page-nand.h"
 SPI_NV_HEADER="$ROOT/msm5xxx-spi-nv.h"
 BOOT_NAND_CORE="$ROOT/msm5xxx-boot-nand.c"
@@ -215,6 +217,8 @@ MSM5XXX_TIMER_IRQ_HEADER_SHA256=$(sha256 "$TIMER_IRQ_HEADER")
 MSM5XXX_REX_IDLE_HEADER_SHA256=$(sha256 "$REX_IDLE_HEADER")
 MSM5XXX_IRQ_HEADER_SHA256=$(sha256 "$IRQ_HEADER")
 MSM5XXX_SPI_NV_CORE_SHA256=$(sha256 "$SPI_NV_CORE")
+MSM5XXX_PMIC_SERIAL_CORE_SHA256=$(sha256 "$PMIC_SERIAL_CORE")
+MSM5XXX_PMIC_SERIAL_HEADER_SHA256=$(sha256 "$PMIC_SERIAL_HEADER")
 MSM5XXX_SMALL_NAND_HEADER_SHA256=$(sha256 "$SMALL_NAND_HEADER")
 MSM5XXX_SPI_NV_HEADER_SHA256=$(sha256 "$SPI_NV_HEADER")
 MSM5XXX_PROTECTED_NOR_CORE_SHA256=$(sha256 "$PROTECTED_NOR_CORE")
@@ -301,6 +305,8 @@ check_sha256 "$MSM5XXX_TIMER_IRQ_HEADER_SHA256" "$TIMER_IRQ_HEADER"
 check_sha256 "$MSM5XXX_REX_IDLE_HEADER_SHA256" "$REX_IDLE_HEADER"
 check_sha256 "$MSM5XXX_IRQ_HEADER_SHA256" "$IRQ_HEADER"
 check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$SPI_NV_CORE"
+check_sha256 "$MSM5XXX_PMIC_SERIAL_CORE_SHA256" "$PMIC_SERIAL_CORE"
+check_sha256 "$MSM5XXX_PMIC_SERIAL_HEADER_SHA256" "$PMIC_SERIAL_HEADER"
 check_sha256 "$MSM5XXX_SMALL_NAND_HEADER_SHA256" "$SMALL_NAND_HEADER"
 check_sha256 "$MSM5XXX_SPI_NV_HEADER_SHA256" "$SPI_NV_HEADER"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_CORE_SHA256" "$PROTECTED_NOR_CORE"
@@ -395,6 +401,8 @@ cp "$TIMER_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-timer-irq.h"
 cp "$REX_IDLE_HEADER" "$OUTPUT/hw/arm/msm5xxx-rex-idle.h"
 cp "$IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 cp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
+cp "$PMIC_SERIAL_CORE" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
+cp "$PMIC_SERIAL_HEADER" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
 cp "$SMALL_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 cp "$SPI_NV_HEADER" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 cp "$PROTECTED_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
@@ -432,9 +440,9 @@ check_sha256 "$MSM5XXX_DISPLAY_BRIDGE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-dis
     cat "$OUTPUT/hw/arm/meson.build"
 } > "$OUTPUT/hw/arm/meson.build.msm5xxx"
 mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
-printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
-test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
 for file in "$ROOT"/msm5xxx-poc-*.c; do
     [ -f "$file" ] || continue
     printf "arm_common_ss.add(files('%s'))\n" "$(basename "$file")" >> "$OUTPUT/hw/arm/meson.build"
@@ -495,6 +503,8 @@ cmp "$TIMER_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-timer-irq.h"
 cmp "$REX_IDLE_HEADER" "$OUTPUT/hw/arm/msm5xxx-rex-idle.h"
 cmp "$IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 cmp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
+cmp "$PMIC_SERIAL_CORE" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
+cmp "$PMIC_SERIAL_HEADER" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
 cmp "$SMALL_NAND_HEADER" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 cmp "$SPI_NV_HEADER" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 cmp "$PROTECTED_NOR_CORE" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
@@ -565,6 +575,8 @@ check_sha256 "$MSM5XXX_TIMER_IRQ_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-timer-ir
 check_sha256 "$MSM5XXX_REX_IDLE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-rex-idle.h"
 check_sha256 "$MSM5XXX_IRQ_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
+check_sha256 "$MSM5XXX_PMIC_SERIAL_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
+check_sha256 "$MSM5XXX_PMIC_SERIAL_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
 check_sha256 "$MSM5XXX_SMALL_NAND_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-small-page-nand.h"
 check_sha256 "$MSM5XXX_SPI_NV_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-spi-nv.h"
 check_sha256 "$MSM5XXX_PROTECTED_NOR_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-protected-nor.c"
@@ -650,6 +662,8 @@ MSM5XXX_TIMER_IRQ_HEADER_SHA256=$MSM5XXX_TIMER_IRQ_HEADER_SHA256
 MSM5XXX_REX_IDLE_HEADER_SHA256=$MSM5XXX_REX_IDLE_HEADER_SHA256
 MSM5XXX_IRQ_HEADER_SHA256=$MSM5XXX_IRQ_HEADER_SHA256
 MSM5XXX_SPI_NV_CORE_SHA256=$MSM5XXX_SPI_NV_CORE_SHA256
+MSM5XXX_PMIC_SERIAL_CORE_SHA256=$MSM5XXX_PMIC_SERIAL_CORE_SHA256
+MSM5XXX_PMIC_SERIAL_HEADER_SHA256=$MSM5XXX_PMIC_SERIAL_HEADER_SHA256
 MSM5XXX_SMALL_NAND_HEADER_SHA256=$MSM5XXX_SMALL_NAND_HEADER_SHA256
 MSM5XXX_SPI_NV_HEADER_SHA256=$MSM5XXX_SPI_NV_HEADER_SHA256
 MSM5XXX_PROTECTED_NOR_CORE_SHA256=$MSM5XXX_PROTECTED_NOR_CORE_SHA256

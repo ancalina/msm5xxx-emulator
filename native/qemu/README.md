@@ -143,6 +143,21 @@ bits, most significant first. Registers reset to zero and acquire values only
 from guest writes. GPIO backing and unrelated input bits are preserved. The
 selected GPIO bank must have exclusive ownership throughout machine setup.
 
+`pmic-control=VARIANT:RESET` selects the same serial core with chip-select framing
+and eight fixed reset low-five-bit values for registers 1..8 (16 hex digits).
+Variant 0 uses the word GPIO ports above and active-low select bit 16.
+Variants 1/2 use halfword output/input `03000668`, direction `03000678`,
+data bit 3, clock bit 4, and active-low select bit 1/2 respectively.
+The detector matches complete relocated writer/reader instruction signatures,
+closes their descriptor and interrupt-mask route, and decodes the expected-value
+switch linked to the readback waiter. Actual loaded source spans must match.
+Reads sample before a rising clock edge and advance after its falling edge;
+repeated MMIO reads keep the current bit. Deselect or invalid turnaround aborts
+an incomplete frame. Complete writes replace the stored byte.
+Reset low bits are a virtual policy derived from the firmware's pre-write
+requirements; physical part identity and upper reset bits are unverified.
+`pmic-control-state` reports completed read/write transaction counts.
+
 `experimental-contract-lcd-1c-selector` requires `external-lcd-1c=on`. It binds
 writes at offset 0 as a command/data selector (0/1) and offset 2 as the payload.
 Only payload writes enter the LCD trace. Other offsets retain backing values.

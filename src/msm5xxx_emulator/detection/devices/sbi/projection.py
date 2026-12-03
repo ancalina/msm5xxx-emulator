@@ -125,6 +125,10 @@ def adc_properties(config):
 def runtime_fragment(original, loaded, config):
     selected, reason, repeat = runtime_properties(original, loaded, config)
     fragment = ',' + selected if selected is not None else ''
+    from .pmic import control_property
+    control = control_property(original, loaded)
+    if control is not None:
+        fragment += ',' + control
     notes = []
     if selected is not None and repeat is not None:
         fragment += f',sbi-bootstrap-repeat={repeat}'

@@ -26,7 +26,7 @@ def _scan_drivers(layout):
     (fast_boot_address, delay_address, busy_delay_address,) = device_domain('boot.capture').capture_timing(layout, direct_signature)
     (rex_tick_address, rex_idle_address, rex_5ms_pair, rex_irq_route, rex_irq_arm_address, rex_tick_ms) = device_domain("rex.capture").capture_tick(layout,
         direct_signature, auto_relative)
-    (board_adc_address, board_adc_reader_position, dc0_board_adc_profile, sbi_bootstrap_profile) = (device_domain("sbi.configuration").capture_boot(layout,
+    (board_adc_address, board_adc_reader_position, dc0_board_adc_profile, sbi_bootstrap_profile, pmic_control_profile) = (device_domain("sbi.configuration").capture_boot(layout,
         auto_relative))
     overlays = find_overlays(layout.primary_image, layout.requested_load_address)
     def mapped_position(position: int) -> tuple[int | None, bool]:
@@ -83,7 +83,7 @@ def _scan_drivers(layout):
         overlays=overlays, page_panel=page_panel, ready_poll=ready_poll, revision=revision, rex_basic_irq_profile=rex_basic_irq_profile, rex_idle_address=rex_idle_address,
         rex_irq_arm_address=rex_irq_arm_address, rex_irq_route=rex_irq_route, rex_static_c40_controller_observation=rex_static_c40_controller_observation,
         rex_static_controller_candidate=rex_static_controller_candidate, rex_tick_address=rex_tick_address, rex_tick_ms=rex_tick_ms, runtime_position=runtime_position,
-        runtime_signature=runtime_signature, sbi_bootstrap_profile=sbi_bootstrap_profile, sd810_profile=sd810_profile, spi_nv_profile=spi_nv_profile,
+        runtime_signature=runtime_signature, sbi_bootstrap_profile=sbi_bootstrap_profile, pmic_control_profile=pmic_control_profile, sd810_profile=sd810_profile, spi_nv_profile=spi_nv_profile,
         uart_console=uart_console, uis_idle_body_address=uis_idle_body_address, uis_idle_entry_address=uis_idle_entry_address, width=width)
 
 def _scan_resources(layout, drivers):

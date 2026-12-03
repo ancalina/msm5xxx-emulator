@@ -29,6 +29,7 @@ class ExternalDeviceNativeTests(unittest.TestCase):
             return source[match.start():cursor]
 
         harness = r'''
+#include "msm5xxx-pmic-serial.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -64,11 +65,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t external_indexed_18_registers[65536];
     bool experimental_contract_gpio_bit9_low;
     bool experimental_contract_gpio_pmic_serial;
-    uint8_t gpio_pmic_serial_registers[64];
-    uint8_t gpio_pmic_serial_command, gpio_pmic_serial_data;
-    uint8_t gpio_pmic_serial_command_bits, gpio_pmic_serial_data_bits;
-    uint8_t gpio_pmic_serial_register, gpio_pmic_serial_read_bits;
-    bool gpio_pmic_serial_read, gpio_pmic_serial_read_started;
+    MSM5xxxPmicSerial pmic_serial;
     uint32_t uart_console_base;
     bool board_status_input_enabled, board_status_input_descriptor;
     bool raw_nand_main_enabled, small_nand_enabled;
@@ -170,7 +167,6 @@ static uint64_t pmic_read_value(MSM5xxxPOCMachineState *s, unsigned offset,
             'msm5xxx_poc_indexed_18_reset',
             'msm5xxx_poc_gpio_input_merge',
             'msm5xxx_poc_gpio_pmic_serial_reset',
-            'msm5xxx_poc_gpio_pmic_serial_abort_frame',
             'msm5xxx_poc_gpio_pmic_serial_edge',
             'msm5xxx_poc_gpio_bank_read',
             'msm5xxx_poc_gpio_bank_write',
@@ -507,18 +503,18 @@ int main(void) {
     s.experimental_contract_gpio_bit9_low = false;
     msm5xxx_poc_gpio_pmic_serial_reset(&s);
     for (unsigned i = 0; i < 64; i++) {
-        assert(s.gpio_pmic_serial_registers[i] == 0);
+        assert(s.pmic_serial.registers[i] == 0);
     }
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
     for (unsigned i = 0; i < 64; i++) {
         uint8_t expected = (i * 37u + 0x53u) & 0xff;
         pmic_send_command(&s, i, false);
         pmic_send_byte(&s, expected);
-        assert(s.gpio_pmic_serial_command_bits == 0);
-        assert(s.gpio_pmic_serial_data_bits == 0);
+        assert(s.pmic_serial.command_bits == 0);
+        assert(s.pmic_serial.data_bits == 0);
     }
     for (unsigned i = 0; i < 64; i++) {
-        assert(s.gpio_pmic_serial_registers[i] ==
+        assert(s.pmic_serial.registers[i] ==
                (uint8_t)(i * 37u + 0x53u));
     }
 
@@ -528,17 +524,17 @@ int main(void) {
     pmic_clock_bit(&s, 1);
     pmic_clock_bit(&s, 0);
     pmic_clock_bit(&s, 1);
-    assert(s.gpio_pmic_serial_command_bits == 3);
+    assert(s.pmic_serial.command_bits == 3);
     pmic_gpio_write(&s, 0xc, 1u << 10);
-    assert(s.gpio_pmic_serial_command_bits == 0);
+    assert(s.pmic_serial.command_bits == 0);
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
     for (unsigned i = 0; i < 8; i++) {
         pmic_clock_bit(&s, (0x5au >> (7 - i)) & 1);
     }
-    assert(s.gpio_pmic_serial_registers[0] == 0);
+    assert(s.pmic_serial.registers[0] == 0);
 
     /* Read serial data through byte, halfword, and word GPIO accesses. */
-    s.gpio_pmic_serial_registers[0x2d] = 0xa6;
+    s.pmic_serial.registers[0x2d] = 0xa6;
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s.msm), 0x720,
                               0xa5a5a5a5, 4);
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
@@ -559,12 +555,12 @@ int main(void) {
         pmic_gpio_write(&s, 0, 1u << 10);
         pmic_gpio_write(&s, 0, 0);
         if (i == 6) {
-            assert(s.gpio_pmic_serial_read_bits == 7);
+            assert(s.pmic_serial.read_bits == 7);
         }
     }
     assert(actual == 0xa6);
-    assert(s.gpio_pmic_serial_read_bits == 0);
-    assert(!s.gpio_pmic_serial_read && s.gpio_pmic_serial_command_bits == 0);
+    assert(s.pmic_serial.read_bits == 0);
+    assert(!s.pmic_serial.read && s.pmic_serial.command_bits == 0);
     assert(msm5xxx_poc_gpio_bank_read(&s, 0x39, 1) == 0xa5);
     puts("external-device actual-C callbacks: UART/GPIO/LCD-window/indexed/status/PMIC serial PASS");
     return 0;
@@ -578,6 +574,8 @@ int main(void) {
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Wextra', '-Werror',
                             '-Wno-unused-parameter', '-fsanitize=undefined',
                             '-fno-sanitize-recover=undefined', str(path / 'check.c'),
+                            '-I', str(repo / 'native/qemu'),
+                            str(repo / 'native/qemu/msm5xxx-pmic-serial.c'),
                             '-o', str(path / 'check'), *flags], check=True, timeout=30)
             subprocess.run([str(path / 'check')], check=True, timeout=10)
 

@@ -68,6 +68,7 @@ class DriverCapture:
     runtime_position: object
     runtime_signature: object
     sbi_bootstrap_profile: object
+    pmic_control_profile: object
     sd810_profile: object
     spi_nv_profile: object
     uart_console: object

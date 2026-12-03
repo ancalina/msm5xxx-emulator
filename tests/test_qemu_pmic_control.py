@@ -1,0 +1,77 @@
+"""Optional native MMIO clock/readback checks for all three wiring variants."""
+import os
+import select
+import subprocess
+import tempfile
+import unittest
+
+
+@unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU not selected')
+class PmicControlQemuTests(unittest.TestCase):
+    def test_all_wirings(self):
+        for variant in range(3):
+            with self.subTest(variant=variant), tempfile.TemporaryFile() as errors:
+                process = subprocess.Popen([
+                    os.environ['MSM5XXX_TEST_QEMU'], '-M',
+                    f'msm5xxx-poc,pmic-control={variant}:151803181c1a1818',
+                    '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+                    '-qtest', 'stdio'], stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
+                def command(operation, address, value=None):
+                    request = f'{operation} {address:#x}' + ('' if value is None else f' {value:#x}')
+                    process.stdin.write(request + '\n')
+                    process.stdin.flush()
+                    if not select.select([process.stdout], [], [], 10)[0]:
+                        errors.seek(0)
+                        self.fail(f'{request}: {errors.read().decode()}')
+                    reply = process.stdout.readline().split()
+                    self.assertTrue(reply and reply[0] == 'OK', reply)
+                    return int(reply[1], 0) if len(reply) > 1 else None
+                port, input_port, direction = ((0x030006e8, 0x03000720, 0x030006f4)
+                                                if variant == 0 else (0x03000668, 0x03000668, 0x03000678))
+                data, clock, cs = (9, 10, 16) if variant == 0 else (3, 4, variant)
+                write, read = ('writel', 'readl') if variant == 0 else ('writew', 'readw')
+                lines = 0
+                def line(value):
+                    nonlocal lines
+                    lines = value
+                    command(write, port, value)
+                def bit(value):
+                    line(value << data)
+                    line((value << data) | (1 << clock))
+                    line(value << data)
+                def frame(reg, reading):
+                    command(write, direction, (1 << data) | (1 << clock) | (1 << cs))
+                    line(1 << cs)
+                    line(0)
+                    for n in range(6, -1, -1):
+                        bit((((reg << 1) | reading) >> n) & 1)
+                def receive(reg):
+                    frame(reg, 1)
+                    command(write, direction, (1 << clock) | (1 << cs))
+                    value = 0
+                    for _ in range(8):
+                        first = command(read, input_port)
+                        self.assertEqual(command(read, input_port), first)
+                        value = (value << 1) | ((first >> data) & 1)
+                        line(1 << clock)
+                        line(0)
+                    line(1 << cs)
+                    return value
+                try:
+                    self.assertEqual(receive(4), 24)
+                    frame(4, 0)
+                    for n in range(7, -1, -1):
+                        bit((0xa5 >> n) & 1)
+                    line(1 << cs)
+                    self.assertEqual(receive(4), 0xa5)
+                    # Partial writes are discarded by select rising.
+                    frame(4, 0)
+                    bit(0)
+                    line(1 << cs)
+                    self.assertEqual(receive(4), 0xa5)
+                finally:
+                    process.terminate()
+                    process.wait(timeout=15)
+                    process.stdin.close()
+                    process.stdout.close()

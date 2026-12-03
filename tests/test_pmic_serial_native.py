@@ -1,0 +1,77 @@
+"""GPIO PMIC frame boundaries, reset values and read/write clocking."""
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class PmicSerialNativeTests(unittest.TestCase):
+    def test_protocol(self):
+        native = Path(__file__).resolve().parents[1] / 'native/qemu'
+        program = r'''
+#include "msm5xxx-pmic-serial.h"
+#include <assert.h>
+static void bit(MSM5xxxPmicSerial *s, bool value) {
+    msm5xxx_pmic_serial_step(s, false, true, true, true, value, true);
+    msm5xxx_pmic_serial_step(s, true, false, true, true, value, true);
+}
+static void command(MSM5xxxPmicSerial *s, unsigned reg, bool read) {
+    unsigned value = (reg << 1) | read;
+    for (int n = 6; n >= 0; n--) bit(s, (value >> n) & 1);
+}
+static unsigned read_byte(MSM5xxxPmicSerial *s, unsigned reg) {
+    command(s, reg, true);
+    msm5xxx_pmic_serial_step(s, false, false, true, false, false, true);
+    unsigned value = 0;
+    for (int n = 0; n < 8; n++) {
+        bool a, b;
+        assert(msm5xxx_pmic_serial_input(s, &a));
+        assert(msm5xxx_pmic_serial_input(s, &b) && a == b);
+        value = (value << 1) | a;
+        msm5xxx_pmic_serial_step(s, false, true, false, false, false, true);
+        msm5xxx_pmic_serial_step(s, true, false, false, false, false, true);
+    }
+    bool level;
+    assert(!msm5xxx_pmic_serial_input(s, &level));
+    return value;
+}
+int main(void) {
+    MSM5xxxPmicSerial s;
+    const uint8_t defaults[8] = {21,24,3,24,28,26,24,24};
+    msm5xxx_pmic_serial_reset(&s, defaults);
+    for (unsigned reg = 1; reg <= 8; reg++) assert(read_byte(&s, reg) == defaults[reg-1]);
+    for (unsigned reg = 0; reg < 64; reg++) {
+        command(&s, reg, false);
+        unsigned value = (reg * 37 + 0x53) & 255;
+        for (int n = 7; n >= 0; n--) bit(&s, (value >> n) & 1);
+        assert(read_byte(&s, reg) == value);
+    }
+    assert(s.writes == 64 && s.reads == 72);
+    /* Deselect discards partial commands and partial writes. */
+    for (unsigned count = 1; count < 15; count++) {
+        msm5xxx_pmic_serial_reset(&s, defaults);
+        for (unsigned n = 0; n < count; n++) bit(&s, false);
+        msm5xxx_pmic_serial_step(&s, false, false, true, true, false, false);
+        assert(!s.command_bits && !s.writes && s.registers[0] == 0);
+        assert(read_byte(&s, 4) == 24);
+    }
+    /* Direction reversal aborts a partial frame; deselected clocks do nothing. */
+    command(&s, 4, false);
+    bit(&s, true);
+    msm5xxx_pmic_serial_step(&s, false, false, true, false, false, true);
+    assert(!s.command_bits && !s.writes);
+    for (int n = 0; n < 20; n++)
+        msm5xxx_pmic_serial_step(&s, false, true, true, true, true, false);
+    assert(!s.command_bits);
+    msm5xxx_pmic_serial_reset(&s, defaults);
+    assert(s.registers[4] == 24 && !s.reads && !s.writes);
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'test.c').write_text(program)
+            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
+                            '-I', str(native), str(path / 'test.c'),
+                            str(native / 'msm5xxx-pmic-serial.c'), '-o', str(path / 'test')], check=True)
+            subprocess.run([str(path / 'test')], check=True)

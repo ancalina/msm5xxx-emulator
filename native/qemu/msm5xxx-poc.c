@@ -59,6 +59,7 @@
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-rex-idle.h"
 #include "msm5xxx-spi-nv.h"
+#include "msm5xxx-pmic-serial.h"
 #include "msm5xxx-protected-nor.h"
 #include "msm5xxx-boot-status-nor.h"
 #include "msm5xxx-display-bridge.h"
@@ -352,11 +353,12 @@ struct MSM5xxxPOCMachineState {
     bool gpio_ready_bit21;
     bool experimental_contract_gpio_bit9_low;
     bool experimental_contract_gpio_pmic_serial;
-    uint8_t gpio_pmic_serial_registers[64];
-    uint8_t gpio_pmic_serial_command, gpio_pmic_serial_data;
-    uint8_t gpio_pmic_serial_command_bits, gpio_pmic_serial_data_bits;
-    uint8_t gpio_pmic_serial_register, gpio_pmic_serial_read_bits;
-    bool gpio_pmic_serial_read, gpio_pmic_serial_read_started;
+    MSM5xxxPmicSerial pmic_serial;
+    bool pmic_control_enabled, pmic_control_realized;
+    unsigned pmic_control_variant;
+    uint8_t pmic_control_defaults[8];
+    MemoryRegion pmic_control_regions[3];
+    struct { MSM5xxxPOCMachineState *machine; uint32_t offset; } pmic_control_context[3];
     MemoryRegion gpio_bank_region;
     MemoryRegion msm_gpio_low_alias, msm_gpio_high_alias;
     MemoryRegion external_ram, external_cs09, external_cs0a;
@@ -16355,28 +16357,7 @@ static void msm5xxx_poc_gpio_pmic_serial_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
 
-    memset(s->gpio_pmic_serial_registers, 0,
-           sizeof(s->gpio_pmic_serial_registers));
-    s->gpio_pmic_serial_command = 0;
-    s->gpio_pmic_serial_data = 0;
-    s->gpio_pmic_serial_command_bits = 0;
-    s->gpio_pmic_serial_data_bits = 0;
-    s->gpio_pmic_serial_register = 0;
-    s->gpio_pmic_serial_read_bits = 0;
-    s->gpio_pmic_serial_read = false;
-    s->gpio_pmic_serial_read_started = false;
-}
-
-static void msm5xxx_poc_gpio_pmic_serial_abort_frame(
-    MSM5xxxPOCMachineState *s)
-{
-    s->gpio_pmic_serial_command = 0;
-    s->gpio_pmic_serial_data = 0;
-    s->gpio_pmic_serial_command_bits = 0;
-    s->gpio_pmic_serial_data_bits = 0;
-    s->gpio_pmic_serial_read_bits = 0;
-    s->gpio_pmic_serial_read = false;
-    s->gpio_pmic_serial_read_started = false;
+    msm5xxx_pmic_serial_reset(&s->pmic_serial, NULL);
 }
 
 static void msm5xxx_poc_gpio_pmic_serial_edge(MSM5xxxPOCMachineState *s,
@@ -16385,65 +16366,168 @@ static void msm5xxx_poc_gpio_pmic_serial_edge(MSM5xxxPOCMachineState *s,
                                                uint32_t previous_direction,
                                                uint32_t direction)
 {
-    bool old_clock = (previous & (1u << 10)) != 0;
-    bool clock = (current & (1u << 10)) != 0;
-    bool input = (direction & (1u << 9)) == 0;
+    msm5xxx_pmic_serial_step(&s->pmic_serial,
+        previous & (1u << 10), current & (1u << 10),
+        previous_direction & (1u << 9), direction & (1u << 9),
+        current & (1u << 9), true);
+}
 
-    if (((previous_direction ^ direction) & (1u << 9)) &&
-        s->gpio_pmic_serial_command_bits &&
-        (s->gpio_pmic_serial_command_bits < 7 ||
-         !s->gpio_pmic_serial_read || !input)) {
-        msm5xxx_poc_gpio_pmic_serial_abort_frame(s);
+static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n)
+{
+    static const uint32_t offsets[2][3] = {
+        { 0x6e8, 0x720, 0x6f4 }, { 0x668, 0x668, 0x678 }
+    };
+    return offsets[s->pmic_control_variant != 0][n];
+}
+
+static void msm5xxx_poc_pmic_control_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
+}
+
+static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
+                                             unsigned size)
+{
+    typeof(((MSM5xxxPOCMachineState *)0)->pmic_control_context[0]) *context = opaque;
+    MSM5xxxPOCMachineState *s = context->machine;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint32_t address = context->offset + offset;
+    uint32_t input = msm5xxx_poc_pmic_offset(s, 1);
+    unsigned data_bit = s->pmic_control_variant ? 3 : 9;
+    bool output = msm5xxx_poc_backing_read(msm,
+        msm5xxx_poc_pmic_offset(s, 2), s->pmic_control_variant ? 2 : 4) & (1u << data_bit);
+    bool high;
+    uint64_t value = msm5xxx_poc_backing_read(msm, address, size);
+    uint32_t byte = input + data_bit / 8;
+
+    if (!output && address <= byte && byte < address + size &&
+        msm5xxx_pmic_serial_input(&s->pmic_serial, &high)) {
+        uint64_t mask = UINT64_C(1) << ((byte - address) * 8 + data_bit % 8);
+        value = high ? value | mask : value & ~mask;
     }
-    if (!old_clock && clock) {
-        if (s->gpio_pmic_serial_read) {
-            if (!input) {
-                msm5xxx_poc_gpio_pmic_serial_abort_frame(s);
-            }
-        } else if (input) {
-            if (s->gpio_pmic_serial_command_bits) {
-                msm5xxx_poc_gpio_pmic_serial_abort_frame(s);
-            }
-        } else if (s->gpio_pmic_serial_command_bits < 7) {
-            s->gpio_pmic_serial_command =
-                ((s->gpio_pmic_serial_command << 1) |
-                 ((current >> 9) & 1)) & 0x7f;
-            s->gpio_pmic_serial_command_bits++;
-            if (s->gpio_pmic_serial_command_bits == 7) {
-                s->gpio_pmic_serial_register =
-                    s->gpio_pmic_serial_command >> 1;
-                s->gpio_pmic_serial_read =
-                    (s->gpio_pmic_serial_command & 1) != 0;
-                s->gpio_pmic_serial_data = 0;
-                s->gpio_pmic_serial_data_bits = 0;
-                s->gpio_pmic_serial_read_bits = 0;
-                s->gpio_pmic_serial_read_started =
-                    s->gpio_pmic_serial_read;
-            }
-        } else if (!s->gpio_pmic_serial_read) {
-            s->gpio_pmic_serial_data =
-                (s->gpio_pmic_serial_data << 1) | ((current >> 9) & 1);
-            s->gpio_pmic_serial_data_bits++;
-            if (s->gpio_pmic_serial_data_bits == 8) {
-                s->gpio_pmic_serial_registers[
-                    s->gpio_pmic_serial_register] = s->gpio_pmic_serial_data;
-                s->gpio_pmic_serial_command = 0;
-                s->gpio_pmic_serial_data = 0;
-                s->gpio_pmic_serial_command_bits = 0;
-                s->gpio_pmic_serial_data_bits = 0;
-                s->gpio_pmic_serial_read = false;
-                s->gpio_pmic_serial_read_bits = 0;
+    return msm5xxx_poc_gpio_input_merge(s, MSM5XXX_POC_MSM_BASE + address,
+                                        value, size);
+}
+
+static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
+                                          uint64_t value, unsigned size)
+{
+    typeof(((MSM5xxxPOCMachineState *)0)->pmic_control_context[0]) *context = opaque;
+    MSM5xxxPOCMachineState *s = context->machine;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    unsigned width = s->pmic_control_variant ? 2 : 4;
+    uint32_t port = msm5xxx_poc_pmic_offset(s, 0);
+    uint32_t direction = msm5xxx_poc_pmic_offset(s, 2);
+    unsigned data = s->pmic_control_variant ? 3 : 9;
+    unsigned clock = s->pmic_control_variant ? 4 : 10;
+    unsigned select = s->pmic_control_variant ? s->pmic_control_variant : 16;
+    uint32_t old_lines = msm5xxx_poc_backing_read(msm, port, width);
+    uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
+    uint32_t lines, dirs;
+
+    msm5xxx_poc_backing_write(msm, context->offset + offset, value, size);
+    lines = msm5xxx_poc_backing_read(msm, port, width);
+    dirs = msm5xxx_poc_backing_read(msm, direction, width);
+    msm5xxx_pmic_serial_step(&s->pmic_serial,
+        old_lines & (1u << clock), lines & (1u << clock),
+        old_direction & (1u << data), dirs & (1u << data),
+        lines & (1u << data), !(lines & (1u << select)));
+}
+
+static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {
+    .read = msm5xxx_poc_pmic_control_read,
+    .write = msm5xxx_poc_pmic_control_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+    .impl = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static void msm5xxx_poc_pmic_control_init(MachineState *machine,
+                                         MSM5xxxPOCMachineState *s)
+{
+    unsigned width = s->pmic_control_variant ? 2 : 4;
+    if (!s->pmic_control_enabled) {
+        return;
+    }
+    if (s->experimental_contract_gpio_pmic_serial) {
+        error_report("pmic-control conflicts with the legacy serial contract");
+        exit(EXIT_FAILURE);
+    }
+    for (unsigned n = 0; n < 3; n++) {
+        uint32_t offset = msm5xxx_poc_pmic_offset(s, n);
+        if (n == 1 && s->pmic_control_variant) {
+            continue;
+        }
+        for (unsigned i = 0; i < width; i++) {
+            MemoryRegionSection section = memory_region_find(get_system_memory(),
+                MSM5XXX_POC_MSM_BASE + offset + i, 1);
+            bool conflict = section.mr != &s->msm &&
+                !(s->pmic_control_variant == 0 && n == 1 &&
+                  section.mr == &s->gpio_bank_region);
+            memory_region_unref(section.mr);
+            if (conflict) {
+                error_report("pmic-control GPIO conflicts with the final memory map");
+                exit(EXIT_FAILURE);
             }
         }
-    } else if (old_clock && !clock && s->gpio_pmic_serial_read) {
-        if (s->gpio_pmic_serial_read_started) {
-            s->gpio_pmic_serial_read_started = false;
-        } else if (!input) {
-            msm5xxx_poc_gpio_pmic_serial_abort_frame(s);
-        } else if (++s->gpio_pmic_serial_read_bits == 8) {
-            msm5xxx_poc_gpio_pmic_serial_abort_frame(s);
+        s->pmic_control_context[n].machine = s;
+        s->pmic_control_context[n].offset = offset;
+        memory_region_init_io(&s->pmic_control_regions[n], OBJECT(machine),
+            &msm5xxx_poc_pmic_control_ops, &s->pmic_control_context[n],
+            "msm5xxx-poc.pmic-control", width);
+        memory_region_add_subregion_overlap(get_system_memory(),
+            MSM5XXX_POC_MSM_BASE + offset, &s->pmic_control_regions[n], 3);
+    }
+    s->pmic_control_realized = true;
+    qemu_register_reset(msm5xxx_poc_pmic_control_reset, s);
+    msm5xxx_poc_pmic_control_reset(s);
+}
+
+static char *msm5xxx_poc_get_pmic_control(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    GString *value = g_string_new(NULL);
+    if (s->pmic_control_enabled) {
+        g_string_append_printf(value, "%u:", s->pmic_control_variant);
+        for (unsigned i = 0; i < 8; i++) {
+            g_string_append_printf(value, "%02x", s->pmic_control_defaults[i]);
         }
     }
+    return g_string_free(value, false);
+}
+
+static void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint8_t defaults[8];
+    if (s->pmic_control_realized) {
+        error_setg(errp, "pmic-control must be selected before realization");
+        return;
+    }
+    if (!value || strlen(value) != 18 || value[0] < '0' || value[0] > '2' || value[1] != ':') {
+        error_setg(errp, "pmic-control requires variant 0..2 and eight reset bytes");
+        return;
+    }
+    for (unsigned i = 0; i < 8; i++) {
+        int high = g_ascii_xdigit_value(value[2 + 2 * i]);
+        int low = g_ascii_xdigit_value(value[3 + 2 * i]);
+        if (high < 0 || low < 0 || high * 16 + low > 31) {
+            error_setg(errp, "pmic-control reset low-five bits must be 00..1f");
+            return;
+        }
+        defaults[i] = high * 16 + low;
+    }
+    memcpy(s->pmic_control_defaults, defaults, 8);
+    s->pmic_control_variant = value[0] - '0';
+    s->pmic_control_enabled = true;
+}
+
+static char *msm5xxx_poc_get_pmic_control_state(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    return g_strdup_printf("{\"reads\":%" PRIu64 ",\"writes\":%" PRIu64 "}",
+        s->pmic_serial.reads, s->pmic_serial.writes);
 }
 
 static uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
@@ -16492,14 +16576,13 @@ static uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
     value &= mask;
     if (s->experimental_contract_gpio_pmic_serial &&
         !(msm5xxx_poc_backing_read(msm, 0x6f4, 4) & (1u << 9)) &&
-        s->gpio_pmic_serial_read &&
+        s->pmic_serial.read &&
         address <= MSM5XXX_POC_MSM_BASE + 0x721 &&
         address + size > MSM5XXX_POC_MSM_BASE + 0x721) {
         unsigned bit = (MSM5XXX_POC_MSM_BASE + 0x721 - address) * 8 + 1;
         uint64_t serial_mask = UINT64_C(1) << bit;
-        bool high = ((s->gpio_pmic_serial_registers[
-                          s->gpio_pmic_serial_register] >>
-                      (7 - s->gpio_pmic_serial_read_bits)) & 1) != 0;
+        bool high;
+        msm5xxx_pmic_serial_input(&s->pmic_serial, &high);
         value = high ? value | serial_mask : value & ~serial_mask;
     }
     return msm5xxx_poc_gpio_input_merge(s, address, value, size);
@@ -21194,6 +21277,7 @@ static void msm5xxx_poc_init(MachineState *machine)
             }
         }
     }
+    msm5xxx_poc_pmic_control_init(machine, s);
     if (s->serial_rf_synth) {
         if (!s->memory_profile_enabled || !s->external_cs09_enabled) {
             error_report("serial-rf-synth requires MSM and external GPIO backing");
@@ -25871,6 +25955,10 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(oc,
         "experimental-contract-gpio-bit9-low",
         "Experimental contract: read GPIO 0x03000720 bit 9 low through its existing owner; guest writes and backing are preserved");
+    object_class_property_add_str(oc, "pmic-control",
+        msm5xxx_poc_get_pmic_control, msm5xxx_poc_set_pmic_control);
+    object_class_property_add_str(oc, "pmic-control-state",
+        msm5xxx_poc_get_pmic_control_state, NULL);
     object_class_property_add_bool(oc, "experimental-contract-gpio-pmic-serial",
         msm5xxx_poc_get_experimental_contract_gpio_pmic_serial,
         msm5xxx_poc_set_experimental_contract_gpio_pmic_serial);
