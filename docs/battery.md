@@ -46,6 +46,9 @@ and corrected samples, subtracts that correction from all three thresholds,
 and uses the same mapping below. Uninitialized or clipped samples remain
 pending until an unclipped conversion is available. This firmware can take
 about 150 seconds to publish a changed average.
+Four matched routines use a ten-sample ring filter. Its branch bounds are
+`ADC-10..ADC+10`, so their proven empty/full ADC endpoints include ten more
+counts on each side. Inputs stay within the sampler's valid range `90..245`.
 The emulator reads these actual firmware calibration bytes through the existing QEMU monitor; it does not
 replace calibration, cached readings, bar state, or guest code.
 
@@ -53,10 +56,12 @@ These routines do not provide a capacity percentage or a proven millivolt
 conversion. The documented linear capacity default is therefore:
 
 ```
-low = E - 1
-full = B2 + M + 1
+low = E - 1 - adc_low_margin
+full = B2 + M + 1 + adc_high_margin
 raw = low + floor(((full - low) * level + 50) / 100)
 ```
+
+Both ADC margins are zero except for the matched ring filter, where each is ten.
 
 For example, X120's initialized curve `E=174, B1=190, B2=200, M=13` maps
 `0 -> 173`, `50 -> 194`, and `100 -> 214`. Its separate boot check shuts down

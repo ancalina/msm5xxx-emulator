@@ -16,12 +16,19 @@ class BatteryTests(unittest.TestCase):
         self.assertEqual(raw_for_level(0, 80, 100, 120, 7), 79)
         self.assertEqual([raw_for_level(n, 124, 156, 176, 24) for n in (0, 50, 100)],
                          [123, 162, 201])
+        self.assertEqual([raw_for_level(n, 166, 181, 190, 7, (10, 10), (90, 245))
+                          for n in (0, 40, 100)], [155, 176, 208])
         for value in (True, None, 1.5, -2, 101):
             with self.assertRaises(ValueError):
                 validate_level(value)
         for curve in ((0, 0, 0, 0), (174, 170, 200, 13), (174, 190, 250, 13)):
             with self.assertRaisesRegex(ValueError, 'not ready'):
                 raw_for_level(50, *curve)
+        for adc_margin, bounds in ((None, (0, 255)), ((True, 0), (0, 255)),
+                                   ((0, 0), (True, 255)), ((0, 0), (245, 90)),
+                                   ((10, 10), (90, 200)), ((10, 10), (160, 245))):
+            with self.assertRaisesRegex(ValueError, 'not ready'):
+                raw_for_level(50, 166, 181, 190, 7, adc_margin, bounds)
 
     def test_source_signature_binds_literals_and_rejects_mutated_policy(self):
         image = bytearray(0x200000)
@@ -64,6 +71,19 @@ class BatteryTests(unittest.TestCase):
         pool = ((0xfd614 + 154 + 4) & ~3) + image[0xfd614 + 154] * 4
         image[pool:pool + 4] = (int.from_bytes(image[pool:pool + 4], 'little') + 256).to_bytes(4, 'little')
         self.assertEqual(find_battery_profile(bytes(image), 0x1000000, 0x800000)['empty'], 0x12ae9fb)
+
+    def test_ring_filter_binds_its_producer_and_adc_input_bounds(self):
+        image = bytearray(0x400000)
+        image[0x10050:0x100ec] = snippet('test_battery', 'x430_reader')
+        image[0xfc4f8:0xfc5d8] = snippet('test_battery', 'x430_bars')
+        image[0xf5208:0xf5328] = snippet('test_battery', 'x430_producer')
+        profile = find_battery_profile(bytes(image), 0x1000000, 0x800000)
+        self.assertEqual((profile['adc_margin'], profile['raw_bounds'], profile['selector']),
+                         ((10, 10), (90, 245), 0x40))
+        changed = bytearray(image)
+        changed[0xf5228] = 4  # The source's charging adjustment is three.
+        self.assertIsNone(find_battery_profile(bytes(changed), 0x1000000, 0x800000))
+        self.assertFalse(loaded_source_matches(profile, bytes(image), bytes(changed)))
 
     def test_live_update_waits_for_calibration_and_restores_exact_default(self):
         transport = object.__new__(Transport)

@@ -3439,7 +3439,9 @@ class Transport:
                     curve = self._network_monitor.battery_curve(self._battery_profile)
                     try:
                         raw = device_domain('sbi').raw_for_level(
-                            self._battery_level, *curve, self._battery_profile['margin'])
+                            self._battery_level, *curve, self._battery_profile['margin'],
+                            self._battery_profile.get('adc_margin', (0, 0)),
+                            self._battery_profile.get('raw_bounds', (0, 255)))
                     except ValueError:
                         return  # Guest calibration has not initialized yet.
                 self._network_monitor.set_battery_input(

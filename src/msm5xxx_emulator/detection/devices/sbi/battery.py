@@ -71,22 +71,36 @@ _CORRECTED_BARS = (
     'f272df52ef657a7e2a69d7a78845c7f7f3992eb532a3d5b6cf15fb6ff6e0869a',
     'a30af987b13c8d870fb0ed1f3670e0730968be3972ce90557dfea7fab74c7b4b',
 )
+_RING_BARS = (
+    '88a33aa6a1289e09bc0e316644b31b34af60dab3b587f5aa68772ffaa6c0ba18',
+    'fafa5347fd81062b77eb29122fccc7626810a9ba91cc918447cc3861ed6f1022',
+)
 
 
-def _correction_source(image, facts, ram_base, ram_size):
-    # This complete producer caches the ADC byte and its load-corrected value,
-    # then averages 15 samples before publishing the icon's event 0x13.
-    calls = (68, 76, 100, 128, 136, 160, 174, 240, 268, 278, 286, 294, 370, 374, 482, 504, 534)
-    literals = (2, 4, 148, 150, 164, 178, 202, 222, 272, 304, 392, 408, 422, 508)
+def _producer_source(image, facts, ram_base, ram_size, ring):
+    # Both complete producers publish the icon's event 0x13. The ring filter
+    # bounds each sample by ADC-10..ADC+10; the other caches its load correction.
+    if ring:
+        anchor, before, size = bytes.fromhex('0026fd1d1935'), 4, 266
+        expected = '3b799b1f50ebc85175c7a569299552992953cd5c00868d99c3bd5905dec6e87a'
+        calls, literals = (16, 48, 230, 256), (2, 26, 40, 56, 80, 104, 152, 204)
+    else:
+        anchor, before, size = bytes.fromhex('0020f71d1937'), 6, 544
+        expected = '7b836e06b7e4ab3bb1701455b071b0535f543e20245285b8122617c6832388e1'
+        calls = (68, 76, 100, 128, 136, 160, 174, 240, 268, 278, 286, 294, 370, 374, 482, 504, 534)
+        literals = (2, 4, 148, 150, 164, 178, 202, 222, 272, 304, 392, 408, 422, 508)
     matches = []
-    for anchor in find_all(image, bytes.fromhex('0020f71d1937')):
-        entry = anchor - 6
-        if entry < 0 or entry & 1 or entry + 544 > len(image):
+    for position in find_all(image, anchor):
+        entry = position - before
+        if entry < 0 or entry & 1 or entry + size > len(image):
             continue
-        body = bytearray(image[entry:entry + 544])
+        body = bytearray(image[entry:entry + size])
+        values = {}
         for offset in literals:
-            if struct.unpack_from('<H', body, offset)[0] & 0xf800 != 0x4800:
+            word = struct.unpack_from('<H', body, offset)[0]
+            if word & 0xf800 != 0x4800:
                 break
+            values[offset] = facts.thumb_literal_value(entry + offset, word >> 8 & 7)
             body[offset] = 0
         else:
             if any((target := facts.thumb_call_target(entry + offset)) is None or
@@ -94,15 +108,22 @@ def _correction_source(image, facts, ram_base, ram_size):
                 continue
             for offset in calls:
                 body[offset:offset + 4] = bytes(4)
-            if hashlib.sha256(body).hexdigest() != '7b836e06b7e4ab3bb1701455b071b0535f543e20245285b8122617c6832388e1':
+            if hashlib.sha256(body).hexdigest() != expected or any(v is None for v in values.values()):
                 continue
-            cache = facts.thumb_literal_value(entry + 272, 4)
-            if cache is None or not ram_base <= cache + 12 <= ram_base + ram_size - 8:
+            if ring:
+                spans = ((values[2], 0x50), (values[26], 8), (values[80], 20))
+                # The sampler rejects ADC <90. Byte-wrapped differences can add
+                # ten, so input <=245 keeps every ring entry inside a byte.
+                metadata = {'adc_margin': (10, 10), 'raw_bounds': (90, 245)}
+            else:
+                spans = ((values[272] + 12, 8),)
+                metadata = {'correction': values[272] + 12, 'correction_limit': 42}
+            if not all(ram_base <= address <= ram_base + ram_size - length for address, length in spans):
                 continue
             pools = {((entry + offset + 4) & ~3) + image[entry + offset] * 4 for offset in literals}
             if not all(pool + 4 <= len(image) for pool in pools):
                 continue
-            matches.append((cache + 12, (entry, entry + 544), tuple((p, p + 4) for p in sorted(pools))))
+            matches.append((metadata, (entry, entry + size), tuple((p, p + 4) for p in sorted(pools))))
     return matches[0] if len(matches) == 1 else None
 
 
@@ -112,7 +133,7 @@ def validate_level(level):
     return level
 
 
-def raw_for_level(level, empty, bar1, bar2, margin):
+def raw_for_level(level, empty, bar1, bar2, margin, adc_margin=(0, 0), raw_bounds=(0, 255)):
     """Linear capacity default between the guest's empty and proven full bars.
 
     The firmware owns voltage calibration and bar selection. Full clears its
@@ -121,10 +142,16 @@ def raw_for_level(level, empty, bar1, bar2, margin):
     validate_level(level)
     if level == -1:
         return 0xc2
-    if (any(type(v) is not int for v in (empty, bar1, bar2, margin)) or
+    if (not isinstance(adc_margin, (tuple, list)) or len(adc_margin) != 2 or
+            not isinstance(raw_bounds, (tuple, list)) or len(raw_bounds) != 2 or
+            any(type(v) is not int for v in (*adc_margin, *raw_bounds)) or
+            not all(0 <= v <= 255 for v in (*adc_margin, *raw_bounds)) or
+            any(type(v) is not int for v in (empty, bar1, bar2, margin)) or
             not 1 <= empty <= bar1 <= bar2 < 255 - margin or not 0 <= margin <= 32):
         raise ValueError("battery calibration is not ready")
-    low, high = empty - 1, bar2 + margin + 1
+    low, high = empty - 1 - adc_margin[0], bar2 + margin + 1 + adc_margin[1]
+    if not raw_bounds[0] <= low < high <= raw_bounds[1]:
+        raise ValueError("battery calibration is not ready")
     return low + ((high - low) * level + 50) // 100
 
 
@@ -168,18 +195,18 @@ def find_battery_profile(image, ram_base, ram_size):
                     continue
                 pools = {((entry + offset + 4) & ~3) + image[entry + offset] * 4
                          for offset in literals}
-                correction = _correction_source(image, facts, ram_base, ram_size) if expected in _CORRECTED_BARS else None
-                if expected in _CORRECTED_BARS and correction is None:
+                needs_producer = expected in _CORRECTED_BARS or expected in _RING_BARS
+                producer = _producer_source(image, facts, ram_base, ram_size, expected in _RING_BARS) if needs_producer else None
+                if needs_producer and producer is None:
                     continue
                 profile = {'entry': entry, 'empty': addresses[0], 'bar1': addresses[1],
                                 'bar2': addresses[2], 'margin': margin, 'selector': selector,
                                 'bar_adjustment': adjustment,
                                 'code_intervals': ((entry, entry + size), (reader, reader + reader_size)),
                                 'literal_intervals': tuple((pool, pool + 4) for pool in sorted(pools))}
-                if correction is not None:
-                    address, code, literals_ = correction
-                    profile['correction'] = address
-                    profile['correction_limit'] = 42
+                if producer is not None:
+                    metadata, code, literals_ = producer
+                    profile.update(metadata)
                     profile['code_intervals'] += (code,)
                     profile['literal_intervals'] += literals_
                 matches.append(profile)
