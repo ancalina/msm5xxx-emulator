@@ -370,40 +370,53 @@ class RexDeadlineTasksTest(unittest.TestCase):
         from msm5xxx_emulator.detection.devices.rex.backend_tasks import (
             _BACKEND_WAIT, _BACKEND_SELECTOR, _DEFINE, _NOTIFY, _INITIALIZE,
             _SET, _INSERT, _REMAINING, _COUNTER)
-        image = bytearray(0x2000)
-        for address, template in ((0x400,_BACKEND_WAIT), (0x100,_BACKEND_SELECTOR),
-            (0x200,_DEFINE), (0x800,_NOTIFY), (0xa00,_INITIALIZE), (0xc00,_SET),
-            (0x1000,_INSERT), (0x1200,_REMAINING), (0x1300,_COUNTER)):
-            struct.pack_into(f'<{len(template)}H', image, address, *template)
-        def literal(site, register, value, pool):
-            struct.pack_into('<H', image, site, 0x4800 | register << 8 | ((pool - ((site + 4) & ~3)) // 4))
-            struct.pack_into('<I', image, pool, value)
-        for site, register, value, pool in ((0x400+46,6,0x30000000,0x700),
-            (0x400+76,0,0x30000000,0x704), (0x100+82,0,0x30000000,0x380),
-            (0x200+12,1,0x30000000-20,0x3fc), (0xa00+16,0,0x30000434,0xd00),
-            (0xc00+154,0,0x30000434,0xf00), (0x1300,2,0x88004000,0x1400)):
-            literal(site, register, value, pool)
-        for site,target in ((0x400+80,0x100),(0x200+14,0x800),(0x800+30,0xa00),
-            (0xc00+148,0x1000),(0xc00+160,0x1000),(0xc00+126,0x1300),(0x1200+4,0x1300)):
-            delta = (target-site-4) & 0x7fffff
-            struct.pack_into('<2H', image, site, 0xf000 | delta>>12, 0xf800 | (delta>>1 & 0x7ff))
-        profile = find_task_profile(image)
-        self.assertEqual(profile['signature'], 'rex-indexed-deadline72-v1')
-        self.assertEqual(profile['tick_register'], 0x88004008)
-        self.assertEqual(profile['timer_registry'], 0x30000400)
-        for address in (0x100+70, 0x800+54, 0xc00+160, 0xf00, 0x1200+4):
-            altered = bytearray(image)
-            altered[address] ^= 4
-            self.assertIsNone(find_task_profile(altered), hex(address))
+        from msm5xxx_emulator.detection.devices.rex.backend_tasks import (
+            _INITIALIZE_VERBOSE, _SET_VERBOSE, _NOTIFY_LINES, _INITIALIZE_LINES, _SET_LINES)
+        for style in ('plain', 'verbose', 'lines'):
+            verbose = style == 'verbose'
+            extra = 14 if verbose else 0
+            notify_delta = 32 if style == 'lines' else 30
+            image = bytearray(0x2000)
+            for address, template in ((0x400,_BACKEND_WAIT), (0x100,_BACKEND_SELECTOR),
+                (0x200,_DEFINE), (0x800,_NOTIFY_LINES if style == 'lines' else _NOTIFY),
+                (0xa00,_INITIALIZE_LINES if style == 'lines' else _INITIALIZE_VERBOSE if verbose else _INITIALIZE),
+                (0xc00,_SET_LINES if style == 'lines' else _SET_VERBOSE if verbose else _SET),
+                (0x1000,_INSERT), (0x1200,_REMAINING), (0x1300,_COUNTER)):
+                struct.pack_into(f'<{len(template)}H', image, address, *template)
+            def literal(site, register, value, pool):
+                struct.pack_into('<H', image, site, 0x4800 | register << 8 | ((pool - ((site + 4) & ~3)) // 4))
+                struct.pack_into('<I', image, pool, value)
+            for site, register, value, pool in ((0x400+46,6,0x30000000,0x700),
+                (0x400+76,0,0x30000000,0x704), (0x100+82,0,0x30000000,0x380),
+                (0x200+12,1,0x30000000-20,0x3fc), (0xa00+16,0,0x30000434,0xd00),
+                (0xc00+154+extra,0,0x30000434,0xf00), (0x1300,2,0x88004000,0x1400)):
+                literal(site, register, value, pool)
+            for site,target in ((0x400+80,0x100),(0x200+14,0x800),(0x800+notify_delta,0xa00),
+                (0xc00+148+extra,0x1000),(0xc00+160+extra,0x1000),(0xc00+126+extra,0x1300),(0x1200+4,0x1300)):
+                delta = (target-site-4) & 0x7fffff
+                struct.pack_into('<2H', image, site, 0xf000 | delta>>12, 0xf800 | (delta>>1 & 0x7ff))
+            profile = find_task_profile(image)
+            self.assertEqual(profile['signature'], 'rex-indexed-deadline72-v1')
+            self.assertEqual(profile['tick_register'], 0x88004008)
+            self.assertEqual(profile['timer_registry'], 0x30000400)
+            for address in (0x100+70, 0x800+54+notify_delta-30, 0xc00+160+extra, 0xf00, 0x1200+4):
+                altered = bytearray(image)
+                altered[address] ^= 4
+                self.assertIsNone(find_task_profile(altered), hex(address))
 
-        for site, veneer, target in ((0x200+14,0x1800,0x800),
-            (0xc00+126,0x1810,0x1300),(0x1200+4,0x1820,0x1300)):
-            delta=(veneer-((site+4)&~3))&0x7fffff
-            struct.pack_into('<2H',image,site,0xf000|delta>>12,0xe800|(delta>>1&0x7ff))
-            struct.pack_into('<3I',image,veneer,0xe59fc000,0xe12fff1c,target+1)
-        self.assertEqual(find_task_profile(image)['timer_registry'],0x30000400)
-        image[0x1804] ^= 4
-        self.assertIsNone(find_task_profile(image))
+            mirrored = image + image
+            self.assertEqual(find_task_profile(mirrored)['timer_registry'],0x30000400)
+            struct.pack_into('<I',mirrored,0x3400,0x88005000)
+            self.assertIsNone(find_task_profile(mirrored))
+
+            for site, veneer, target in ((0x200+14,0x1800,0x800),
+                (0xc00+126+extra,0x1810,0x1300),(0x1200+4,0x1820,0x1300)):
+                delta=(veneer-((site+4)&~3))&0x7fffff
+                struct.pack_into('<2H',image,site,0xf000|delta>>12,0xe800|(delta>>1&0x7ff))
+                struct.pack_into('<3I',image,veneer,0xe59fc000,0xe12fff1c,target+1)
+            self.assertEqual(find_task_profile(image)['timer_registry'],0x30000400)
+            image[0x1804] ^= 4
+            self.assertIsNone(find_task_profile(image))
 
 
 class RexSingleTasksTest(unittest.TestCase):

@@ -72,6 +72,58 @@ _NOTIFY = (
 )
 
 
+_INITIALIZE_VERBOSE = (
+    0xB570, 0x1C04, 0x1C0D, 0xD100, 0x4D81, 0xF158, 0xEF52, 0x1C06, 0x4871, 0x6929,
+    0x3834, 0x2900, 0xD102, 0x6901, 0x6129, 0x6105, 0x69A3, 0x2B00, 0xD01C, 0x1C01,
+    0x4283, 0xD116, 0x1C2A, 0x1C21, 0x4878, 0xF159, 0xE946, 0x4873, 0x4974, 0x30F6,
+    0xF159, 0xEB70, 0x69A0, 0x6840, 0xE002, 0x42A0, 0xD003, 0x6BC0, 0x2800, 0xD1FA,
+    0xE006, 0x1C20, 0xF7FF, 0xFDE6, 0xE002, 0x6900, 0x4288, 0xD1E3, 0x2E00, 0xD101,
+    0xF158, 0xEF2C, 0x2148, 0x1C20, 0xF159, 0xE83C, 0x6025, 0xBD70,
+)
+
+_SET_VERBOSE = (
+    0xB5F8, 0x1C0F, 0x1C1E, 0x1C15, 0x1C04, 0x2800, 0xD105, 0x4853, 0xA24B, 0x4947,
+    0x30A3, 0xF158, 0xEEDA, 0x6820, 0x2800, 0xD10D, 0x4846, 0x2300, 0x2200, 0x1C21,
+    0x3044, 0xF159, 0xE8DE, 0x484B, 0x4940, 0x30A7, 0xF159, 0xEB08, 0x483F, 0x6020,
+    0x1C20, 0x3030, 0x9000, 0x7A00, 0x42B0, 0xD102, 0x6AA0, 0x42B8, 0xD005, 0x1C31,
+    0x1C38, 0x62A7, 0xF15B, 0xEA22, 0x62E0, 0x6AE7, 0x2D00, 0xD00D, 0x9800, 0x7A00,
+    0x42B0, 0xD102, 0x6B20, 0x42A8, 0xD005, 0x1C31, 0x1C28, 0x6325, 0xF15B, 0xEA12,
+    0x6360, 0x6B65, 0x9800, 0x7206, 0xF158, 0xEEAC, 0x1C06, 0x1C20, 0xF7FF, 0xFD60,
+    0xF15B, 0xE9FA, 0x6260, 0x19C0, 0x61E0, 0x6225, 0x6820, 0x7B01, 0x2900, 0xD003,
+    0x1C21, 0xF7FF, 0xFD10, 0xE006, 0x4815, 0x1C21, 0x3834, 0xF7FF, 0xFD0A, 0xF7FF,
+    0xFC69, 0x2E00, 0xD101, 0xF158, 0xEE94, 0xBDF8,
+)
+
+
+_NOTIFY_LINES = (
+    0xB5FF, 0xB081, 0x1C1E, 0x1C15, 0x1C04, 0x2800, 0x9F0B, 0xD105, 0x486D, 0xA26F,
+    0x496B, 0x30EC, 0xF7C9, 0xFC7A, 0x1C20, 0x9902, 0xF7FF, 0xFFB9, 0x2E00, 0xD007,
+    0x2D00, 0xD105, 0x20BB, 0x0100, 0xA26F, 0x4964, 0xF7C9, 0xFC6C, 0x6065, 0x60A6,
+    0x980A, 0x60E0, 0x6167, 0xB005, 0xBDF0,
+)
+
+_INITIALIZE_LINES = (
+    0xB570, 0x1C04, 0x1C0D, 0xD100, 0x4D8B, 0xF0CC, 0xFAB8, 0x1C06, 0x487B, 0x6929,
+    0x3834, 0x2900, 0xD102, 0x6901, 0x6129, 0x6105, 0x69A1, 0x2900, 0xD017, 0x1C02,
+    0x4281, 0xD111, 0x4881, 0x497F, 0x309A, 0xF7C9, 0xFBC9, 0x69A0, 0x6840, 0xE002,
+    0x42A0, 0xD003, 0x6BC0, 0x2800, 0xD1FA, 0xE006, 0x1C20, 0xF7FF, 0xFDE7, 0xE002,
+    0x6900, 0x4290, 0xD1E8, 0x2E00, 0xD101, 0xF0CC, 0xFA9C, 0x2148, 0x1C20, 0xF047,
+    0xEF78, 0x6025, 0xBD70,
+)
+
+_SET_LINES = (
+    0xB5F8, 0x1C0F, 0x1C1E, 0x1C15, 0x1C04, 0x2800, 0xD105, 0x486A, 0xA256, 0x4953,
+    0x306C, 0xF7C9, 0xFC49, 0x6820, 0x2800, 0xD106, 0x4865, 0x494F, 0x3070, 0xF7C9,
+    0xFB68, 0x484F, 0x6020, 0x1C20, 0x3030, 0x9000, 0x7A00, 0x42B0, 0xD102, 0x6AA0,
+    0x42B8, 0xD005, 0x1C31, 0x1C38, 0x62A7, 0xF000, 0xFA9F, 0x62E0, 0x6AE7, 0x2D00,
+    0xD00D, 0x9800, 0x7A00, 0x42B0, 0xD102, 0x6B20, 0x42A8, 0xD005, 0x1C31, 0x1C28,
+    0x6325, 0xF000, 0xFA8F, 0x6360, 0x6B65, 0x9800, 0x7206, 0xF0CC, 0xFA1D, 0x1C06,
+    0x1C20, 0xF7FF, 0xFD68, 0xF000, 0xFAD5, 0x6260, 0x19C0, 0x61E0, 0x6225, 0x6820,
+    0x7B01, 0x2900, 0xD003, 0x1C21, 0xF7FF, 0xFD18, 0xE006, 0x4825, 0x1C21, 0x3834,
+    0xF7FF, 0xFD12, 0xF7FF, 0xFC71, 0x2E00, 0xD101, 0xF0CC, 0xFA0C, 0xBDF8,
+)
+
+
 def find_backend_task_profile(image):
     from .single_tasks import _resolve
     candidates = []
@@ -79,7 +131,8 @@ def find_backend_task_profile(image):
     if not waits:
         return None
     definitions = list(_positions(image, _DEFINE))
-    sets = list(_positions(image, _SET))
+    sets = [(address, extra) for template, extra in ((_SET, 0), (_SET_VERBOSE, 14), (_SET_LINES, 0))
+            for address in _positions(image, template)]
     remaining = list(_positions(image, _REMAINING))
     for wait in waits:
         base = thumb_literal_value(image, wait + 46, 6)
@@ -89,43 +142,58 @@ def find_backend_task_profile(image):
             thumb_literal_value(image, wait + 76, 0) != base or
             thumb_literal_value(image, selector + 82, 0) != base):
             continue
-        nearby = [address for address in definitions if
+        matching_definitions = [address for address in definitions if
             thumb_literal_value(image, address + 12, 1) == base - 20]
-        if len(nearby) != 1:
-            continue
-        define = nearby[0]
-        group = thumb_literal_value(image, define + 12, 1)
-        notify = _resolve(image, define + 14, 0)
-        if notify is None or not _matches(image, notify, _NOTIFY):
-            continue
-        initialize = thumb_bl_target(image, notify + 30)
-        if initialize is None or not _matches(image, initialize, _INITIALIZE):
-            continue
-        registry = thumb_literal_value(image, initialize + 16, 0)
-        if registry is None or registry < 52:
-            continue
-        default = registry - 52
-        matching_sets = [address for address in sets if
-            thumb_literal_value(image, address + 154, 0) == registry and
-            (insert := thumb_bl_target(image, address + 148)) is not None and
-            _matches(image, insert, _INSERT) and
-            thumb_bl_target(image, address + 160) == insert]
-        if len(matching_sets) != 1:
-            continue
-        timer_set = matching_sets[0]
-        counter = _resolve(image, timer_set + 126, 0)
-        if counter is None or not _matches(image, counter, _COUNTER):
-            continue
-        if not any(_resolve(image, address + 4, 0) == counter for address in remaining):
-            continue
-        clock = thumb_literal_value(image, counter, 2)
-        if clock is None:
-            continue
-        candidates.append(dict(signature="rex-indexed-deadline72-v1",
-            current=base + 28, task_head=base + 44, idle_tcb=None, idle_pc=None,
-            wait=wait, selector=selector, timer_set=timer_set, timer_define=define,
-            timer_initialize=initialize, timer_registry=default, rex_timer_group=group,
-            tick_register=clock + 8, entries={}, task_next=28, task_prev=32,
-            status_byte=80, status_word=36, callback_count=24, priority_offset=None))
-        candidates[-1].update(find_deadline_idle(image, base, wait))
-    return candidates[0] if len(candidates) == 1 else None
+        for define in matching_definitions:
+            group = thumb_literal_value(image, define + 12, 1)
+            notify = _resolve(image, define + 14, 0)
+            if notify is None:
+                continue
+            notify_delta = 30 if _matches(image, notify, _NOTIFY) else (
+                32 if _matches(image, notify, _NOTIFY_LINES) else None)
+            if notify_delta is None:
+                continue
+            initialize = thumb_bl_target(image, notify + notify_delta)
+            if initialize is None or not any(_matches(image, initialize, template)
+                    for template in (_INITIALIZE, _INITIALIZE_VERBOSE, _INITIALIZE_LINES)):
+                continue
+            registry = thumb_literal_value(image, initialize + 16, 0)
+            if registry is None or registry < 52:
+                continue
+            default = registry - 52
+            matching_sets = [(address, extra) for address, extra in sets if
+                thumb_literal_value(image, address + 154 + extra, 0) == registry and
+                (insert := thumb_bl_target(image, address + 148 + extra)) is not None and
+                _matches(image, insert, _INSERT) and
+                thumb_bl_target(image, address + 160 + extra) == insert]
+            for timer_set, extra in matching_sets:
+                counter = _resolve(image, timer_set + 126 + extra, 0)
+                if counter is None or not _matches(image, counter, _COUNTER):
+                    continue
+                if not any(_resolve(image, address + 4, 0) == counter for address in remaining):
+                    continue
+                clock = thumb_literal_value(image, counter, 2)
+                if clock is None:
+                    continue
+                candidates.append(dict(signature="rex-indexed-deadline72-v1",
+                    current=base + 28, task_head=base + 44, idle_tcb=None, idle_pc=None,
+                    wait=wait, selector=selector, timer_set=timer_set, timer_define=define,
+                    timer_initialize=initialize, timer_registry=default, rex_timer_group=group,
+                    tick_register=clock + 8, entries={}, task_next=28, task_prev=32,
+                    status_byte=80, status_word=36, callback_count=24, priority_offset=None))
+                candidates[-1].update(find_deadline_idle(image, base, wait))
+    if not candidates:
+        return None
+    first = candidates[0]
+    # shortcut: mirrored banks expose common RAM metadata only; enable idle
+    # warp after proving the active instruction bank.
+    provenance = {'wait', 'selector', 'timer_set', 'timer_define', 'timer_initialize',
+                  'constructor', 'bootstrap', 'idle_pc', 'idle_layout'}
+    fields = set(first) - provenance
+    if any({key: value for key, value in item.items() if key not in provenance} !=
+           {key: first[key] for key in fields} for item in candidates[1:]):
+        return None
+    if any(item['idle_pc'] != first['idle_pc'] for item in candidates[1:]):
+        first.update(idle_tcb=None, idle_pc=None)
+        first.pop('idle_layout', None)
+    return first
