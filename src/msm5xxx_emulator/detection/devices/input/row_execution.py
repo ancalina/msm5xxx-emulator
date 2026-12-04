@@ -79,15 +79,9 @@ def _row_clear_helper(image, entry, descriptor):
     if entry is None or entry & 1 or not 0 <= entry <= len(image) - 36:
         return None
     expected = {
-        0: ("push", "{lr}"),
-        8: ("movs", "r3, #0x3f"),
-        12: ("lsls", "r3, r3, #8"),
-        14: ("bics", "r2, r3"),
-        18: ("ldrh", "r2, [r1, #0x1c]"),
-        20: ("ldr", "r1, [r1, #0x10]"),
-        22: ("strh", "r2, [r1]"),
-        24: ("cmp", "r0, #0"),
-        32: ("pop", "{r3}"),
+        0: ("push", "{lr}"), 8: ("movs", "r3, #0x3f"), 12: ("lsls", "r3, r3, #8"),
+        14: ("bics", "r2, r3"), 18: ("ldrh", "r2, [r1, #0x1c]"), 20: ("ldr", "r1, [r1, #0x10]"),
+        22: ("strh", "r2, [r1]"), 24: ("cmp", "r0, #0"), 32: ("pop", "{r3}"),
         34: ("bx", "r3"),
     }
     for offset, (mnemonic, operands) in expected.items():
@@ -119,8 +113,7 @@ def _row_clear_helper(image, entry, descriptor):
         return None
     if facts.thumb_call_target(entry + 2) == facts.thumb_call_target(entry + 28):
         return None
-    return (literal.pool, ((entry, 36), (literal.pool, 4),
-                           *lock_spans, *unlock_spans))
+    return (literal.pool, ((entry, 36), (literal.pool, 4), *lock_spans, *unlock_spans))
 
 
 def _clear_outputs(image, helper, masks, *, descriptor=-0x10000,
@@ -218,13 +211,10 @@ def _byte_shadow_call(image, target, registers, shadow, byte_memory, byte_ports)
 
 
 def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
-                 capture_load=False, capture_end=None,
-                 capture_registers=False, capture_memory=False,
-                 preserved_registers: dict[int, int] | None = None,
-                 initial_stack: dict[int, int] | None = None,
-                 copied_row=None, ram_dependencies=None,
-                 byte_memory=(), initial_memory=None, byte_ports=(),
-                 unknown_halfword_inputs=(), stack_tables=()):
+                 capture_load=False, capture_end=None, capture_registers=False, capture_memory=False,
+                 preserved_registers: dict[int, int] | None = None, initial_stack: dict[int, int] | None = None,
+                 copied_row=None, ram_dependencies=None, byte_memory=(), initial_memory=None,
+                 byte_ports=(), unknown_halfword_inputs=(), stack_tables=()):
     """Abstractly execute a bounded row switch; unknown instructions reject it.
 
     Shadow halfwords retain unknown unrelated pins. Only bits established by
