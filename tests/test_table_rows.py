@@ -63,13 +63,12 @@ def _image(row_register: int = 5, ram_base: int = 0x01000000, *,
            sense: int = 0x600, presence: int = 0x580,
            presence_pool: int = 0x914, held_presence: bool = False,
            clear: int = 0xC00, clear_pool: int = 0xC80,
-           row_pool: int = 0x900) -> bytearray:
+           row_pool: int = 0x900, row_mask: int = 0x7f) -> bytearray:
     image = bytearray(0x5000)
     start = sense - 42
     end = sense + 72
     descriptor = ram_base + 0x100
-    preserve = 0xFFFFFF80
-    row_mask = preserve ^ 0xFFFFFFFF
+    preserve = row_mask ^ 0xFFFFFFFF
     table = ram_base + 0x300
     events_at = 0x1800
     lock, unlock = 0xA00, 0xA20
@@ -156,7 +155,7 @@ def _image(row_register: int = 5, ram_base: int = 0x01000000, *,
     _put32(image, descriptor_rom + 0x10, 0x03000724)
     _put32(image, descriptor_rom + 0x34, 0x0300072C)
     struct.pack_into("<7H", image, rows_rom,
-                     *(row_mask ^ (1 << bit) for bit in range(7)))
+                     *(row_mask ^ (1 << bit) for bit in range(16) if row_mask & 1 << bit))
     image[events_at:events_at + 28] = bytes(range(1, 17)) + b"123456789*0#"
 
     # The clear helper shares descriptor, mask and lock ownership with the scan.
@@ -192,10 +191,27 @@ class TableRowScannerTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=0x5000)
         prop, profile = table_row_property(image, config)
-        self.assertEqual(prop, "matrix-halfword=1000100:580:600:7f")
+        self.assertEqual(prop, "matrix-halfword-wires=1000100:580:600:3000724:7f:0:0")
         self.assertIsNotNone(profile)
         config.flash_size = 0x1000
         self.assertEqual(table_row_property(image, config), (None, None))
+
+    def test_sparse_seven_row_tables_use_the_physical_wire_plane(self):
+        for mask in (0x3b03, 0x3a83):
+            with self.subTest(mask=mask):
+                image = _image(row_mask=mask)
+                config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                         ram_size=0x00800000, flash_size=len(image))
+                prop, profile = table_row_property(image, config)
+                self.assertEqual(prop, f"matrix-halfword-wires=1000100:580:600:3000724:{mask:x}:0:0")
+                self.assertEqual(profile['row_ports'], [0x03000724, 0])
+                self.assertEqual(profile['row_masks'], [mask, 0])
+                self.assertEqual(profile['row_active_level'], 0)
+                self.assertEqual(profile['row_wire_order'], list(range(7)))
+                for row in range(7):
+                    for column in range(4):
+                        self.assertEqual(matrix_input_command(profile, (0, row, column), True),
+                                         bytes((HOST_INPUT, 1, row, 15 ^ (1 << column))))
 
     def test_property_rejects_orphan_layout_and_incomplete_copy_ranges(self):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,

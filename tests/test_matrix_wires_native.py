@@ -141,6 +141,40 @@ int main(void)
             assert(value == 0xa5cf);
         }
     }
+    /* Both copied seven-row layouts conduct through every active row set. */
+    const unsigned table_masks[] = {0x3b03, 0x3a83};
+    for (unsigned m = 0; m < ARRAY_SIZE(table_masks); m++) {
+        unsigned pins[7], count = 0;
+        s = matrix();
+        s.matrix_input_rows = 7;
+        s.matrix_input_wire_port[0] = 0x03000724;
+        s.matrix_input_wire_mask[0] = table_masks[m];
+        s.matrix_input_wire_port[1] = s.matrix_input_wire_mask[1] = 0;
+        for (unsigned bit = 0; bit < 16; bit++) {
+            if (table_masks[m] & (1U << bit)) { pins[count++] = 1U << bit; }
+        }
+        assert(count == 7);
+        for (unsigned row = 0; row < 7; row++) {
+            for (unsigned col = 0; col < 4; col++) {
+                s.matrix_input_row = row;
+                s.matrix_input_sense = senses[col];
+                for (unsigned selected = 0; selected < 128; selected++) {
+                    uint16_t latch = 0xffff;
+                    for (unsigned i = 0; i < 7; i++) {
+                        if (selected & (1U << i)) { latch &= ~pins[i]; }
+                    }
+                    output(0x724, latch);
+                    s.matrix_input_pressed = true;
+                    assert(msm5xxx_poc_matrix_wire_sense(&s, 0xa5c8, &value));
+                    assert(value == (0xa5c0 | ((selected & (1U << row)) ? senses[col] : 15)));
+                    s.matrix_input_pressed = false;
+                    assert(msm5xxx_poc_matrix_wire_sense(&s, 0xa5c8, &value));
+                    assert(value == 0xa5cf);
+                }
+            }
+        }
+    }
+    s = matrix();
     s.matrix_input_pressed = true; s.matrix_input_row = 6;
     assert(!msm5xxx_poc_matrix_wire_sense(&s, 0, &value));
     s.matrix_input_row = 0; s.matrix_input_sense = 0;

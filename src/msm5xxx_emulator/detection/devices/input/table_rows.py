@@ -217,6 +217,8 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
             "sense_address": 0x0300072c,
             "row_loop": start - 4, "event_load_site": decode + 28,
             "row_select_mask": mask, "row_select_bits": bits,
+            "row_ports": [0x03000724, 0], "row_masks": [mask, 0],
+            "row_wire_order": list(range(7)), "row_active_level": 0,
             "no_key": 15, "single_key_column_sense": [14, 13, 11, 7],
             "table": table, "event_table": events_at, "event_codes": events,
             "copy_source": source, "copy_target": target, "copy_size": size,
@@ -248,5 +250,8 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
             or copy.source_address(profile["table"], 14) != profile["rows_source"]):
         return None, None
     profile["dependencies"] = sorted(set(profile["dependencies"]) | set(copy.evidence))
-    fields = ("descriptor", "presence_site", "sense_site", "row_select_mask")
-    return "matrix-halfword=" + ":".join(f"{profile[key]:x}" for key in fields), profile
+    # The copied table proves ascending physical pins. Keep its pull-ups and
+    # contacts visible at every sense reader, including the pre-scan path.
+    fields = (profile["descriptor"], profile["presence_site"], profile["sense_site"],
+              profile["row_ports"][0], profile["row_masks"][0], 0, 0)
+    return "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields), profile

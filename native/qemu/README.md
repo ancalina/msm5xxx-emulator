@@ -55,7 +55,8 @@ halfword sense accesses, including readers outside the matched scanner. KP rows
 use GPIO728 bits 1–4 and GPIO720 bits 10/9, with pull-ups when no row is selected
 and conduction through any selected held row. Split low-five rows use GPIO728
 bits 0–4 and GPIO724 bit 14 with the same physical sensing semantics. Their source read PCs remain
-admission evidence. Byte GPIO models also
+admission evidence. Copied seven-row tables use the same physical wire plane
+for sparse GPIO724 row masks, including pre-scan and other sense readers. Byte GPIO models also
 use the physical latches across all detected row banks.
 Direct scanners use physical GPIO row latches when their scan loop, event
 lookup, presence writes, and input ownership match the byte GPIO detector.
