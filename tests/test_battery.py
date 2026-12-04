@@ -2,13 +2,49 @@ import threading
 import unittest
 from unittest.mock import Mock
 
-from corpus import snippet
-from msm5xxx_emulator.detection.devices.sbi.battery import find_battery_profile, raw_for_level, validate_level
+from corpus import snippet, firmware_path
+from msm5xxx_emulator.detection.devices.sbi.battery import find_battery_profile, raw_for_level, dc0_raw_for_level, validate_level
 from msm5xxx_emulator.detection.contracts import loaded_source_matches
 from msm5xxx_emulator.qemu.transport import Transport
 
 
 class BatteryTests(unittest.TestCase):
+    def test_dc0_source_inverse_live_setting_and_exact_default(self):
+        self.assertEqual([dc0_raw_for_level(n, 24, 220, 0) for n in (-1, 0, 50, 100)],
+                         [255, 215, 227, 255])
+        self.assertEqual([dc0_raw_for_level(n, 24, 220, 8) for n in (0, 50, 100)],
+                         [208, 220, 255])
+        for calibration in ((0, 0, 0), (True, 220, 0), (24, 220, 256), (24, 220, 42)):
+            with self.assertRaisesRegex(ValueError, 'not ready'):
+                dc0_raw_for_level(50, *calibration)
+        transport = object.__new__(Transport)
+        transport._battery_lock = threading.Lock()
+        transport._battery_profile = dict(bus='dc0', selector=2)
+        transport._battery_level, transport._battery_raw = -1, 255
+        transport._battery_default_raw = 255
+        transport._battery_pending, transport._battery_error = False, ''
+        transport._network_monitor = Mock()
+        transport._network_monitor.battery_curve.return_value = (24, 220, 0)
+        self.assertEqual(transport.set_battery_level(50)['raw'], 227)
+        transport._network_monitor.set_battery_input.assert_called_with(2, 227, bus='dc0')
+        transport._network_monitor.battery_curve.return_value = (24, 220, 8)
+        transport._apply_battery()
+        self.assertEqual(transport.battery_state()['raw'], 220)
+        transport.set_battery_level(-1)
+        transport._network_monitor.set_battery_input.assert_called_with(2, 255, bus='dc0')
+
+    def test_dc0_profile_binds_calibration_filter_and_loaded_sources(self):
+        image = firmware_path('KTFT_X3500_verX3p56.73.0_riffdump_clean.bin').read_bytes()
+        profile = find_battery_profile(image, 0x1000000, 0x1000000)
+        self.assertEqual((profile['bus'], profile['minimum'], profile['span'], profile['default_raw']),
+                         ('dc0', 0x100570e, 0x1005710, 255))
+        self.assertTrue(loaded_source_matches(profile, image, image))
+        changed = bytearray(image)
+        changed[profile['code_intervals'][-1][0] + 4] ^= 1
+        self.assertIsNone(find_battery_profile(bytes(changed), 0x1000000, 0x1000000))
+        self.assertFalse(loaded_source_matches(profile, image, bytes(changed)))
+        self.assertIsNone(find_battery_profile(image, 0x14000000, 0x1000000))
+
     def test_firmware_curve_default_endpoints_and_validation(self):
         self.assertEqual([raw_for_level(n, 174, 190, 200, 13) for n in (-1, 0, 50, 100)],
                          [194, 173, 194, 214])

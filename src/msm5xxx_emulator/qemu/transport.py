@@ -1302,11 +1302,15 @@ class Transport:
         self.config.detection_notes.extend(sbi_notes)
         machine = machine[:sbi_slot] + sbi_fragment + machine[sbi_slot:]
         if (self._battery_default_raw is not None and ',sbi=on' in sbi_fragment
-                and 'sbi-bootstrap-only=on' not in sbi_fragment):
+                and 'sbi-bootstrap-only=on' not in sbi_fragment or
+                getattr(self.config, 'dc0_board_adc_profile', None) and
+                self.config.dc0_board_adc_profile.get('accepted')):
             profile = device_domain('sbi').find_battery_profile(
                 detector_image, self.config.ram_base, self.config.ram_size)
             if profile is not None and _loaded_source_matches(profile, detector_image, primary_seed):
                 self._battery_profile = profile
+                self._battery_default_raw = profile.get('default_raw', self._battery_default_raw)
+                self._battery_raw = self._battery_default_raw
         if self._battery_profile is None:
             self._battery_pending = False
         dmd_5500_property, dmd_5500_reject = qemu_dmd_5500_property(
@@ -3440,16 +3444,20 @@ class Transport:
                 else:
                     curve = self._network_monitor.battery_curve(self._battery_profile)
                     try:
-                        raw = device_domain('sbi').raw_for_level(
+                        raw = (device_domain('sbi').dc0_raw_for_level(self._battery_level, *curve)
+                               if self._battery_profile.get('bus') == 'dc0' else device_domain('sbi').raw_for_level(
                             self._battery_level, *curve, self._battery_profile['margin'],
                             self._battery_profile.get('adc_margin', (0, 0)),
-                            self._battery_profile.get('raw_bounds', (0, 255)))
+                            self._battery_profile.get('raw_bounds', (0, 255))))
                     except ValueError:
                         self._battery_pending = True
                         return  # Guest calibration has not initialized yet.
                 if self._battery_pending or self._battery_error or raw != self._battery_raw:
-                    self._network_monitor.set_battery_input(
-                        self._battery_profile['selector'], None if self._battery_level == -1 else raw)
+                    if self._battery_profile.get('bus') == 'dc0':
+                        self._network_monitor.set_battery_input(2, raw, bus='dc0')
+                    else:
+                        self._network_monitor.set_battery_input(
+                            self._battery_profile['selector'], None if self._battery_level == -1 else raw)
             except (OSError, RuntimeError, ValueError) as error:
                 self._battery_error = str(error)
             else:

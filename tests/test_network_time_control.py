@@ -14,6 +14,32 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual((value >> (208 - 158 - 6)) & 63, 48)
         self.assertEqual((value >> (208 - 164 - 1)) & 1, 0)
         self.assertEqual(value & ((1 << 30) - 1), _crc30(value >> 30, 178))
+
+    def test_dc0_monitor_calibration_and_typed_native_readback(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(side_effect=[{}, 255])
+        monitor.set_battery_input(2, 255, bus='dc0')
+        self.assertEqual(monitor._command.call_args.args,
+                         ('qom-get', dict(path='/machine', property='dc0-board-adc-value')))
+        monitor._command = Mock(side_effect=[{}, True])
+        with self.assertRaisesRegex(RuntimeError, 'readback mismatch'):
+            monitor.set_battery_input(2, 1, bus='dc0')
+        profile = dict(bus='dc0', minimum=0x1000002, span=0x1000004,
+                       enabled=0x100000e, correction_active=0x1000030, correction=0x1000028)
+        def read(name, args):
+            self.assertEqual(name, 'human-monitor-command')
+            address = int(args['command-line'].split()[-1], 16)
+            values = {profile['minimum']: '0018', profile['span']: '00dc',
+                      profile['enabled']: '01', profile['correction_active']: '01',
+                      profile['correction']: '0008'}
+            return f'{address:016x}: 0x{values[address]}'
+        monitor._command = Mock(side_effect=read)
+        self.assertEqual(monitor.battery_curve(profile), (24, 220, 8))
+        monitor._command = Mock(return_value='malformed')
+        with self.assertRaisesRegex(RuntimeError, 'read failed'):
+            monitor.battery_curve(profile)
+
     def test_live_adc_validates_and_checks_native_readback(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()

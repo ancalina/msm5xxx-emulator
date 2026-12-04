@@ -78,3 +78,19 @@ waits until the firmware initializes a valid curve;
 writes require native readback. Invalid levels, calibration reads, and native
 errors are rejected or reported. An empty battery can make the firmware turn
 itself off; raising the input does not bypass the firmware's power state.
+
+The source-qualified DC0 ADC consumer uses an eleven-step indicator. Its existing
+full-battery default remains `0xff`. The guest computes
+`S = min(255, floor((raw - minimum) * 255 / span))`, or zero when
+`raw <= minimum`. Its active load correction adds the guest's cached correction
+only above `S=200`, with saturation at 255; a six-sample window averages these
+values. The indicator is `clamp(11-floor((255-S)/4), 0, 11)` above or equal to
+237, and `clamp(7-floor((237-S)/2), 0, 11)` below 237.
+
+The setting selects the nearest indicator step to `11*level/100`, then chooses
+the highest raw byte producing that step. At zero it prefers the guest's soft
+warning band `200 < S < 222`, or the critical band `S <= 200` if necessary.
+Calibration and load correction are read live. A currently unattainable step
+remains pending. The firmware owns its warning hold: after a low warning the
+indicator can remain empty until the scaled input reaches 233. These are scaled
+ADC values, not proven millivolts or a physical capacity estimate.

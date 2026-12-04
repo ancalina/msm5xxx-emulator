@@ -2,13 +2,15 @@
 import hashlib
 import struct
 
-from ...facts import facts_for
+from ...facts import facts_for, CodeAddress
+from ...contracts import _normalized_thumb_sha256
 from ...signatures import find_all
-from .adc import find_board_adc_reader, board_adc_reader_read_offset_at
+from .adc import find_board_adc_reader, board_adc_reader_read_offset_at, find_dc0_board_adc_profile
 
 # Complete bar-update bodies. Only BL relocations and PC-relative literal
 # displacements are normalized; no firmware identity or model selection.
-# shortcut: only verified SBI three-bar consumers are admitted, extend when another ADC-to-icon path is traced.
+# shortcut: only verified three-bar and DC0 eleven-step consumers are admitted,
+# extend when another ADC-to-icon path is traced.
 # size, code SHA256, BL sites, literal sites, empty expression, bar1, bar2, full margin, inclusive threshold adjustment
 _LAYOUTS = (
     (202, 'c59e6d19e72e4228c9460a885a12216df74c1f416b66a45e37dfd99a076c70e1',
@@ -155,10 +157,79 @@ def raw_for_level(level, empty, bar1, bar2, margin, adc_margin=(0, 0), raw_bound
     return low + ((high - low) * level + 50) // 100
 
 
+def dc0_raw_for_level(level, minimum, span, correction):
+    """Invert the guest's scaled ADC and eleven-step indicator, including load bias."""
+    validate_level(level)
+    if level == -1:
+        return 255
+    if (any(type(v) is not int for v in (minimum, span, correction)) or
+            not 0 <= minimum < 255 or not 1 <= span <= 65535 or not 0 <= correction <= 255):
+        raise ValueError("battery calibration is not ready")
+    target = (11 * level + 50) // 100
+    candidates, warning = [], []
+    for raw in range(256):
+        scaled = 0 if raw <= minimum else min(255, (raw - minimum) * 255 // span)
+        voltage = min(255, scaled + correction) if scaled > 200 else scaled
+        bars = max(0, min(11, 11 - (255 - voltage) // 4 if voltage >= 237
+                          else 7 - (237 - voltage) // 2))
+        if bars == target:
+            candidates.append(raw)
+            if 200 < voltage < 222:
+                warning.append(raw)
+    if target == 0:
+        # Empty requests the guest's warning path, rather than its normal empty band.
+        candidates = warning or [raw for raw in candidates
+                                 if (0 if raw <= minimum else (raw - minimum) * 255 // span) <= 200]
+    # shortcut: unattainable steps wait for calibration/load changes; extend only
+    # when another source-proven policy provides a safe inverse for those steps.
+    if not candidates:
+        raise ValueError("battery calibration is not ready")
+    return max(candidates)
+
+
+def _dc0_battery_profile(image, ram_base, ram_size):
+    source = find_dc0_board_adc_profile(image)
+    if not source or not source.get('accepted'):
+        return None
+    facts = facts_for(image)
+    scale, filter_ = source['scale_offset'], source['filter_offset']
+    mode = facts.thumb_call_target(filter_ + 0x12)
+    average = facts.thumb_call_target(filter_ + 0x74)
+    shapes = ((mode, 20, ('8d882629e99cc91bb936b2ba0531b95b53fb20935dff5ea16063251492e6bea0', ())),
+              (average, 144, ('33f07258afe6abae8bc02ab6497fd33f00a56b716133e54fc77bdcb6c28fd7d5', (40, 48, 78, 92, 134))))
+    if any(entry is None or _normalized_thumb_sha256(image, entry, size) != shape
+           for entry, size, shape in shapes):
+        return None
+    root = facts.thumb_literal_value(filter_ + 2, 6)
+    calibration = facts.thumb_literal_value(scale + 0xe, 7)
+    active = facts.thumb_literal_value(mode, 1)
+    if root is None or calibration is None or active is None or facts.thumb_literal_value(average + 2, 6) != root:
+        return None
+    spans = ((root, 0x2d), (calibration, 7), (active, 1))
+    if not all(ram_base <= address <= ram_base + ram_size - size for address, size in spans):
+        return None
+    send = facts.thumb_call_target(source['service_offset'] + 0x5c)
+    bodies = ((scale, 76), (source['raw_getter_offset'], 28), (source['service_offset'], 190),
+              (source['receive_offset'], 174), (send, 116), (filter_, 436), (mode, 20), (average, 144))
+    pools = set()
+    for entry, size in bodies:
+        function = facts.function(CodeAddress(entry, 'thumb'), budget=1024, symbolic_registers={})
+        if not function.complete or any(not 0 <= target.address < len(image) for _, target in function.calls):
+            return None
+        pools.update(literal.pool for literal in function.literals)
+    if not all(0 <= pool <= len(image) - 4 for pool in pools):
+        return None
+    return dict(bus='dc0', selector=2, default_raw=255, minimum=calibration + 2,
+                span=calibration + 4, enabled=root + 0xe, correction=root + 0x28,
+                correction_active=active, entry=filter_,
+                code_intervals=tuple((entry, entry + size) for entry, size in bodies),
+                literal_intervals=tuple((pool, pool + 4) for pool in sorted(pools)))
+
+
 def find_battery_profile(image, ram_base, ram_size):
     reader = find_board_adc_reader(image)
     if reader is None:
-        return None
+        return _dc0_battery_profile(image, ram_base, ram_size)
     read_offset = board_adc_reader_read_offset_at(image, reader)
     reader_size = {0x7e: 0x98, 0x7c: 0x9c, 0x88: 0xa8, 0x78: 0x94}[read_offset]
     # The closed reader signatures bind channel 2 (or the direct 0x40 mux).

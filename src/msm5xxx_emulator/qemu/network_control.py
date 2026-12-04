@@ -123,18 +123,38 @@ class MachineMonitor:
                 finally:
                     self._command("qom-set", {**service, "value": "on"})
 
-    def set_battery_input(self, selector, raw):
-        if (type(selector) is not int or selector not in (0x20, 0x40, 0x60) or
+    def set_battery_input(self, selector, raw, bus='legacy'):
+        if (type(selector) is not int or selector not in ((2,) if bus == 'dc0' else (0x20, 0x40, 0x60)) or
+                bus not in ('legacy', 'dc0') or bus == 'dc0' and raw is None or
                 raw is not None and (type(raw) is not int or not 0 <= raw <= 255)):
             raise ValueError("invalid battery ADC value")
-        value = '' if raw is None else f'{selector:02x}:{raw:02x}'
+        value = raw if bus == 'dc0' else '' if raw is None else f'{selector:02x}:{raw:02x}'
         with self.lock:
-            args = {"path": "/machine", "property": "sbi-battery-input"}
+            args = {"path": "/machine", "property": "dc0-board-adc-value" if bus == 'dc0' else "sbi-battery-input"}
             self._command("qom-set", {**args, "value": value})
-            if self._command("qom-get", args) != value:
+            actual = self._command("qom-get", args)
+            if type(actual) is not type(value) or actual != value:
                 raise RuntimeError("battery ADC readback mismatch")
 
     def battery_curve(self, profile):
+        if profile.get('bus') == 'dc0':
+            with self.lock:
+                values = {}
+                for key, width in (('minimum', 2), ('span', 2), ('enabled', 1),
+                                   ('correction_active', 1), ('correction', 2)):
+                    address = profile[key]
+                    if type(address) is not int or not 0 <= address <= 0x100000000 - width:
+                        raise ValueError("invalid battery calibration address")
+                    reply = self._command('human-monitor-command', {
+                        'command-line': f'xp /1{"h" if width == 2 else "b"}x {address:#x}'})
+                    match = re.fullmatch(r'([0-9a-fA-F]+):\s+0x([0-9a-fA-F]{' + str(width * 2) + '})',
+                                         reply.strip()) if isinstance(reply, str) else None
+                    if match is None or int(match[1], 16) != address:
+                        raise RuntimeError("battery calibration read failed")
+                    values[key] = int(match[2], 16)
+                if not values['enabled']:
+                    return 0, 0, 0
+                return values['minimum'], values['span'], values['correction'] if values['correction_active'] else 0
         values = []
         with self.lock:
             for key in ('empty', 'bar1', 'bar2'):
