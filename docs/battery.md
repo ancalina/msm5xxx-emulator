@@ -37,6 +37,9 @@ are:
 | `B1+1..B2` | 2 |
 | `> B2` | 3 |
 
+Six source-matched images use `<= E` for empty and `E+1..B1` for one bar.
+The mapping uses `E-1` in both cases, below either empty comparison.
+
 A rising transition uses the firmware's hysteresis and previous bar state.
 The source-verified full cut `F` clears that hysteresis; the profile stores
 its margin `M = F - B2 - 1`. Some routines rise one bar per update.
