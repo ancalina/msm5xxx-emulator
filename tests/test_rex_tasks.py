@@ -88,7 +88,7 @@ class RexTasksTest(unittest.TestCase):
         self.assertIn('entry=0x501 wait=0x4 sigs=0x80 timers=0x4:5', task_stall_line(tasks))
         put(task + 12, 4)
         self.assertEqual(inspect_tasks(profile, read)[0]['state'], 'ready')
-        for address, value in ((task + 24, task), (timer, timer), (timer + 12, base + 0x900),
+        for address, value in ((task + 24, task), (timer, timer), (timer + 12, base + 0x900), (timer + 12, 0),
                                (idle + 28, 0), (profile['current'], base + 0x900)):
             original = read(address, 4)
             put(address, value)
@@ -235,6 +235,13 @@ class RexCallbackTasksTest(unittest.TestCase):
         self.assertEqual(tasks[0]['state'], 'blocked')
         self.assertIsNone(tasks[0]['timers'][0]['wakes'])
         self.assertIn('?0x1000300:0', task_stall_line(tasks))
+        put(timer+12, 0)
+        self.assertEqual(inspect_tasks(profile, read)[0]['timers'], [])
+        put(timer+20, 0)
+        with self.assertRaises(ValueError):
+            inspect_tasks(profile, read)
+        put(timer+20, 0x701)
+        put(timer+12, owner)
         put(owner+24, 1)
         self.assertEqual(inspect_tasks(profile, read)[0]['state'], 'ready')
         profile['callback_overrides_suspend'] = False
@@ -263,6 +270,14 @@ class RexDeadlineTasksTest(unittest.TestCase):
         task = dict(tcb=owner, wait_mask=4, timers=[])
         result = _deadline_timers(profile, words, [task])
         self.assertEqual(result[0]['timers'][0]['remaining_ticks'], 32)
+        put(timer+4, 0)
+        with self.assertRaises(ValueError):
+            _deadline_timers(profile, words, [task])
+        put(timer+8, 0)
+        task['timers'] = []
+        self.assertEqual(_deadline_timers(profile, words, [task])[0]['timers'], [])
+        put(timer+4, owner)
+        put(timer+8, 4)
         put(base, 0x20)
         task['timers'] = []
         self.assertEqual(_deadline_timers(profile, words, [task])[0]['timers'][0]['remaining_ticks'], 0)

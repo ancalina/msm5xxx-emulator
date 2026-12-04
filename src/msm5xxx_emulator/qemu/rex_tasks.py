@@ -72,13 +72,15 @@ def inspect_tasks(profile, read):
             raise ValueError(f"invalid REX timer chain at {node:#x}")
         seen.add(node)
         following, back, ticks, owner, sigs = words(node, 5)
-        if back != previous or (owner not in owners and owner != 0) or (not ticks and 'timer_callback' not in profile):
+        callback = words(node + profile['timer_callback'], 1)[0] if 'timer_callback' in profile else 0
+        if (back != previous or (owner not in owners and not (owner == 0 and
+                'timer_callback' in profile and (callback or not sigs))) or
+                (not ticks and 'timer_callback' not in profile)):
             raise ValueError(f"invalid REX timer at {node:#x}")
         if not owner:
             previous, node = node, following
             continue
         task = owners[owner]
-        callback = words(node + profile['timer_callback'], 1)[0] if 'timer_callback' in profile else 0
         task['timers'].append(dict(address=node, remaining_ticks=ticks, sigs=sigs,
             wakes=bool(sigs & task['wait_mask']) if not callback else None, **(dict(callback=callback) if callback else {})))
         previous, node = node, following
@@ -123,6 +125,8 @@ def _deadline_timers(profile, words, tasks):
             owner, sigs, notification = record[1:4]
             if record[6] != group or (timer_previous is not None and record[timer_previous // 4] != previous):
                 raise ValueError(f"broken REX deadline timer at {node:#x}")
+            if not owner and sigs:
+                raise ValueError(f"null REX signal owner at {node:#x}")
             if owner:
                 if owner not in owners:
                     raise ValueError(f"unknown REX deadline owner at {node:#x}")
