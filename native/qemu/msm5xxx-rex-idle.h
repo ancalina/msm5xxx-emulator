@@ -18,6 +18,7 @@ static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
     unsigned next_offset;
     unsigned count;
     bool found_idle = false;
+    bool blocked;
 
     if (layout > 3) {
         return false;
@@ -41,15 +42,16 @@ static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
             !read(opaque, node + suspend_offsets[layout], &suspended))) {
             return false;
         }
+        blocked = status || (suspended & 255) || (wait && !(sigs & wait));
         if (pending && pending < 0x80000000U) {
-            return false;
+            blocked = layout > 1 && (status || (suspended & 255));
         }
         if (node == idle) {
             if (found_idle || wait || next || pending || status || (suspended & 255)) {
                 return false;
             }
             found_idle = true;
-        } else if ((!wait && !status && !(suspended & 255)) || (sigs & wait)) {
+        } else if (!blocked) {
             return false;
         }
         head = node;

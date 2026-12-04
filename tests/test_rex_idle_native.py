@@ -43,7 +43,7 @@ int main(void) {
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,true));
     PUT(128+16,4); PUT(128+48,0); PUT(128+80,0);
     assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
-    PUT(128+80,1); PUT(128+16,0);
+    PUT(128+80,1); PUT(128+16,0); PUT(128+24,1);
     assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
     PUT(128+80,0);
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
@@ -51,6 +51,10 @@ int main(void) {
     PUT(256+32,0); PUT(256+36,0); PUT(256+40,128); PUT(128+16,4); PUT(128+32,0);
     assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
     PUT(128+32,1);
+    assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
+    PUT(128+44,1);
+    assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
+    PUT(128+44,0);
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,4));
     return 0;
