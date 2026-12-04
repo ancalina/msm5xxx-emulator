@@ -146,6 +146,7 @@ int main(void) {
             "msm5xxx_poc_matrix_encoded_read_gate",
             "msm5xxx_poc_encoded_port_value",
             "msm5xxx_poc_matrix_wire_contact",
+            "msm5xxx_poc_matrix_wire_outputs_enabled",
             "msm5xxx_poc_matrix_wire_sense",
             "msm5xxx_poc_matrix_wire_boot_contact_shared",
             "msm5xxx_poc_matrix_wire_boot_value",

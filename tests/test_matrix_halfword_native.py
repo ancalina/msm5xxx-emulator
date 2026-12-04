@@ -77,6 +77,7 @@ int main(void) {
             "static uint16_t msm5xxx_poc_encoded_port_value(",
             "static bool msm5xxx_poc_matrix_contact_site_valid(",
             "static bool msm5xxx_poc_matrix_wire_contact(",
+            "static bool msm5xxx_poc_matrix_wire_outputs_enabled(",
             "static bool msm5xxx_poc_matrix_wire_sense(",
             "static bool msm5xxx_poc_matrix_wire_boot_contact_shared(",
             "static bool msm5xxx_poc_matrix_wire_boot_value(",
@@ -1362,7 +1363,11 @@ int main(void) {
     s.matrix_input_wire_port[0]=0x03000720;s.matrix_input_wire_mask[0]=0x15;
     s.matrix_input_wire_port[1]=0x03000724;s.matrix_input_wire_mask[1]=0x2a;
     current_cpu=NULL;vcpu=false;cpu_state.env.thumb=false;pc=0xdead;
+    s.matrix_input_no_key=15;
     put(0x72c,0xa580);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa580);
+    const unsigned gpio_backing=0xa595;
+    put(0x72c,gpio_backing);put(0x730,0xffff);
     for(unsigned columns=4;columns<=5;columns++) {
         unsigned mask=(1U<<columns)-1;
         s.matrix_input_no_key=mask;
@@ -1372,21 +1377,21 @@ int main(void) {
             unsigned bit=selected<3?selected*2:(selected-3)*2+1;
             put(port,0xffff^(1U<<bit));
             s.matrix_input_pressed=false;
-            assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==(0xa580|mask));
+            assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==((gpio_backing&~mask)|mask));
             for(unsigned held=0;held<6;held++)for(unsigned col=0;col<columns;col++) {
                 s.matrix_input_pressed=true;s.matrix_input_row=held;
                 s.matrix_input_sense=mask^(1U<<col);
                 unsigned expected=held==selected?s.matrix_input_sense:mask;
-                assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==(0xa580|expected));
-                assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==(0x80|expected));
+                assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==((gpio_backing&~mask)|expected));
+                assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==(((gpio_backing&~mask)|expected)&255));
                 assert(msm5xxx_poc_matrix_halfword_read(&s,1,1)==0xa5);
             }
         }
     }
     s.matrix_input_sense=2;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa580);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==gpio_backing);
     assert(s.matrix_input_rejections==1);
-    assert(backing[0x72c]==0x80 && backing[0x72d]==0xa5);
+    assert(backing[0x72c]==0x95 && backing[0x72d]==0xa5);
 }
 """
         with tempfile.TemporaryDirectory() as directory:
