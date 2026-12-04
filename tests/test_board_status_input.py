@@ -6,6 +6,7 @@ from corpus import snippet
 import struct
 from types import SimpleNamespace
 import unittest
+from unittest import mock
 
 
 from msm5xxx_emulator.core.config import BoardStatusInput
@@ -15,6 +16,15 @@ find_board_status_input = device_domain('input.rules').find_board_status_input
 
 
 class BoardStatusInputTests(unittest.TestCase):
+    def test_contact_admission_excludes_bytes_outside_physical_nor(self):
+        module=device_domain('board_contact')
+        config=SimpleNamespace(flash_size=3)
+        with mock.patch.object(module,'_CONTACT_RULES') as rules:
+            module.machine_plan(b'NORRAM tail',config)
+            context=rules.resolve.call_args.args[0]
+            self.assertEqual(context.image,b'NOR')
+            self.assertIs(context.config,config)
+
     @staticmethod
     def _image() -> bytearray:
         image = bytearray(b"\xff" * 0x400)

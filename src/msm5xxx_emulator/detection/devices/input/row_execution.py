@@ -39,6 +39,7 @@ def _word(image, pc):
 
 def _region_values(image, entry, use):
     """Observe every local path reaching the use, with explicit outer exits."""
+    image=bytes(image)
     facts = facts_for(image)
     exits = {CodeAddress(use)}
     for pc in range(entry, use, 2):
@@ -46,9 +47,9 @@ def _region_values(image, entry, use):
         if word & 0xf800 == 0xe000 or word & 0xf000 == 0xd000:
             exits.update(CodeAddress(target) for target in
                 _thumb_successors(image, pc, len(image)) if not entry <= target < use)
-    region = facts.function_region(CodeAddress(entry), stop_before=tuple(
-        sorted(exits, key=lambda pc: pc.address)), budget=2048)
-    if not region.complete:
+    from .source_flow import closed_input_region
+    region = closed_input_region(image,entry,tuple(pc.address for pc in exits),budget=2048)
+    if region is None:
         return None
     values = {}
     for number in range(8):
@@ -78,6 +79,20 @@ def _row_clear_helper(image, entry, descriptor):
     facts = facts_for(image)
     if entry is None or entry & 1 or not 0 <= entry <= len(image) - 36:
         return None
+    if _word(image,entry)==0xb580:
+        from msm5xxx_emulator.detection.fact_bodies import match_thumb_contract
+        contract={'size':66,'sha256':'2728b328c49e3094bac4987042fbe2d8ea0c922739228c9b032cfe18349e5486',
+                  'calls':[2,28,32,56],'literals':{6:7}}
+        body=match_thumb_contract(image,entry,contract,len(image),facts=facts)
+        if body is None or body['literals'][6]!=descriptor:return None
+        calls=body['calls']
+        if calls[2]!=calls[32] or calls[28]!=calls[56] or calls[2]==calls[28]:return None
+        spans={(entry,66)}|{(start,end-start)for start,end in body['pools']}
+        for target in calls.values():
+            irq=_irq(image,target)
+            if irq is None:return None
+            spans.update(irq)
+        return body['pools'][0][0],tuple(sorted(spans)),((0x1c,0x3f00),(0x2c,0x200))
     expected = {
         0: ("push", "{lr}"), 8: ("movs", "r3, #0x3f"), 12: ("lsls", "r3, r3, #8"),
         14: ("bics", "r2, r3"), 18: ("ldrh", "r2, [r1, #0x1c]"), 20: ("ldr", "r1, [r1, #0x10]"),
@@ -113,7 +128,7 @@ def _row_clear_helper(image, entry, descriptor):
         return None
     if facts.thumb_call_target(entry + 2) == facts.thumb_call_target(entry + 28):
         return None
-    return (literal.pool, ((entry, 36), (literal.pool, 4), *lock_spans, *unlock_spans))
+    return (literal.pool, ((entry, 36), (literal.pool, 4), *lock_spans, *unlock_spans), ((0x1c,0x3f00),))
 
 
 def _clear_outputs(image, helper, masks, *, descriptor=-0x10000,
@@ -337,10 +352,11 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
             if spans is None:
                 summary = _row_clear_helper(image, target, descriptor)
                 if summary is not None:
-                    _, spans = summary
-                    address = descriptor + 0x1c
-                    prior = shadow.get(address, _Bits(0xffff0000, 0))
-                    shadow[address] = prior.logical("and", _Bits.constant(~0x3f00))
+                    _, spans, clears = summary
+                    for offset,mask in clears:
+                        address = descriptor + offset
+                        prior = shadow.get(address, _Bits(0xffff0000, 0))
+                        shadow[address] = prior.logical("and", _Bits.constant(~mask))
             if spans is None:
                 leaf = _byte_shadow_call(image, target, registers, shadow, byte_memory, byte_ports)
                 if leaf is not None:

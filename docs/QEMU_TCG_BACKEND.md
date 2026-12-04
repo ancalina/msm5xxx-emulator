@@ -101,6 +101,15 @@ do not establish a physical END, power, or fold label. The exact row loop and
 its copied descriptor, prefix signal-clear store, IRQ helpers and settling
 driver are checked independently of event table contents.
 
+Input and board-contact admission clip source bytes to the configured NOR
+extent. Trailing file bytes must not become immutable values at RAM addresses.
+The seven-row switch also accepts a source-bounded plain counter and a
+source-closed IRQ helper that clears two row-shadow banks. Its descriptor may
+come from the early reset overlay copy, including the explicit GPIO1080 byte
+pulse, rather than the ordinary initialized-data copy. Same-ISA ARM manual
+calls retain validated literal return continuations and require source-backed
+callee instructions.
+
 ## Determinism and reset
 
 The interactive runner uses:

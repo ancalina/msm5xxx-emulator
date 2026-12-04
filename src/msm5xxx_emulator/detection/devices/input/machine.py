@@ -2,6 +2,7 @@
 from __future__ import annotations
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
+from msm5xxx_emulator.detection.facts import source_prefix
 from .table_rows import table_row_property
 from .sparse_rows import sparse_row_property
 from .encoded_ports import encoded_ports_property
@@ -20,6 +21,9 @@ from .wire_boot_contact import wire_boot_contact_property
 
 def select_inputs(self, detector_image, legacy_keypad, machine, experimental_distributed, experimental_halfword, experimental_low5, experimental_ma5_irq,
     experimental_status_level, temporary):
+    immutable_size=getattr(self.config,'flash_size',None)
+    if type(immutable_size)is int and immutable_size>=0:
+        detector_image=source_prefix(detector_image,immutable_size)
     direct = self.decoder.direct_input_profile
     seven_row, _ = find_seven_row_input_profile(detector_image, self.config.load_address)
     if seven_row is not None and self.config.board_status_input is None:
@@ -408,6 +412,9 @@ def validate_loaded_status(loaded, board_status, seven_row_status):
 
 def project_external_input(self, machine, detector_image):
     """Compose a keypad only after its external bus backing is admitted."""
+    immutable_size=getattr(self.config,'flash_size',None)
+    if type(immutable_size)is int and immutable_size>=0:
+        detector_image=source_prefix(detector_image,immutable_size)
     if (self.matrix_input_profile is None
             and self.decoder.direct_input_profile is None
             and "external-cs09=on" in machine.split(",")):
@@ -423,6 +430,9 @@ def project_five_column_fallback(self, machine, detector_image, *,
                                  input_claimed=False, loaded_image=None,
                                  timer_claimed=False):
     """Replace only a matching unadmitted static scanner candidate."""
+    immutable_size=getattr(self.config,'flash_size',None)
+    if type(immutable_size)is int and immutable_size>=0:
+        detector_image=source_prefix(detector_image,immutable_size)
     direct = self.decoder.direct_input_profile
     if (self.matrix_input_profile is not None or input_claimed
             or getattr(self.config, "board_status_input", None) is not None

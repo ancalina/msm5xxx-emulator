@@ -11,6 +11,16 @@ def _image(*halfwords):
 
 
 class InputSourceFlowTests(unittest.TestCase):
+    def test_constant_global_address_arithmetic_does_not_alias_saved_lr(self):
+        # Known global pointer + (constant <<4), then an unknown byte read.
+        image=bytearray(_image(0xb500,0x2102,0x0109,0x4804,0x1840,0x7800,
+                               0xbc08,0x4718,0,0,0,0,0,0))
+        struct.pack_into('<I',image,24,0x1000000)
+        self.assertIsNotNone(closed_input_region(bytes(image),0,()))
+        # A nonconstant input pointer cannot establish disjointness.
+        struct.pack_into('<H',image,6,0x4600)
+        self.assertIsNone(closed_input_region(bytes(image),0,()))
+
     def test_bounded_stack_copy_invalidates_an_overlapped_saved_lr(self):
         # push {lr}; reserve 8; pass sp to a source-proved byte copier;
         # release locals; restore and branch through saved lr.

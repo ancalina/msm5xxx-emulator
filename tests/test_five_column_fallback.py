@@ -28,6 +28,26 @@ class FiveColumnFallbackTests(unittest.TestCase):
             return project_five_column_fallback(self.owner, "machine", b"",
                                                 **options)
 
+    def test_input_entry_points_exclude_bytes_outside_physical_nor(self):
+        from msm5xxx_emulator.detection.devices.input.machine import select_inputs,project_external_input
+        self.owner.config.flash_size=4
+        self.owner.config.load_address=0
+        with patch('msm5xxx_emulator.detection.devices.input.machine.five_column_row_property',
+                   return_value=('matrix-halfword-five-wires=synthetic',self.profile)) as finder:
+            project_five_column_fallback(self.owner,'machine',b'goodRAM tail')
+            self.assertEqual(finder.call_args.args[0],b'good')
+        self.owner.matrix_input_profile=None
+        with patch('msm5xxx_emulator.detection.devices.input.machine.find_seven_row_input_profile',
+                   side_effect=RuntimeError('checked prefix')) as finder:
+            with self.assertRaisesRegex(RuntimeError,'checked prefix'):
+                select_inputs(self.owner,b'goodRAM tail',None,'machine',False,False,False,False,None,None)
+            finder.assert_called_once_with(b'good',0)
+        self.owner.decoder.direct_input_profile=None
+        with patch('msm5xxx_emulator.detection.devices.input.machine.external_row_property',
+                   return_value=(None,None)) as finder:
+            project_external_input(self.owner,'machine,external-cs09=on',b'goodRAM tail')
+            self.assertEqual(finder.call_args.args[0],b'good')
+
     def test_matching_unadmitted_candidate_uses_source_proven_wiring(self):
         self.assertEqual(self.project(),
             "machine,matrix-halfword-five-wires=synthetic")

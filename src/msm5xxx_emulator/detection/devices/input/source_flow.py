@@ -177,8 +177,12 @@ def _transfer(facts, function, frame, site, state):
         displacement = mem.mem.disp
         address = _offset(base, displacement)
         if address is None and type(base) is not int:
-            # Unknown stores may alias a live stack word.
-            return None
+            # The shared facts can retain constant global addresses through
+            # arithmetic not needed by this local stack-token interpreter.
+            constant=facts.register_value(function,site,mem.mem.base)
+            if constant is None or constant.kind!='const':
+                return None  # Unknown accesses may alias a live stack word.
+            base=constant.value
         regop = operands[1 - index]
         if regop.type != a.ARM_OP_REG:
             return None

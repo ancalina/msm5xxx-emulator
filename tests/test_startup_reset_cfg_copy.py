@@ -107,6 +107,21 @@ class StartupResetCfgCopyTests(unittest.TestCase):
         self.assertEqual(copy.source_address(0x01000018, 4), 0x518)
         self.assertIn((0x300, 12), copy.evidence)
 
+    def test_same_isa_manual_call_keeps_its_validated_return_to_the_copy(self):
+        image=_branched_copy_fixture()
+        _put32(image,0x84,0x200)
+        for site,word in((0x60,0xe59f4028),(0x64,0xe3140001),
+                          (0x68,0x159fe024),(0x6c,0x059fe024),(0x70,0xe12fff14),
+                          (0x74,0x00004778),(0x78,0xeafffffe),
+                          (0x90,0x101),(0x94,0x75),(0x98,0x78),
+                          (0x200,0xe92d4000),(0x204,0xeb00000d),(0x208,0xe8bd8000),
+                          (0x240,0xe12fff1e)):_put32(image,site,word)
+        self.assertIsNotNone(reset_linked_copy(image,((0x01000018,4),),**self.options))
+        for site,word in((0x4c,0xe3140002),(0x8c,0x62),(0x84,0x01000004)):
+            bad=image.copy();_put32(bad,site,word)
+            with self.subTest(site=site):
+                self.assertIsNone(reset_linked_copy(bad,((0x01000018,4),),**self.options))
+
     def test_forward_unsigned_body_with_direct_cursor_updates(self):
         image = _branched_copy_fixture()
         _put16(image, 0x108, 0x46c0)  # full size, no division

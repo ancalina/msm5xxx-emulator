@@ -333,11 +333,18 @@ def reset_linked_copy(image: bytes, spans: tuple[tuple[int, int], ...], *,
         calls = {site for site, _target in function.calls}
         edges = function.control_edges
 
-        # A manual interworking wrapper records both literal return targets.
+        # A manual call wrapper records both literal return targets.
         # These are the only indirect transitions followed by this local root
         # walk; arbitrary BX targets do not create reset roots.
         for transfer, target in edges:
-            if transfer.isa != "arm" or target.isa == "arm":
+            if (transfer.isa != "arm" or (instruction := facts.decode(transfer)) is None
+                    or instruction.id != a.ARM_INS_BX):
+                continue
+            # A return from absent RAM/code cannot establish another reset
+            # root. Installed code needs an evidenced source mapping.
+            width=2 if target.isa=='thumb' else 4
+            if (facts.decode(target) is None or facts.view.source_offset(
+                    target.address,width,phase=target.phase,bank=target.bank) is None):
                 continue
             wrapper = _manual_wrapper(facts, function, transfer, target)
             if wrapper is None:

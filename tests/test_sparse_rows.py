@@ -19,7 +19,7 @@ from msm5xxx_emulator.detection.devices.input.sparse_rows import (
 from msm5xxx_emulator.detection.devices.input.startup_copy import (
     reset_linked_input_copy,
 )
-from msm5xxx_emulator.detection.devices.input.row_execution import _row_outputs
+from msm5xxx_emulator.detection.devices.input.row_execution import _row_outputs, _row_clear_helper, _Bits
 from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import (
     matrix_input_command,
 )
@@ -649,6 +649,40 @@ class SparseRowScannerTests(unittest.TestCase):
                               profiles[0]["copy_size"]), (0x1000, 0x01000000, 0x1000))
             prop, _ = sparse_row_property(image, config)
         self.assertIsNotNone(prop)
+
+    def test_plain_row_counter_has_the_same_bounded_scan_order(self):
+        from msm5xxx_emulator.detection.devices.input.sparse_rows import _row_footer
+        image=bytearray(16)
+        for off,word in((0,0x3501),(2,0x2d07),(4,0xda00),(6,0xe7fb)):
+            _put16(image,off,word)
+        self.assertEqual(_row_footer(image,0),(5,None,7,8,0))
+        _put16(image,2,0x2d08)
+        self.assertIsNone(_row_footer(image,0))
+
+    def test_two_bank_clear_summary_matches_the_actual_irq_protected_body(self):
+        image=bytearray(0x1300);entry=0x1100;descriptor=0x1000000;rom=0x300
+        raw=bytes.fromhex('80b5a5f2f1ff0f4f3f23b98b1b029943b983b98b3a691180002801d1a5f2fcffa5f2e2ffb98d01235b029943b985b98d3a6a1180002801d1a5f2eeff80bc08bc1847')
+        image[entry:entry+len(raw)]=raw
+        _put16(image,entry+6,0x4f1e);_put32(image,0x1180,descriptor)
+        _mapped_irq_helper(image,0x1000,enable=False)
+        _mapped_irq_helper(image,0x1020,enable=True)
+        for off,target in((2,0x1000),(28,0x1020),(32,0x1000),(56,0x1020)):_bl(image,entry+off,target)
+        for off,port in((0x10,0x03000724),(0x20,0x03000728)):_put32(image,rom+off,port)
+        summary=_row_clear_helper(image,entry,descriptor)
+        self.assertEqual(summary[2],((0x1c,0x3f00),(0x2c,0x200)))
+        # A normal caller commits the shadow values after the abstract call.
+        _bl(image,0x400,entry)
+        for off,word in((4,0x4e1e),(6,0x8bb1),(8,0x6932),(10,0x8011),
+                         (12,0x8db1),(14,0x6a32),(16,0x8011)):_put16(image,0x400+off,word)
+        _put32(image,0x480,descriptor)
+        for initial in(0,0xffff):
+            _put16(image,rom+0x1c,initial);_put16(image,rom+0x2c,initial)
+            direct=_row_outputs(image,entry+2,entry+60,{},descriptor,rom)
+            modeled=_row_outputs(image,0x400,0x412,{},descriptor,rom)
+            self.assertIsNotNone(direct);self.assertIsNotNone(modeled)
+            self.assertEqual(direct[0],modeled[0])
+        _put16(image,entry+40,0x029b)
+        self.assertIsNone(_row_clear_helper(image,entry,descriptor))
 
     def test_six_row_switch_closes_valid_row_clear_helper_before_bound_check(self):
         profiles = find_sparse_row_scanners(_image(preloop_clear=True))

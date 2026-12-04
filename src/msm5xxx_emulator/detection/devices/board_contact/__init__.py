@@ -1,5 +1,6 @@
 """Descriptor contact evidence, captured GPIO parameters and projection."""
 from types import SimpleNamespace
+from ...facts import source_prefix
 from ...capabilities import (Capability, CapabilityPredicate, CapabilityRegistry, Decision, Evidence, ResourceClaim)
 from .rules import indirect_scanner_at
 from .clock import periodic_caller
@@ -50,4 +51,7 @@ _CONTACT_RULES = CapabilityRegistry()
 _CONTACT_RULES.register(CapabilityPredicate('descriptor-display-contact', (), _contact_decision))
 
 def machine_plan(image, config):
+    immutable_size=getattr(config,'flash_size',None)
+    if type(immutable_size)is int and immutable_size>=0:
+        image=source_prefix(image,immutable_size)
     return _CONTACT_RULES.resolve(SimpleNamespace(image=image, config=config))

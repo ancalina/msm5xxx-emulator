@@ -40,9 +40,15 @@ def _row_footer(image, end):
                 0x1c40 | row << 3 | temporary,
                 0x0600 | temporary << 3 | row, 0x0e00 | row << 3 | row)
     actual = tuple(_word(image, increment + off) for off in (0, 2, 4))
-    if actual[:2] != expected[:2] or actual[2] not in (expected[2], expected[2] + 0x800):
-        return None
-    compare = increment + 6
+    # shortcut: plain register counters only; add a stack-store proof when a
+    # verified scanner uses an untruncated counter on the stack.
+    if (slot is None and temporary is None and actual[0]==expected[0]
+            and actual[1]&0xff00==0x2800|row<<8 and actual[1]&255 in _GRAMMARS):
+        compare = increment + 2
+    else:
+        if actual[:2] != expected[:2] or actual[2] not in (expected[2], expected[2] + 0x800):
+            return None
+        compare = increment + 6
     if slot is not None:
         if _word(image, compare) != 0x9000 | row << 8 | slot // 4:
             return None
