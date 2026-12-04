@@ -21,6 +21,22 @@ def _profile(source_class="ram-counter-synthesized-data-v1", stride=2):
 
 
 class Ma5AdmissionTests(unittest.TestCase):
+    def test_strobe_irq_selection_requires_the_existing_closed_route(self):
+        selection = device_domain("audio.selection")
+        route = {"status": "candidate", "gpio": {"pin": 5},
+                 "installation": {"profile": "conditional-install-direct-or-task-v1"}}
+        invalid = [dict(route, status="rejected"), dict(route, gpio={"pin": 6}),
+                   dict(route, installation={"profile": "direct-install-no-flag-v1"})]
+        for source_class in ("direction-strobe-4-v1", "direction-strobe-128-v1"):
+            for candidate_route in [route, *invalid]:
+                with self.subTest(source_class=source_class, route=candidate_route), \
+                        mock.patch.object(selection, "find_ma5_readback_candidate", return_value=_profile(source_class)), \
+                        mock.patch.object(selection, "find_ma5_gpio_irq_candidate", return_value=candidate_route):
+                    self.assertEqual(selection.automatic_irq(self.image), candidate_route == route)
+        with mock.patch.object(selection, "find_ma5_readback_candidate", return_value=_profile()), \
+                mock.patch.object(selection, "find_ma5_gpio_irq_candidate", return_value=route):
+            self.assertFalse(selection.automatic_irq(self.image))
+
     def setUp(self):
         self.config = SimpleNamespace(load_address=0, flash_size=0x1000000,
             ram_base=0x01000000, ram_size=0x800000, audio_transport=None)
