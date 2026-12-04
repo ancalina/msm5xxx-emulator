@@ -443,17 +443,6 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
     for source in profile.get("source_sites", ())[1:]:
         fields.extend((source["presence_site"], source["sense_site"]))
     value = "matrix-halfword-wires=" + ":".join(f"{field:x}" for field in fields)
-    contact = profile.get("released_contact")
-    if contact is not None:
-        value += f",experimental-matrix-contact={contact['status_site']:x}:10"
-    auxiliary = profile.get('auxiliary_status')
-    if auxiliary is not None:
-        expected = (profile['sense_address'], 0x10, 0x10)
-        status = getattr(config, 'board_status_input', None)
-        if status is not None:
-            if tuple(getattr(status, field, None) for field in ('address', 'mask', 'default')) != expected:
-                # shortcut: one native status controller, upgrade when independent status endpoints exist.
-                profile['auxiliary_reject_reason'] = 'existing-board-status-owner'
-        else:
-            value += ',board-status-input=' + ':'.join(f'{field:x}' for field in expected)
+    from .released_contact import append_row_contact_properties
+    value = append_row_contact_properties(value, profile, config)
     return value, profile

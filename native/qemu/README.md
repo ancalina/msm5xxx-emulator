@@ -42,7 +42,8 @@ the remembered contact. Electrical-only profiles expose no inferred key labels.
 Legacy low-five key-table positions already name hardware rows; the cell API
 converts its scan index separately.
 Source-qualified row734 and direct-byte-sense scanners also expose their separate
-GPIO720 bit-2 or GPIO66c bit-4 contact through `set_auxiliary_input(pressed)`.
+GPIO720 bit-2, GPIO66c bit-4 or descriptor-dispatch GPIO72c bit-4 contact through
+`set_auxiliary_input(pressed)`.
 Their physical identities remain unclassified. These inputs are independent of
 the held matrix cell; status bits outside the column mask retain their own level.
 Halfword wire and KP low-five models read physical row-latch state for byte and

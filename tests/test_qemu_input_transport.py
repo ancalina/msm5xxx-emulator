@@ -3856,6 +3856,27 @@ class FoldInputTransportTests(unittest.TestCase):
             auxiliary_status=dict(address=0x03000720, mask=4, level=4, width=2, active_level=0))
         self.assertFalse(transport.set_auxiliary_input(True))  # Native telemetry still names GPIO66c.
 
+    def test_dispatch_contact_uses_physical_status_input_without_releasing_matrix(self):
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        auxiliary = dict(address=0x0300072c, mask=16, level=16, width=2, active_level=0)
+        transport.matrix_input_profile = dict(grammar='descriptor-dispatch-six-row-v1',
+            rows=6, columns=4, no_key=15, sense_address=0x0300072c, auxiliary_status=auxiliary)
+        transport.board_status_snapshot = None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.input_socket = mock.Mock()
+        transport.matrix_held = {('matrix-cell', 2, 1): (0, 2, 1)}
+        self.assertFalse(transport.set_auxiliary_input(True))
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x0300072c, 0, 0))
+        self.assertFalse(transport.can_set_fold())
+        self.assertTrue(transport.set_auxiliary_input(True))
+        self.assertTrue(transport.set_auxiliary_input(False))
+        self.assertEqual(transport.input_socket.sendall.call_args_list,
+            [mock.call(bytes((0x81, 0, 0, 0))), mock.call(bytes((0x81, 16, 0, 0)))])
+        self.assertEqual(len(transport.matrix_held), 1)
+        auxiliary['width'] = 1
+        self.assertFalse(transport.set_auxiliary_input(True))
+
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(

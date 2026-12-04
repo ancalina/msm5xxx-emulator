@@ -3300,6 +3300,10 @@ class Transport:
             return None
         if matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
             expected = (0x03000720, 4, 4, 2, 0)
+        elif (matrix.get('grammar') == 'descriptor-dispatch-six-row-v1'
+                and matrix.get('columns') == 4 and matrix.get('no_key') == 15
+                and matrix.get('sense_address') in (0x0300066c, 0x0300072c)):
+            expected = (matrix['sense_address'], 16, 16, 2, 0)
         elif (matrix.get('grammar') in ('sparse-halfword-five-row-v1',
                 'sparse-halfword-six-row-v1', 'sparse-halfword-seven-row-v1')
                 and matrix.get('columns') == 4 and matrix.get('no_key') == 15

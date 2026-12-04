@@ -10,6 +10,30 @@ from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .contact_paths import bounded_thumb_cfg, queue_stores_argument
 from .startup_copy import reset_linked_input_copy
 
+
+def append_row_contact_properties(value, profile, config):
+    """Give a source-closed contact one physical status-input owner."""
+    physical = False
+    auxiliary = profile.get('auxiliary_status')
+    profile.pop('auxiliary_reject_reason', None)
+    if auxiliary is not None:
+        expected = (profile['sense_address'], 0x10, 0x10)
+        status = getattr(config, 'board_status_input', None)
+        if tuple(auxiliary.get(key) for key in ('address', 'mask', 'level')) != expected:
+            profile['auxiliary_reject_reason'] = 'auxiliary-source-mismatch'
+        elif status is None:
+            value += ',board-status-input=' + ':'.join(f'{field:x}' for field in expected)
+            physical = True
+        elif tuple(getattr(status, key, None) for key in ('address', 'mask', 'default')) == expected:
+            physical = True
+        else:
+            # shortcut: one native status controller, upgrade when independent status endpoints exist.
+            profile['auxiliary_reject_reason'] = 'existing-board-status-owner'
+    contact = profile.get('released_contact')
+    if contact is not None and not physical:
+        value += f",experimental-matrix-contact={contact['status_site']:x}:10"
+    return value
+
 _MATRIX_GRAMMARS = {
     "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1",
     "sparse-halfword-seven-row-v1",

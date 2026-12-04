@@ -265,6 +265,14 @@ def find_dispatch_row_scanners(image, config):
         dependencies.update((site.address, facts.decode(site).size) for site in region.instructions)
         dependencies.update((literal.pool, 4) for literal in region.literals)
         dependencies.update(((events_at, 24), (descriptor_rom, 0x38), (dispatch, finish - dispatch)))
+        auxiliary = None
+        if (contact is not None and config.ram_base <= contact['event_field']
+                < config.ram_base + config.ram_size):
+            auxiliary = {'address': sense_address, 'width': 2, 'mask': 16,
+                'level': 16, 'active_level': 0, 'event_codes': [contact['event']],
+                'physical_identity': 'unverified', 'read_sites': [contact['status_site']],
+                'event_store_sites': [contact['event_store']],
+                'state_ranges': [[contact['event_field'], 1]], 'source': contact['grammar']}
         found.append({"grammar": GRAMMAR, "rows": 6, "columns": 4,
             "descriptor": descriptor, "descriptor_source": descriptor_rom,
             "sense_address": sense_address, "presence_site": presences[0][0], "sense_site": sense,
@@ -273,6 +281,7 @@ def find_dispatch_row_scanners(image, config):
             "event_load_site": event_load, "event_register": _word(image, event_load) & 7,
             "row_loop": dispatch, "counter_address": state + counter_offset,
             "released_contact": contact,
+            "auxiliary_status": auxiliary,
             "no_key": 15, "single_key_column_sense": [14, 13, 11, 7],
             "dependencies": sorted(dependencies)})
     return found
@@ -296,6 +305,6 @@ def dispatch_row_property(image, config, *, status_descriptor_claimed=False):
     fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"],
               *[value for port in ports for value in port]]
     value = "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields)
-    if profile["released_contact"] is not None:
-        value += f",experimental-matrix-contact={profile['released_contact']['status_site']:x}:10"
+    from .released_contact import append_row_contact_properties
+    value = append_row_contact_properties(value, profile, config)
     return value, profile

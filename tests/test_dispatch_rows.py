@@ -429,14 +429,27 @@ class DispatchRowScannerTests(unittest.TestCase):
         profile = find_dispatch_row_scanners(bytes(image), self.config)[0]
         self.assertEqual(profile["released_contact"]["grammar"],
                          "state-event-matrix-contact-v1")
+        self.assertEqual((profile['auxiliary_status']['address'],
+                          profile['auxiliary_status']['mask'],
+                          profile['auxiliary_status']['active_level'],
+                          profile['auxiliary_status']['width']),
+                         (profile['sense_address'], 16, 0, 2))
         prop, _ = dispatch_row_property(bytes(image), self.config)
-        self.assertIn("experimental-matrix-contact=", prop)
+        self.assertIn('board-status-input=', prop)
+        self.assertNotIn('experimental-matrix-contact=', prop)
+        self.config.board_status_input = SimpleNamespace(address=0x03000694, mask=4, default=4)
+        claimed, retained = dispatch_row_property(bytes(image), self.config)
+        self.assertIn('experimental-matrix-contact=', claimed)
+        self.assertNotIn('board-status-input=', claimed)
+        self.assertEqual(retained['auxiliary_reject_reason'], 'existing-board-status-owner')
+        self.config.board_status_input = None
         for options in ({"contact_bit": False}, {"contact_branch": False},
                         {"contact_field": False}, {"numeric_gate": False}):
             broken, _ = _fixture(contact=True, **options)
             profiles = find_dispatch_row_scanners(bytes(broken), self.config)
             self.assertEqual(len(profiles), 1)
             self.assertIsNone(profiles[0]["released_contact"])
+            self.assertIsNone(profiles[0]['auxiliary_status'])
             prop, _ = dispatch_row_property(bytes(broken), self.config)
             self.assertNotIn("experimental-matrix-contact=", prop)
         high_path, _ = _fixture(contact=True, contact_high_to_low=True)
