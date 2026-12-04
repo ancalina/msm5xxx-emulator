@@ -16,10 +16,9 @@ GRAMMAR='descriptor-drive-select-low5-v1'
 
 
 
-def _prefix_clear(image, config, prefix, site, target, protected):
+def _copied_signal_clear(image, config, target):
     """Close the copied ARM signal clear: its sole data store is TCB+12."""
     from msm5xxx_emulator.detection.startup_reset_counter_copy import reset_counter_copy_rows
-    facts = facts_for(image)
     _need(image[target:target+8] == bytes.fromhex('7847c04604f01fe5'), 'signal-veneer')
     runtime = struct.unpack_from('<I', image, target+8)[0]
     copies = reset_counter_copy_rows(image, ram_base=config.ram_base,
@@ -43,12 +42,59 @@ def _prefix_clear(image, config, prefix, site, target, protected):
         dependencies.update(spans); dependencies.add((branch,12))
         code[offset:offset+3]=expected[offset:offset+3]=b'\0'*3
     _need(code==expected, 'signal-body')
+    return dependencies
+
+
+def _prefix_clear(image, config, prefix, site, target, protected):
+    facts = facts_for(image)
+    if _word(image,target)==0xb590:
+        patterns=('90b5071c0c1c83f1a9fbe143fc682140f960002801d183f1adfb201c90bc08bc1847',)
+        matches=[]
+        for pattern in patterns:
+            expected=bytearray.fromhex(pattern);code=bytearray(image[target:target+len(expected)])
+            for offset in (6,22):code[offset:offset+4]=expected[offset:offset+4]=b'\0'*4
+            if code==expected:matches.append(len(expected))
+        _need(len(matches)==1,'signal-body')
+        dependencies={(target,matches[0])}
+        for offset in (6,22):
+            spans=_irq(image,facts.thumb_call_target(target+offset))
+            _need(spans is not None,'signal-irq')
+            dependencies.update(spans)
+    else:
+        dependencies=_copied_signal_clear(image,config,target)
     tcb = facts.register_value(prefix,site,a.ARM_REG_R0)
     _need(tcb is not None and tcb.kind=='const' and not tcb.value&3
           and config.ram_base<=tcb.value<=config.ram_base+config.ram_size-16, 'signal-tcb')
     _need(all(not(address<tcb.value+16 and tcb.value+12<address+size)
               for address,size in protected), 'signal-object-alias')
     return dependencies
+
+
+
+def _settle(image,config,entry):
+    from .row734 import _shape,_SPECS
+    facts=facts_for(image)
+    if _shape(image,entry,'delay'):
+        dependencies={(entry,len(bytes.fromhex(_SPECS['delay'][0])))}
+        for offset,(register,_value) in _SPECS['delay'][1].items():
+            literal=facts.literal(CodeAddress(entry+offset))
+            _need(literal is not None and (literal.value==0x04800020 if register==7 else
+                config.ram_base<=literal.value<=config.ram_base+config.ram_size-4),'delay-domain')
+            dependencies.add((literal.pool,4))
+        return dependencies
+    raw=bytearray(image[entry:entry+40])
+    expected=bytearray.fromhex('80b5071c00f023f80749002804d11320784304d53f3002e04c207843fad48011088080bc08bc1847')
+    raw[4:8]=expected[4:8]=b'\0'*4
+    if len(raw)==40:raw[8]=expected[8]=0
+    _need(raw==expected,'delay-body')
+    timer=facts.literal(CodeAddress(entry+8))
+    _need(timer is not None and timer.value==0x04800020,'delay-domain')
+    clock=facts.thumb_call_target(entry+4)
+    _need(clock is not None and 0<=clock<=min(len(image),config.flash_size)-6,'delay-clock-bound')
+    _need(_word(image,clock)&0xff00==0x4800 and image[clock+2:clock+6]==bytes.fromhex('c0787047'),'delay-clock-body')
+    state=facts.literal(CodeAddress(clock))
+    _need(state is not None and config.ram_base<=state.value<=config.ram_base+config.ram_size-4,'delay-clock-state')
+    return {(entry,40),(timer.pool,4),(clock,6),(state.pool,4)}
 
 
 def _status(image,config,profile,prefix):
@@ -94,33 +140,53 @@ def drive_select_property(image,config):
  from .released_contact import append_row_contact_properties
  return append_row_contact_properties(value,profile,config),profile
 def _at(image,config,x):
- words={0:0x8df1,4:0x4019,8:0x0062,10:0x330c,12:0x5a9a,16:0x439a,18:0x4311,20:0x85f1,22:0x8df1,24:0x6ab2,26:0x8011,28:0x2800,30:0xd101,36:0x2014,42:0x6b70,44:0x8800,46:0x06c0,48:0x0ec0,50:0x281f,54:0x2100,56:0x466a,58:0x5c52,60:0x4282,64:0x3101,66:0x0609,68:0x0e09,70:0x2905,76:0x4348,82:0x1840,84:0x5d07,86:0x3501,88:0x062d,90:0x0e2d,92:0x3401,94:0x0624,96:0x0e24}
+ words={0:0x8df1,4:0x4019,8:0x0062,12:0x5a9a,16:0x439a,18:0x4311,20:0x85f1,22:0x8df1,24:0x6ab2,26:0x8011,28:0x2800,30:0xd101,36:0x2014,42:0x6b70,44:0x8800,46:0x06c0,48:0x0ec0,50:0x281f,54:0x2100,56:0x466a,58:0x5c52,60:0x4282,64:0x3101,66:0x0609,68:0x0e09,70:0x2905,76:0x4348,82:0x1840,84:0x5d07,86:0x3501,88:0x062d,90:0x0e2d,92:0x3401,94:0x0624,96:0x0e24}
+ shifted = _word(image,x+4)==0x0949
+ short = shifted and _word(image,x+80)==0x1840
+ tail = -2 if short else 0
+ if shifted:
+  words.update({4:0x0949,6:0x0149,14:0x06d2,16:0x0ed2,74:0x0088,76:0x1840})
+ if short:
+  words={off+tail if off>=82 else off:value for off,value in words.items()}
  _need(all(_word(image,x+off)==v for off,v in words.items()),'writer-shape')
- _need(all(_word(image,x+off)&0xff00==0x4b00 for off in(2,6,14)),'writer-literals')
- _need(_word(image,x+78)&0xff00==0x4900 and _word(image,x+80)&0xff00==0x3900,'event-load-shape')
- count=_word(image,x+98)&255;_need(_word(image,x+98)&0xff00==0x2c00 and count in(5,6)and _word(image,x+74)==0x2000|count,'row-count')
- _need(_branch(image,x+52,0)==x+92 and _branch(image,x+62,0)==x+74 and _branch(image,x+72,11)==x+56 and _branch(image,x+100,11)==x-4,'loop-branches')
+ literals=(2,) if shifted else (2,6,14)
+ _need(all(_word(image,x+off)&0xff00==0x4b00 for off in literals),'writer-literals')
+ _need(_word(image,x+78)&0xff00==0x4900 and (short or _word(image,x+80)&0xff00==0x3900),'event-load-shape')
+ count=_word(image,x+98+tail)&255
+ _need(_word(image,x+98+tail)&0xff00==0x2c00 and count in(5,6),'row-count')
+ _need(count==5 if shifted else _word(image,x+74)==0x2000|count,'row-multiply')
+ _need(_branch(image,x+52,0)==x+92+tail and _branch(image,x+62,0)==x+74 and _branch(image,x+72,11)==x+56 and _branch(image,x+100+tail,11)==x-4,'loop-branches')
  _need(_word(image,x-14)==0x2500 and _word(image,x-6)==0x2400 and _word(image,x-12)==0x281f and _branch(image,x-10,1)==x-6,'row-initializer')
  op=_word(image,x-8);_need(op&0xf800==0xe000,'postscan-branch');d=(op&2047)*2;post=x-4+(d-4096 if d&2048 else d)
- _need(x+102<=post<x+0x200,'postscan-bound')
- mask=(~_literal(image,x+2,3))&0xffff;_need(mask.bit_count()==count and _literal(image,x+14,3)&0xffff==(~mask)&0xffff,'row-mask')
- table=_literal(image,x+6,3)+12
+ _need(x+102+tail<=post<x+0x200,'postscan-bound')
+ mask=31 if shifted else (~_literal(image,x+2,3))&0xffff
+ _need(mask.bit_count()==count and (shifted or _literal(image,x+14,3)&0xffff==(~mask)&0xffff),'row-mask')
+ _need(_word(image,x+10)&0xff00==0x3300,'row-table-add')
+ table=_literal(image,x+(2 if shifted else 6),3)+(_word(image,x+10)&255)
  entry=_thumb_function_start(image,x);prefix=closed_input_region(image,entry,(x-4,post),budget=4096);_need(prefix is not None,'entry-prefix')
  facts=facts_for(image);v=facts.register_value(prefix,CodeAddress(x-4),a.ARM_REG_R6);_need(v is not None and v.kind=='const','descriptor-source');descriptor=v.value
  copy=reset_linked_input_copy(image,((descriptor,0x38),),ram_base=config.ram_base,ram_size=config.ram_size,flash_size=config.flash_size)
  _need(copy is not None,'reset-descriptor-copy')
  rowcopy=reset_linked_input_copy(image,((table,count*2),),ram_base=config.ram_base,ram_size=config.ram_size,flash_size=config.flash_size);_need(rowcopy is not None,'reset-row-copy')
  descrom=copy.source_address(descriptor,0x38);tabrom=rowcopy.source_address(table,count*2);_need(descrom is not None and tabrom is not None,'copied-objects')
- drive,select,sense=(struct.unpack_from('<I',image,descrom+off)[0]for off in(0x20,0x28,0x34));_need((drive,select,sense)in((0x3000728,0x3000734,0x300072c),),'gpio-roles')
+ drive,select,sense=(struct.unpack_from('<I',image,descrom+off)[0]for off in(0x20,0x28,0x34));_need((drive,select,sense)in((0x3000728,0x3000734,0x300072c),(0x3000668,0x3000674,0x300066c)),'gpio-roles')
  values=struct.unpack_from('<'+'H'*count,image,tabrom);bits=[1<<i for i in range(16)if mask&1<<i];_need(sorted(value&mask for value in values)==bits,'row-table')
- _need(_word(image,entry)==0xb5fc and _word(image,entry+4)==0x4668 and _word(image,entry+6)==0xc90c and _word(image,entry+8)==0xc00c,'column-copy')
- events=_literal(image,x+78,1)-(_word(image,x+80)&255)
+ column_call=None
+ if _word(image,entry+2)==0x2205 and _word(image,entry+4)==0x4668:
+  _need(_word(image,entry)==0xb5fc,'column-frame')
+  column_call=entry+8;columns_at=_literal(image,entry+6,1)
+  from .source_flow import _stack_memcpy
+  regs={a.ARM_REG_SP:('sp',-28),a.ARM_REG_R0:('sp',-28),a.ARM_REG_R1:columns_at,a.ARM_REG_R2:5}
+  _need(_stack_memcpy(facts,CodeAddress(column_call),regs)==(-28,5),'column-copy-body')
+ else:
+  _need(_word(image,entry)==0xb5fc and _word(image,entry+4)==0x4668 and _word(image,entry+6)==0xc90c and _word(image,entry+8)==0xc00c,'column-copy')
+  columns_at=_literal(image,entry+2,1)
+ events=_literal(image,x+78,1)-(0 if short else _word(image,x+80)&255)
  _need(0<=events<=min(len(image),config.flash_size)-count*5,'event-table-bound')
- columns_at=_literal(image,entry+2,1);_need(columns_at is not None and 0<=columns_at<=min(len(image),config.flash_size)-8,'column-table');columns=list(image[columns_at:columns_at+5]);_need(sorted(columns)==[15,23,27,29,30],'column-senses')
+ _need(columns_at is not None and 0<=columns_at<=min(len(image),config.flash_size)-8,'column-table');columns=list(image[columns_at:columns_at+5]);_need(sorted(columns)==[15,23,27,29,30],'column-senses')
  _need(all(_irq(image,facts.thumb_call_target(pc))is not None for pc in(x-4,x+32)),'row-irqs')
- from msm5xxx_emulator.detection.devices.input.row734 import _shape,_SPECS
- delay=facts.thumb_call_target(x+38);_need(_shape(image,delay,'delay'),'delay-body')
- _need(all(_literal(image,delay+off,reg)==0x04800020 for off,(reg,value)in _SPECS['delay'][1].items()if reg==7),'delay-domain')
+ delay=facts.thumb_call_target(x+38);_need(delay is not None,'delay-call')
+ delay_evidence=_settle(image,config,delay)
  outputs=[]
  for row in range(count):
   initial={a.ARM_REG_R6:_Bits.constant(descriptor),a.ARM_REG_R4:_Bits.constant(row)}
@@ -134,16 +200,18 @@ def _at(image,config,x):
   result=_row_outputs(image,begin,pc,{a.ARM_REG_R6:_Bits.constant(descriptor)},descriptor,descrom)
   if result is not None and drive in result[0]and result[0][drive].zero&mask==mask:pres.append(pc)
  _need(len(pres)==1,'drive-clear-presence')
- profile = dict(entry=entry,rows=count,row_ports=[select,0],row_masks=[mask,0],row_wire_order=[bits.index(v&mask)for v in values],row_active_level=1,fixed_drive=drive,fixed_drive_mask=mask,fixed_drive_level=0,sense_address=sense,columns=5,no_key=31,senses=columns,descriptor=descriptor,descriptor_source=descrom,table=table,table_source=tabrom,presence_site=pres[0],sense_site=x+44,row_loop=x-4,postscan=post,copy_source=copy.source,copy_target=copy.target,copy_size=copy.size)
- dependencies=set(copy.evidence)|set(rowcopy.evidence)
- dependencies.update(((descrom,0x38),(tabrom,count*2),(columns_at,8),(events,count*5),(x-14,116),(delay,len(bytes.fromhex(_SPECS['delay'][0])))))
+ profile = dict(entry=entry,rows=count,row_ports=[select,0],row_masks=[mask,0],row_wire_order=[bits.index(v&mask)for v in values],row_active_level=1,sense_address=sense,columns=5,no_key=31,senses=columns,descriptor=descriptor,descriptor_source=descrom,table=table,table_source=tabrom,presence_site=pres[0],sense_site=x+44,row_loop=x-4,postscan=post,copy_source=copy.source,copy_target=copy.target,copy_size=copy.size)
+ dependencies=set(copy.evidence)|set(rowcopy.evidence)|delay_evidence
+ dependencies.update(((descrom,0x38),(tabrom,count*2),(columns_at,8),(events,count*5),(x-14,116)))
  dependencies.update((site.address,facts.decode(site).size)for site in prefix.instructions)
  dependencies.update((literal.pool,4)for literal in prefix.literals)
- for pc in (entry+2,x+2,x+6,x+14,*[delay+off for off in _SPECS['delay'][1]]):
+ for pc in (entry+6 if column_call is not None else entry+2,*[x+off for off in literals]):
   literal=facts.literal(CodeAddress(pc));_need(literal is not None,'literal-pool');dependencies.add((literal.pool,4))
  for pc in(x-4,x+32,pres[0]-28):dependencies.update(_irq(image,facts.thumb_call_target(pc)))
  protected=((descriptor,0x38),(table,count*2))
  for site,target in prefix.calls:
+  if site.address==column_call:
+   dependencies.add((target.address,296));continue
   irq=_irq(image,target.address)
   if irq is not None:dependencies.update(irq)
   elif _word(image,target.address)==0x4770:dependencies.add((target.address,2))
@@ -157,7 +225,7 @@ def _at(image,config,x):
   if access.operation=='write'and access.address.kind!='const':
    _need(access.instruction.address in(entry,entry+8,pres[0]-12),'prefix-write-alias')
  profile.update(grammar=GRAMMAR,admission='electrical-wiring-only',row_output=drive,row_select=select,row_mask=mask,row_output_level=0,
-  single_key_column_sense=profile.pop('senses'),read_sites=[pres[0],x+44],event_load_site=x+84,event_register=7,
+  single_key_column_sense=profile.pop('senses'),read_sites=[pres[0],x+44],event_load_site=x+84+tail,event_register=7,
   event_table=events,event_codes=[],token_cells=[],labels_verified=False,settle={'argument':20,'helper':delay,'io_address':0x04800020,'units':'driver-scaled; clock unverified'},
   dependencies=sorted(dependencies))
  auxiliary=_status(image,config,profile,prefix)

@@ -3302,7 +3302,7 @@ class Transport:
             expected = (0x03000720, 4, 4, 2, 0)
         elif (matrix.get('grammar') == 'descriptor-drive-select-low5-v1'
                 and matrix.get('columns') == 5 and matrix.get('no_key') == 31
-                and matrix.get('sense_address') == 0x0300072c
+                and matrix.get('sense_address') in (0x0300066c,0x0300072c)
                 and isinstance(matrix.get('status_input_contract'), dict)
                 and matrix['status_input_contract'].get('grammar') == 'drive-select-bit2-status-v1'
                 and aux.get('source') == 'drive-select-bit2-status-v1'

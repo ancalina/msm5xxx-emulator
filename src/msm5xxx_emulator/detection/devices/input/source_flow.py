@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import deque
+import hashlib
 
 from capstone import CS_GRP_CALL
 from capstone import arm as a
@@ -43,6 +44,25 @@ def _offset(pointer, displacement=0):
     if isinstance(pointer, tuple) and len(pointer) == 2 and pointer[0] == "sp":
         return pointer[1] + displacement
     return None
+
+
+def _stack_memcpy(facts, site, regs):
+    """Exact interworking byte-copy leaf, with a bounded local destination."""
+    target = facts.thumb_call_target(site.address)
+    if target is None or target & 3 or not 0 <= target <= len(facts.image)-296:
+        return None
+    digest = facts.memo('input-stack-copy-body', target, lambda:
+        hashlib.sha256(facts.image[target:target+296]).hexdigest())
+    if digest != '35c2c2e61394e6c93dd0e2f07cd7fe47d3977030f7724f7a606303afea27726a':
+        return None
+    dest = _offset(regs.get(a.ARM_REG_R0))
+    source, count = regs.get(a.ARM_REG_R1), regs.get(a.ARM_REG_R2)
+    bottom = _offset(regs.get(_SP))
+    if (dest is None or bottom is None or type(source) is not int or type(count) is not int
+            or not 0 < count <= 64 or not bottom <= dest <= -count
+            or not 0 <= source <= len(facts.image)-count):
+        return None
+    return dest, count
 
 
 def _transfer(facts, function, frame, site, state):
@@ -176,11 +196,16 @@ def _transfer(facts, function, frame, site, state):
             _write_slot(slots, address, width, regs.get(register))
         return (regs, slots)
 
-    # Opaque calls follow the source ABI. Passing an SP-derived pointer is not
-    # modeled because the callee could retain or write through it.
+    # An exact, call-free byte copier can overwrite bounded locals. Every
+    # affected saved word is invalidated, including a possibly aliased LR.
+    # Other SP-taking callees remain opaque and cannot establish a return.
     if ins.group(CS_GRP_CALL):
         if any(_offset(regs.get(getattr(a, f"ARM_REG_R{i}"))) is not None for i in range(4)):
-            return None
+            copied = _stack_memcpy(facts, site, regs)
+            if copied is None:
+                return None
+            for address in range(copied[0], copied[0]+copied[1]):
+                _write_slot(slots, address, 1, None)
         for register in (getattr(a, f"ARM_REG_R{i}") for i in range(4)):
             regs[register] = None
         regs[getattr(a, "ARM_REG_R12")] = None

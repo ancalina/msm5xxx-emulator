@@ -94,9 +94,9 @@ physical producers still fail closed. X350 has carried END press/release into
 its input task, but the downstream UI/power effect is not yet proven.
 
 The drive/select low-five scanner admits label-free geometry: a reset-copied
-row table selects active-high GPIO734 lines while GPIO728 drives the same bits
+row table selects active-high GPIO734/GPIO674 lines while GPIO728/GPIO668 drives the same bits
 low. Both conditions must hold for a pressed cell to pull a column low. The
-GPIO720 bit2 status contact is a separate unclassified input. Its source codes
+GPIO720/GPIO660 bit2 status contact is a separate unclassified input. Its source codes
 do not establish a physical END, power, or fold label. The exact row loop and
 its copied descriptor, prefix signal-clear store, IRQ helpers and settling
 driver are checked independently of event table contents.

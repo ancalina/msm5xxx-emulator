@@ -3948,6 +3948,12 @@ class FoldInputTransportTests(unittest.TestCase):
             auxiliary_status=auxiliary, status_input_contract={'grammar':'drive-select-bit2-status-v1'})
         self.assertEqual(transport._auxiliary_input_profile().address, 0x03000720)
         self.assertFalse(transport.can_set_fold())
+        transport.matrix_input_profile['sense_address']=0x0300066c
+        auxiliary['address']=0x03000660
+        self.assertEqual(transport._auxiliary_input_profile().address,0x03000660)
+        self.assertFalse(transport.can_set_fold())
+        transport.matrix_input_profile['sense_address']=0x0300072c
+        auxiliary['address']=0x03000720
         for field,value in (('width',2),('mask',16),('address',0x0300072c)):
             original=auxiliary[field]
             auxiliary[field]=value

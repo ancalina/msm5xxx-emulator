@@ -1,6 +1,7 @@
 """Synthetic Thumb graphs for closed source-prefix return proofs."""
 import struct
 import unittest
+from unittest.mock import patch
 
 from msm5xxx_emulator.detection.devices.input.source_flow import closed_input_region
 
@@ -10,6 +11,19 @@ def _image(*halfwords):
 
 
 class InputSourceFlowTests(unittest.TestCase):
+    def test_bounded_stack_copy_invalidates_an_overlapped_saved_lr(self):
+        # push {lr}; reserve 8; pass sp to a source-proved byte copier;
+        # release locals; restore and branch through saved lr.
+        image = _image(0xb500,0xb082,0x4668,0x2100,0x2205,
+                       0xf000,0xf805,0xb002,0xbc08,0x4718)
+        self.assertIsNone(closed_input_region(image,0,()))
+        with patch('msm5xxx_emulator.detection.devices.input.source_flow._stack_memcpy',
+                   return_value=(-12,5)):
+            self.assertIsNotNone(closed_input_region(image,0,()))
+        with patch('msm5xxx_emulator.detection.devices.input.source_flow._stack_memcpy',
+                   return_value=(-4,4)):
+            self.assertIsNone(closed_input_region(image,0,()))
+
     def test_local_stm_disjoint_from_saved_lr_is_accepted(self):
         # push {lr}; reserve 12 bytes; r4 = sp; stm r4!, {r0-r2};
         # release locals; pop {r3}; bx r3.

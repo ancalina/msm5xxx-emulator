@@ -4,10 +4,23 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear
+from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear, _settle
 
 
 class DriveSelectRowsTests(unittest.TestCase):
+    def test_short_settle_writes_only_timer_and_uses_readonly_clock_leaf(self):
+        image=bytearray(0x100)
+        image[0x20:0x48]=bytes.fromhex('80b5071c00f02cf80749002804d11320784304d53f3002e04c207843fad48011088080bc08bc1847')
+        struct.pack_into('<I',image,0x48,0x04800020)
+        image[0x80:0x86]=bytes.fromhex('0148c0787047')
+        struct.pack_into('<I',image,0x88,0x1000010)
+        config=SimpleNamespace(ram_base=0x1000000,ram_size=0x100,flash_size=len(image))
+        self.assertIn((0x80,6),_settle(bytes(image),config,0x20))
+        for offset in (0x40,0x48,0x82,0x8b):
+            bad=image.copy();bad[offset]^=0x80
+            with self.subTest(offset=offset),self.assertRaises(ValueError):
+                _settle(bytes(bad),config,0x20)
+
     def test_signal_clear_proves_copy_body_irq_and_nonaliasing_store(self):
         image = bytearray(0x800)
         image[0x40:0x4c] = bytes.fromhex('7847c04604f01fe500008003')
