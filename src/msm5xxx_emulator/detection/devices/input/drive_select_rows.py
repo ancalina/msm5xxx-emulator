@@ -103,7 +103,9 @@ def _status(image,config,profile,prefix):
  x=profile['row_loop']+4;found=[]
  for site in prefix.instructions:
   pc=site.address
-  if any(_word(image,pc+off)!=value for off,value in {0:0x6871,2:0x201f,4:0x8809,6:0x08c9,12:0x7861,14:0x2975,18:0x2775,22:0x2751}.items()):continue
+  if any(_word(image,pc+off)!=value for off,value in {0:0x6871,2:0x201f,4:0x8809,6:0x08c9,14:0x2975,18:0x2775,22:0x2751}.items()):continue
+  state_load=_word(image,pc+12)
+  if state_load not in(0x7861,0x7921):continue
   if (_word(image,pc+10)&0xff00!=0x4c00 or _branch(image,pc+8,2)!=pc+26 or _branch(image,pc+16,1)!=pc+22):continue
   targets=[]
   for off in(20,24):
@@ -112,7 +114,7 @@ def _status(image,config,profile,prefix):
    delta=(op&2047)*2;targets.append(pc+off+4+(delta-4096 if delta&2048 else delta))
   if targets!=[x-14,x-14]:continue
   state=_literal(image,pc+10,4)
-  if state is None or not config.ram_base<=state<=config.ram_base+config.ram_size-2:continue
+  if state is None or not config.ram_base<=state<=config.ram_base+config.ram_size-1-(state_load>>6&31):continue
   pool=facts_for(image).literal(CodeAddress(pc+10))
   if pool is None:continue
   found.append(dict(address=expected,mask=4,level=4,width=1,sample_width=2,active_level=0,

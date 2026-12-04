@@ -4,10 +4,31 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear, _settle
+from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear, _settle, _status
 
 
 class DriveSelectRowsTests(unittest.TestCase):
+    def test_status_state_byte_offsets_keep_the_same_physical_contact(self):
+        from msm5xxx_emulator.detection.facts import CodeAddress
+        image=bytearray(0x200);pc=0x40;x=0x140
+        words={0:0x6871,2:0x201f,4:0x8809,6:0x08c9,8:0xd207,10:0x4c0d,
+               12:0x7861,14:0x2975,16:0xd101,18:0x2775,22:0x2751}
+        for off,value in words.items():struct.pack_into('<H',image,pc+off,value)
+        for off in(20,24):struct.pack_into('<H',image,pc+off,0xe000|((x-14-(pc+off+4))//2))
+        struct.pack_into('<I',image,0x80,0x1000010)
+        struct.pack_into('<I',image,0x104,0x03000660)
+        config=SimpleNamespace(ram_base=0x1000000,ram_size=0x100)
+        profile=dict(descriptor=0x1000020,descriptor_source=0x100,sense_address=0x0300066c,row_loop=x-4)
+        prefix=SimpleNamespace(instructions=(CodeAddress(pc),))
+        for load in(0x7861,0x7921):
+            struct.pack_into('<H',image,pc+12,load)
+            result=_status(bytes(image),config,profile,prefix)
+            self.assertEqual((result['address'],result['mask'],result['active_level']),(0x03000660,4,0))
+        struct.pack_into('<I',image,0x80,0x10000fc)
+        self.assertIsNone(_status(bytes(image),config,profile,prefix))
+        struct.pack_into('<H',image,pc+12,0x79e1)
+        self.assertIsNone(_status(bytes(image),config,profile,prefix))
+
     def test_short_settle_writes_only_timer_and_uses_readonly_clock_leaf(self):
         image=bytearray(0x100)
         image[0x20:0x48]=bytes.fromhex('80b5071c00f02cf80749002804d11320784304d53f3002e04c207843fad48011088080bc08bc1847')
