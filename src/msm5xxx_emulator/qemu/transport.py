@@ -2417,10 +2417,19 @@ class Transport:
     def _wait_for_uis_idle(
             self, remote: Remote, registers: dict[str, int], address: int,
     ) -> int:
-        remote.continue_execution()
-        if self._uis_idle_pc(remote, registers) != address:
-            raise RuntimeError("QEMU UI-idle observer unexpected stop")
-        return self._uis_idle_read_u32(remote, 0x10000010)
+        monitor = self._network_monitor
+        pause_sequence = monitor.pause_sequence if monitor is not None else 0
+        while True:
+            reply = remote.continue_execution()
+            if self._uis_idle_pc(remote, registers) == address:
+                return self._uis_idle_read_u32(remote, 0x10000010)
+            latest = monitor.pause_sequence if monitor is not None else 0
+            if (not reply or not reply.startswith(("S02", "T02")) or
+                    latest == pause_sequence or self._uis_idle_stop.is_set()):
+                raise RuntimeError("QEMU UI-idle observer unexpected stop")
+            # QMP inspection resumes the VM. Re-arm GDB's stop reply after its
+            # SIGINT; command transmission waits for the snapshot control lock.
+            pause_sequence = latest
 
     def _observe_uis_idle(
             self, remote: Remote, registers: dict[str, int],

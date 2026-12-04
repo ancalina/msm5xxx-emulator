@@ -153,6 +153,7 @@ class RexMonitorTest(unittest.TestCase):
         import threading
         from msm5xxx_emulator.qemu.network_control import NetworkMonitor
         monitor = object.__new__(NetworkMonitor)
+        monitor.pause_sequence = 0
         monitor.lock = threading.Lock()
         commands = []
         def command(name, arguments=None):
@@ -183,6 +184,7 @@ class RexMonitorTest(unittest.TestCase):
         import threading
         from msm5xxx_emulator.qemu.network_control import NetworkMonitor
         monitor = object.__new__(NetworkMonitor)
+        monitor.pause_sequence = 0
         monitor.lock = threading.Lock()
         commands = []
         tree = ('FlatView #0\n AS "other", root: other\n'
@@ -234,6 +236,37 @@ class RexMonitorTest(unittest.TestCase):
         remote = Remote(Socket())
         remote.control_lock = control
         self.assertEqual(remote.command('D'), 'OK')
+
+    def test_ui_idle_observer_retries_only_inspector_interrupts(self):
+        import threading
+        from types import SimpleNamespace
+        from msm5xxx_emulator.qemu.transport import Transport
+        for inspection in (False, True):
+            transport = object.__new__(Transport)
+            monitor = SimpleNamespace(pause_sequence=0)
+            transport._network_monitor = monitor
+            transport._uis_idle_stop = threading.Event()
+            class ObserverRemote:
+                calls = 0
+                pc = 0x200
+                def continue_execution(self):
+                    self.calls += 1
+                    if self.calls == 1:
+                        if inspection:
+                            monitor.pause_sequence += 1
+                        return 'T02thread:1;'
+                    self.pc = 0x400
+                    return 'T05thread:1;'
+                def command(self, request):
+                    return struct.pack('<I', self.pc if request == 'pf' else 42).hex()
+            remote = ObserverRemote()
+            if inspection:
+                self.assertEqual(transport._wait_for_uis_idle(remote, {'pc':15}, 0x400),42)
+                self.assertEqual(remote.calls,2)
+            else:
+                with self.assertRaisesRegex(RuntimeError,'unexpected stop'):
+                    transport._wait_for_uis_idle(remote, {'pc':15}, 0x400)
+                self.assertEqual(remote.calls,1)
 
     def test_backend_task_methods_are_registered(self):
         from msm5xxx_emulator.backend.server import METHODS, Backend

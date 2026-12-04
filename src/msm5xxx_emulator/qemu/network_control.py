@@ -32,6 +32,7 @@ class NetworkMonitor:
         self.socket = self.reader = None
         self.lock = threading.Lock()
         self.sequence = 0
+        self.pause_sequence = 0
 
     def arguments(self):
         host, port = self.listener.getsockname()
@@ -88,6 +89,7 @@ class NetworkMonitor:
                     memory.unlink(missing_ok=True)
             try:
                 if running:
+                    self.pause_sequence += 1
                     self._command("stop")
                 tree = self._command("human-monitor-command", {"command-line": "info mtree -f"})
                 if not isinstance(tree, str):

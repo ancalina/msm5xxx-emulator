@@ -109,10 +109,11 @@ class Remote:
                 f"breakpoint update failed at 0x{address:X}: {reply}"
             )
 
-    def continue_execution(self) -> None:
+    def continue_execution(self) -> str:
         reply = self.command("c")
         if not reply.startswith(("S", "T")):
             raise RuntimeError(f"continue failed: {reply}")
+        return reply
 
     def step(self) -> None:
         reply = self.command("s")
