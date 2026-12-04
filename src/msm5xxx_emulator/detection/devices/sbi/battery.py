@@ -297,4 +297,7 @@ def find_battery_profile(image, ram_base, ram_size):
                     profile['code_intervals'] += (code,)
                     profile['literal_intervals'] += literals_
                 matches.append(profile)
-    return matches[0] if len(matches) == 1 else None
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    from .battery_flags import find_profile
+    return find_profile(image, facts, ram_base, ram_size, reader, reader_size, selector)

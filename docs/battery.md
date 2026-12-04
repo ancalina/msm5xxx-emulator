@@ -72,6 +72,18 @@ For example, X120's initialized curve `E=174, B1=190, B2=200, M=13` maps
 `0 -> 173`, `50 -> 194`, and `100 -> 214`. Its separate boot check shuts down
 below raw `156`. Runtime low-battery handling uses its calibrated threshold.
 
+A further closed three-bar policy stores a live rising margin of 8 or 13.
+Its producer adds a source-owned correction `C` from five flag bytes and cached
+query 18: `C = 2*bias2 + (gate && !inhibit ? (mode ? 2 : 4) : 0) + 5*bias5`,
+plus 2 for query 18 in 86–95 or 4 for query 18 at least 96 when mode is set.
+Flags mean nonzero; no physical meaning is inferred for them. The endpoints are
+`E-1-C` and `B2+margin+1-C`, bounded to raw 90–255. The uncorrected full endpoint
+must also fit in a byte. Uninitialized margins or unreachable endpoints stay
+pending. Complete producer, sampler, query getter/setter and bar bodies, their
+call edges and shared literals qualify this policy. Its ten-sample window
+(three below empty) and outlier selection can retain history after a live change.
+Default still uses raw 0xc2 without reading calibration or source flags.
+
 The firmware may average samples or debounce warnings. A non-default setting
 waits until the firmware initializes a valid curve;
 `pending` reports that state. Default never waits for calibration. Monitor

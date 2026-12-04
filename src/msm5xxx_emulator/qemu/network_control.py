@@ -196,9 +196,33 @@ class MachineMonitor:
                 if not 0 < raw <= corrected < 255 or corrected - raw > maximum:
                     return 0, 0, 0
                 correction = corrected - raw
+            margin = None
+            if 'source_bias' in profile:
+                flags = profile['source_bias']
+                if not isinstance(flags, (tuple, list)) or len(flags) != 6:
+                    raise ValueError("invalid battery source bias")
+                fields = tuple(zip(flags, (1, 1, 1, 1, 1, 2)))
+                fields += ((profile['margin_address'], 1),)
+                source = []
+                for address, width in fields:
+                    if type(address) is not int or not 0 <= address <= 0x100000000 - width:
+                        raise ValueError("invalid battery source address")
+                    reply = self._command('human-monitor-command', {
+                        'command-line': f'xp /1{"h" if width == 2 else "b"}x {address:#x}'})
+                    match = re.fullmatch(r'([0-9a-fA-F]+):\s+0x([0-9a-fA-F]{' + str(width * 2) + '})',
+                                         reply.strip()) if isinstance(reply, str) else None
+                    if match is None or int(match[1], 16) != address:
+                        raise RuntimeError("battery source read failed")
+                    source.append(int(match[2], 16))
+                bias2, gate, mode, inhibit, bias5, query18, margin = source
+                if margin not in (8, 13) or not 1 <= values[0] <= values[1] <= values[2] < 255 - margin:
+                    return 0, 0, 0, 0
+                correction = (2 if bias2 else 0) + ((2 if mode else 4) if gate and not inhibit else 0)
+                correction += (5 if bias5 else 0) + ((2 if 86 <= query18 <= 95 else 4 if query18 >= 96 else 0) if mode else 0)
         adjustment = profile.get('bar_adjustment', 0)
-        return (values[0] - correction, values[1] + adjustment - correction,
-                values[2] + adjustment - correction)
+        curve = (values[0] - correction, values[1] + adjustment - correction,
+                 values[2] + adjustment - correction)
+        return curve + (margin,) if margin is not None else curve
 
     def close(self):
         for channel in (self.reader, self.socket, self.listener):

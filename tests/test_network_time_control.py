@@ -15,6 +15,43 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual((value >> (208 - 164 - 1)) & 1, 0)
         self.assertEqual(value & ((1 << 30) - 1), _crc30(value >> 30, 178))
 
+    def test_flag_curve_reads_source_bias_and_rejects_unreachable_margin(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        profile = dict(empty=0x100, bar1=0x101, bar2=0x102,
+                       source_bias=(0x200, 0x201, 0x202, 0x203, 0x204, 0x206), margin_address=0x208)
+        memory = {0x100: 164, 0x101: 178, 0x102: 187, 0x200: 0, 0x201: 0,
+                  0x202: 0, 0x203: 0, 0x204: 0, 0x206: 0, 0x208: 8}
+        def read(name, args):
+            self.assertEqual(name, 'human-monitor-command')
+            command = args['command-line']
+            address = int(command.split()[-1], 16)
+            width = 4 if '/1h' in command else 2
+            return f'{address:x}: 0x{memory[address]:0{width}x}'
+        monitor._command = Mock(side_effect=read)
+        self.assertEqual(monitor.battery_curve(profile), (164, 178, 187, 8))
+        memory.update({0x200: 2, 0x201: 255, 0x202: 255, 0x204: 255, 0x206: 96, 0x208: 13})
+        self.assertEqual(monitor.battery_curve(profile), (151, 165, 174, 13))
+        memory.update({0x200: 0, 0x201: 0, 0x204: 0})
+        for value, correction in ((85, 0), (86, 2), (95, 2), (96, 4)):
+            memory[0x206] = value
+            self.assertEqual(monitor.battery_curve(profile), (164 - correction, 178 - correction, 187 - correction, 13))
+        memory.update({0x201: 1, 0x202: 0, 0x208: 8})
+        self.assertEqual(monitor.battery_curve(profile), (160, 174, 183, 8))
+        memory[0x203] = 1
+        self.assertEqual(monitor.battery_curve(profile), (164, 178, 187, 8))
+        memory[0x208] = 0
+        self.assertEqual(monitor.battery_curve(profile), (0, 0, 0, 0))
+        memory.update({0x102: 250, 0x200: 1, 0x201: 1, 0x202: 1, 0x203: 0,
+                       0x204: 1, 0x206: 96, 0x208: 13})
+        self.assertEqual(monitor.battery_curve(profile), (0, 0, 0, 0))
+        for malformed in (None, (), (0,) * 5):
+            with self.assertRaisesRegex(ValueError, 'source bias'):
+                monitor.battery_curve(dict(profile, source_bias=malformed))
+        monitor._command = Mock(return_value='100: 0xa4')
+        with self.assertRaisesRegex(RuntimeError, 'read failed'):
+            monitor.battery_curve(profile)
+
     def test_a00_monitor_reads_physical_descriptor_and_isolates_bus(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()

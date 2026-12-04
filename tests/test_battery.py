@@ -1,4 +1,5 @@
 import threading
+import struct
 import unittest
 from unittest.mock import Mock
 
@@ -9,6 +10,67 @@ from msm5xxx_emulator.qemu.transport import Transport
 
 
 class BatteryTests(unittest.TestCase):
+    def test_flag_policy_binds_sampler_queries_literals_and_loaded_code(self):
+        image = bytearray(0x200000)
+        for name, start, end in (('reader', 0x1005c, 0x100f8), ('sampler', 0x10186, 0x10256),
+                                 ('setter', 0x506d4, 0x50858), ('getter', 0x50858, 0x5095a),
+                                 ('bar', 0x107c30, 0x107d40), ('bias', 0x11f08c, 0x11f0b8),
+                                 ('producer', 0x11f0b8, 0x11f25c)):
+            image[start:end] = snippet('test_battery', 'flags_' + name)
+        pools = snippet('test_battery', 'flags_literals')
+        for offset in range(0, len(pools), 8):
+            address, value = struct.unpack_from('<II', pools, offset)
+            struct.pack_into('<I', image, address, value)
+        original = bytes(image)
+        profile = find_battery_profile(original, 0x1000000, 0x800000)
+        self.assertEqual([profile[k] for k in ('empty', 'bar1', 'bar2', 'margin_address')],
+                         [0x1236e1b, 0x12413ea, 0x12413eb, 0x123eb61])
+        self.assertEqual(profile['source_bias'],
+                         (0x123716f, 0x1181af0, 0x1235cd4, 0x1235ce9, 0x118afb8, 0x11c1de2))
+        self.assertEqual(profile['raw_bounds'], (90, 255))
+        self.assertTrue(loaded_source_matches(profile, original, original))
+        for pc in (0x11f0d0, 0x101b6, 0x50858 + 58, 0x506d4 + 51):
+            changed = bytearray(original)
+            changed[pc] ^= 1
+            self.assertIsNone(find_battery_profile(bytes(changed), 0x1000000, 0x800000))
+        for pc, target in ((0x107c58, 0x506d4), (0x101c4, 0x10050), (0x11f184, 0x50858)):
+            changed = bytearray(original)
+            delta = target - pc - 4
+            struct.pack_into('<HH', changed, pc, 0xf000 | (delta >> 12 & 0x7ff), 0xf800 | (delta >> 1 & 0x7ff))
+            self.assertIsNone(find_battery_profile(bytes(changed), 0x1000000, 0x800000))
+        for start, _ in (*profile['code_intervals'], *profile['literal_intervals']):
+            changed = bytearray(original)
+            changed[start] ^= 1
+            self.assertFalse(loaded_source_matches(profile, original, bytes(changed)))
+        image[-1] ^= 1
+        self.assertEqual(find_battery_profile(bytes(image), 0x1000000, 0x800000), profile)
+        self.assertIsNone(find_battery_profile(original, 0x14000000, 0x800000))
+
+    def test_live_flag_curve_tracks_margin_bias_pending_and_default(self):
+        transport = object.__new__(Transport)
+        transport._battery_lock = threading.Lock()
+        transport._battery_profile = dict(selector=0x40, margin=13, margin_address=0x100, raw_bounds=(90, 255))
+        transport._battery_level, transport._battery_raw = -1, 194
+        transport._battery_default_raw = 194
+        transport._battery_pending, transport._battery_error = False, ''
+        transport._network_monitor = Mock()
+        transport._network_monitor.battery_curve.side_effect = [
+            (164, 178, 187, 8), (164, 178, 187, 13), (151, 165, 174, 13), (0, 0, 0, 0), (151, 165, 174, 13)]
+        self.assertEqual(transport.set_battery_level(100)['raw'], 196)
+        transport._apply_battery()
+        self.assertEqual(transport.battery_state()['raw'], 201)
+        transport._apply_battery()
+        self.assertEqual(transport.battery_state()['raw'], 188)
+        transport._apply_battery()
+        self.assertTrue(transport.battery_state()['pending'])
+        self.assertEqual(transport._network_monitor.set_battery_input.call_count, 3)
+        transport._apply_battery()
+        self.assertFalse(transport.battery_state()['pending'])
+        self.assertEqual(transport._network_monitor.set_battery_input.call_count, 4)
+        self.assertEqual(transport.set_battery_level(-1)['raw'], 194)
+        transport._network_monitor.set_battery_input.assert_called_with(0x40, None)
+        self.assertEqual(transport._network_monitor.battery_curve.call_count, 5)
+
     def test_a00_inverse_and_live_descriptor_retargeting(self):
         self.assertEqual([a00_raw_for_level(n, 0, 255, 172, 202) for n in (-1, 0, 50, 100)],
                          [194, 172, 187, 202])

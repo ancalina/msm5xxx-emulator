@@ -3467,8 +3467,9 @@ class Transport:
                                 self._battery_level, minimum, span,
                                 self._battery_profile['scaled_low'], self._battery_profile['scaled_full'])
                         else:
+                            margin = curve[3] if 'margin_address' in self._battery_profile else self._battery_profile['margin']
                             raw = device_domain('sbi').raw_for_level(
-                                self._battery_level, *curve, self._battery_profile['margin'],
+                                self._battery_level, *curve[:3], margin,
                                 self._battery_profile.get('adc_margin', (0, 0)),
                                 self._battery_profile.get('raw_bounds', (0, 255)))
                     except ValueError:
