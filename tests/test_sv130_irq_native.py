@@ -105,6 +105,7 @@ int main(void) {
         update_start = source.index('static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)\n{')
         update_end = source.index('\nstatic ', update_start + 1)
         code = r'''
+#include "msm5xxx-gpio-irq.h"
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>

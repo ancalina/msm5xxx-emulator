@@ -15,7 +15,8 @@ class SD810FoldIRQNativeTests(unittest.TestCase):
         end = source.index('\nstatic ', start + 1)
         ack_start = source.index('static uint16_t msm5xxx_poc_fold_gpio_ack(')
         ack_end = source.index('\nstatic ', ack_start + 1)
-        harness = r'''
+        harness = (Path(__file__).resolve().parents[1] /
+                   "native/qemu/msm5xxx-gpio-irq.h").read_text() + r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>

@@ -60,6 +60,7 @@
 #include "msm5xxx-timer-irq.h"
 #include "msm5xxx-rex-idle.h"
 #include "msm5xxx-uart.h"
+#include "msm5xxx-gpio-irq.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-pmic-serial.h"
 #include "msm5xxx-protected-nor.h"
@@ -4444,7 +4445,8 @@ static bool msm5xxx_poc_ma3_gpio_irq_latch(bool chip_level, bool qualified,
         return false;
     }
     *callback_seen = true;
-    *gpio_pending |= bit;
+    *gpio_pending = msm5xxx_gpio_irq_edge(*gpio_pending, bit,
+                                            false, true, gpio_enable, bit);
     *parent_pending |= 0x2000;
     *rex_pending |= 0x2000;
     return true;
@@ -4454,7 +4456,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
 {
     bool acknowledged = (*pending & mask) != 0;
 
-    *pending &= ~mask;
+    *pending = msm5xxx_gpio_irq_ack(*pending, mask);
     return acknowledged;
 }
 
@@ -8288,7 +8290,9 @@ static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
     if (!(enabled & 1) || rising != !!new_level) {
         return;
     }
-    s->rex_irq_backing[8] |= 1; /* GPIO0 child status, W1C at C88. */
+    /* GPIO0 child status, W1C at C88. */
+    s->rex_irq_backing[8] = msm5xxx_gpio_irq_edge(
+        s->rex_irq_backing[8], 1, !!old_level, !!new_level, enabled, rising);
     s->rex_irq_pending[1] |= 0x2000; /* Parent line 29, C84 bit 13. */
     msm5xxx_poc_rex_irq_update(s);
 }
@@ -8582,7 +8586,7 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
 
 static uint16_t msm5xxx_poc_fold_gpio_ack(uint16_t backing, uint16_t value)
 {
-    return (value & ~1u) | ((backing & 1) && !(value & 1));
+    return (value & ~1u) | msm5xxx_gpio_irq_ack(backing & 1u, value);
 }
 
 static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,

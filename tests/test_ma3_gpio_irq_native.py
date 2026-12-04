@@ -31,7 +31,8 @@ class MA3GPIOIRQNativeTests(unittest.TestCase):
             function("msm5xxx_poc_ma3_gpio_irq_read"),
             function("msm5xxx_poc_ma3_gpio_irq_write"),
         ))
-        harness = r'''#include <assert.h>
+        harness = (Path(__file__).resolve().parents[1] /
+                   "native/qemu/msm5xxx-gpio-irq.h").read_text() + r'''#include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>

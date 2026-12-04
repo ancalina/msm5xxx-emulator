@@ -3418,6 +3418,27 @@ class Transport:
                 and profile.mask & (profile.mask - 1) == 0
                 and self.board_status_snapshot is not None)
 
+    def list_contacts(self) -> list[dict]:
+        """Source-proven physical pins with levels from native readback."""
+        profile = self.config.board_status_input
+        if (not getattr(self, "_sd810_fold_source_closed", False)
+                or not self.can_set_fold() or profile is None
+                or (profile.address, profile.mask) != (0x03000720, 1)):
+            return []
+        # shortcut: only source-qualified GPIO0, extend after closing other pin routes.
+        # The consumer proves open/closed events; the physical sensor role
+        # remains unknown. The matrix continues to own its existing bits.
+        return [{"pin": 0, "role": None,
+                 "level": bool(self.board_status_snapshot["level"] & 1)}]
+
+    def set_contact_level(self, pin: int, level: bool) -> bool:
+        """Set a detected physical pin; a sent level is not native readback."""
+        if type(pin) is not int or type(level) is not bool:
+            return False
+        if not any(contact["pin"] == pin for contact in self.list_contacts()):
+            return False
+        return self._set_board_input_level(int(level))
+
     def set_fold(self, opened: bool) -> bool:
         """Experimental polarity: asserted detector default means open.
 
@@ -3427,6 +3448,8 @@ class Transport:
             return False
         profile = self.config.board_status_input
         level = profile.default if opened else profile.default ^ profile.mask
+        if self.list_contacts():
+            return self.set_contact_level(0, bool(level))
         return self._set_board_input_level(level)
 
     def set_auxiliary_input(self, pressed: bool) -> bool:

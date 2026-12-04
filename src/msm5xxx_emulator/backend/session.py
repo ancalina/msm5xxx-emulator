@@ -169,6 +169,13 @@ class Session:
     def secondary(self):
         return self.transport.decoder.secondary_display_snapshot() if self.transport is not None else None
 
+    def list_contacts(self) -> list[dict]:
+        return self.transport.list_contacts() if self.transport is not None else []
+
+    def set_contact_level(self, pin: int, level: bool) -> bool:
+        return (self.transport is not None
+                and self.transport.set_contact_level(pin, level))
+
     def fold_state(self) -> bool | None:
         """None when the firmware has no lid; otherwise True when open."""
         transport = self.transport

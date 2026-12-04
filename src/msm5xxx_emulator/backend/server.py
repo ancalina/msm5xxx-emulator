@@ -249,6 +249,12 @@ class Backend:
     def session_contact(self, row: int, column: int, pressed: bool) -> bool:
         return self._session().set_matrix_contact(int(row), int(column), bool(pressed))
 
+    def session_gpio_contacts(self) -> list[dict]:
+        return self._session().list_contacts()
+
+    def session_gpio_level(self, pin: int, level: bool) -> bool:
+        return self._session().set_contact_level(pin, level)
+
     def session_fold(self) -> None:
         error = self._session().toggle_fold()
         if error:

@@ -104,3 +104,12 @@ signatures retain the default clock settings.
 Network controls apply at the next boot: `network_signal` is 0–100 percent of the ideal decoded energy (default 100; the firmware determines bars); `network_sid` is -1 (signature-selected default) or 0–32767; `network_nid` is -1 (default 65535) or 0–65535; `network_timezone` is -33 (existing automatic offset) or -32–31 signed half hours from UTC. Defaults preserve existing cell messages and RF selection. An explicit offset also applies when refreshing network time.
 
 Admission binds decoder, IRQ and RF instruction signatures. The legacy receive-only path also recognizes an IRAM FIFO copy helper and the GPIO 0x03000720 LSB-first 24-bit RF serializer; its copied helper is revalidated live at every access. Bit 8 of the native `legacy-profile` PLL encoding selects the LSB-first format without changing the existing 22/24-bit encodings. A configured cell does not establish that firmware has reached RF initialization, accepted sync or started paging. Native probe offsets 0x264/0x268/0x26c report legacy search hits, gate/RF/mode state and decoder frames, respectively.
+
+`session.gpio_contacts` returns detected physical contacts as
+`[{"pin": 0, "role": null, "level": true}]`. Levels come from native readback;
+`null` means the physical consumer role is unproven. An empty list means no
+source-qualified live pins are available. `session.gpio_level` takes
+`{"pin": 0, "level": false}` and returns whether the request was sent. The
+next contact readback confirms the resulting level. The current GPIO0 route
+shares the existing open/closed input transport; matrix contacts keep their
+separate `session.contact` API and ownership.

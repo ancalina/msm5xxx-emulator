@@ -1,0 +1,108 @@
+"""Code-qualified C80 GPIO callback and bank descriptor discovery."""
+from __future__ import annotations
+import struct
+from msm5xxx_emulator.detection.facts import facts_for
+from msm5xxx_emulator.detection.startup_layouts import layouts, StartupLayoutError
+
+
+def _words(image: bytes, offset: int, count: int, width: int = 2):
+    if offset < 0 or offset + count * width > len(image):
+        return ()
+    return struct.unpack_from('<' + ('H' if width == 2 else 'I') * count, image, offset)
+
+
+def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
+    """Decode the shared 48-pin ABI and close it to the parent controller."""
+    if not isinstance(controller, dict) or controller.get('accepted') is not True:
+        return {}
+    banks = controller.get('status_bank_count', 2)
+    if banks not in (2, 3) or controller.get('status') != 0x03000C80:
+        return {}
+    seed = controller.get('rom_seed', controller.get('descriptor_file_offset'))
+    if not isinstance(seed, int):
+        return {}
+    timer_index = 30 if banks == 2 else 43
+    parent_source = seed - timer_index * 28
+    timer = _words(image, seed, 7, 4)
+    if len(timer) != 7:
+        return {}
+    facts = facts_for(image)
+    calls = facts.call_candidates()
+    registrars = {}
+    try:
+        copies = layouts(image)
+    except StartupLayoutError:
+        copies = []
+    # Literal offsets differ with register allocation and the nested lock tail.
+    for call, target in calls:
+        if target in registrars:
+            continue
+        w = _words(image, target, 58)
+        if (len(w) != 58 or w[:2] != (0xB5F0, 0x1C07) or
+                w[2] not in (0x1C0D, 0x1C0E) or w[3:10] !=
+                (0x1C14, 0x2800, 0xDB01, 0x2F2F, 0xDD03, 0x2000, 0xBCF0)):
+            continue
+        old = w[2] == 0x1C0D
+        table = facts.thumb_literal_value(target + 44, 3 if old else 7)
+        # The newer allocation loads the row table at +44 too, into R7.
+        callbacks = facts.thumb_literal_value(target + (46 if old else 56), 6 if old else 7)
+        default = facts.thumb_literal_value(target + (54 if old else 54), 7 if old else 3)
+        if old:
+            shape = w[14:22] == (0x00BA, 0x073B, 0x0F1B, 0x2101, 0x4099, 0x093F, 0x2318, 0x435F)
+        else:
+            shape = w[16:22] == (0x073A, 0x0F12, 0x2001, 0x4090, 0x093A, 0x2318) and w[23] == 0x4353
+        if not shape or not all(isinstance(v, int) for v in (table, callbacks, default)):
+            continue
+        # shortcut: close the extended registrar's GPIO43 coordination tail,
+        # qualify other coordination layouts after a native boot check.
+        if not old and (facts.thumb_literal_value(target + 0x8A, 7) != 0x03000CA0 or
+                _words(image, target + 0x8C, 12) !=
+                (0x8ACA, 0x89BB, 0x89BC, 0x439A, 0x2301, 0x02DB,
+                 0x439C, 0x1C23, 0x431A, 0x82CA, 0x8AC9, 0x81B9)):
+            continue
+        dispatcher = default + 4
+        dispatch = dispatcher & ~1
+        if (_words(image, dispatch, 1) != (0xB5B0,) or
+                facts.thumb_literal_value(dispatch + 2, 4) != 0x03000C80 or
+                _words(image, dispatch + 4, 1) != (0x8920,) or
+                facts.thumb_literal_value(dispatch + 6, 1) != table or
+                _words(image, dispatch + 8, 2) != (0x8A0A, 0x4002)):
+            continue
+        adjacent = parent_source + (timer_index + 1) * 28 + (44 if banks == 2 else 60)
+        sources = {source + table - target for _, source, target, size, _ in copies
+                   if target <= table and table + 72 <= target + size}
+        sources.add(adjacent)
+        expected_ports = tuple(v for bank in range(3) for v in
+            (0x03000C88 + bank * 4, 0x03000CA4 + bank * 4,
+             0x03000CB0 + bank * 4, 0x0300074C + bank * 4))
+        sources = {source for source in sources if all(
+            _words(image, source + bank * 24, 6, 4) ==
+            expected_ports[bank * 4:bank * 4 + 4] + (0xFFFF0000, 0)
+            for bank in range(3))}
+        if adjacent in sources:
+            gpio_source = adjacent
+        elif len(sources) == 1:
+            gpio_source = sources.pop()
+        else:
+            continue
+        # Setup registers the GPIO dispatcher through the controller registrar.
+        parents = []
+        parent_registrar = controller.get('registrar', controller.get('registrar_file_offset'))
+        for site, callee in calls:
+            resolved = callee
+            veneer = _words(image, callee, 8)
+            if len(veneer) == 8 and veneer[:6] == (0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F):
+                resolved = (veneer[6] | veneer[7] << 16) & ~1
+            index_word = _words(image, site - 2, 1)
+            if (resolved != parent_registrar or not index_word or
+                    index_word[0] & 0xFF00 != 0x2000 or
+                    facts.thumb_literal_value(site - 4, 1) != dispatcher):
+                continue
+            index = index_word[0] & 255
+            row = _words(image, parent_source + index * 28, 7, 4)
+            if index <= timer_index and row[:3] == (0x03000C84, 0x03000C98, 0x2000):
+                parents.append(index)
+        if len(parents) != 1:
+            continue
+        registrars[target] = (table, callbacks, dispatcher, parents[0], gpio_source, old)
+    return registrars
