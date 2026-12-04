@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import socket
+import threading
 import xml.etree.ElementTree as ET
 
 
 class Remote:
     def __init__(self, sock: socket.socket) -> None:
         self.sock = sock
+        self.control_lock = threading.RLock()
         if getattr(sock, "family", None) in (socket.AF_INET, socket.AF_INET6):
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
 
@@ -23,9 +25,12 @@ class Remote:
 
     def command(self, text: str) -> str:
         payload = text.encode()
-        self.sock.sendall(b"$" + payload + b"#" + self._checksum(payload))
-        while self._byte() != b"+":
-            pass
+        # The ACK is a barrier for commands that can resume the CPU. Do not
+        # hold this lock while awaiting a breakpoint: snapshots must still run.
+        with self.control_lock:
+            self.sock.sendall(b"$" + payload + b"#" + self._checksum(payload))
+            while self._byte() != b"+":
+                pass
         while self._byte() != b"$":
             pass
         raw = bytearray()

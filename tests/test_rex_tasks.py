@@ -153,6 +153,30 @@ class RexMonitorTest(unittest.TestCase):
         self.assertNotIn('stop', commands)
         self.assertNotIn('cont', commands)
 
+    def test_debugger_resume_is_serialized_but_breakpoint_wait_is_not(self):
+        from msm5xxx_emulator.qemu.gdb_remote import Remote
+        class Control:
+            held = False
+            def __enter__(self):
+                self.held = True
+            def __exit__(self, *args):
+                self.held = False
+        control = Control()
+        test = self
+        class Socket:
+            family = None
+            incoming = iter(b'+$OK#9a')
+            def sendall(self, packet):
+                if packet.startswith(b'$'):
+                    test.assertTrue(control.held)
+            def recv(self, size):
+                byte = bytes([next(self.incoming)])
+                test.assertEqual(control.held, byte == b'+')
+                return byte
+        remote = Remote(Socket())
+        remote.control_lock = control
+        self.assertEqual(remote.command('D'), 'OK')
+
     def test_backend_task_methods_are_registered(self):
         from msm5xxx_emulator.backend.server import METHODS, Backend
         from unittest.mock import Mock

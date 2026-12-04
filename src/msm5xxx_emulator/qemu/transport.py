@@ -707,6 +707,7 @@ class Transport:
             raise ValueError("status level requires halfword opt-in and integer 0, 4 or 16")
         self.config = config if config is not None else detect(firmware)
         self._network_monitor = None
+        self._cpu_control_lock = threading.RLock()
         self._native_nand_lock = None
         self._native_nand_listener = None
         self._native_nand_socket = None
@@ -2317,6 +2318,7 @@ class Transport:
             )
             gdb_socket.settimeout(10)
             remote = Remote(gdb_socket)
+            remote.control_lock = self._cpu_control_lock
             remote.command("qSupported:qXfer:features:read+")
             if self._native_nand_listener is not None:
                 self._connect_native_nand_monitor()
@@ -2361,9 +2363,10 @@ class Transport:
             return []
         from .rex_tasks import inspect_tasks
         registers = ((self._rex_tasks['tick_register'], 4),) if 'tick_register' in self._rex_tasks else ()
-        return self._network_monitor.read_stopped(
-            lambda read: inspect_tasks(self._rex_tasks, read),
-            Path(self.temporary.name), registers)
+        with self._cpu_control_lock:
+            return self._network_monitor.read_stopped(
+                lambda read: inspect_tasks(self._rex_tasks, read),
+                Path(self.temporary.name), registers)
 
     def task_stall_diagnostic(self) -> str:
         from .rex_tasks import task_stall_line
