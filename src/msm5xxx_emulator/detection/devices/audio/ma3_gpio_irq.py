@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
-from msm5xxx_emulator.detection.devices.rex.gpio_irq import _words, c80_gpio_registrars
 from msm5xxx_emulator.detection.devices.audio.rules import find_ma3_readback_candidate
 
 
@@ -85,4 +84,8 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
     return candidates[0] if len(candidates) == 1 else rejected
 
 
-REQUIRES = {'find_rex_static_controller_callback_candidate': ('rex.rules', 'find_rex_static_controller_callback_candidate')}
+REQUIRES = {
+    'find_rex_static_controller_callback_candidate': ('rex.rules', 'find_rex_static_controller_callback_candidate'),
+    '_words': ('rex.gpio_irq', 'gpio_words'),
+    'c80_gpio_registrars': ('rex.gpio_irq', 'c80_gpio_registrars'),
+}

@@ -5,7 +5,7 @@ from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.startup_layouts import layouts, StartupLayoutError
 
 
-def _words(image: bytes, offset: int, count: int, width: int = 2):
+def gpio_words(image: bytes, offset: int, count: int, width: int = 2):
     if offset < 0 or offset + count * width > len(image):
         return ()
     return struct.unpack_from('<' + ('H' if width == 2 else 'I') * count, image, offset)
@@ -23,7 +23,7 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
         return {}
     timer_index = 30 if banks == 2 else 43
     parent_source = seed - timer_index * 28
-    timer = _words(image, seed, 7, 4)
+    timer = gpio_words(image, seed, 7, 4)
     if len(timer) != 7:
         return {}
     facts = facts_for(image)
@@ -37,7 +37,7 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
     for call, target in calls:
         if target in registrars:
             continue
-        w = _words(image, target, 58)
+        w = gpio_words(image, target, 58)
         if (len(w) != 58 or w[:2] != (0xB5F0, 0x1C07) or
                 w[2] not in (0x1C0D, 0x1C0E) or w[3:10] !=
                 (0x1C14, 0x2800, 0xDB01, 0x2F2F, 0xDD03, 0x2000, 0xBCF0)):
@@ -56,17 +56,17 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
         # shortcut: close the extended registrar's GPIO43 coordination tail,
         # qualify other coordination layouts after a native boot check.
         if not old and (facts.thumb_literal_value(target + 0x8A, 7) != 0x03000CA0 or
-                _words(image, target + 0x8C, 12) !=
+                gpio_words(image, target + 0x8C, 12) !=
                 (0x8ACA, 0x89BB, 0x89BC, 0x439A, 0x2301, 0x02DB,
                  0x439C, 0x1C23, 0x431A, 0x82CA, 0x8AC9, 0x81B9)):
             continue
         dispatcher = default + 4
         dispatch = dispatcher & ~1
-        if (_words(image, dispatch, 1) != (0xB5B0,) or
+        if (gpio_words(image, dispatch, 1) != (0xB5B0,) or
                 facts.thumb_literal_value(dispatch + 2, 4) != 0x03000C80 or
-                _words(image, dispatch + 4, 1) != (0x8920,) or
+                gpio_words(image, dispatch + 4, 1) != (0x8920,) or
                 facts.thumb_literal_value(dispatch + 6, 1) != table or
-                _words(image, dispatch + 8, 2) != (0x8A0A, 0x4002)):
+                gpio_words(image, dispatch + 8, 2) != (0x8A0A, 0x4002)):
             continue
         adjacent = parent_source + (timer_index + 1) * 28 + (44 if banks == 2 else 60)
         sources = {source + table - target for _, source, target, size, _ in copies
@@ -76,7 +76,7 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
             (0x03000C88 + bank * 4, 0x03000CA4 + bank * 4,
              0x03000CB0 + bank * 4, 0x0300074C + bank * 4))
         sources = {source for source in sources if all(
-            _words(image, source + bank * 24, 6, 4) ==
+            gpio_words(image, source + bank * 24, 6, 4) ==
             expected_ports[bank * 4:bank * 4 + 4] + (0xFFFF0000, 0)
             for bank in range(3))}
         if adjacent in sources:
@@ -90,16 +90,16 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
         parent_registrar = controller.get('registrar', controller.get('registrar_file_offset'))
         for site, callee in calls:
             resolved = callee
-            veneer = _words(image, callee, 8)
+            veneer = gpio_words(image, callee, 8)
             if len(veneer) == 8 and veneer[:6] == (0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F):
                 resolved = (veneer[6] | veneer[7] << 16) & ~1
-            index_word = _words(image, site - 2, 1)
+            index_word = gpio_words(image, site - 2, 1)
             if (resolved != parent_registrar or not index_word or
                     index_word[0] & 0xFF00 != 0x2000 or
                     facts.thumb_literal_value(site - 4, 1) != dispatcher):
                 continue
             index = index_word[0] & 255
-            row = _words(image, parent_source + index * 28, 7, 4)
+            row = gpio_words(image, parent_source + index * 28, 7, 4)
             if index <= timer_index and row[:3] == (0x03000C84, 0x03000C98, 0x2000):
                 parents.append(index)
         if len(parents) != 1:
