@@ -124,11 +124,13 @@ class MachineMonitor:
                     self._command("qom-set", {**service, "value": "on"})
 
     def set_battery_input(self, selector, raw, bus='legacy'):
-        if (type(selector) is not int or selector not in ((2,) if bus == 'dc0' else (0x20, 0x40, 0x60)) or
-                bus not in ('legacy', 'dc0') or bus == 'dc0' and raw is None or
+        if (type(selector) is not int or
+                (not 0 <= selector <= 0x7e or selector & 1 if bus == 'a00' else
+                 selector not in ((2,) if bus == 'dc0' else (0x20, 0x40, 0x60))) or
+                bus not in ('legacy', 'dc0', 'a00') or bus == 'dc0' and raw is None or
                 raw is not None and (type(raw) is not int or not 0 <= raw <= 255)):
             raise ValueError("invalid battery ADC value")
-        value = raw if bus == 'dc0' else '' if raw is None else f'{selector:02x}:{raw:02x}'
+        value = raw if bus == 'dc0' else '' if raw is None else ('a00:' if bus == 'a00' else '') + f'{selector:02x}:{raw:02x}'
         with self.lock:
             args = {"path": "/machine", "property": "dc0-board-adc-value" if bus == 'dc0' else "sbi-battery-input"}
             self._command("qom-set", {**args, "value": value})
@@ -137,11 +139,13 @@ class MachineMonitor:
                 raise RuntimeError("battery ADC readback mismatch")
 
     def battery_curve(self, profile):
-        if profile.get('bus') == 'dc0':
+        if profile.get('bus') in ('dc0', 'a00'):
+            fields = (('minimum', 2), ('span', 2)) + (
+                (('kind', 1), ('channel', 1), ('mode', 1)) if profile['bus'] == 'a00' else
+                (('enabled', 1), ('correction_active', 1), ('correction', 2)))
             with self.lock:
                 values = {}
-                for key, width in (('minimum', 2), ('span', 2), ('enabled', 1),
-                                   ('correction_active', 1), ('correction', 2)):
+                for key, width in fields:
                     address = profile[key]
                     if type(address) is not int or not 0 <= address <= 0x100000000 - width:
                         raise ValueError("invalid battery calibration address")
@@ -152,6 +156,11 @@ class MachineMonitor:
                     if match is None or int(match[1], 16) != address:
                         raise RuntimeError("battery calibration read failed")
                     values[key] = int(match[2], 16)
+                if profile['bus'] == 'a00':
+                    if values['kind'] != 0 or values['channel'] == 255:
+                        return 0, 0, 0
+                    selector = (values['channel'] << 1 & 0x0e) | (values['mode'] << 4 & 0x70)
+                    return values['minimum'], values['span'], selector
                 if not values['enabled']:
                     return 0, 0, 0
                 return values['minimum'], values['span'], values['correction'] if values['correction_active'] else 0

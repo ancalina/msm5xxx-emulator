@@ -94,3 +94,21 @@ Calibration and load correction are read live. A currently unattainable step
 remains pending. The firmware owns its warning hold: after a low warning the
 indicator can remain empty until the scaled input reaches 233. These are scaled
 ADC values, not proven millivolts or a physical capacity estimate.
+
+The queued PMIC interface at `0x03000a00` also qualifies complete scaled getters,
+ADC descriptor readers, conversion engines and four-bar consumers. The logical
+battery channel is 1; its six-byte firmware descriptor supplies the physical
+channel and mode. The native input matches PMIC register `0x30 & 0x7e`, so other
+ADC channels and the legacy SBI interface keep their configured inputs. Default
+keeps `0xc2`. The descriptor must select a physical conversion; cached or invalid
+descriptors and an uninitialized or unreachable calibration remain pending.
+
+For `S = min(255, floor((raw-E)*255/span))` above `E`, and zero otherwise,
+the source-qualified scaled empty/full bounds give ADC endpoints
+`E + floor(empty*span/255)` and `E + ceil(full*span/255)`. Levels interpolate
+linearly between those endpoints. Bounds are 172/202 for the common consumer,
+170/202 for its lower-warning variant, 168/203 and 177/203 for two other
+consumers, 181/209 for the veneer-linked consumer, and 165/216 for the table
+consumer across its four source configurations. These are voltage defaults,
+not a proven electrochemical capacity curve. Firmware averaging, warnings and
+power-off behavior remain active.

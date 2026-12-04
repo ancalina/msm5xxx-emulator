@@ -50,4 +50,4 @@ def detect_profiles(image, ram_base, ram_size, chipset):
     return SourceSelection(adc, reader, dc0, bootstrap, tuple(notes))
 
 from .configuration import configuration_fields
-from .battery import find_battery_profile, raw_for_level, dc0_raw_for_level, validate_level
+from .battery import find_battery_profile, raw_for_level, a00_raw_for_level, dc0_raw_for_level, validate_level

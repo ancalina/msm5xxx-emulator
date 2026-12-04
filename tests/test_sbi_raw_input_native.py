@@ -116,7 +116,7 @@ static void request(MSM5xxxPOCMachineState *s){
 int main(void){
     Error *error=NULL;
     MSM5xxxPOCMachineState battery=empty();
-    const char *bad_battery[]={"40:c2 "," 40:c2","41:c2","40:100","40:-1","40:c","40:zz"};
+    const char *bad_battery[]={"40:c2 "," 40:c2","41:c2","40:100","40:-1","40:c","40:zz","a00:","a00:41:ad","a00:80:ad","a00:40:ad ","a00:40:100"};
     for(unsigned i=0;i<sizeof(bad_battery)/sizeof(bad_battery[0]);i++){
         MSM5xxxPOCMachineState before=battery;
         msm5xxx_poc_set_sbi_battery_input(&battery,bad_battery[i],&error);
@@ -126,6 +126,10 @@ int main(void){
     assert(!error && battery.sbi_battery_input_enabled && battery.sbi_battery_selector==0x20 && battery.sbi_battery_value==173);
     char *battery_value=msm5xxx_poc_get_sbi_battery_input(&battery,&error);
     assert(!strcmp(battery_value,"20:ad"));g_free(battery_value);
+    msm5xxx_poc_set_sbi_battery_input(&battery,"a00:42:ad",&error);
+    assert(!error && battery.sbi_battery_a00 && battery.sbi_battery_selector==0x42);
+    battery_value=msm5xxx_poc_get_sbi_battery_input(&battery,&error);
+    assert(!strcmp(battery_value,"a00:42:ad"));g_free(battery_value);
     msm5xxx_poc_set_sbi_battery_input(&battery,"",&error);
     assert(!error && !battery.sbi_battery_input_enabled);
     const char *bad[]={"-1:60:40"," 100:60:40","100:60:40 ","100:60:40:0","100:60", "100::40", "100:60:",

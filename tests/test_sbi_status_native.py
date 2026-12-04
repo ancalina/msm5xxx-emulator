@@ -157,14 +157,14 @@ int main(void) {
         assert(read_at(&s,0x0c,2)==0x8b00); /* Never a second synthesized response. */
     }
     /* Live battery input changes only the selected mux, preserving board input. */
-    for(unsigned mux=0x20;mux<=0x60;mux+=0x20) {
+    for(unsigned a00=0;a00<2;a00++) for(unsigned mux=0x20;mux<=0x60;mux+=0x20) {
         s=fresh(false);accept(&s);
-        s.sbi_battery_input_enabled=true;s.sbi_battery_selector=0x40;s.sbi_battery_value=173;
+        s.sbi_battery_a00=a00;s.sbi_battery_input_enabled=true;s.sbi_battery_selector=0x40;s.sbi_battery_value=173;
         write_at(&s,4,0x086a,2);write_at(&s,0x0c,0x0a80|mux,2);
         write_at(&s,0x10,0,1);write_at(&s,0x10,1,1);read_at(&s,0,2);
         write_at(&s,0x0c,0x0a00|mux,2);read_at(&s,0,2);
         write_at(&s,0x0c,0x8b00,2);read_at(&s,0,2);
-        assert(read_at(&s,0x0c,2)==(0x8b00|(mux==0x40?173:194)));
+        assert(read_at(&s,0x0c,2)==(0x8b00|(!a00 && mux==0x40?173:194)));
     }
     puts("SBI actual-C repeatedstatus/strictvalidation/reject/fullADC PASS");return 0;
 }

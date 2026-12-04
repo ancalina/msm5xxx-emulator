@@ -53,6 +53,8 @@ typedef struct {
 ''' + external + fields + r'''
 MemoryRegion nor;
 uint32_t board_adc_value;
+bool sbi_battery_input_enabled, sbi_battery_a00;
+uint8_t sbi_battery_selector, sbi_battery_value;
 } MSM5xxxPOCMachineState;
 ''' + '\n'.join(function(n) for n in (
             'msm5xxx_poc_backing_read', 'msm5xxx_poc_backing_write',
@@ -91,6 +93,17 @@ int main(void){
  msm5xxx_poc_sbi_a00_reset(&s);
  assert(!s.sbi_a00_count && !s.sbi_a00_completion && !s.sbi_a00_pmic[0x30]);
  assert(s.board_adc_value==194);
+ s.sbi_battery_input_enabled=true;s.sbi_battery_a00=true;
+ s.sbi_battery_selector=0x42;s.sbi_battery_value=173;wr(&s,4,0x22,4);
+ for(unsigned mux=0;mux<128;mux+=2){
+  wr(&s,0xc,0x3000|mux,2);start(&s);wr(&s,0xc,0x3200,2);start(&s);
+  wr(&s,0xc,0xb300,2);start(&s);
+  assert(msm5xxx_poc_sbi_a00_read(&s,0xc,2)==(mux==0x42?173:194));
+ }
+ s.sbi_battery_a00=false;wr(&s,0xc,0x3042,2);start(&s);
+ wr(&s,0xc,0x3200,2);start(&s);wr(&s,0xc,0xb300,2);start(&s);
+ assert(msm5xxx_poc_sbi_a00_read(&s,0xc,2)==194);
+
  static uint8_t rom[0x400004];rom[0x400000]=0x12;rom[0x400001]=0x34;
  s.nor.data=rom;s.external_intel_fields[3]=0x400000;
  s.external_intel_fields[4]=0xb0;s.external_intel_fields[5]=0xb1;

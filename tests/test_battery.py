@@ -3,12 +3,53 @@ import unittest
 from unittest.mock import Mock
 
 from corpus import snippet, firmware_path
-from msm5xxx_emulator.detection.devices.sbi.battery import find_battery_profile, raw_for_level, dc0_raw_for_level, validate_level
+from msm5xxx_emulator.detection.devices.sbi.battery import find_battery_profile, raw_for_level, dc0_raw_for_level, a00_raw_for_level, validate_level
 from msm5xxx_emulator.detection.contracts import loaded_source_matches
 from msm5xxx_emulator.qemu.transport import Transport
 
 
 class BatteryTests(unittest.TestCase):
+    def test_a00_inverse_and_live_descriptor_retargeting(self):
+        self.assertEqual([a00_raw_for_level(n, 0, 255, 172, 202) for n in (-1, 0, 50, 100)],
+                         [194, 172, 187, 202])
+        self.assertEqual([a00_raw_for_level(n, 129, 69, 172, 202) for n in (0, 50, 100)],
+                         [175, 180, 184])
+        for calibration in ((0, 0, 172, 202), (True, 255, 172, 202), (250, 255, 172, 202)):
+            with self.assertRaisesRegex(ValueError, 'not ready'):
+                a00_raw_for_level(50, *calibration)
+        transport = object.__new__(Transport)
+        transport._battery_lock = threading.Lock()
+        transport._battery_profile = dict(bus='a00', selector=0, scaled_low=172, scaled_full=202)
+        transport._battery_level, transport._battery_raw = -1, 194
+        transport._battery_default_raw = 194
+        transport._battery_pending, transport._battery_error = False, ''
+        transport._network_monitor = Mock()
+        transport._network_monitor.battery_curve.side_effect = [(0, 255, 0x42), (0, 255, 0x44), (0, 255, 0x44)]
+        self.assertEqual(transport.set_battery_level(50)['raw'], 187)
+        transport._network_monitor.set_battery_input.assert_called_with(0x42, 187, bus='a00')
+        transport._apply_battery()
+        transport._network_monitor.set_battery_input.assert_called_with(0x44, 187, bus='a00')
+        transport._apply_battery()
+        self.assertEqual(transport._network_monitor.set_battery_input.call_count, 2)
+        transport.set_battery_level(-1)
+        transport._network_monitor.set_battery_input.assert_called_with(0, None, bus='a00')
+
+    def test_a00_profile_binds_adc_consumer_and_external_ram(self):
+        cases = (('Audiovox/CDM-8910/T115VM3M01C2.169_JTAG/T115VM3M01C2.169_JTAG.bin', 172, 202),
+                 ('Pantech/PN-300/D0300VEM01_1.238_JTAG/D0300VEM01_1.238_JTAG.bin', 165, 216))
+        for name, low, full in cases:
+            with self.subTest(name=name):
+                image = firmware_path('incoming-msm5xxx-all-manufacturers-20260726', name).read_bytes()
+                profile = find_battery_profile(image, 0x14000000, 0x800000)
+                self.assertEqual((profile['bus'], profile['scaled_low'], profile['scaled_full']),
+                                 ('a00', low, full))
+                self.assertTrue(loaded_source_matches(profile, image, image))
+                self.assertIsNone(find_battery_profile(image, 0x1000000, 0x800000))
+                changed = bytearray(image)
+                changed[profile['code_intervals'][2][0] + 4] ^= 1
+                self.assertIsNone(find_battery_profile(bytes(changed), 0x14000000, 0x800000))
+                self.assertFalse(loaded_source_matches(profile, image, bytes(changed)))
+
     def test_dc0_source_inverse_live_setting_and_exact_default(self):
         self.assertEqual([dc0_raw_for_level(n, 24, 220, 0) for n in (-1, 0, 50, 100)],
                          [255, 215, 227, 255])

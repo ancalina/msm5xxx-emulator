@@ -38,6 +38,12 @@ class SyntheticNetworkControlTests(unittest.TestCase):
                 self.assertEqual(get('board-adc-value'), 256)
             monitor.set_battery_input(0x40, None)
             self.assertEqual(get('sbi-battery-input'), '')
+            for raw in (172, 187, 202):
+                monitor.set_battery_input(0x42, raw, bus='a00')
+                self.assertEqual(get('sbi-battery-input'), f'a00:42:{raw:02x}')
+                self.assertEqual(get('board-adc-value'), 256)
+            monitor.set_battery_input(0, None, bus='a00')
+            self.assertEqual(get('sbi-battery-input'), '')
             monitor._command('quit')
             process.wait(timeout=10)
         finally:

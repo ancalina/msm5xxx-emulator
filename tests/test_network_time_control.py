@@ -15,6 +15,31 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertEqual((value >> (208 - 164 - 1)) & 1, 0)
         self.assertEqual(value & ((1 << 30) - 1), _crc30(value >> 30, 178))
 
+    def test_a00_monitor_reads_physical_descriptor_and_isolates_bus(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(side_effect=[{}, 'a00:42:ad'])
+        monitor.set_battery_input(0x42, 173, bus='a00')
+        for selector in (True, -1, 0x41, 0x80):
+            with self.assertRaises(ValueError):
+                monitor.set_battery_input(selector, 173, bus='a00')
+        monitor._command = Mock(side_effect=[{}, ''])
+        monitor.set_battery_input(0, None, bus='a00')
+        profile = dict(bus='a00', minimum=0x14000000, span=0x14000002,
+                       kind=0x14000100, channel=0x14000101, mode=0x14000103)
+        values = {'minimum': '0000', 'span': '00ff', 'kind': '00', 'channel': '01', 'mode': '04'}
+        def read(name, args):
+            self.assertEqual(name, 'human-monitor-command')
+            address = int(args['command-line'].split()[-1], 16)
+            key = next(key for key in values if profile[key] == address)
+            return f'{address:016x}: 0x{values[key]}'
+        monitor._command = Mock(side_effect=read)
+        self.assertEqual(monitor.battery_curve(profile), (0, 255, 0x42))
+        values['kind'] = '02'
+        self.assertEqual(monitor.battery_curve(profile), (0, 0, 0))
+        values['kind'], values['channel'] = '00', 'ff'
+        self.assertEqual(monitor.battery_curve(profile), (0, 0, 0))
+
     def test_dc0_monitor_calibration_and_typed_native_readback(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()

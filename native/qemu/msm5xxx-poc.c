@@ -704,6 +704,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t sbi_board_adc_selector;
     uint64_t sbi_board_adc_responses;
     bool sbi_battery_input_enabled;
+    bool sbi_battery_a00;
     uint8_t sbi_battery_selector, sbi_battery_value;
     uint64_t sbi_reads;
     uint64_t sbi_writes;
@@ -11926,7 +11927,7 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
         s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED) {
         if (s->sbi_board_adc_phase == 9 && s->board_adc_value <= UINT8_MAX) {
             uint8_t raw = s->board_adc_value;
-            if (s->sbi_battery_input_enabled &&
+            if (s->sbi_battery_input_enabled && !s->sbi_battery_a00 &&
                 (s->sbi_board_adc_selector & 0x60) == s->sbi_battery_selector) {
                 raw = s->sbi_battery_value;
             }
@@ -12152,7 +12153,10 @@ static void msm5xxx_poc_sbi_a00_transfer(MSM5xxxPOCMachineState *s)
         } else {
             s->sbi_a00_pmic[reg] = command;
             if (reg == 0x32) {
-                s->sbi_a00_pmic[0x33] = s->board_adc_value;
+                s->sbi_a00_pmic[0x33] =
+                    s->sbi_battery_input_enabled && s->sbi_battery_a00 &&
+                    (s->sbi_a00_pmic[0x30] & 0x7e) == s->sbi_battery_selector ?
+                    s->sbi_battery_value : s->board_adc_value;
                 s->sbi_a00_pmic[0x34] = 1;
             }
         }
@@ -25388,7 +25392,8 @@ static char *msm5xxx_poc_get_sbi_battery_input(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     return s->sbi_battery_input_enabled ?
-        g_strdup_printf("%02x:%02x", s->sbi_battery_selector,
+        g_strdup_printf("%s%02x:%02x", s->sbi_battery_a00 ? "a00:" : "",
+                        s->sbi_battery_selector,
                         s->sbi_battery_value) : g_strdup("");
 }
 
@@ -25397,8 +25402,13 @@ static void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     unsigned selector, raw;
-    size_t length = strlen(value);
-    if (!length) {
+    size_t length;
+    bool a00 = g_str_has_prefix(value, "a00:");
+    if (a00) {
+        value += 4;
+    }
+    length = strlen(value);
+    if (!length && !a00) {
         s->sbi_battery_input_enabled = false;
         return;
     }
@@ -25406,10 +25416,12 @@ static void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
         !g_ascii_isxdigit(value[0]) || !g_ascii_isxdigit(value[1]) ||
         !g_ascii_isxdigit(value[3]) || !g_ascii_isxdigit(value[4]) ||
         sscanf(value, "%2x:%2x", &selector, &raw) != 2 ||
-        (selector != 0x20 && selector != 0x40 && selector != 0x60)) {
-        error_setg(errp, "sbi-battery-input requires mux 20/40/60 and an ADC byte");
+        (a00 ? (selector & ~0x7e) != 0 :
+         selector != 0x20 && selector != 0x40 && selector != 0x60)) {
+        error_setg(errp, "sbi-battery-input requires legacy mux 20/40/60 or a00 mux 00..7e, and an ADC byte");
         return;
     }
+    s->sbi_battery_a00 = a00;
     s->sbi_battery_selector = selector;
     s->sbi_battery_value = raw;
     s->sbi_battery_input_enabled = true;
@@ -26423,7 +26435,7 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_get_sbi_battery_input,
                                   msm5xxx_poc_set_sbi_battery_input);
     object_class_property_set_description(oc, "sbi-battery-input",
-        "Live legacy SBI battery mux and ADC byte; empty restores board input");
+        "Live SBI battery mux and ADC byte; a00: selects queued PMIC input; empty restores board input");
     object_class_property_add_bool(
         oc, "sbi-bootstrap-only", msm5xxx_poc_get_sbi_bootstrap_only,
         msm5xxx_poc_set_sbi_bootstrap_only

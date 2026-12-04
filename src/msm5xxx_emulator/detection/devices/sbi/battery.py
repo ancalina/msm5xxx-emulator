@@ -157,6 +157,21 @@ def raw_for_level(level, empty, bar1, bar2, margin, adc_margin=(0, 0), raw_bound
     return low + ((high - low) * level + 50) // 100
 
 
+def a00_raw_for_level(level, minimum, span, low, full):
+    """Linear default between the consumer's proven empty/full scaled bounds."""
+    validate_level(level)
+    if level == -1:
+        return 194
+    if (any(type(value) is not int for value in (minimum, span, low, full)) or
+            not 0 <= minimum < 255 or not 1 <= span <= 65535 or not 0 <= low < full <= 255):
+        raise ValueError("battery calibration is not ready")
+    empty = minimum + low * span // 255
+    charged = minimum + (full * span + 254) // 255
+    if not 0 <= empty < charged <= 255:
+        raise ValueError("battery calibration is not ready")
+    return empty + ((charged - empty) * level + 50) // 100
+
+
 def dc0_raw_for_level(level, minimum, span, correction):
     """Invert the guest's scaled ADC and eleven-step indicator, including load bias."""
     validate_level(level)
@@ -229,7 +244,8 @@ def _dc0_battery_profile(image, ram_base, ram_size):
 def find_battery_profile(image, ram_base, ram_size):
     reader = find_board_adc_reader(image)
     if reader is None:
-        return _dc0_battery_profile(image, ram_base, ram_size)
+        from .battery_a00 import find_profile
+        return _dc0_battery_profile(image, ram_base, ram_size) or find_profile(image, ram_base, ram_size)
     read_offset = board_adc_reader_read_offset_at(image, reader)
     reader_size = {0x7e: 0x98, 0x7c: 0x9c, 0x88: 0xa8, 0x78: 0x94}[read_offset]
     # The closed reader signatures bind channel 2 (or the direct 0x40 mux).
