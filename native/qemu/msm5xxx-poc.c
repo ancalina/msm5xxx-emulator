@@ -5123,7 +5123,10 @@ static bool msm5xxx_poc_matrix_wire_board_shared(MSM5xxxPOCMachineState *s)
         !s->board_status_input_descriptor &&
         s->board_status_input_address == s->matrix_input_address &&
         s->board_status_input_mask &&
-        !(s->board_status_input_mask & ~(unsigned)s->matrix_input_no_key);
+        (!(s->board_status_input_mask & ~(unsigned)s->matrix_input_no_key) ||
+         (!(s->board_status_input_mask & s->matrix_input_no_key) &&
+          !(s->experimental_matrix_contact_enabled &&
+            (s->board_status_input_mask & 0x10))));
 }
 
 static uint64_t msm5xxx_poc_matrix_halfword_backing_read(

@@ -3036,6 +3036,8 @@ class Transport:
                     and record[2] == profile.mask and record[3] == 0
                     and not record[1] & ~profile.mask):
                 self.board_status_snapshot = {
+                    "address": address,
+                    "mask": record[2],
                     "level": record[1],
                     "events": int.from_bytes(record[8:12], "little"),
                     "rejections": int.from_bytes(record[12:16], "little"),
@@ -3289,19 +3291,37 @@ class Transport:
 
 
 
+    def _auxiliary_input_profile(self):
+        matrix = getattr(self, 'matrix_input_profile', None)
+        if not isinstance(matrix, dict):
+            return None
+        aux = matrix.get('auxiliary_status')
+        if not isinstance(aux, dict):
+            return None
+        if matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
+            expected = (0x03000720, 4, 4, 2, 0)
+        elif (matrix.get('grammar') in ('sparse-halfword-five-row-v1',
+                'sparse-halfword-six-row-v1', 'sparse-halfword-seven-row-v1')
+                and matrix.get('columns') == 4 and matrix.get('no_key') == 15
+                and matrix.get('sense_address') in (0x0300066c, 0x0300072c)):
+            expected = (matrix['sense_address'], 16, 16, 1, 0)
+        else:
+            return None
+        if tuple(aux.get(field) for field in ('address', 'mask', 'level', 'width', 'active_level')) != expected:
+            return None
+        return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
+
     def _board_input_profile(self):
         profile = self.config.board_status_input
-        matrix = getattr(self, 'matrix_input_profile', None)
-        if profile is None and isinstance(matrix, dict) and matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
-            aux = matrix.get('auxiliary_status', {})
-            if (aux.get('address'), aux.get('mask'), aux.get('level')) == (0x03000720, 4, 4):
-                return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
-        return profile
+        return profile if profile is not None else self._auxiliary_input_profile()
 
     def can_set_fold(self) -> bool:
         profile = self.config.board_status_input
         matrix = getattr(self, 'matrix_input_profile', None)
         if isinstance(matrix, dict) and matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
+            return False
+        auxiliary = self._auxiliary_input_profile()
+        if auxiliary is not None and auxiliary == self._board_input_profile():
             return False
         if (getattr(self, "_sd840_status_source_closed", False)
                 or getattr(self, "_kp2100_status_source_closed", False)):
@@ -3330,16 +3350,12 @@ class Transport:
 
     def set_auxiliary_input(self, pressed: bool) -> bool:
         """Set the separately detected raw auxiliary contact without a label."""
-        profile = getattr(self, 'matrix_input_profile', None)
+        auxiliary = self._auxiliary_input_profile()
         status = self._board_input_profile()
-        if (type(pressed) is not bool or not isinstance(profile, dict)
-                or profile.get('grammar') != 'descriptor-row734-low5-6x5-v1'
-                or status is None or self.board_status_snapshot is None):
-            return False
-        aux = profile.get('auxiliary_status', {})
-        if ((aux.get('address'), aux.get('mask'), aux.get('level')) !=
-                (status.address, status.mask, status.default)
-                or (status.address, status.mask, status.default) != (0x03000720, 4, 4)):
+        if (type(pressed) is not bool or auxiliary is None or auxiliary != status
+                or self.board_status_snapshot is None
+                or (self.board_status_snapshot.get('address'), self.board_status_snapshot.get('mask'))
+                    != (status.address, status.mask)):
             return False
         return self._set_board_input_level(status.default ^ (status.mask if pressed else 0))
 

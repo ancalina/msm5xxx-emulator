@@ -156,6 +156,12 @@ def find_direct_sense_rows(image, config):
                 events = [raw_events[column * rows + slot_index]
                           for column in range(4) for slot_index in active_slots]
                 dependencies.update(((entry, finish - entry), (rom, 0x38), (scan[7], 4 * rows)))
+                from .sparse_presence import direct_auxiliary_contact
+                auxiliary = direct_auxiliary_contact(image, facts, function, descriptor, rom,
+                    0x0300066c, max(presences), scan[6], image[scan[6]] & 7,
+                    config.ram_base, config.ram_base + config.ram_size)
+                if auxiliary is not None:
+                    dependencies.update(auxiliary['dependencies'])
                 found.append(dict(grammar=_GRAMMARS[physical_rows], rows=physical_rows, columns=4,
                     scan_slot_count=rows, scan_slot_order=active_slots, inactive_scan_slots=inactive_slots,
                     event_table_scan_stride=rows,
@@ -168,5 +174,7 @@ def find_direct_sense_rows(image, config):
                     single_key_column_sense=[14, 13, 11, 7],
                     labels_verified=all(events.count(event) == 1 for event in b'123456789*0#'),
                     copy_source=copy.source, copy_target=copy.target, copy_size=copy.size,
-                    dependencies=sorted(dependencies), ram_dependencies=sorted(ram_dependencies)))
+                    dependencies=sorted(dependencies), ram_dependencies=sorted(ram_dependencies),
+                    **({'auxiliary_status': auxiliary, 'state_ranges': auxiliary['state_ranges']}
+                       if auxiliary is not None else {})))
     return found

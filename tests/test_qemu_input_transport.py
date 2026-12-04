@@ -3809,7 +3809,7 @@ class FoldInputTransportTests(unittest.TestCase):
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(board_status_input=None)
         transport.matrix_input_profile = dict(grammar='descriptor-row734-low5-6x5-v1',
-            auxiliary_status=dict(address=0x03000720, mask=4, level=4))
+            auxiliary_status=dict(address=0x03000720, mask=4, level=4, width=2, active_level=0))
         transport.board_status_snapshot = None
         transport.decoder = SimpleNamespace(input_error='')
         transport.input_socket = mock.Mock()
@@ -3828,6 +3828,33 @@ class FoldInputTransportTests(unittest.TestCase):
         self.assertIn('closed', transport.decoder.input_error)
         transport.matrix_input_profile['auxiliary_status']['mask'] = 8
         self.assertFalse(transport.set_auxiliary_input(True))
+
+    def test_separate_bit_four_input_preserves_matrix_hold_and_has_no_fold_label(self):
+        from msm5xxx_emulator.core.config import BoardStatusInput
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        transport.matrix_input_profile = dict(grammar='sparse-halfword-five-row-v1',
+            rows=5, columns=4, no_key=15, sense_address=0x0300066c,
+            auxiliary_status=dict(address=0x0300066c, mask=16, level=16, width=1, active_level=0))
+        transport.board_status_snapshot = None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.input_socket = mock.Mock()
+        transport.matrix_held = {('matrix-cell', 1, 2): (0, 1, 2)}
+        self.assertFalse(transport.set_auxiliary_input(True))
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x0300066c, 0, 0))
+        self.assertFalse(transport.can_set_fold())
+        self.assertTrue(transport.set_auxiliary_input(True))
+        self.assertTrue(transport.set_auxiliary_input(False))
+        self.assertEqual(transport.input_socket.sendall.call_args_list,
+            [mock.call(bytes((0x81, 0, 0, 0))), mock.call(bytes((0x81, 16, 0, 0)))])
+        self.assertEqual(len(transport.matrix_held), 1)
+        self.assertFalse(transport.set_auxiliary_input(1))
+        transport.config.board_status_input = BoardStatusInput(0x03000720, 1, 1)
+        self.assertFalse(transport.set_auxiliary_input(True))
+        transport.config.board_status_input = None
+        transport.matrix_input_profile = dict(grammar='descriptor-row734-low5-6x5-v1',
+            auxiliary_status=dict(address=0x03000720, mask=4, level=4, width=2, active_level=0))
+        self.assertFalse(transport.set_auxiliary_input(True))  # Native telemetry still names GPIO66c.
 
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)

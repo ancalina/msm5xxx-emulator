@@ -398,6 +398,9 @@ def _coalesce_wire_profiles(profiles):
     if any(profile.get("released_contact") != first.get("released_contact")
            for profile in profiles[1:]):
         return None
+    if any(profile.get("auxiliary_status") != first.get("auxiliary_status")
+           for profile in profiles[1:]):
+        return None
     points = [profile[key] for profile in profiles for key in ("presence_site", "sense_site")]
     if len(set(points)) != len(points):
         return None
@@ -443,4 +446,14 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
     contact = profile.get("released_contact")
     if contact is not None:
         value += f",experimental-matrix-contact={contact['status_site']:x}:10"
+    auxiliary = profile.get('auxiliary_status')
+    if auxiliary is not None:
+        expected = (profile['sense_address'], 0x10, 0x10)
+        status = getattr(config, 'board_status_input', None)
+        if status is not None:
+            if tuple(getattr(status, field, None) for field in ('address', 'mask', 'default')) != expected:
+                # shortcut: one native status controller, upgrade when independent status endpoints exist.
+                profile['auxiliary_reject_reason'] = 'existing-board-status-owner'
+        else:
+            value += ',board-status-input=' + ':'.join(f'{field:x}' for field in expected)
     return value, profile

@@ -125,6 +125,13 @@ def _callee_register_dependencies(image, facts, call_site, register,
     key = (target, register, descriptor, descriptor_source)
     if key in cache:
         return cache[key]
+    from .row_execution import _irq
+    # These exact IRQ wrappers modify only r0/r1/ip/lr and CPSR.
+    if a.ARM_REG_R2 <= register <= a.ARM_REG_R7:
+        spans = _irq(image, target)
+        if spans is not None:
+            cache[key] = frozenset(spans)
+            return cache[key]
     callee = facts.function(CodeAddress(target, "thumb"), budget=512)
     if (not callee.complete or callee.truncated or callee.unresolved):
         cache[key] = None
@@ -221,6 +228,77 @@ def _function_reaches(function, source, target):
             seen.add(current)
             pending.extend(edges.get(current, ()))
     return False
+
+
+def direct_auxiliary_contact(image, facts, function, descriptor, descriptor_source,
+                             sense_address, presence_site, event_load_site,
+                             event_register, ram_base, ram_end):
+    """Close an active-low bit-4 input feeding the matrix's candidate byte."""
+    if (not function.complete or function.unresolved
+            or not 0 <= event_register < 8):
+        return None
+    event_reg = a.ARM_REG_R0 + event_register
+    numeric_site = CodeAddress(event_load_site, "thumb")
+    numeric = facts.decode(numeric_site)
+    if numeric_site not in function.instructions or numeric is None or numeric.id != a.ARM_INS_LDRB or _reg(numeric, 0) != event_reg:
+        return None
+    contacts, cache = [], {}
+    for site in function.instructions:
+        read = facts.decode(site)
+        if (read is None or read.id != a.ARM_INS_LDRB or len(read.operands) != 2
+                or read.writeback or read.operands[1].type != a.ARM_OP_MEM
+                or read.operands[1].mem.index):
+            continue
+        memory = read.operands[1].mem
+        pointer = facts.register_value(function, site, memory.base)
+        if pointer.kind != "const" or pointer.value + memory.disp != sense_address:
+            continue
+        test_site, branch_site, event_site, jump_site = (
+            CodeAddress(site.address + offset, "thumb") for offset in (2, 4, 6, 8))
+        if any(pc not in function.instructions for pc in (test_site, branch_site, event_site, jump_site)):
+            continue
+        test, branch, event, jump = (facts.decode(pc) for pc in (test_site, branch_site, event_site, jump_site))
+        if (test is None or test.id != a.ARM_INS_AND or _reg(test, 0) != _reg(read, 0)
+                or _reg(test, 1) is None or facts.reaching_definitions(function, test_site, _reg(read, 0)) != (site,)):
+            continue
+        mask = facts.register_value(function, test_site, _reg(test, 1))
+        code = _imm(event, 1)
+        if (mask.kind != "const" or mask.value != 0x10
+                or branch is None or branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_NE
+                or _imm(branch, 0) != jump_site.address + 2
+                or facts.reaching_definitions(function, branch_site, a.ARM_REG_CPSR) != (test_site,)
+                or event is None or event.id != a.ARM_INS_MOV or _reg(event, 0) != event_reg
+                or type(code) is not int or not 0 < code < 255
+                or jump is None or jump.id != a.ARM_INS_B or jump.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
+                or not _function_reaches(function, _imm(branch, 0), presence_site)):
+            continue
+        stores, dependencies = [], set()
+        for store_site in function.instructions:
+            store = facts.decode(store_site)
+            if (store is None or store.id != a.ARM_INS_STRB or _reg(store, 0) != event_reg
+                    or len(store.operands) != 2 or store.writeback
+                    or store.operands[1].type != a.ARM_OP_MEM or store.operands[1].mem.index):
+                continue
+            memory = store.operands[1].mem
+            state = facts.register_value(function, store_site, memory.base)
+            if (state.kind != "const" or not ram_base <= state.value + memory.disp < ram_end
+                    or descriptor <= state.value + memory.disp < descriptor + 0x38):
+                continue
+            paths = [_event_reaches_store(image, facts, function, start, store_site,
+                     event_reg, descriptor, descriptor_source, cache) for start in (jump_site, numeric_site)]
+            if any(path is None or path is False for path in paths):
+                continue
+            stores.append((store_site.address, state.value + memory.disp))
+            dependencies.update(span for path in paths for span in path)
+        if not stores or len({address for _, address in stores}) != 1:
+            continue
+        dependencies.update((pc.address, facts.decode(pc).size) for pc in function.instructions)
+        dependencies.update((literal.pool, 4) for literal in function.literals)
+        contacts.append(dict(address=sense_address, width=1, mask=0x10, level=0x10,
+            active_level=0, event_codes=[code], physical_identity="unverified",
+            read_sites=[site.address], event_store_sites=[pc for pc, _ in stores],
+            state_ranges=[(stores[0][1], 1)], dependencies=sorted(dependencies)))
+    return contacts[0] if len(contacts) == 1 else None
 
 
 def released_contact(image, facts, function, descriptor, descriptor_source,

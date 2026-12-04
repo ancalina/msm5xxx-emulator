@@ -185,6 +185,11 @@ int main(void)
     assert(!msm5xxx_poc_matrix_wires_conflict(&s));
     s = matrix(); s.board_status_input_enabled = true;
     s.board_status_input_address = 0x0300072c; s.board_status_input_mask = 16;
+    assert(!msm5xxx_poc_matrix_wires_conflict(&s));
+    s.experimental_matrix_contact_enabled = true;
+    assert(msm5xxx_poc_matrix_wires_conflict(&s));
+    s.experimental_matrix_contact_enabled = false;
+    s.board_status_input_mask = 17;
     assert(msm5xxx_poc_matrix_wires_conflict(&s));
     s = matrix();
     s.boot_contact_enabled = true;
@@ -292,6 +297,36 @@ int main(void)
     assert(last_write_offset == 0x66c);
     s.board_status_input_descriptor = 0x100;
     assert(msm5xxx_poc_matrix_wires_conflict(&s));
+    /* A separate bit-4 input shares the register, outside the four columns. */
+    s = matrix660();
+    s.board_status_input_enabled = true;
+    s.board_status_input_address = s.matrix_input_address;
+    s.board_status_input_mask = 16;
+    s.board_status_input_backing = 16;
+    assert(!msm5xxx_poc_matrix_wires_conflict(&s));
+    output(0x66c, 0x5a00);
+    output(0x660, 0xffff); output(0x664, 0xffff);
+    assert(msm5xxx_poc_matrix_wire_sense(&s,
+        msm5xxx_poc_matrix_halfword_backing_read(&s,0,2), &value));
+    assert(value == 0x5a1f);
+    s.matrix_input_pressed = true; s.matrix_input_row = 0; s.matrix_input_sense = 14;
+    output(0x660, 0xfffe);
+    assert(msm5xxx_poc_matrix_wire_sense(&s,
+        msm5xxx_poc_matrix_halfword_backing_read(&s,0,2), &value));
+    assert(value == 0x5a1e);
+    s.board_status_input_backing = 0;
+    assert(msm5xxx_poc_matrix_wire_sense(&s,
+        msm5xxx_poc_matrix_halfword_backing_read(&s,0,2), &value));
+    assert(value == 0x5a0e);
+    s.matrix_input_pressed = false;
+    assert(msm5xxx_poc_matrix_wire_sense(&s,
+        msm5xxx_poc_matrix_halfword_backing_read(&s,0,2), &value));
+    assert(value == 0x5a0f);
+    msm5xxx_poc_matrix_halfword_write(&s, 0, 0xffff, 2);
+    assert(!(s.board_status_input_backing & 16));
+    assert(!(msm5xxx_poc_matrix_halfword_backing_read(&s,0,2) & 16));
+    s.board_status_input_mask = 17;
+    assert(msm5xxx_poc_matrix_wires_conflict(&s));
     s = matrix();
     assert(msm5xxx_poc_matrix_halfword_backing_read(&s, 0, 2) == 0xabcd);
     msm5xxx_poc_matrix_halfword_write(&s, 0, 0x1234, 2);
@@ -341,6 +376,8 @@ int main(void)
         s.board_status_input_mask = 16;
         assert(!msm5xxx_poc_matrix_wires_conflict(&s));
         s.board_status_input_mask = 32;
+        assert(!msm5xxx_poc_matrix_wires_conflict(&s));
+        s.board_status_input_mask = 33;
         assert(msm5xxx_poc_matrix_wires_conflict(&s));
     }
     return 0;
