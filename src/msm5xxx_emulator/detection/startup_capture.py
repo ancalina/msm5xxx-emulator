@@ -13,7 +13,7 @@ def _arm_literal(image, pc, expected):
     _need(literal is not None, 'arm-literal-source')
     return literal.value
 
-def normal_startup_copy(image, ram_base, ram_size):
+def _normal_startup_route(image, ram_base, ram_size):
     root = arm_b_target(image,0)
     _need(root is not None and not root & 3, 'reset-owner')
     def group(pc):
@@ -46,6 +46,10 @@ def normal_startup_copy(image, ram_base, ram_size):
     _need(copy_value & 1,'copy-isa')
     copy = copy_value & ~1
     _need(_arm_literal(image,normal+40,0x159fe000)==normal+53 and _arm_literal(image,normal+44,0x059fe000)== normal+56,'copy-return')
+    return root, pc, normal, copy, mode_stacks
+
+def normal_startup_copy(image, ram_base, ram_size):
+    root, pc, normal, copy, mode_stacks = _normal_startup_route(image, ram_base, ram_size)
     _need(_literal(image,copy,1)==0x03000700 and _literal(image,copy+0xd6,3)==0x048000a0,'copy-io-domain')
     # Keep the bounded ARM route above as the existing reset/normal-mode
     # contract, then bind its Thumb target and active SVC stack to the shared

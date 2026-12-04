@@ -251,6 +251,10 @@ def reset_linked_copy(image: bytes, spans: tuple[tuple[int, int], ...], *,
         for copy in normal.get("copies", ()):
             add(copy.source, copy.target, copy.size, route)
 
+    from .startup_reset_counter_copy import reset_counter_copy_rows
+    for source, target, size, evidence in reset_counter_copy_rows(image, ram_base, ram_size, flash_size):
+        add(source, target, size, evidence)
+
     # Some images enter their normal reset/copy sequence through an ARM branch
     # reached after one or more literal-linked interworking calls. Walk only
     # those reset-reachable wrappers and direct unconditional branches; a
