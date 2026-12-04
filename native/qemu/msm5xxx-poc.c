@@ -16377,7 +16377,7 @@ static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n)
     static const uint32_t offsets[2][3] = {
         { 0x6e8, 0x720, 0x6f4 }, { 0x668, 0x668, 0x678 }
     };
-    return offsets[s->pmic_control_variant != 0][n];
+    return offsets[s->pmic_control_variant == 1 || s->pmic_control_variant == 2][n];
 }
 
 static void msm5xxx_poc_pmic_control_reset(void *opaque)
@@ -16394,9 +16394,10 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     uint32_t address = context->offset + offset;
     uint32_t input = msm5xxx_poc_pmic_offset(s, 1);
-    unsigned data_bit = s->pmic_control_variant ? 3 : 9;
+    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
+    unsigned data_bit = s->pmic_control_variant == 3 ? 18 : halfword ? 3 : 9;
     bool output = msm5xxx_poc_backing_read(msm,
-        msm5xxx_poc_pmic_offset(s, 2), s->pmic_control_variant ? 2 : 4) & (1u << data_bit);
+        msm5xxx_poc_pmic_offset(s, 2), halfword ? 2 : 4) & (1u << data_bit);
     bool high;
     uint64_t value = msm5xxx_poc_backing_read(msm, address, size);
     uint32_t byte = input + data_bit / 8;
@@ -16418,12 +16419,13 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     typeof(((MSM5xxxPOCMachineState *)0)->pmic_control_context[0]) *context = opaque;
     MSM5xxxPOCMachineState *s = context->machine;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    unsigned width = s->pmic_control_variant ? 2 : 4;
+    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
+    unsigned width = halfword ? 2 : 4;
     uint32_t port = msm5xxx_poc_pmic_offset(s, 0);
     uint32_t direction = msm5xxx_poc_pmic_offset(s, 2);
-    unsigned data = s->pmic_control_variant ? 3 : 9;
-    unsigned clock = s->pmic_control_variant ? 4 : 10;
-    unsigned select = s->pmic_control_variant ? s->pmic_control_variant : 16;
+    unsigned data = s->pmic_control_variant == 3 ? 18 : halfword ? 3 : 9;
+    unsigned clock = s->pmic_control_variant == 3 ? 19 : halfword ? 4 : 10;
+    unsigned select = halfword ? s->pmic_control_variant : 16;
     uint32_t old_lines = msm5xxx_poc_backing_read(msm, port, width);
     uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
     uint32_t lines, dirs;
@@ -16448,7 +16450,8 @@ static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {
 static void msm5xxx_poc_pmic_control_init(MachineState *machine,
                                          MSM5xxxPOCMachineState *s)
 {
-    unsigned width = s->pmic_control_variant ? 2 : 4;
+    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
+    unsigned width = halfword ? 2 : 4;
     if (!s->pmic_control_enabled) {
         return;
     }
@@ -16458,14 +16461,14 @@ static void msm5xxx_poc_pmic_control_init(MachineState *machine,
     }
     for (unsigned n = 0; n < 3; n++) {
         uint32_t offset = msm5xxx_poc_pmic_offset(s, n);
-        if (n == 1 && s->pmic_control_variant) {
+        if (n == 1 && halfword) {
             continue;
         }
         for (unsigned i = 0; i < width; i++) {
             MemoryRegionSection section = memory_region_find(get_system_memory(),
                 MSM5XXX_POC_MSM_BASE + offset + i, 1);
             bool conflict = section.mr != &s->msm &&
-                !(s->pmic_control_variant == 0 && n == 1 &&
+                !(!halfword && n == 1 &&
                   section.mr == &s->gpio_bank_region);
             memory_region_unref(section.mr);
             if (conflict) {
@@ -16507,8 +16510,8 @@ static void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error *
         error_setg(errp, "pmic-control must be selected before realization");
         return;
     }
-    if (!value || strlen(value) != 18 || value[0] < '0' || value[0] > '2' || value[1] != ':') {
-        error_setg(errp, "pmic-control requires variant 0..2 and eight reset bytes");
+    if (!value || strlen(value) != 18 || value[0] < '0' || value[0] > '3' || value[1] != ':') {
+        error_setg(errp, "pmic-control requires variant 0..3 and eight reset bytes");
         return;
     }
     for (unsigned i = 0; i < 8; i++) {

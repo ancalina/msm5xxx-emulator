@@ -14,7 +14,7 @@ _SIGNATURES = {
     '7197d7ab4c19a788e5f2ae6baaf88dda97d3f5a890322ff2d463deea1cb2772d':
         ('3f19e234dc0c26b707892d15cb4700f333d9f1660b44470c467d00474d8d225e', 0),
     'f1976706dd7190ac6379ceb037f9d4f594f4d6be64a83b9393028f95c75326b7':
-        ('a3243fe6518c0d73617342ea246f1425570fbe5ba7b18bdeaa6115a83a5764ab', 0),
+        ('a3243fe6518c0d73617342ea246f1425570fbe5ba7b18bdeaa6115a83a5764ab', 3),
     '0edf0308bc7b58ca2eef84faef3d38290b148efab62dc265c17c52ca4226fb26':
         ('3d4864d5370bce12caa722d71b61f6fccb8c416d3e275d2ce6dc70b032acfefc', 1),
     'e6e1d8ff4fbba77d5530be29d84315c7d6a131f9c8624f7e8bab0555d25d1cd4':
@@ -133,7 +133,7 @@ def find_pmic_control(image):
         spans.append((irq, 0x30))
         for body in (writer[1], reader[1]):
             spans.extend((lit[0], 4) for insn in body if (lit := _literal(image, insn)) is not None)
-        if variant == 0:
+        if variant in (0, 3):
             table = writer[2][1]
             if table not in reader[2] or image[table:table + 12] != struct.pack('<3I', 0x030006e8, 0x03000720, 0x030006f4):
                 continue

@@ -146,6 +146,7 @@ selected GPIO bank must have exclusive ownership throughout machine setup.
 `pmic-control=VARIANT:RESET` selects the same serial core with chip-select framing
 and eight fixed reset low-five-bit values for registers 1..8 (16 hex digits).
 Variant 0 uses the word GPIO ports above and active-low select bit 16.
+Variant 3 uses those word ports with data bit 18, clock bit 19, and select bit 16.
 Variants 1/2 use halfword output/input `03000668`, direction `03000678`,
 data bit 3, clock bit 4, and active-low select bit 1/2 respectively.
 The detector matches complete relocated writer/reader instruction signatures,

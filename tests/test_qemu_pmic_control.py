@@ -1,4 +1,4 @@
-"""Optional native MMIO clock/readback checks for all three wiring variants."""
+"""Optional native MMIO clock/readback checks for all four wiring variants."""
 import os
 import select
 import subprocess
@@ -9,13 +9,14 @@ import unittest
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU not selected')
 class PmicControlQemuTests(unittest.TestCase):
     def test_all_wirings(self):
-        for variant in range(3):
+        for variant in range(4):
+            halfword = variant in (1, 2)
             with self.subTest(variant=variant), tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_TEST_QEMU'], '-M',
                     f'msm5xxx-poc,pmic-control={variant}:151803181c1a1818' +
                     (',gpio-ready-bit21=on,experimental-contract-gpio-bit9-low=on'
-                     if variant == 0 else ''),
+                     if not halfword else ''),
                     '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
                     '-qtest', 'stdio'], stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
@@ -30,9 +31,10 @@ class PmicControlQemuTests(unittest.TestCase):
                     self.assertTrue(reply and reply[0] == 'OK', reply)
                     return int(reply[1], 0) if len(reply) > 1 else None
                 port, input_port, direction = ((0x030006e8, 0x03000720, 0x030006f4)
-                                                if variant == 0 else (0x03000668, 0x03000668, 0x03000678))
-                data, clock, cs = (9, 10, 16) if variant == 0 else (3, 4, variant)
-                write, read = ('writel', 'readl') if variant == 0 else ('writew', 'readw')
+                                                if not halfword else (0x03000668, 0x03000668, 0x03000678))
+                data, clock, cs = ((18, 19, 16) if variant == 3 else
+                                   (9, 10, 16) if variant == 0 else (3, 4, variant))
+                write, read = ('writew', 'readw') if halfword else ('writel', 'readl')
                 lines = 0
                 def line(value):
                     nonlocal lines
@@ -72,11 +74,12 @@ class PmicControlQemuTests(unittest.TestCase):
                     bit(0)
                     line(1 << cs)
                     self.assertEqual(receive(4), 0xa5)
-                    if variant == 0:
+                    if not halfword:
                         # The PMIC drives SDA during reads; the boot strap applies
                         # again after deselect, and ready GPIO21 stays high.
                         idle = command(read, input_port)
                         self.assertEqual(idle & (1 << data), 0)
+                        self.assertEqual(idle & (1 << 9), 0)
                         self.assertNotEqual(idle & (1 << 21), 0)
                 finally:
                     process.terminate()
