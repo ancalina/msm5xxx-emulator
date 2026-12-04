@@ -32,7 +32,7 @@ class MatrixWireNativeTests(unittest.TestCase):
         sensing = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "matrix_wire_register", "matrix_wire_field_count_valid", "matrix_wire_site",
             "matrix_wire_registers", "matrix_wire_backing_read", "matrix_wire_board_shared", "matrix_halfword_backing_read",
-            "matrix_wire_sense", "matrix_contact_site_valid", "matrix_wire_contact",
+            "matrix_wire_outputs_enabled", "matrix_wire_sense", "matrix_contact_site_valid", "matrix_wire_contact",
             "matrix_wire_boot_contact_shared", "matrix_wire_boot_value"))
         conflicts = _function(source, "msm5xxx_poc_matrix_wires_conflict")
         writing = _function(source, "msm5xxx_poc_matrix_halfword_write")
@@ -115,6 +115,31 @@ int main(void)
     const unsigned bits[] = {9, 10, 11, 1, 2, 3};
     MSM5xxxPOCMachineState s = matrix();
     uint16_t value;
+    {
+        MSM5xxxPOCMachineState mode = matrix660();
+        mode.matrix_input_wire_mask[0] = 0x4200;
+        mode.matrix_input_wire_mask[1] = 0x6412;
+        /* Real reset GPIO readback, before the keypad enables its first row. */
+        output(0x66c, 0x49f7); output(0x670, 0x6d12);
+        assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+        output(0x66c, 0x49f7 | 0x4200);
+        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+        for (unsigned bank = 0; bank < 2; bank++) {
+            unsigned address = bank ? 0x670 : 0x66c;
+            unsigned mask = mode.matrix_input_wire_mask[bank];
+            for (unsigned bit = 1; bit <= 0x8000; bit <<= 1) {
+                if (!(mask & bit)) { continue; }
+                output(address, (uint16_t)~bit);
+                assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+                output(address, 0xffff);
+            }
+        }
+        mode.matrix_input_wire_port[0] = 0x03000674;
+        mode.matrix_input_wire_mask[0] = 0x401f;
+        mode.matrix_input_wire_mask[1] = 0;
+        output(0x674, 0);
+        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+    }
     assert(!msm5xxx_poc_matrix_wire_field_count_valid(6));
     assert(msm5xxx_poc_matrix_wire_field_count_valid(7));
     assert(msm5xxx_poc_matrix_wire_field_count_valid(9));

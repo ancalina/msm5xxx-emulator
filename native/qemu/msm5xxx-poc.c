@@ -5273,6 +5273,25 @@ static bool msm5xxx_poc_matrix_wire_contact(
     return true;
 }
 
+static bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s)
+{
+    /* shortcut: shared input bits belong to the matrix after all declared
+     * output rows are enabled; upgrade when GPIO mux/pull controls are modeled. */
+    for (unsigned port = 0; port < 2; port++) {
+        uint32_t address = s->matrix_input_wire_port[port];
+        uint16_t mask = s->matrix_input_wire_mask[port];
+
+        if (!mask || address == MSM5XXX_POC_MSM_BASE + 0x674 ||
+            address == MSM5XXX_POC_MSM_BASE + 0x734) {
+            continue;
+        }
+        if ((msm5xxx_poc_matrix_wire_backing_read(s, address + 12) & mask) != mask) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
                                          uint16_t backing,
                                          uint16_t *result)
@@ -5512,6 +5531,9 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
                     &value)) {
                 backing = value;
             }
+        }
+        if (!msm5xxx_poc_matrix_wire_outputs_enabled(s)) {
+            return backing;
         }
         if (!msm5xxx_poc_matrix_wire_sense(s, backing, &value)) {
             s->matrix_input_rejections++;
