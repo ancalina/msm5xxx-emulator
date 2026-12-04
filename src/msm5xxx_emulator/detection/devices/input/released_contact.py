@@ -17,7 +17,10 @@ def append_row_contact_properties(value, profile, config):
     auxiliary = profile.get('auxiliary_status')
     profile.pop('auxiliary_reject_reason', None)
     if auxiliary is not None:
-        expected = (profile['sense_address'], 0x10, 0x10)
+        contract = profile.get('status_input_contract')
+        byte_status = (profile.get('grammar') in ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')
+            and isinstance(contract, dict) and contract.get('grammar') == 'byte-status-candidate-inputs-v1')
+        expected = (0x03000670 if byte_status else profile['sense_address'], 0x10, 0x10)
         status = getattr(config, 'board_status_input', None)
         if tuple(auxiliary.get(key) for key in ('address', 'mask', 'level')) != expected:
             profile['auxiliary_reject_reason'] = 'auxiliary-source-mismatch'

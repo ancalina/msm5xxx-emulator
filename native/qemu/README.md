@@ -46,6 +46,10 @@ GPIO720 bit-2, GPIO66c bit-4 or descriptor-dispatch GPIO72c bit-4 contact throug
 `set_auxiliary_input(pressed)`.
 Their physical identities remain unclassified. These inputs are independent of
 the held matrix cell; status bits outside the column mask retain their own level.
+Byte scans can also expose GPIO694 bit-4 (candidate 0x51) through the matrix
+sideband and GPIO670 bit-4 (candidate 0x87) through the auxiliary input. Both
+remain unclassified. The GPIO670 software gate and the original two-scan press /
+one-scan release filter remain firmware-owned; their key table is not required.
 Halfword wire and KP low-five models read physical row-latch state for byte and
 halfword sense accesses, including readers outside the matched scanner. KP rows
 use GPIO728 bits 1–4 and GPIO720 bits 10/9, with pull-ups when no row is selected

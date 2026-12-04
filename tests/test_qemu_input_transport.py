@@ -3877,6 +3877,32 @@ class FoldInputTransportTests(unittest.TestCase):
         auxiliary['width'] = 1
         self.assertFalse(transport.set_auxiliary_input(True))
 
+    def test_byte_status_endpoint_is_separate_from_matrix_and_sideband(self):
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        auxiliary = dict(address=0x03000670, mask=16, level=16, width=1, active_level=0)
+        transport.matrix_input_profile = dict(grammar='byte-row-six-keypad-v1',
+            rows=6, columns=4, no_key=15, sense_address=0x03000694, auxiliary_status=auxiliary,
+            status_input_contract={'grammar':'byte-status-candidate-inputs-v1'})
+        transport.board_status_snapshot = None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.input_socket = mock.Mock()
+        transport.matrix_held = {('matrix-cell', 2, 1): (0, 2, 1)}
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x03000694, 0, 0))
+        self.assertFalse(transport.set_auxiliary_input(True))
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x03000670, 0, 0))
+        self.assertFalse(transport.can_set_fold())
+        self.assertTrue(transport.set_auxiliary_input(True))
+        self.assertTrue(transport.set_auxiliary_input(False))
+        self.assertEqual(transport.input_socket.sendall.call_args_list,
+            [mock.call(bytes((0x81, 0, 0, 0))), mock.call(bytes((0x81, 16, 0, 0)))])
+        self.assertEqual(len(transport.matrix_held), 1)
+        auxiliary['width'] = 2
+        self.assertFalse(transport.set_auxiliary_input(True))
+        auxiliary['width'] = 1
+        transport.matrix_input_profile['status_input_contract'] = None
+        self.assertFalse(transport.set_auxiliary_input(True))
+
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(

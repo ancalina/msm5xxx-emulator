@@ -3300,6 +3300,12 @@ class Transport:
             return None
         if matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
             expected = (0x03000720, 4, 4, 2, 0)
+        elif (matrix.get('grammar') in ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')
+                and matrix.get('columns') == 4 and matrix.get('no_key') == 15
+                and matrix.get('sense_address', matrix.get('register')) == 0x03000694
+                and isinstance(matrix.get('status_input_contract'), dict)
+                and matrix['status_input_contract'].get('grammar') == 'byte-status-candidate-inputs-v1'):
+            expected = (0x03000670, 16, 16, 1, 0)
         elif (matrix.get('grammar') == 'descriptor-dispatch-six-row-v1'
                 and matrix.get('columns') == 4 and matrix.get('no_key') == 15
                 and matrix.get('sense_address') in (0x0300066c, 0x0300072c)):

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.input.byte_rows import (
     byte_row_property,
+    _status_inputs,
     direct_row_wiring,
     direct_row_wiring_from_profile,
     find_byte_row_scanners,
@@ -164,6 +165,83 @@ def _fixture(*, clear=True, masks=None, row_order=None, sense=0x03000694,
 
 
 class ByteRowScannerTests(unittest.TestCase):
+    def test_status_inputs_and_debounce_do_not_require_key_table_contents(self):
+        from msm5xxx_emulator.detection.devices.input.released_contact import append_row_contact_properties
+        from msm5xxx_emulator.detection.devices.input.event_projection import _sideband_input_producer
+        from msm5xxx_emulator.core.config import BoardStatusInput
+        image = bytearray(0x1000)
+        entry, join, candidate, stable, released, idle = 0x100, 0x260, 0x2a0, 0x2c0, 0x280, 0x2de
+        epilogue, state = candidate + 10, 0x01001000
+        def literal(pc, register, pool, value):
+            _put32(image, pool, value)
+            _put16(image, pc, 0x4800 | register << 8 | (pool - ((pc + 4) & ~3)) // 4)
+        literal(entry, 0, 0x500, state)
+        literal(entry + 14, 0, 0x508, 0x01001800)
+        literal(entry + 20, 6, 0x504, 0x03000690)
+        literal(entry + 34, 4, 0x500, state)
+        literal(entry + 42, 0, 0x504, 0x03000690)
+        for offset, word in {2:0xb5f0,4:0x7900,6:0x2800,8:0xd000,12:0x2104,
+                22:0x2700,24:0x7930,26:0x0940,30:0x2751,36:0x79a0,38:0x2800,
+                44:0x3820,46:0x7800,48:0x0940,52:0x2787}.items():
+            _put16(image, entry + offset, word)
+        _jump(image, entry + 10, epilogue)
+        _bl(image, entry + 16, 0x700)
+        for offset, condition, target in ((28,2,entry+34),(40,0,entry+56),(50,2,entry+56)):
+            _branch(image, entry + offset, condition, target)
+        for offset in (32,54):
+            _jump(image, entry + offset, join)
+        literal(0x180, 0, 0x504, 0x03000690)
+        for offset, word in {2:0x7900,4:0x0700,6:0x0f00,8:0x280f,14:0x2306,
+                16:0x5c08,18:0x3918,20:0x4358,22:0x1840,24:0x5d07}.items():
+            _put16(image, 0x180 + offset, word)
+        _branch(image, 0x18a, 0, 0x1c0)
+        literal(0x18c, 1, 0x50c, 0x00900000)  # The table is outside this partial image.
+        literal(join, 0, 0x500, state)
+        for offset, word in {2:0x7882,4:0x2a01,8:0x2100,10:0x2a02,14:0x2a03,18:0x2f00}.items():
+            _put16(image, join + offset, word)
+        _branch(image, join + 6, 0, candidate)
+        _branch(image, join + 12, 0, stable)
+        _branch(image, join + 20, 0, released)
+        _jump(image, join + 22, epilogue)
+        for pc, words in ((candidate,{0:0x70c7,2:0x2f00,6:0x2102,8:0x7081}),
+                (stable,{0:0x78c2,2:0x4297,6:0x2103,8:0x7081,10:0x1c38}),
+                (released,{0:0x70c1,2:0x2201,4:0x7082,6:0x20ff}),
+                (stable+18,{0:0x70c7,2:0x2f00,6:0x2201,8:0x7082,10:0x70c1}),
+                (epilogue,{0:0xbcf0,2:0xbc08,4:0x4718})):
+            for offset, word in words.items():
+                _put16(image, pc + offset, word)
+        _branch(image, candidate + 4, 0, idle)
+        _branch(image, stable + 4, 1, stable + 18)
+        _branch(image, stable + 22, 1, epilogue)
+        _bl(image, stable + 12, 0x800)
+        _bl(image, released + 8, 0x800)
+        _jump(image, stable + 16, epilogue)
+        _jump(image, released + 12, idle)
+        profile = dict(grammar='byte-row-six-keypad-v1', rows=6, columns=4, no_key=15,
+            presence_site=0x150, sense_site=0x182, sense_address=0x03000694)
+        config = SimpleNamespace(ram_base=0x01000000, ram_size=0x2000, board_status_input=None)
+        found = _status_inputs(bytes(image), profile, config)
+        self.assertIsNotNone(found)
+        self.assertEqual(found['sideband_input']['register'], 0x03000694)
+        self.assertEqual(found['auxiliary_status']['software_gate']['address'], state + 6)
+        self.assertEqual((found['debounce']['press_equal_scans'], found['debounce']['release_equal_scans']), (2,1))
+        self.assertNotIn('event_codes', found)
+        profile.update(found)
+        self.assertIn('board-status-input=3000670:10:10', append_row_contact_properties('matrix-gpio=fixture', profile, config))
+        config.board_status_input = BoardStatusInput(0x03000694, 4, 4)
+        self.assertEqual(append_row_contact_properties('matrix-gpio=fixture', profile, config), 'matrix-gpio=fixture')
+        self.assertEqual(profile['auxiliary_reject_reason'], 'existing-board-status-owner')
+        owner = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=found['sideband_input'])
+        self.assertIs(_sideband_input_producer(owner, 7, 0x51), found['sideband_input'])
+        self.assertIsNone(_sideband_input_producer(owner, 7, 0x87))
+        found['sideband_input']['mask'] = 32
+        self.assertIsNone(_sideband_input_producer(owner, 7, 0x51))
+        found['sideband_input']['mask'] = 16
+        for pc, value in ((entry+26,0x0900),(entry+38,0x2801),(candidate+4,0xd100),(stable+4,0xd000)):
+            bad = bytearray(image)
+            _put16(bad, pc, value)
+            self.assertIsNone(_status_inputs(bytes(bad), profile, config))
+
     def test_irq_protected_shadow_helper_restores_its_saved_row_register(self):
         from msm5xxx_emulator.detection.devices.input.row_execution import _Bits
         image = bytearray(0x1400)

@@ -231,6 +231,14 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
         return cell["event"], cell["row"], cell["column"]
 
 def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[str, object] | None:
+        if (self.matrix_input_profile is not None and self.matrix_input_profile.get('grammar') in
+                ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')):
+            contact = self.matrix_input_profile.get('sideband_input')
+            if contact is not None and contact == self.matrix_input_sideband_producer:
+                if not isinstance(contact, dict) or tuple(contact.get(key) for key in
+                        ('register', 'register_width', 'mask', 'polarity', 'event')) != (0x03000694, 1, 16, 'active-low', 0x51):
+                    return None
+                return contact if bit == 7 and event_code in (None, contact['event']) else None
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get("sd810_end_contact") is True and bit == 7 and event_code in (None, 0x51)):
             return {"register_width": 1, "polarity": "active-low", "mask": 0x10}
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get("grammar") == "distributed-seven-byte-v1"):

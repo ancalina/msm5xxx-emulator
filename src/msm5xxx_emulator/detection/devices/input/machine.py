@@ -12,7 +12,7 @@ from .external_rows import external_row_property
 from .mapped_seven_rows import mapped_seven_row_property
 from .five_column_rows import five_column_row_property, five_column_wiring_property
 from .halfword_jump_rows import halfword_jump_row_property
-from .released_contact import released_contact_property
+from .released_contact import released_contact_property, append_row_contact_properties
 from .stack_contact import stack_contact_property
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_property
@@ -83,6 +83,12 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 == 1 and producer["polarity"] == "active-low" and int(producer["mask"]) & 0x0f == 0 and int(producer["mask"]) & (int(producer["mask"]) - 1) == 0
                 and int(producer["mask"]) & reset == int(producer["mask"])]
             sideband = (sideband_producers[0] if len(sideband_producers) == 1 else None)
+            candidate = direct.get('sideband_input')
+            if sideband is None:
+                sideband = candidate
+            elif candidate is not None and any(sideband.get(key) != candidate.get(key)
+                    for key in ('register', 'register_width', 'mask', 'polarity', 'event')):
+                direct['sideband_reject_reason'] = 'existing-sideband-owner'
             sideband_mask = int(sideband["mask"]) if sideband else 0
             sense_bitmap = sum(1 << sense for sense in matrix_senses(direct))
             if gpio_property is not None:
@@ -101,6 +107,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 )
             self.matrix_input_profile = direct
             self.matrix_input_sideband_producer = sideband
+            if direct.get('status_input_contract') is not None:
+                machine = append_row_contact_properties(machine, direct, self.config)
     sd840_source_closed = (direct is not None and qemu_sd840_low5_contacts(detector_image, self.config, direct) is not None)
     matrix_irq = qemu_lg_matrix_irq_property(self.config, direct)
     matrix_irq_available = bool(qemu_matching_lg_irq(self.rex_c80_profile, matrix_irq) or (self.rex_c80_profile is None and matrix_irq is not None and self.rex_read_consume_profile
@@ -265,6 +273,11 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 board_status = None
                 self.config.board_status_input = None
                 self.config.detection_notes.append("GPIO matrix columns also supply the source-proven released board input")
+            if profile.get('sideband_input') is not None:
+                property_value += f":{profile['sideband_input']['mask']:x}"
+                self.matrix_input_sideband_producer = profile['sideband_input']
+            if profile.get('status_input_contract') is not None:
+                property_value = append_row_contact_properties(property_value, profile, self.config)
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Byte GPIO keypad: physical row pins and numeric contacts from the linked scan loop")

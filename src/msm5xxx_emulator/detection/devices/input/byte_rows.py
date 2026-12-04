@@ -212,6 +212,117 @@ def _electrical_loop(image, sense):
     return matches[0] if len(matches) == 1 else None
 
 
+def _status_inputs(image, profile, config):
+    """Two GPIO contacts feed the matrix candidate filter without its table."""
+    from .matrix.sideband import DIRECT_MATRIX_TAIL
+    if (profile.get('grammar') != GRAMMAR or profile.get('rows') != 6
+            or profile.get('columns') != 4 or profile.get('sense_address') != 0x03000694
+            or type(profile.get('presence_site')) is not int or type(profile.get('sense_site')) is not int):
+        return None
+    push = _thumb_function_start(image, profile['presence_site'])
+    if push is None or _word(image, push) != 0xb5f0:
+        return None
+    entry = push - 2
+    required = {4: 0x7900, 6: 0x2800, 8: 0xd000, 12: 0x2104,
+        22: 0x2700, 24: 0x7930, 26: 0x0940, 30: 0x2751,
+        36: 0x79a0, 38: 0x2800, 44: 0x3820, 46: 0x7800,
+        48: 0x0940, 52: 0x2787}
+    if any(_word(image, entry + offset) != value for offset, value in required.items()):
+        return None
+    branches = ((28, 0xd200, 34), (40, 0xd000, 56), (50, 0xd200, 56))
+    if any(_word(image, entry + at) & 0xff00 != condition
+           or set(_thumb_successors(image, entry + at, len(image))) != {entry + at + 2, entry + target}
+           for at, condition, target in branches):
+        return None
+    joins = [_thumb_successors(image, entry + offset, len(image)) for offset in (32, 54)]
+    if any(_word(image, entry + offset) & 0xf800 != 0xe000 for offset in (32, 54)):
+        return None
+    if len(joins[0]) != 1 or joins[0] != joins[1]:
+        return None
+    join = joins[0][0]
+    if not profile['sense_site'] < join < entry + 0x400:
+        return None
+    facts = facts_for(image)
+    state = facts.thumb_literal_value(entry, 0)
+    if (state is None or not config.ram_base <= state <= config.ram_base + config.ram_size - 24
+            or facts.thumb_literal_value(entry + 20, 6) != 0x03000690
+            or facts.thumb_literal_value(entry + 34, 4) != state
+            or facts.thumb_literal_value(entry + 42, 0) != 0x03000690
+            or facts.thumb_literal_value(join, 0) != state):
+        return None
+    tail = DIRECT_MATRIX_TAIL.match(image, profile['sense_site'] - 2)
+    event_load = profile['sense_site'] + 22
+    if tail is None or _word(image, event_load) != 0x5d07:
+        return None
+    if any(_word(image, join + offset) != value for offset, value in
+           ((2, 0x7882), (4, 0x2a01), (8, 0x2100), (10, 0x2a02), (14, 0x2a03), (18, 0x2f00))):
+        return None
+    candidate = set(_thumb_successors(image, join + 6, len(image))) - {join + 8}
+    if (_word(image, join + 6) & 0xff00 != 0xd000 or len(candidate) != 1
+            or not join < next(iter(candidate)) < entry + 0x400
+            or _word(image, next(iter(candidate))) != 0x70c7):
+        return None
+    candidate = next(iter(candidate))
+    stable = set(_thumb_successors(image, join + 12, len(image))) - {join + 14}
+    released = set(_thumb_successors(image, join + 20, len(image))) - {join + 22}
+    if (len(stable) != 1 or len(released) != 1
+            or _word(image, join + 12) & 0xff00 != 0xd000
+            or _word(image, join + 20) & 0xff00 != 0xd000):
+        return None
+    stable, released = next(iter(stable)), next(iter(released))
+    shapes = ((candidate, ((2, 0x2f00), (6, 0x2102), (8, 0x7081))),
+              (stable, ((0, 0x78c2), (2, 0x4297), (6, 0x2103), (8, 0x7081), (10, 0x1c38))),
+              (released, ((0, 0x70c1), (2, 0x2201), (4, 0x7082), (6, 0x20ff))))
+    if any(not join < pc < entry + 0x400 or any(_word(image, pc + offset) != value
+           for offset, value in words) for pc, words in shapes):
+        return None
+    epilogue = candidate + 10
+    if tuple(_word(image, epilogue + offset) for offset in (0, 2, 4)) != (0xbcf0, 0xbc08, 0x4718):
+        return None
+    mismatch = stable + 18
+    if any(_word(image, mismatch + offset) != value for offset, value in
+           ((0, 0x70c7), (2, 0x2f00), (6, 0x2201), (8, 0x7082), (10, 0x70c1))):
+        return None
+    if (set(_thumb_successors(image, stable + 4, len(image))) != {stable + 6, mismatch}
+            or _word(image, stable + 4) & 0xff00 != 0xd100
+            or set(_thumb_successors(image, mismatch + 4, len(image))) != {mismatch + 6, epilogue}
+            or _word(image, mismatch + 4) & 0xff00 != 0xd100):
+        return None
+    idle = set(_thumb_successors(image, candidate + 4, len(image))) - {candidate + 6}
+    if _word(image, candidate + 4) & 0xff00 != 0xd000 or len(idle) != 1:
+        return None
+    for pc, target in ((entry + 10, epilogue), (join + 22, epilogue),
+                       (stable + 16, epilogue), (released + 12, next(iter(idle)))):
+        if (_word(image, pc) & 0xf800 != 0xe000
+                or _thumb_successors(image, pc, len(image)) != (target,)):
+            return None
+    forwarder = facts.thumb_call_target(stable + 12)
+    if forwarder is None or facts.thumb_call_target(released + 8) != forwarder:
+        return None
+    literals = [facts.literal(CodeAddress(pc)) for pc in (entry, entry + 20, entry + 34, entry + 42, join)]
+    if any(literal is None for literal in literals):
+        return None
+    source = 'byte-status-candidate-inputs-v1'
+    return {'function': entry, 'event_load_site': event_load, 'event_register': 7,
+        'sideband_input': {'register': 0x03000694, 'register_width': 1, 'mask': 16,
+            'polarity': 'active-low', 'semantic_key': 7, 'event': 0x51,
+            'release_event': 0xff,
+            'physical_identity': 'unverified', 'read_sites': [entry + 24], 'source': source},
+        'auxiliary_status': {'address': 0x03000670, 'width': 1, 'mask': 16, 'level': 16,
+            'active_level': 0, 'event_codes': [0x87], 'physical_identity': 'unverified',
+            'read_sites': [entry + 46], 'software_gate': {'address': state + 6, 'width': 1, 'nonzero': True},
+            'source': source},
+        'debounce': {'press_equal_scans': 2, 'release_equal_scans': 1,
+            'state_address': state + 2, 'candidate_address': state + 3,
+            'disabled_address': state + 4, 'forwarder': forwarder,
+            'scope': 'candidate filter; original startup and callback guards retained'},
+        'status_input_contract': {'grammar': source, 'state': state, 'filter_join': join,
+            'dependencies': sorted({(entry, 56), (join, 24), (candidate, 16),
+                                    (stable, 18), (mismatch, 12), (released, 14),
+                                    (tail.start(), tail.end() - tail.start()),
+                                    *((literal.pool, 4) for literal in literals)})}}
+
+
 def find_byte_row_scanners(image, config):
     facts = facts_for(image)
     found = []
@@ -298,6 +409,12 @@ def find_byte_row_scanners(image, config):
                 'dependencies': sorted(set(profile['row_wiring_dependencies']) | {
                     (profile['function'], profile['sense_site'] + 26 - profile['function']),
                     (profile['event_table'], 24), (profile['column_table'], 16)})})
+    for profile in found:
+        contacts = _status_inputs(image, profile, config)
+        if contacts is not None:
+            profile.update(contacts)
+            profile['dependencies'] = sorted(set(profile['dependencies']) |
+                set(profile['status_input_contract']['dependencies']))
     return found
 
 
@@ -356,4 +473,6 @@ def direct_row_wiring_from_profile(image, config, direct, *, status_descriptor_c
             **{key: wiring[key] for key in
                ('row_ports', 'row_masks', 'row_wire_order', 'byte_shadows')},
             'row_active_level': 0,
-            'row_wiring_dependencies': wiring['dependencies']}
+            'row_wiring_dependencies': wiring['dependencies'],
+            **{key: wiring[key] for key in ('sideband_input', 'auxiliary_status', 'status_input_contract', 'debounce')
+               if key in wiring}}
