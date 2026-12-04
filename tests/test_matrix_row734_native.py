@@ -404,15 +404,22 @@ int main(void) {
     msm5xxx_poc_matrix_halfword_write(&s,0,0x7352,2);assert(msm5xxx_poc_backing_read(backing,0x72c,2)==0x7352);
     s=setup();pc=0x122;drive(1);put(0x720,0xa5a2);
     assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a6);
-    /* The source-qualified auxiliary plane is HALF-only as well. */
-    assert(msm5xxx_poc_board_status_halfword_read(&s,0,1)==0xa2);
+    /* Auxiliary pins also serve byte, non-CPU and unqualified readers. */
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,1)==0xa6);
     assert(msm5xxx_poc_board_status_halfword_read(&s,1,1)==0xa5);
     uint16_t saved_opcode, word_opcode=0x6809;
     memcpy(&saved_opcode,rom+pc,2);memcpy(rom+pc,&word_opcode,2);
-    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a2);
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a6);
     memcpy(rom+pc,&saved_opcode,2);cpu_state.env.thumb=false;
-    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a2);cpu_state.env.thumb=true;
-    word(4,0);assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a2);word(4,0x03000720);
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a6);cpu_state.env.thumb=true;
+    word(4,0);assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a6);word(4,0x03000720);
+    vcpu=false;current_cpu=NULL;
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a6);
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,1)==0xa6);
+    s.board_status_input_level=0;
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,2)==0xa5a2);
+    assert(msm5xxx_poc_board_status_halfword_read(&s,0,1)==0xa2);
+    s.board_status_input_level=4;vcpu=true;current_cpu=&cpu_state;
     msm5xxx_poc_board_status_halfword_write(&s,0,0x1234,2);assert(msm5xxx_poc_backing_read(backing,0x720,2)==0x1234);
     text=msm5xxx_poc_get_matrix_row734_state(&s,&err);assert(strstr(text,"\"configured\":true") && strstr(text,"\"reason\":"));free(text);
     for(unsigned held=0;held<6;held++) for(unsigned col=0;col<5;col++) {

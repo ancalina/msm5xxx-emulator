@@ -4928,8 +4928,8 @@ static bool msm5xxx_poc_loop_status_matches(MSM5xxxPOCMachineState *s)
            s->board_status_input_mask == 0x10;
 }
 
-/* Descriptor-gated status shares the original GPIO backing. Host status owns
- * only its mask; invalid/uninitialized descriptors retain native reads. */
+/* Status shares the original GPIO backing and owns only its input mask.
+ * Row734 contacts are physical pins; source checks retain diagnostic telemetry. */
 static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
                                                        hwaddr offset,
                                                        unsigned size)
@@ -4940,6 +4940,10 @@ static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
         s->board_status_input_address - MSM5XXX_POC_MSM_BASE + offset, size);
     CPUState *cpu = current_cpu;
 
+    if (s->matrix_input_row734 && !offset && (size == 1 || size == 2)) {
+        backing = (backing & ~(uint64_t)s->board_status_input_mask) |
+                  s->board_status_input_level;
+    }
     if (offset || ((s->matrix_input_loop || s->matrix_input_row734 ||
                     !s->matrix_input_halfword) && size != 2) ||
         !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) ||
@@ -4955,7 +4959,7 @@ static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
         }
         instruction = msm5xxx_poc_guest_u32(pc & ~3U) >> ((pc & 2) * 8);
         if ((instruction & 0xf800) != 0x8800) {
-            return backing; /* Do not project this input onto split WORD reads. */
+            return backing; /* Opcode qualification is diagnostic for row734. */
         }
     }
     if (msm5xxx_poc_guest_u32(s->board_status_input_descriptor + 4) !=

@@ -44,6 +44,8 @@ converts its scan index separately.
 Source-qualified row734 and direct-byte-sense scanners also expose their separate
 GPIO720 bit-2, GPIO66c bit-4 or descriptor-dispatch GPIO72c bit-4 contact through
 `set_auxiliary_input(pressed)`.
+Row734 status contacts also retain their physical level across byte, halfword
+and other readers; descriptor and opcode checks remain diagnostic telemetry.
 Their physical identities remain unclassified. These inputs are independent of
 the held matrix cell; status bits outside the column mask retain their own level.
 Byte scans can also expose GPIO694 bit-4 (candidate 0x51) through the matrix
