@@ -383,7 +383,7 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
                     at = descriptor_rom + offset
                     dependencies.add((at, 4))
                     value = _Bits.constant(struct.unpack_from("<I", image, at)[0])
-                elif width == 2 and offset in (0xc, 0x1c, 0x2c, 0x2e):
+                elif width == 2 and offset in (0xc, 0xe, 0x1c, 0x1e, 0x2c, 0x2e):
                     value = shadow.get(address, _Bits(0xffff0000, 0))
                 else:
                     return None
@@ -428,9 +428,10 @@ def _row_outputs(image, entry, sense, initial, descriptor, descriptor_rom, *,
             value = operand(operands[0])
             if address is None:
                 return None
-            if address - descriptor in (0xc, 0x1c, 0x2c, 0x2e):
+            if address - descriptor in (0xc, 0xe, 0x1c, 0x1e, 0x2c, 0x2e):
                 shadow[address] = _Bits(value.zero | 0xffff0000, value.one & 0xffff)
-            elif address in (0x03000660, 0x03000664, 0x03000668, 0x03000674, 0x03000720, 0x03000724, 0x03000728, 0x03000734):
+            elif address in (0x03000660, 0x03000664, 0x03000668, 0x0300066c, 0x03000670, 0x03000674,
+                             0x03000720, 0x03000724, 0x03000728, 0x0300072c, 0x03000730, 0x03000734):
                 outputs[address] = value
             else:
                 return None

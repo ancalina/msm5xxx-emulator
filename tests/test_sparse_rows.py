@@ -512,6 +512,24 @@ def _seven_row_image(*, stack_counter: bool = False,
 
 
 class SparseRowScannerTests(unittest.TestCase):
+    def test_gpio_output_enable_shadows_keep_unrelated_pins_unknown(self):
+        from capstone import arm as a
+        image=bytearray(0x200);descriptor,rom=0x01000100,0x100
+        struct.pack_into('<I',image,rom+8,0x0300066c)
+        struct.pack_into('<I',image,rom+0x18,0x03000670)
+        words=(0x89f9,0x2221,0x0252,0x4311,0x81f9,0x89f9,0x68ba,0x8011,
+               0x8bf9,0x2221,0x0252,0x4311,0x83f9,0x8bf9,0x69ba,0x8011)
+        struct.pack_into('<16H',image,0x20,*words)
+        initial={a.ARM_REG_R7:_Bits.constant(descriptor)}
+        ports,_,memory=_row_outputs(bytes(image),0x20,0x40,initial,descriptor,rom,capture_memory=True)
+        self.assertEqual(set(ports),{0x0300066c,0x03000670})
+        self.assertEqual(set(memory),{descriptor+0xe,descriptor+0x1e})
+        for value in ports.values():
+            self.assertEqual(value.one,0x4200)
+            self.assertEqual(value.zero&0xffff,0)
+        struct.pack_into('<H',image,0x28,0x80f9)
+        self.assertIsNone(_row_outputs(bytes(image),0x20,0x40,initial,descriptor,rom))
+
     def test_reset_copy_follows_bounded_call_argument_and_interworking_chain(self):
         image = _call_linked_copy_reset_fixture()
         copy = reset_linked_input_copy(
