@@ -189,7 +189,7 @@ class TableRowScannerTests(unittest.TestCase):
                 self.assertEqual(profile["event_codes"],
                                  list(bytes(range(1, 17)) + b"123456789*0#"))
 
-    def test_property_requires_all_source_bytes_inside_flash(self):
+    def test_property_requires_all_mandatory_source_bytes_inside_flash(self):
         image = _image()
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=0x5000)
@@ -344,15 +344,38 @@ class TableRowScannerTests(unittest.TestCase):
                                          flash_size=pool)
                 self.assertEqual(table_row_property(image, config), (None, None))
 
-    def test_rejects_wiring_descriptor_lookup_linkage_and_event_mutations(self):
+    def test_missing_or_ambiguous_event_labels_do_not_remove_physical_cells(self):
+        mutations = (
+            lambda image: image.__setitem__(slice(0x1800, 0x181c), bytes(28)),
+            lambda image: image.__setitem__(0x180f, ord('1')),
+            lambda image: _put16(image, 0x622, 0x3a41),
+            lambda image: _put32(image, 0x918, 0x6040),
+        )
+        for mutate in mutations:
+            image = _image();mutate(image)
+            config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                ram_size=0x800000, flash_size=len(image), board_status_input=None)
+            value, profile = table_row_property(image, config)
+            self.assertTrue(value.startswith('matrix-halfword-wires='))
+            self.assertFalse(profile['labels_verified'])
+            self.assertEqual(profile['token_cells'], [])
+            self.assertIsNone(_matrix_input_position(SimpleNamespace(matrix_input_profile=profile), 11, None))
+            self.assertEqual(matrix_input_command(profile, (0, 6, 3), True), bytes((HOST_INPUT, 1, 6, 7)))
+        image = _image()
+        image[0x3000:0x301c] = image[0x1800:0x181c]
+        _put32(image, 0x918, 0x3040)
+        config.flash_size = 0x2800
+        value, profile = table_row_property(image, config)
+        self.assertTrue(value.startswith('matrix-halfword-wires='))
+        self.assertFalse(profile['labels_verified'])
+        self.assertEqual(profile['event_codes'], [])
+
+    def test_rejects_wiring_descriptor_linkage_and_column_mutations(self):
         mutations = {
             "row wiring": lambda image: _put16(image, 0x1300, 0x7F),
             "descriptor MMIO": lambda image: _put32(image, 0x1110, 0x03000720),
-            "lookup arithmetic": lambda image: _put16(image, 0x622, 0x3A41),
             "BL linkage": lambda image: _put16(image, 0x5D2, 0x2000),
             "column branch": lambda image: _put16(image, 0x608, 0xD000),
-            "duplicate numeric event": lambda image: image.__setitem__(
-                0x180F, ord("1")),
             "copy source outside image": lambda image: _put32(
                 image, 0x200, 0x3004),
         }

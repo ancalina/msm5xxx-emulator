@@ -204,6 +204,14 @@ class QEMUInputTransportTests(unittest.TestCase):
         transport.matrix_input_profile = None
         self.assertTrue(transport.set_matrix_cell(0, 0, False))
         self.assertEqual(transport.matrix_held, {})
+        transport.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
+            rows=7, columns=4, no_key=15, single_key_column_sense=[14, 13, 11, 7],
+            event_codes=[], labels_verified=False)
+        for row in range(7):
+            for column, sense in enumerate((14, 13, 11, 7)):
+                self.assertTrue(transport.set_matrix_cell(row, column, True))
+                self.assertEqual(packets[-1], bytes((0x80, 1, row, sense)))
+                self.assertTrue(transport.set_matrix_cell(row, column, False))
 
     def test_sv130_low5_property_from_real_qemu_decoder(self):
         from msm5xxx_emulator.detection.registry import device_domain

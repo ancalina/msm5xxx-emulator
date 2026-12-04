@@ -176,12 +176,10 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
         event_end = _literal(image, decode + 20, 2)
         if event_end is None:
             continue
-        events_at = event_end - (_word(image, decode + 24) & 255)
-        if not 0 <= events_at <= len(image) - 28:
-            continue
-        events = list(image[events_at:events_at + 28])
-        if any(events.count(event) != 1 for event in b"123456789*0#"):
-            continue
+        events_at = (event_end - (_word(image, decode + 24) & 255)) & 0xffffffff
+        events = list(image[events_at:events_at + 28]) if events_at <= len(image) - 28 else []
+        labels_verified = len(events) == 28 and all(
+            events.count(event) == 1 for event in b"123456789*0#")
         if copies is None:
             copies = layouts(image)
         mapped = [copy for copy in copies
@@ -203,7 +201,7 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
             continue
         dependencies = [(start - 6, end + 14 - (start - 6)),
                         (presence - 6, 20), (clear, 34), (copy_at, 20),
-                        (descriptor_rom, 0x38), (rows_rom, 14), (events_at, 28),
+                        (descriptor_rom, 0x38), (rows_rom, 14),
                         (lock, 2), (unlock, 2)]
         dependencies.extend(presence_dependencies)
         for pc in (clear + 6, clear + 8):
@@ -222,11 +220,13 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
             "row_wire_order": list(range(7)), "row_active_level": 0,
             "no_key": 15, "single_key_column_sense": [14, 13, 11, 7],
             "table": table, "event_table": events_at, "event_codes": events,
+            "labels_verified": labels_verified,
+            "label_dependencies": [(events_at, 28)] if events else [],
             "copy_source": source, "copy_target": target, "copy_size": size,
             "descriptor_source": descriptor_rom, "rows_source": rows_rom,
             "token_cells": [{"token": chr(event), "event": event,
                 "row": events.index(event) % 7, "column": events.index(event) // 7}
-                for event in b"123456789*0#"], "dependencies": dependencies})
+                for event in b"123456789*0#"] if labels_verified else [], "dependencies": dependencies})
     return found
 
 
@@ -321,6 +321,10 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
     if len(profiles) != 1:
         return None, None
     profile = profiles[0]
+    if any(not 0 <= at <= min(len(image), config.flash_size) - size
+           for at, size in profile['label_dependencies']):
+        profile.update(event_codes=[], labels_verified=False, token_cells=[], label_dependencies=[])
+    profile['dependencies'].extend(profile['label_dependencies'])
     if (not config.ram_base <= profile["descriptor"] <= config.ram_base + config.ram_size - 0x38
             or any(not 0 <= at <= min(len(image), config.flash_size) - size
                    for at, size in profile["dependencies"])):

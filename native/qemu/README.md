@@ -58,7 +58,8 @@ bits 0–4 and GPIO724 bit 14 with the same physical sensing semantics. Their so
 admission evidence. Copied seven-row tables use the same physical wire plane
 for sparse GPIO724 row masks, including pre-scan and other sense readers. Their
 separately proven GPIO72c bit-4 input remains unclassified; firmware owns its
-qualification counters and any GPIO720 bit-13 gate. Byte GPIO models also
+qualification counters and any GPIO720 bit-13 gate. Their physical rows and
+columns remain available when event labels are missing or ambiguous. Byte GPIO models also
 use the physical latches across all detected row banks.
 Direct scanners use physical GPIO row latches when their scan loop, event
 lookup, presence writes, and input ownership match the byte GPIO detector.
