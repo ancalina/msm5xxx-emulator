@@ -110,7 +110,8 @@ class RexTasksTest(unittest.TestCase):
         put(task + 12, 4)
         self.assertEqual(inspect_tasks(profile, read)[0]['state'], 'ready')
         for address, value in ((task + 24, task), (timer, timer), (timer + 12, base + 0x900), (timer + 12, 0),
-                               (idle + 28, 0), (profile['current'], base + 0x900)):
+                               (idle + 28, 0), (profile['current'], base + 0x900),
+                               (profile['current'], profile['task_head'])):
             original = read(address, 4)
             put(address, value)
             with self.assertRaises(ValueError):

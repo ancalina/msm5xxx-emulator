@@ -60,7 +60,8 @@ def inspect_tasks(profile, read):
             state='running' if node == current else 'blocked' if blocked else 'ready',
             sigs=sigs, wait_mask=wait, priority=priority, timers=[], **extra))
         previous, node = node, following
-    if current not in seen or (profile['idle_tcb'] is not None and profile['idle_tcb'] not in seen):
+    if current == profile['task_head'] or current not in seen or (
+            profile['idle_tcb'] is not None and profile['idle_tcb'] not in seen):
         raise ValueError('REX current/idle task absent from task list')
     if 'timer_registry' in profile:
         return _deadline_timers(profile, words, tasks)

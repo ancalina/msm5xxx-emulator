@@ -12,7 +12,9 @@ class RexIdleNativeTest(unittest.TestCase):
 #include <assert.h>
 #include "msm5xxx-rex-idle.h"
 static uint32_t ram[1024];
+static uint32_t last_read;
 static bool read_word(void *opaque, uint32_t address, uint32_t *value) {
+    last_read = address;
     if ((address & 3) || address >= sizeof(ram)) return false;
     *value = ram[address / 4]; return true;
 }
@@ -71,6 +73,9 @@ int main(void) {
     PUT(128+44,1);
     assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,5));
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,6));
+    last_read = UINT32_MAX;
+    assert(!msm5xxx_rex_all_blocked(read_word,0,4,0xfffffff0,256,5));
+    assert(last_read == UINT32_MAX);
     return 0;
 }
 '''

@@ -20,7 +20,7 @@ static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
     bool found_idle = false;
     bool blocked;
 
-    if (layout > 5) {
+    if (layout > 5 || head > UINT32_MAX - next_offsets[layout]) {
         return false;
     }
     next_offset = next_offsets[layout];
