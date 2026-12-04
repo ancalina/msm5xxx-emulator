@@ -11,6 +11,7 @@ from .pair_rows import pair_row_property
 from .external_rows import external_row_property
 from .mapped_seven_rows import mapped_seven_row_property
 from .five_column_rows import five_column_row_property, five_column_wiring_property
+from .drive_select_rows import drive_select_property
 from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property, append_row_contact_properties
 from .stack_contact import stack_contact_property
@@ -308,6 +309,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             status_descriptor_claimed=status_claimed)
         if property_value is None and not status_claimed:
             property_value, profile = five_column_wiring_property(detector_image, self.config)
+        if property_value is None and not status_claimed:
+            property_value, profile = drive_select_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -428,6 +431,8 @@ def project_five_column_fallback(self, machine, detector_image, *,
     property_value, profile = five_column_row_property(detector_image, self.config)
     if property_value is None:
         property_value, profile = five_column_wiring_property(detector_image, self.config)
+    if property_value is None:
+        property_value, profile = drive_select_property(detector_image, self.config)
     if property_value is None or not isinstance(profile, dict):
         return machine
     matches = {

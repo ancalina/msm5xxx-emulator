@@ -3938,6 +3938,24 @@ class FoldInputTransportTests(unittest.TestCase):
         transport.matrix_input_profile['status_input_contract'] = None
         self.assertFalse(transport.set_auxiliary_input(True))
 
+    def test_drive_select_status_is_separate_from_five_columns(self):
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        auxiliary = dict(address=0x03000720, mask=4, level=4, width=1, active_level=0,
+            source='drive-select-bit2-status-v1', candidate_codes=[0x51, 0x75])
+        transport.matrix_input_profile = dict(grammar='descriptor-drive-select-low5-v1',
+            rows=6, columns=5, no_key=31, sense_address=0x0300072c,
+            auxiliary_status=auxiliary, status_input_contract={'grammar':'drive-select-bit2-status-v1'})
+        self.assertEqual(transport._auxiliary_input_profile().address, 0x03000720)
+        self.assertFalse(transport.can_set_fold())
+        for field,value in (('width',2),('mask',16),('address',0x0300072c)):
+            original=auxiliary[field]
+            auxiliary[field]=value
+            self.assertIsNone(transport._auxiliary_input_profile())
+            auxiliary[field]=original
+        transport.matrix_input_profile['status_input_contract'] = None
+        self.assertIsNone(transport._auxiliary_input_profile())
+
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(

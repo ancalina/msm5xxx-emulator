@@ -414,6 +414,49 @@ int main(void)
         s.board_status_input_mask = 33;
         assert(msm5xxx_poc_matrix_wires_conflict(&s));
     }
+
+    /* Active-high enable and low fixed drive must both conduct. */
+    s = matrix();
+    s.matrix_input_wire_port[0] = 0x03000734;
+    s.matrix_input_wire_port[1] = 0;
+    s.matrix_input_wire_mask[0] = 0x21f;
+    s.matrix_input_wire_mask[1] = 0;
+    s.matrix_input_rows = 6;
+    s.matrix_input_no_key = 31;
+    s.matrix_input_pressed = true;
+    const unsigned enable_bits[] = {1, 2, 4, 8, 16, 512};
+    const unsigned active_senses[] = {30, 29, 27, 23, 15};
+    assert(msm5xxx_poc_matrix_wire_register(0x03000734) == 0x0300072c);
+    for (unsigned enable = 0; enable < 64; enable++) {
+        for (unsigned drive = 0; drive < 64; drive++) {
+            unsigned enable_word = 0, drive_word = 0;
+            for (unsigned row = 0; row < 6; row++) {
+                if (enable & (1U << row)) enable_word |= enable_bits[row];
+                if (drive & (1U << row)) drive_word |= enable_bits[row];
+            }
+            output(0x734, enable_word);
+            output(0x728, drive_word);
+            for (unsigned row = 0; row < 6; row++) {
+                s.matrix_input_row = row;
+                for (unsigned col = 0; col < 5; col++) {
+                    s.matrix_input_sense = active_senses[col];
+                    assert(msm5xxx_poc_matrix_wire_sense(&s, 0xa5c0, &value));
+                    bool conducts = (enable & (1U << row)) && !(drive & (1U << row));
+                    assert(value == (0xa5c0 | (conducts ? active_senses[col] : 31)));
+                }
+            }
+            s.matrix_input_pressed = false;
+            assert(msm5xxx_poc_matrix_wire_sense(&s, 0xa5c0, &value));
+            assert(value == 0xa5df);
+            s.matrix_input_pressed = true;
+        }
+    }
+    s.board_status_input_enabled = true;
+    s.board_status_input_address = 0x03000728;
+    s.board_status_input_mask = 1;
+    assert(msm5xxx_poc_matrix_wires_conflict(&s));
+    s.board_status_input_mask = 0x20;
+    assert(!msm5xxx_poc_matrix_wires_conflict(&s));
     return 0;
 }
 """

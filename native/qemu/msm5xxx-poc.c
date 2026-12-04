@@ -5074,6 +5074,9 @@ static void msm5xxx_poc_halfword_backing_write(MSM5xxxPOCMachineState *s,
 
 static uint32_t msm5xxx_poc_matrix_wire_register(uint32_t port)
 {
+    if (port == MSM5XXX_POC_MSM_BASE + 0x734) {
+        return MSM5XXX_POC_MSM_BASE + 0x72c;
+    }
     if (port >= MSM5XXX_POC_MSM_BASE + 0x660 &&
         port <= MSM5XXX_POC_MSM_BASE + 0x668 && !(port & 3)) {
         return MSM5XXX_POC_MSM_BASE + 0x66c;
@@ -5294,6 +5297,12 @@ static bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
         }
         value = msm5xxx_poc_matrix_wire_backing_read(
             s, s->matrix_input_wire_port[port]);
+        if (s->matrix_input_wire_port[port] == MSM5XXX_POC_MSM_BASE + 0x734) {
+            uint16_t drive = msm5xxx_poc_matrix_wire_backing_read(
+                s, s->matrix_input_wire_port[port] - 12);
+
+            value = ~(value & ~drive);
+        }
         for (unsigned bit = 1; bit <= 0x8000; bit <<= 1) {
             if (mask & bit) {
                 if (s->matrix_input_pressed &&
@@ -18713,9 +18722,16 @@ static bool msm5xxx_poc_matrix_wires_conflict(MSM5xxxPOCMachineState *s)
     if (!s->matrix_input_wires) {
         return false;
     }
-    for (unsigned i = 0; i < 2; i++) {
-        uint32_t address = s->matrix_input_wire_port[i];
-        uint16_t mask = s->matrix_input_wire_mask[i];
+    for (unsigned i = 0; i < 4; i++) {
+        uint32_t address = s->matrix_input_wire_port[i % 2];
+        uint16_t mask = s->matrix_input_wire_mask[i % 2];
+
+        if (i >= 2) {
+            if (address != MSM5XXX_POC_MSM_BASE + 0x734) {
+                continue;
+            }
+            address -= 12;
+        }
 
         if (!mask) {
             continue;

@@ -3300,6 +3300,14 @@ class Transport:
             return None
         if matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
             expected = (0x03000720, 4, 4, 2, 0)
+        elif (matrix.get('grammar') == 'descriptor-drive-select-low5-v1'
+                and matrix.get('columns') == 5 and matrix.get('no_key') == 31
+                and matrix.get('sense_address') == 0x0300072c
+                and isinstance(matrix.get('status_input_contract'), dict)
+                and matrix['status_input_contract'].get('grammar') == 'drive-select-bit2-status-v1'
+                and aux.get('source') == 'drive-select-bit2-status-v1'
+                and aux.get('candidate_codes') == [0x51, 0x75]):
+            expected = (matrix['sense_address']-12, 4, 4, 1, 0)
         elif (matrix.get('grammar') in ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')
                 and matrix.get('columns') == 4 and matrix.get('no_key') == 15
                 and matrix.get('sense_address', matrix.get('register')) == 0x03000694

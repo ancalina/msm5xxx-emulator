@@ -1,0 +1,39 @@
+"""Copied-prefix store ownership, independent of key labels."""
+from types import SimpleNamespace
+import struct
+import unittest
+from unittest.mock import patch
+
+from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear
+
+
+class DriveSelectRowsTests(unittest.TestCase):
+    def test_signal_clear_proves_copy_body_irq_and_nonaliasing_store(self):
+        image = bytearray(0x800)
+        image[0x40:0x4c] = bytes.fromhex('7847c04604f01fe500008003')
+        body = bytearray.fromhex('30402de90150a0e10040a0e1d91d00eb0510e0e10c5094e5011005e00c1084e5000050e3d61d000b0500a0e13040bde81eff2fe1')
+        for offset, target in ((12, 0x300), (36, 0x30c)):
+            opcode = struct.unpack_from('<I', body, offset)[0]
+            struct.pack_into('<I', body, offset, (opcode & 0xff000000) |
+                (((target-(0x100+offset+8))//4) & 0xffffff))
+            image[target:target+12] = bytes.fromhex('00c09fe51cff2fe101040000')
+        image[0x100:0x134] = body
+        config = SimpleNamespace(ram_base=0x1000000, ram_size=0x10000, flash_size=len(image))
+        facts = SimpleNamespace(register_value=lambda *args:
+            SimpleNamespace(kind='const', value=0x1000800))
+        copies = ((0x100, 0x03800000, 0x100, ((0x20, 4),)),)
+        def check(data=image, protected=((0x1001000, 0x38),)):
+            return _prefix_clear(bytes(data), config, None, None, 0x40, protected)
+        with patch('msm5xxx_emulator.detection.startup_reset_counter_copy.reset_counter_copy_rows', return_value=copies), \
+             patch('msm5xxx_emulator.detection.devices.input.drive_select_rows.facts_for', return_value=facts), \
+             patch('msm5xxx_emulator.detection.devices.input.drive_select_rows._irq', return_value=((0x400, 24),)):
+            self.assertIn((0x100,52), check())
+            for offset in (0x40, 0x108, 0x11c, 0x124, 0x300):
+                bad=image.copy();bad[offset]^=1
+                with self.subTest(offset=offset), self.assertRaises(ValueError):
+                    check(bad)
+            with self.assertRaises(ValueError):
+                check(protected=((0x100080c,4),))
+        with patch('msm5xxx_emulator.detection.startup_reset_counter_copy.reset_counter_copy_rows', return_value=()):
+            with self.assertRaises(ValueError):
+                check()

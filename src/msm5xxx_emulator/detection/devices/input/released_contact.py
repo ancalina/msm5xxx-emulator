@@ -20,7 +20,10 @@ def append_row_contact_properties(value, profile, config):
         contract = profile.get('status_input_contract')
         byte_status = (profile.get('grammar') in ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')
             and isinstance(contract, dict) and contract.get('grammar') == 'byte-status-candidate-inputs-v1')
-        expected = (0x03000670 if byte_status else profile['sense_address'], 0x10, 0x10)
+        drive_status = (profile.get('grammar') == 'descriptor-drive-select-low5-v1'
+            and isinstance(contract, dict) and contract.get('grammar') == 'drive-select-bit2-status-v1')
+        expected = ((profile['sense_address']-12, 4, 4) if drive_status else
+            (0x03000670 if byte_status else profile['sense_address'], 0x10, 0x10))
         status = getattr(config, 'board_status_input', None)
         if tuple(auxiliary.get(key) for key in ('address', 'mask', 'level')) != expected:
             profile['auxiliary_reject_reason'] = 'auxiliary-source-mismatch'
