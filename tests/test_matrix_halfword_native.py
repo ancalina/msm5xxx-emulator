@@ -361,59 +361,49 @@ int main(void) {
     assert(s.matrix_input_sense_bitmap & (1U << 30));
     descriptor_words[0] = 0x3000720; descriptor_words[4] = 0x3000724;
     descriptor_words[8] = 0x3000728; descriptor_words[13] = 0x300072c;
-    put(0x72c,0x6dd2); put(0x728,0xa00); put(0x724,0x2843);
-    pc = 0x78956;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
-    s.matrix_input_pressed = true; s.matrix_input_row = 3; s.matrix_input_sense = 30;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
-    pc = 0x78a9e; put(0x728,0xa17); put(0x724,0x6843);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
-    pc = s.matrix_input_sense_site2;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
-    pc = s.matrix_input_sense_site2 + 2;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
-    pc = s.matrix_input_sense_site;
-    s.matrix_input_row = 0;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
-    put(0x728,0xa16);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
-    s.matrix_input_row = 2;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
-    put(0x728,0xa17); put(0x724,0x2843); s.matrix_input_row = 5;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
+    const unsigned low5_senses[] = {30,29,27,23,15};
+    for (unsigned selected = 0; selected < 64; selected++) {
+        put(0x728,0xa00 | ((~selected) & 31));
+        put(0x724,0x2843 | ((selected & 32) ? 0 : 0x4000));
+        put(0x72c,0x6dd2);
+        for (unsigned row = 0; row < 6; row++) {
+            for (unsigned col = 0; col < 5; col++) {
+                s.matrix_input_pressed = true;
+                s.matrix_input_row = row; s.matrix_input_sense = low5_senses[col];
+                unsigned expected = 0x6dc0 |
+                    ((selected & (1U << row)) ? low5_senses[col] : 31);
+                for (unsigned reader = 0; reader < 4; reader++) {
+                    pc = (unsigned[]){0x78956,0x78a9e,0x786e8,0x123456}[reader];
+                    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == expected);
+                    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1) == (expected & 255));
+                }
+            }
+        }
+        s.matrix_input_pressed = false;
+        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
+    }
+    put(0x728,0); put(0x724,0); s.matrix_input_pressed = true;
+    s.matrix_input_row = 0; s.matrix_input_sense = 30;
     for (unsigned i = 0; i < 4; i++) {
         unsigned slot = (unsigned[]){0,4,8,13}[i]; descriptor_words[slot]++;
-        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
+        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde);
         descriptor_words[slot]--;
     }
-    put(0x728,31); put(0x724,0x6843);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
-    put(0x728,0xa17);
-    pc = 0x78954; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
-    pc = 0x78a9e;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1) == 0xd2);
     assert(msm5xxx_poc_matrix_halfword_read(&s,1,1) == 0x6d);
-    vcpu = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2); vcpu = true;
-    cpu_state.running = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2); cpu_state.running = true;
-    cpu_state.neg.can_do_io = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2); cpu_state.neg.can_do_io = true;
-    current_cpu = NULL; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2); current_cpu = &cpu_state;
-    /* The source-qualified fifth-column precheck must release the line,
-     * while still reflecting a selected contact on that column. */
+    vcpu = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde); vcpu = true;
+    cpu_state.running = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde); cpu_state.running = true;
+    cpu_state.neg.can_do_io = false; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde); cpu_state.neg.can_do_io = true;
+    current_cpu = NULL; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dde); current_cpu = &cpu_state;
+    s.matrix_input_row = 6;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
+    s.matrix_input_row = 0; s.matrix_input_sense = 31;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
     s.matrix_input_contact_precheck[0] = 0x786e8;
     s.matrix_input_contact_precheck[1] = 0x7870e;
-    pc = 0x786e8; put(0x72c, 0x6dc2); put(0x728, 0x200);
-    put(0x724, 0x2043); s.matrix_input_pressed = false;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
-    s.matrix_input_pressed = true; s.matrix_input_row = 2; s.matrix_input_sense = 15;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dc2);
-    put(0x728, 0x21f); put(0x724, 0x6043);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
-    descriptor_words[13]++; assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dc2);
-    descriptor_words[13]--;
     s.matrix_input_row = 255; s.matrix_input_sense = 0x10;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dc2);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dcf);
     s.matrix_input_pressed = false;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6dd2);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x6ddf);
     uint8_t end_record[] = {0x80,1,255,0x10};
     s.matrix_input_sideband_mask = 0x10;
     assert(!host_rejected(&s,end_record));
@@ -723,10 +713,12 @@ int main(void) {
     assert(!bitbang_calls && msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x2345);
     assert(s.eeprom_gpio_backing[0xc] == 0x55);
     s.eeprom_gpio_base = 0x3000720; s.matrix_input_row_mask = 0;
+    s.matrix_input_pressed = false;
     for (unsigned low = 0; low < 2; low++) {
         s.matrix_input_low5 = low; bitbang_calls = 0;
         msm5xxx_poc_matrix_halfword_write(&s,0,0x3456,2);
-        assert(!bitbang_calls && msm5xxx_poc_matrix_halfword_read(&s,0,2) == 0x3456);
+        assert(!bitbang_calls && msm5xxx_poc_matrix_halfword_read(&s,0,2) ==
+               (low ? 0x345f : 0x3456));
         assert(s.eeprom_gpio_backing[0xc] == 0x55);
     }
     /* Actual realize block: all partial boundaries fail closed, full/outside don't. */
