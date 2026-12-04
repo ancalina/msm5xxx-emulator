@@ -166,6 +166,14 @@ class Backend:
             except OSError:
                 pass
 
+    def session_tasks(self) -> list[dict]:
+        transport = self._session().transport
+        return transport.tasks() if transport is not None else []
+
+    def session_task_diagnostics(self) -> str:
+        transport = self._session().transport
+        return transport.task_stall_diagnostic() if transport is not None else "REX tasks: session not running"
+
     def session_frame(self, since: int = -1, secondary_since: int = -1) -> dict:
         """Primary and secondary display; image data only when the sequence changed."""
         transport = self._session().transport

@@ -646,6 +646,7 @@ class Transport:
                  icount_shift: int = 6,
                  observe_uis_idle: bool = True,
                  observe_rex_idle_candidate: bool = False,
+                 rex_idle_fast_forward: bool = False,
                  experimental_halfword: bool = False,
                  experimental_status_level: int | None = None,
                  experimental_audio_refill: bool = True,
@@ -688,6 +689,8 @@ class Transport:
             raise ValueError("invalid experimental audio refill setting")
         if not 0 <= icount_shift <= 10:
             raise ValueError("invalid QEMU icount shift")
+        if type(rex_idle_fast_forward) is not bool:
+            raise ValueError("invalid REX idle fast-forward setting")
         if type(observe_uis_idle) is not bool:
             raise ValueError("invalid UI-idle observer setting")
         if type(observe_rex_idle_candidate) is not bool:
@@ -721,6 +724,9 @@ class Transport:
             firmware_image, self.config.image_offset,
             supplied=getattr(loaded_firmware, 'image_view', None)
         )
+        self._rex_tasks = device_domain('rex.tasks').find_task_profile(detector_image)
+        self._rex_fast_forward = bool(rex_idle_fast_forward and self._rex_tasks is not None and
+            self._rex_tasks['signature'] in ('rex-intrusive-32-v1', 'rex-intrusive-callback-v1'))
         from ..devices.storage.descriptor_state import load_truncated_nor_state
         original_flash_size = self.config.flash_size
         truncated_bank_profile = truncated_legacy_state = None
@@ -2059,8 +2065,13 @@ class Transport:
                     "-drive", f"file={self._native_nand_working},if=none,format=raw,"
                     "id=msm5xxx-small-page-nand,cache=writeback",
                 ))
+            if self._rex_fast_forward:
+                profile = self._rex_tasks
+                machine += ",rex-idle-fast-forward=" + ":".join(
+                    f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
+                machine += ":1" if profile.get("timer_callback") is not None else ":0"
             network_monitor_args = []
-            if self.virtual_cell_status == "configured":
+            if self.virtual_cell_status == "configured" or self._rex_tasks is not None:
                 from .network_control import NetworkMonitor
                 self._network_monitor = NetworkMonitor()
                 network_monitor_args = self._network_monitor.arguments()
@@ -2249,7 +2260,8 @@ class Transport:
                     *nand_monitor_args, *network_monitor_args,
                     "-nographic", "-monitor", "none", "-serial", "none",
                     "-S", "-gdb", "chardev:gdb",
-                    "-icount", f"shift={icount_shift},align=on,sleep=on",
+                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward
+                                else f"shift={icount_shift},align=on,sleep=on"),
                     "-no-shutdown",
                 ],
                 launcher=launcher,
@@ -2342,6 +2354,25 @@ class Transport:
             self.decoder.close()
             self.temporary.cleanup()
             raise startup_error from error
+
+    def tasks(self) -> list[dict]:
+        """Return a coherent task/timer snapshot for an admitted code family."""
+        if self._rex_tasks is None or self._network_monitor is None or self.process.poll() is not None:
+            return []
+        from .rex_tasks import inspect_tasks
+        registers = ((self._rex_tasks['tick_register'], 4),) if 'tick_register' in self._rex_tasks else ()
+        return self._network_monitor.read_stopped(
+            lambda read: inspect_tasks(self._rex_tasks, read),
+            Path(self.temporary.name), registers)
+
+    def task_stall_diagnostic(self) -> str:
+        from .rex_tasks import task_stall_line
+        if self._rex_tasks is None:
+            return "REX tasks: unsupported code signature"
+        try:
+            return task_stall_line(self.tasks())
+        except (OSError, ValueError, RuntimeError) as error:
+            return f"REX tasks: snapshot unavailable: {error}"
 
     def uis_idle_snapshot(self) -> dict[str, int | str | None]:
         """Return read-only exact UI-idle observation state."""

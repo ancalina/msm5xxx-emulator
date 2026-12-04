@@ -57,6 +57,7 @@
 #include "msm5xxx-boot-lcd-ports.h"
 #include "msm5xxx-irq.h"
 #include "msm5xxx-timer-irq.h"
+#include "msm5xxx-rex-idle.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
 #include "msm5xxx-boot-status-nor.h"
@@ -1035,6 +1036,11 @@ struct MSM5xxxPOCMachineState {
     uint16_t rex_irq_mask;
     uint32_t rex_irq_interval;
     uint32_t rex_idle_address;
+    uint32_t rex_fast_current, rex_fast_head, rex_fast_idle, rex_fast_pc;
+    QEMUTimer *rex_fast_probe;
+    bool rex_fast_parked, rex_fast_callbacks;
+    uint64_t rex_fast_parks, rex_fast_wakes;
+
     uint32_t rex_irq_controller_size;
     uint8_t rex_irq_bank_count;
     uint32_t rex_irq_vector_target;
@@ -4061,6 +4067,92 @@ static bool msm5xxx_poc_loop_sense(uint16_t backing, uint16_t output728,
 static uint32_t msm5xxx_poc_guest_u32(hwaddr address);
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s);
+/* Reuse QEMU's all-timer icount warp. Never move a single device's clock. */
+static bool msm5xxx_poc_rex_fast_read(void *opaque, uint32_t address,
+                                     uint32_t *value)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint64_t end = (uint64_t)s->ram_base + MACHINE(s)->ram_size;
+
+    if ((address & 3) || address < s->ram_base || (uint64_t)address + 4 > end) {
+        return false;
+    }
+    MemoryRegionSection section = memory_region_find(get_system_memory(), address, 4);
+    bool valid = section.mr && memory_region_is_ram(section.mr) &&
+        !memory_region_is_rom(section.mr) &&
+        int128_eq(section.size, int128_make64(4));
+    if (valid) {
+        memcpy(value, (uint8_t *)memory_region_get_ram_ptr(section.mr) +
+               section.offset_within_region, 4);
+        *value = le32_to_cpu(*value);
+    }
+    if (section.mr) {
+        memory_region_unref(section.mr);
+    }
+    return valid;
+}
+
+static void msm5xxx_poc_rex_fast_probe_cpu(CPUState *cpu, run_on_cpu_data data)
+{
+    MSM5xxxPOCMachineState *s = data.host_ptr;
+    CPUARMState *env = &s->cpu->env;
+    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    int64_t delta;
+    uint16_t instruction;
+
+    if (s->rex_fast_parked) {
+        /* Preserve a later guest WFI if an interrupt already resumed the CPU. */
+        if (cpu->halted && env->regs[15] == s->rex_fast_pc) {
+            cpu->halted = 0;
+            qemu_cpu_kick(cpu);
+        }
+        s->rex_fast_parked = false;
+        s->rex_fast_wakes++;
+    } else if (!cpu->halted && !cpu->interrupt_request &&
+               !s->irq_level && !s->rex_irq_level && !s->a80_irq_level &&
+               !s->boot_events_irq_level &&
+               env->regs[15] == s->rex_fast_pc &&
+               (cpsr_read(env) & (CPSR_T | CPSR_I | CPSR_F)) == CPSR_T &&
+               msm5xxx_rex_all_blocked(msm5xxx_poc_rex_fast_read, s,
+                   s->rex_fast_current, s->rex_fast_head, s->rex_fast_idle,
+                   s->rex_fast_callbacks)) {
+        MemoryRegionSection section = memory_region_find(get_system_memory(),
+                                                          s->rex_fast_pc, 2);
+        bool code_valid = section.mr &&
+            (memory_region_is_ram(section.mr) || memory_region_is_romd(section.mr)) &&
+            int128_eq(section.size, int128_make64(2));
+        if (code_valid) {
+            memcpy(&instruction, (uint8_t *)memory_region_get_ram_ptr(section.mr) +
+                   section.offset_within_region, 2);
+        }
+        if (section.mr) {
+            memory_region_unref(section.mr);
+        }
+        delta = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
+                                          QEMU_TIMER_ATTR_ALL);
+        if (code_valid && le16_to_cpu(instruction) == 0xe7fe && delta > 0 &&
+            delta <= INT64_MAX - now) {
+            s->rex_fast_parked = true;
+            s->rex_fast_parks++;
+            cpu->halted = 1;
+            timer_mod(s->rex_fast_probe, now + delta);
+            cpu_exit(cpu);
+            return;
+        }
+    }
+    if (now <= INT64_MAX - 100000) {
+        timer_mod(s->rex_fast_probe, now + 100000);
+    }
+}
+
+static void msm5xxx_poc_rex_fast_probe(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    run_on_cpu(CPU(s->cpu), msm5xxx_poc_rex_fast_probe_cpu,
+               RUN_ON_CPU_HOST_PTR(s));
+}
+
 static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);
 /* Experimental occupancy model: inclusive half-full or empty threshold.
  * Physical fetch timing and pin latch semantics remain approximations. */
@@ -15481,6 +15573,12 @@ static void msm5xxx_poc_reset(void *opaque)
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     CPUClass *cc = CPU_GET_CLASS(s->cpu);
 
+    s->rex_fast_parked = false;
+    s->rex_fast_parks = s->rex_fast_wakes = 0;
+    if (s->rex_fast_probe) {
+        timer_mod(s->rex_fast_probe,
+                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100000);
+    }
     s->reset_callbacks++;
     s->last_reset_callback_pc = cc->get_pc(CPU(s->cpu));
     if (s->rex_irq_timer) {
@@ -21103,6 +21201,14 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
         msm5xxx_rf_synth_create(&s->msm, &s->external_cs09);
     }
+    if (s->rex_fast_pc) {
+        if (icount_enabled() != ICOUNT_PRECISE) {
+            error_report("rex-idle-fast-forward requires fixed-shift icount");
+            exit(1);
+        }
+        s->rex_fast_probe = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                         msm5xxx_poc_rex_fast_probe, s);
+    }
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
@@ -24040,6 +24146,48 @@ static void msm5xxx_poc_set_mapped_primary_x16_nor(Object *obj,
     s->mapped_primary_x16_nor_enabled = true;
 }
 
+static char *msm5xxx_poc_get_rex_fast(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (!s->rex_fast_pc) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%x:%x:%x:%x:%x", s->rex_fast_current,
+        s->rex_fast_head, s->rex_fast_idle, s->rex_fast_pc, s->rex_fast_callbacks);
+}
+
+static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    unsigned current, head, idle, pc, layout;
+    char trailing;
+
+    if (s->cpu || sscanf(value, "%x:%x:%x:%x:%x%c", &current, &head, &idle,
+                         &pc, &layout, &trailing) != 5 ||
+        current < 4 || current > UINT32_MAX - 140 ||
+        (current & 3) || head != current + 8 || layout > 1 || idle != current + (layout ? 140 : 80) ||
+        !pc || (pc & 1)) {
+        error_setg(errp, "rex-idle-fast-forward requires current:head:idle:pc:layout before realization");
+        return;
+    }
+    s->rex_fast_current = current;
+    s->rex_fast_head = head;
+    s->rex_fast_idle = idle;
+    s->rex_fast_pc = pc;
+    s->rex_fast_callbacks = layout;
+}
+
+static char *msm5xxx_poc_get_rex_fast_state(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    return g_strdup_printf("{\"enabled\":%s,\"parked\":%s,"
+        "\"parks\":%" PRIu64 ",\"wakes\":%" PRIu64 "}",
+        s->rex_fast_pc ? "true" : "false", s->rex_fast_parked ? "true" : "false",
+        s->rex_fast_parks, s->rex_fast_wakes);
+}
+
 static char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
@@ -25728,6 +25876,12 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(oc,
         "experimental-contract-gpio-pmic-serial",
         "Experimental contract: serial GPIO register readback through the existing GPIO bank");
+    object_class_property_add_str(oc, "rex-idle-fast-forward",
+        msm5xxx_poc_get_rex_fast, msm5xxx_poc_set_rex_fast);
+    object_class_property_set_description(oc, "rex-idle-fast-forward",
+        "Opt-in code-qualified intrusive REX idle warp current:head:idle:pc:layout");
+    object_class_property_add_str(oc, "rex-idle-state",
+        msm5xxx_poc_get_rex_fast_state, NULL);
     object_class_property_add_bool(oc, "direct-lcd",
                                   msm5xxx_poc_get_direct_lcd,
                                   msm5xxx_poc_set_direct_lcd);
@@ -26251,6 +26405,9 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     qemu_unregister_reset(msm5xxx_poc_reset, s);
+    if (s->rex_fast_probe) {
+        timer_free(s->rex_fast_probe);
+    }
     if (s->ma_hw && (s->audio_ma2 || s->audio_ma3)) {
         msm5xxx_poc_ma_hw_translation_log(s);
     }

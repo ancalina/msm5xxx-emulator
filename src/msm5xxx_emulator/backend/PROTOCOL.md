@@ -70,3 +70,28 @@ stops its sessions and exits. It rejects a .deb/source installation. The Linux
 client uses a separate backend connection for updates, keeping session requests
 responsive. `check_updates_on_start` is a boolean app setting, defaulting to true.
 Windows uses Velopack and macOS uses Sparkle; source-archive replacement is retired.
+
+### REX task inspection
+
+`session.tasks` takes no parameters and returns a coherent list of
+`{tcb, name, entry, state, sigs, wait_mask, priority, timers}` records.
+Each timer has `{address, remaining_ticks, sigs, wakes}`; `wakes` means its
+signal intersects this task's wait mask. Callback delivery has `wakes: null`
+and includes its callback address; its eventual signal effects are unknown.
+Ticks use the firmware timer API's units; indexed timers also include `deadline`. `state` is `running`, `ready`, or `blocked`. `name` and `entry` are
+null when the code does not establish them. The snapshot briefly stops the
+CPU and restores its prior run state. Unsupported signatures, an unstarted
+session, or an uninitialized task list return `[]`; corrupt lists raise an
+error rather than returning incomplete results. `session.task_diagnostics`
+returns the task/wait/timer stall line, including unsupported/unavailable
+status. Inspection never writes guest memory. Callback-capable tasks also report
+`suspended` and the raw pending `callbacks` count. Unknown names/entries remain
+null; REX embedded names are bounded to the code-proven field size.
+
+`Transport(..., rex_idle_fast_forward=True)` opts into native idle warp for
+code-proven intrusive REX lists. Default: false. Native machine property:
+`rex-idle-fast-forward=current:head:idle:pc:layout` (hex; layout 0 plain, 1 callback); `rex-idle-state` reports
+park/wake counters. Admission requires the idle self-branch, unmasked
+interrupts and every other task blocked. QEMU observes all virtual timers. The opt-in disables host real-time alignment
+and host sleeps; guest clock/timer ordering remains emulated. Unsupported
+signatures retain the default clock settings.

@@ -1,5 +1,6 @@
 """Monitor control for the optional virtual network."""
 import json
+import re
 import socket
 import threading
 import time
@@ -69,6 +70,40 @@ class NetworkMonitor:
                     raise RuntimeError("network monitor: " + str(reply.get("error")))
                 return reply["return"]
         raise RuntimeError("network monitor response limit")
+
+    def read_stopped(self, inspect, directory, readonly_registers=()):
+        """Inspect physical RAM atomically and preserve the guest run state."""
+        with self.lock:
+            running = self._command("query-status")["running"]
+            memory = directory / "rex-memory.bin"
+            ram = []
+            def read(address, size):
+                if size <= 0 or not (any(base <= address and address + size <= end for base, end in ram)
+                                    or (address, size) in readonly_registers):
+                    raise ValueError(f"REX pointer outside RAM: {address:#x}")
+                self._command("pmemsave", {"val": address, "size": size, "filename": str(memory)})
+                try:
+                    return memory.read_bytes()
+                finally:
+                    memory.unlink(missing_ok=True)
+            if running:
+                self._command("stop")
+            try:
+                tree = self._command("human-monitor-command", {"command-line": "info mtree -f"})
+                if not isinstance(tree, str):
+                    raise ValueError("REX physical RAM map unavailable")
+                views = [view for view in tree.split("FlatView #")
+                         if re.search(r'^\s*AS "memory",', view, re.M)]
+                if len(views) != 1:
+                    raise ValueError("REX physical RAM view ambiguous")
+                ram = [(int(start, 16), int(end, 16) + 1) for start, end in re.findall(
+                    r'^\s*([0-9a-fA-F]+)-([0-9a-fA-F]+) \(prio -?\d+, ram\):', views[0], re.M)]
+                if not ram:
+                    raise ValueError("REX physical RAM map empty")
+                return inspect(read)
+            finally:
+                if running:
+                    self._command("cont")
 
     def update(self, timestamp=None, refresh=False):
         with self.lock:
