@@ -165,6 +165,17 @@ class RexMonitorTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'outside RAM'):
                 monitor.read_stopped(lambda read: read(0x2000, 4), Path(temp))
         self.assertEqual(commands, ['query-status', 'stop', 'human-monitor-command', 'cont'])
+        commands.clear()
+        def failed_stop(name, arguments=None):
+            reply = command(name, arguments)
+            if name == 'stop':
+                raise TimeoutError('stop response lost')
+            return reply
+        monitor._command = failed_stop
+        with tempfile.TemporaryDirectory() as temp:
+            with self.assertRaisesRegex(TimeoutError, 'stop response lost'):
+                monitor.read_stopped(lambda read: self.fail('inspection after failed stop'), Path(temp))
+        self.assertEqual(commands, ['query-status', 'stop', 'cont'])
 
     def test_snapshot_rejects_mmio_holes_and_preserves_paused_state(self):
         from pathlib import Path

@@ -86,9 +86,9 @@ class NetworkMonitor:
                     return memory.read_bytes()
                 finally:
                     memory.unlink(missing_ok=True)
-            if running:
-                self._command("stop")
             try:
+                if running:
+                    self._command("stop")
                 tree = self._command("human-monitor-command", {"command-line": "info mtree -f"})
                 if not isinstance(tree, str):
                     raise ValueError("REX physical RAM map unavailable")
