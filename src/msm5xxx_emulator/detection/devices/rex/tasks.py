@@ -170,4 +170,8 @@ def find_task_profile(image: bytes) -> dict | None:
     if profile is not None:
         return profile
     from .signal_tasks import find_signal_task_profile
-    return find_signal_task_profile(image)
+    profile = find_signal_task_profile(image)
+    if profile is not None:
+        return profile
+    from .suspend_tasks import find_suspend_task_profile
+    return find_suspend_task_profile(image)

@@ -24166,7 +24166,7 @@ static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **err
     if (s->cpu || sscanf(value, "%x:%x:%x:%x:%x%c", &current, &head, &idle,
                          &pc, &layout, &trailing) != 5 ||
         current < 4 || current > UINT32_MAX - 16 ||
-        (current & 3) || layout > 4 || head != current + (layout < 2 ? 8 : 16) ||
+        (current & 3) || layout > 5 || head != current + ((layout < 2 || layout == 5) ? 8 : 16) ||
         !idle || (idle & 3) ||
         !pc || (pc & 1)) {
         error_setg(errp, "rex-idle-fast-forward requires current:head:idle:pc:layout before realization");

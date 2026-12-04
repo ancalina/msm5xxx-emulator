@@ -11,16 +11,16 @@ static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
 {
     uint32_t node, back, next, wait, sigs, running;
     uint32_t pending, status, suspended;
-    static const unsigned next_offsets[] = {24, 28, 28, 36, 28};
-    static const unsigned callback_offsets[] = {0, 24, 24, 32, 0};
-    static const unsigned status_offsets[] = {0, 36, 36, 44, 36};
-    static const unsigned suspend_offsets[] = {0, 48, 80, 88, 48};
+    static const unsigned next_offsets[] = {24, 28, 28, 36, 28, 24};
+    static const unsigned callback_offsets[] = {0, 24, 24, 32, 0, 0};
+    static const unsigned status_offsets[] = {0, 36, 36, 44, 36, 32};
+    static const unsigned suspend_offsets[] = {0, 48, 80, 88, 48, 44};
     unsigned next_offset;
     unsigned count;
     bool found_idle = false;
     bool blocked;
 
-    if (layout > 4) {
+    if (layout > 5) {
         return false;
     }
     next_offset = next_offsets[layout];

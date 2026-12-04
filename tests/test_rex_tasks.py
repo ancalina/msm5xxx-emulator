@@ -513,3 +513,32 @@ class RexSignalTasksTest(unittest.TestCase):
             altered=bytearray(image)
             altered[address]^=4
             self.assertIsNone(find_task_profile(altered),hex(address))
+
+
+class RexSuspendTasksTest(unittest.TestCase):
+    def test_suspend_only_family_closes_timer_and_task_owners(self):
+        from msm5xxx_emulator.detection.devices.rex.suspend_tasks import (
+            _SELECT_SUSPEND, _SET_SUSPEND, _TICK_SUSPEND, _CTOR_SUSPEND)
+        from msm5xxx_emulator.detection.devices.rex.callback_tasks import _CALLBACK_WAIT
+        image=bytearray(0x1800)
+        wait,base,head=0x600,0x1000000,0x1000068
+        for address,template in ((wait,_CALLBACK_WAIT),(0x100,_SELECT_SUSPEND),
+            (0x300,_SET_SUSPEND),(wait-72,_TICK_SUSPEND),(0x900,_CTOR_SUSPEND)):
+            struct.pack_into('<%dH'%len(template),image,address,*template)
+        for site,register,value,pool in ((wait+8,5,base,0x800),(0x102,1,base,0x200),
+            (0x312,1,head,0x500),(wait-68,0,head,0x810),(wait-66,6,head,0x814),
+            (0x900+162,0,base+12,0xc00),(0x900+164,2,base+12,0xc04),
+            (0x900+194,1,base+12,0xc08)):
+            struct.pack_into('<H',image,site,0x4800|register<<8|((pool-((site+4)&~3))//4))
+            struct.pack_into('<I',image,pool,value)
+        for site,target in ((wait+26,0x100),(wait+68,0x300),(wait+74,wait),
+            (0x300+60,0x1200),(wait-72+44,0x1200)):
+            delta=(target-site-4)&0x7fffff
+            struct.pack_into('<2H',image,site,0xf000|delta>>12,0xf800|(delta>>1&0x7ff))
+        profile=find_task_profile(image)
+        self.assertEqual(profile['signature'],'rex-intrusive-suspend20-v1')
+        self.assertEqual(profile['status_byte'],44)
+        self.assertNotIn('callback_count',profile)
+        for address in (0x100+14,0x300+38,wait-72+34,0xc08):
+            altered=bytearray(image);altered[address]^=4
+            self.assertIsNone(find_task_profile(altered),hex(address))
