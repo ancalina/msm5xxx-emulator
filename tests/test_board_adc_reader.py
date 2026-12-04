@@ -118,7 +118,9 @@ class BoardADCReaderTests(unittest.TestCase):
         for offset, expected in BOARD_ADC_READER_SELECTOR_FIXED:
             image[offset:offset + len(expected)] = expected
         struct.pack_into("<I", image, 0x90, BOARD_ADC_READER_LITERAL)
-        self.assertEqual(board_adc_reader_read_offset_at(image, 0), 0x76)
+        read_offset = board_adc_reader_read_offset_at(image, 0)
+        self.assertEqual(read_offset, 0x78)
+        self.assertEqual(image[read_offset:read_offset + 2], b"\x80\x89")
         image[0x28] = 0
         self.assertIsNone(board_adc_reader_read_offset_at(image, 0))
         image[0x28] = 0x40
@@ -136,7 +138,7 @@ class BoardADCReaderTests(unittest.TestCase):
         for name, expected in self.readers.items():
             image = (FIRMWARE_ROOT / name).read_bytes()
             self.assertEqual(find_board_adc_reader(image), expected, name)
-            expected_offset = (0x88 if name == "X700_Kor_Eng.bin" else 0x76 if name == "LG-SD1020.bin" else 0x7E if name in {
+            expected_offset = (0x88 if name == "X700_Kor_Eng.bin" else 0x78 if name == "LG-SD1020.bin" else 0x7E if name in {
                 "schx150.bin", "x350_VC22.bin", "SCH-X350_UJ08_JTAG.bin",
                 "SCH-X250.bin", "SCH-x127.bin", "SPH-X4500.bin",
             } else 0x7C)

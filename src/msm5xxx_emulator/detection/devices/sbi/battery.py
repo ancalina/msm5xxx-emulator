@@ -160,7 +160,7 @@ def find_battery_profile(image, ram_base, ram_size):
     if reader is None:
         return None
     read_offset = board_adc_reader_read_offset_at(image, reader)
-    reader_size = {0x7e: 0x98, 0x7c: 0x9c, 0x88: 0xa8, 0x76: 0x94}[read_offset]
+    reader_size = {0x7e: 0x98, 0x7c: 0x9c, 0x88: 0xa8, 0x78: 0x94}[read_offset]
     # The closed reader signatures bind channel 2 (or the direct 0x40 mux).
     selector = image[reader + 0x2e] if read_offset in (0x7c, 0x88) else 0x40
     matches = []

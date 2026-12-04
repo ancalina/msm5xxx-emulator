@@ -67,7 +67,7 @@ def board_adc_reader_read_offset_at(image: bytes, position: int) -> int | None:
         return 0x88
     if (position + BOARD_ADC_READER_SELECTOR_SIZE <= len(image) and not any(image[position + offset:position + offset + len(expected)] != expected for offset,
         expected in BOARD_ADC_READER_SELECTOR_FIXED) and struct.unpack_from("<I", image, position + 0x90)[0] == BOARD_ADC_READER_LITERAL):
-        return 0x76
+        return 0x78
     return None
 
 def _reader_targets_in_image(image: bytes, position: int, offsets: tuple[int, ...]) -> bool:
@@ -77,7 +77,7 @@ def board_adc_reader_at(image: bytes, position: int) -> bool:
     """Validate one shared ADC reader without matching unrelated MMIO users."""
     offset = board_adc_reader_read_offset_at(image, position)
     offsets = { 0x7E: BOARD_ADC_READER_BL_OFFSETS, 0x7C: BOARD_ADC_READER_VARIANT_BL_OFFSETS, 0x88: BOARD_ADC_READER_EXTENDED_BL_OFFSETS,
-        0x76: BOARD_ADC_READER_SELECTOR_BL_OFFSETS, }.get(offset)
+        0x78: BOARD_ADC_READER_SELECTOR_BL_OFFSETS, }.get(offset)
     return (offsets is not None and _reader_targets_in_image(image, position, offsets))
 
 def find_board_adc_reader(image: bytes) -> int | None:
