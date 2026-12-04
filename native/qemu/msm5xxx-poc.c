@@ -1038,7 +1038,8 @@ struct MSM5xxxPOCMachineState {
     uint32_t rex_idle_address;
     uint32_t rex_fast_current, rex_fast_head, rex_fast_idle, rex_fast_pc;
     QEMUTimer *rex_fast_probe;
-    bool rex_fast_parked, rex_fast_callbacks;
+    bool rex_fast_parked;
+    uint32_t rex_fast_layout;
     uint64_t rex_fast_parks, rex_fast_wakes;
 
     uint32_t rex_irq_controller_size;
@@ -4115,7 +4116,7 @@ static void msm5xxx_poc_rex_fast_probe_cpu(CPUState *cpu, run_on_cpu_data data)
                (cpsr_read(env) & (CPSR_T | CPSR_I | CPSR_F)) == CPSR_T &&
                msm5xxx_rex_all_blocked(msm5xxx_poc_rex_fast_read, s,
                    s->rex_fast_current, s->rex_fast_head, s->rex_fast_idle,
-                   s->rex_fast_callbacks)) {
+                   s->rex_fast_layout)) {
         MemoryRegionSection section = memory_region_find(get_system_memory(),
                                                           s->rex_fast_pc, 2);
         bool code_valid = section.mr &&
@@ -24154,7 +24155,7 @@ static char *msm5xxx_poc_get_rex_fast(Object *obj, Error **errp)
         return g_strdup("");
     }
     return g_strdup_printf("%x:%x:%x:%x:%x", s->rex_fast_current,
-        s->rex_fast_head, s->rex_fast_idle, s->rex_fast_pc, s->rex_fast_callbacks);
+        s->rex_fast_head, s->rex_fast_idle, s->rex_fast_pc, s->rex_fast_layout);
 }
 
 static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **errp)
@@ -24165,8 +24166,9 @@ static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **err
 
     if (s->cpu || sscanf(value, "%x:%x:%x:%x:%x%c", &current, &head, &idle,
                          &pc, &layout, &trailing) != 5 ||
-        current < 4 || current > UINT32_MAX - 140 ||
-        (current & 3) || head != current + 8 || layout > 1 || idle != current + (layout ? 140 : 80) ||
+        current < 4 || current > UINT32_MAX - 16 ||
+        (current & 3) || layout > 3 || head != current + (layout < 2 ? 8 : 16) ||
+        !idle || (idle & 3) ||
         !pc || (pc & 1)) {
         error_setg(errp, "rex-idle-fast-forward requires current:head:idle:pc:layout before realization");
         return;
@@ -24175,7 +24177,7 @@ static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **err
     s->rex_fast_head = head;
     s->rex_fast_idle = idle;
     s->rex_fast_pc = pc;
-    s->rex_fast_callbacks = layout;
+    s->rex_fast_layout = layout;
 }
 
 static char *msm5xxx_poc_get_rex_fast_state(Object *obj, Error **errp)

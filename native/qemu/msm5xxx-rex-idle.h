@@ -7,20 +7,28 @@
 typedef bool (*MSM5xxxRexRead)(void *opaque, uint32_t address, uint32_t *value);
 
 static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
-    uint32_t current, uint32_t head, uint32_t idle, bool callbacks)
+    uint32_t current, uint32_t head, uint32_t idle, unsigned layout)
 {
     uint32_t node, back, next, wait, sigs, running;
     uint32_t pending, status, suspended;
-    unsigned next_offset = callbacks ? 28 : 24;
+    static const unsigned next_offsets[] = {24, 28, 28, 36};
+    static const unsigned callback_offsets[] = {0, 24, 24, 32};
+    static const unsigned status_offsets[] = {0, 36, 36, 44};
+    static const unsigned suspend_offsets[] = {0, 48, 80, 88};
+    unsigned next_offset;
     unsigned count;
     bool found_idle = false;
 
+    if (layout > 3) {
+        return false;
+    }
+    next_offset = next_offsets[layout];
     if (!read(opaque, current, &running) || running != idle ||
         !read(opaque, head + next_offset, &node)) {
         return false;
     }
     for (count = 0; node && count < 256; count++) {
-        if (node > UINT32_MAX - (callbacks ? 48 : 28) ||
+        if (node > UINT32_MAX - (layout ? suspend_offsets[layout] : 28) ||
             !read(opaque, node + next_offset + 4, &back) || back != head ||
             !read(opaque, node + next_offset, &next) ||
             !read(opaque, node + 16, &wait) ||
@@ -28,9 +36,9 @@ static inline bool msm5xxx_rex_all_blocked(MSM5xxxRexRead read, void *opaque,
             return false;
         }
         pending = status = suspended = 0;
-        if (callbacks && (!read(opaque, node + 24, &pending) ||
-            !read(opaque, node + 36, &status) ||
-            !read(opaque, node + 48, &suspended))) {
+        if (layout && (!read(opaque, node + callback_offsets[layout], &pending) ||
+            !read(opaque, node + status_offsets[layout], &status) ||
+            !read(opaque, node + suspend_offsets[layout], &suspended))) {
             return false;
         }
         if (pending && pending < 0x80000000U) {

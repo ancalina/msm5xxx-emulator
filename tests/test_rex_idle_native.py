@@ -41,6 +41,18 @@ int main(void) {
     assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,true));
     PUT(128+48,0);
     assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,true));
+    PUT(128+16,4); PUT(128+48,0); PUT(128+80,0);
+    assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
+    PUT(128+80,1); PUT(128+16,0);
+    assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
+    PUT(128+80,0);
+    assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,2));
+    PUT(32+36,128); PUT(128+36,256); PUT(128+40,32);
+    PUT(256+32,0); PUT(256+36,0); PUT(256+40,128); PUT(128+16,4); PUT(128+32,0);
+    assert(msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
+    PUT(128+32,1);
+    assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,3));
+    assert(!msm5xxx_rex_all_blocked(read_word,0,4,32,256,4));
     return 0;
 }
 '''
@@ -50,4 +62,4 @@ int main(void) {
             header = pathlib.Path(__file__).resolve().parents[1] / 'native/qemu'
             subprocess.run(['cc', '-std=c99', '-Wall', '-Werror', '-I', str(header),
                             str(root / 'test.c'), '-o', str(root / 'test')], check=True, capture_output=True)
-            subprocess.run([str(root / 'test')], check=True, capture_output=True)
+            subprocess.run([str(root / 'test')], check=True)

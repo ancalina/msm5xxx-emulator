@@ -78,7 +78,9 @@ Windows uses Velopack and macOS uses Sparkle; source-archive replacement is reti
 Each timer has `{address, remaining_ticks, sigs, wakes}`; `wakes` means its
 signal intersects this task's wait mask. Callback delivery has `wakes: null`
 and includes its callback address; its eventual signal effects are unknown.
-Ticks use the firmware timer API's units; indexed timers also include `deadline`. `state` is `running`, `ready`, or `blocked`. `name` and `entry` are
+Ticks use the firmware timer API's units; absolute-deadline timers also include
+`deadline`. An opaque nonzero `notification_arg` has `wakes: null`. Diagnostic
+`?address:ticks` entries have unproven wake effects. `state` is `running`, `ready`, or `blocked`. `name` and `entry` are
 null when the code does not establish them. The snapshot briefly stops the
 CPU and restores its prior run state. Unsupported signatures, an unstarted
 session, or an uninitialized task list return `[]`; corrupt lists raise an
@@ -90,7 +92,7 @@ null; REX embedded names are bounded to the code-proven field size.
 
 `Transport(..., rex_idle_fast_forward=True)` opts into native idle warp for
 code-proven intrusive REX lists. Default: false. Native machine property:
-`rex-idle-fast-forward=current:head:idle:pc:layout` (hex; layout 0 plain, 1 callback); `rex-idle-state` reports
+`rex-idle-fast-forward=current:head:idle:pc:layout` (hex; layout 0 plain, 1 callback, 2 indexed, 3 singly linked); `rex-idle-state` reports
 park/wake counters. Admission requires the idle self-branch, unmasked
 interrupts and every other task blocked. QEMU observes all virtual timers. The opt-in disables host real-time alignment
 and host sleeps; guest clock/timer ordering remains emulated. Unsupported

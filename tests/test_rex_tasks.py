@@ -42,6 +42,26 @@ class RexTasksTest(unittest.TestCase):
                 self.assertIsNone(find_task_profile(altered), hex(address))
             self.assertIsNone(find_task_profile(image[:0x400]))
 
+    def test_constructor_entry_binding_rejects_clobbers_and_redefinitions(self):
+        from msm5xxx_emulator.detection.devices.rex.tasks import _entries
+        image = bytearray(0x1000)
+        def caller(site, entry):
+            pool = 0x600 + (site-0x300)*2
+            struct.pack_into('<3H', image, site,
+                0x4900 | ((pool-((site+4)&~3))//4), 0x9100,
+                0x4800 | ((pool+4-((site+8)&~3))//4))
+            struct.pack_into('<2I', image, pool, entry, 0x1000100)
+            delta = (0x800-site-10) & 0x7fffff
+            struct.pack_into('<2H', image, site+6, 0xf000 | delta>>12, 0xf800 | (delta>>1&0x7ff))
+        caller(0x300,0x501)
+        self.assertEqual(_entries(image,0x800), {0x1000100:0x501})
+        altered = bytearray(image)
+        struct.pack_into('<H', altered, 0x300, 0x2100)
+        self.assertEqual(_entries(altered,0x800), {})
+        caller(0x320,0x601)
+        caller(0x340,0x501)
+        self.assertEqual(_entries(image,0x800), {})
+
     def test_waits_timers_and_corrupt_lists(self):
         profile = find_task_profile(firmware())
         memory = bytearray(0x1000)
@@ -214,6 +234,7 @@ class RexCallbackTasksTest(unittest.TestCase):
         self.assertEqual(tasks[0]['name'], 'UI')
         self.assertEqual(tasks[0]['state'], 'blocked')
         self.assertIsNone(tasks[0]['timers'][0]['wakes'])
+        self.assertIn('?0x1000300:0', task_stall_line(tasks))
         put(owner+24, 1)
         self.assertEqual(inspect_tasks(profile, read)[0]['state'], 'ready')
         profile['callback_overrides_suspend'] = False
@@ -222,7 +243,7 @@ class RexCallbackTasksTest(unittest.TestCase):
 
 class RexDeadlineTasksTest(unittest.TestCase):
     def test_absolute_deadlines_wrap_and_group_validation(self):
-        from msm5xxx_emulator.qemu.rex_tasks import _indexed_timers
+        from msm5xxx_emulator.qemu.rex_tasks import _deadline_timers
         base = 0x1000000
         memory = bytearray(0x1000)
         def put(address, *values):
@@ -240,18 +261,25 @@ class RexDeadlineTasksTest(unittest.TestCase):
         record[6:8] = [registry, 0x10]
         put(timer, *record)
         task = dict(tcb=owner, wait_mask=4, timers=[])
-        result = _indexed_timers(profile, words, [task])
+        result = _deadline_timers(profile, words, [task])
         self.assertEqual(result[0]['timers'][0]['remaining_ticks'], 32)
         put(base, 0x20)
         task['timers'] = []
-        self.assertEqual(_indexed_timers(profile, words, [task])[0]['timers'][0]['remaining_ticks'], 0)
+        self.assertEqual(_deadline_timers(profile, words, [task])[0]['timers'][0]['remaining_ticks'], 0)
+        single = dict(profile, timer_words=16, timer_previous=None, timer_group_next=12)
+        put(registry+12, registry)
+        put(timer+64, 0xdeadbeef)  # Outside the actual 64-byte descriptor.
+        task['timers'] = []
+        self.assertEqual(_deadline_timers(single, words, [task])[0]['timers'][0]['remaining_ticks'], 0)
+        put(timer+64, 0)
+        put(registry+12, 0)
         put(timer+60, timer)
         with self.assertRaises(ValueError):
-            _indexed_timers(profile, words, [task])
+            _deadline_timers(profile, words, [task])
         put(timer+60, 0)
         put(registry+16, base+0x1000)
         with self.assertRaises(ValueError):
-            _indexed_timers(profile, words, [task])
+            _deadline_timers(profile, words, [task])
 
     def test_backend_admission_closes_selector_and_timer_call_graph(self):
         from msm5xxx_emulator.detection.devices.rex.backend_tasks import (
@@ -282,3 +310,83 @@ class RexDeadlineTasksTest(unittest.TestCase):
             altered = bytearray(image)
             altered[address] ^= 4
             self.assertIsNone(find_task_profile(altered), hex(address))
+
+
+class RexSingleTasksTest(unittest.TestCase):
+    def test_import_mapping_and_single_timer_family_are_code_proven(self):
+        from msm5xxx_emulator.detection.devices.rex.single_tasks import (
+            _WAIT_SINGLE, _SELECT_SINGLE, _NOTIFY_SINGLE, _INIT_SINGLE,
+            _SET_SINGLE, _REARM_SINGLE, _COUNTER_SINGLE, _INSERT_SINGLE, _DEFINE)
+        image = bytearray(0x2000)
+        for address, template in ((0x400,_WAIT_SINGLE),(0x100,_SELECT_SINGLE),
+            (0x200,_DEFINE),(0x800,_NOTIFY_SINGLE),(0xa00,_INIT_SINGLE),(0xc00,_SET_SINGLE),
+            (0x240,_REARM_SINGLE),(0x1300,_COUNTER_SINGLE),(0x1000,_INSERT_SINGLE)):
+            struct.pack_into(f'<{len(template)}H', image, address, *template)
+        for site, register, value, pool in ((0x400+48,6,0x1000000,0x700),
+            (0x400+80,0,0x1000000,0x704),(0x100+82,0,0x1000000,0x380),
+            (0x200+12,1,0x1000200,0x3fc),(0xa00+18,0,0x1000400,0xd00),
+            (0xc00+172,0,0x1000400,0xf00),(0x1300,2,0x80001000,0x1400)):
+            struct.pack_into('<H', image, site, 0x4800 | register<<8 | ((pool-((site+4)&~3))//4))
+            struct.pack_into('<I', image, pool, value)
+        for site,target,arm in ((0x400+84,0x100,False),(0x800+30,0xa00,False),
+            (0xc00+164,0x1000,False),(0xc00+174,0x1000,False),
+            (0x200+14,0x1800,True),(0x240+38,0x1810,True),(0xc00+142,0x1820,True)):
+            delta = (target - (((site+4)&~3) if arm else site+4)) & 0x7fffff
+            struct.pack_into('<2H', image, site, 0xf000 | delta>>12,
+                             (0xe800 if arm else 0xf800) | (delta>>1 & 0x7ff))
+        for site,target in ((0x1800,0x800),(0x1810,0xc00),(0x1820,0x1300)):
+            struct.pack_into('<3I', image, site, 0xe59fc000, 0xe12fff1c, target-0x200+1)
+        profile = find_task_profile(image)
+        self.assertEqual(profile['signature'], 'rex-single-deadline64-v1')
+        self.assertEqual(profile['rom_bias'], 0x200)
+        self.assertEqual(profile['task_next'], 36)
+        self.assertEqual(profile['timer_group_next'], 12)
+        self.assertEqual(profile['tick_register'], 0x80001034)
+        for address in (0x1814, 0x1818, 0xf00, 0x1300+6):
+            altered = bytearray(image)
+            altered[address] ^= 4
+            self.assertIsNone(find_task_profile(altered), hex(address))
+
+
+class RexDeadlineIdleTest(unittest.TestCase):
+    def test_both_deadline_idle_bindings_require_bootstrap_and_constructor(self):
+        from msm5xxx_emulator.detection.devices.rex.deadline_idle import (
+            _BOOT_INDEX, _BOOT_SINGLE, _CTOR_INDEX, _CTOR_SINGLE, _WRAPPER, find_deadline_idle)
+        for single in (False, True):
+            image = bytearray(0x1000)
+            base, wait, constructor, wrapper, boot = 0x1000000, 0x100, 0x200, 0x400, 0x600
+            bias = 0x20 if single else 0
+            idle = base+0x300 if single else base+164
+            for address, template in ((constructor,_CTOR_SINGLE if single else _CTOR_INDEX),
+                (wrapper,_WRAPPER),(boot,_BOOT_SINGLE if single else _BOOT_INDEX)):
+                struct.pack_into(f'<{len(template)}H', image, address, *template)
+            def literal(site, register, value, pool):
+                struct.pack_into('<H', image, site, 0x4800 | register<<8 | ((pool-((site+4)&~3))//4))
+                struct.pack_into('<I', image, pool, value)
+            idle_file = wait+(108 if single else 104)
+            struct.pack_into('<H', image, idle_file, 0xe7fe)
+            if single:
+                literals = ((boot,0,base,0x7c0),(boot+2,4,idle,0x7c4),(boot+4,1,base,0x7c8),
+                    (boot+32,2,(idle_file-bias)|1,0x7cc),
+                    (constructor+184,0,base,0x500),(constructor+186,2,idle,0x504))
+            else:
+                literals = ((boot,1,base,0x7c0),(boot+2,4,base,0x7c4),(boot+18,0,base,0x7c8),
+                    (boot+28,2,(idle_file-bias)|1,0x7cc),
+                    (constructor+174,0,base,0x500),(constructor+176,2,base,0x504))
+            for values in literals:
+                literal(*values)
+            site = boot+(40 if single else 30)
+            struct.pack_into('<H', image, site, 0xa100 | ((0x700-((site+4)&~3))//4))
+            image[0x700:0x70e] = b'REX Idle Task\0'
+            for site,target in ((boot+(54 if single else 52),wrapper),(wrapper+78,constructor)):
+                delta = (target-site-4) & 0x7fffff
+                struct.pack_into('<2H', image, site, 0xf000 | delta>>12, 0xf800 | (delta>>1&0x7ff))
+            profile = find_deadline_idle(image,base,wait,bias=bias,single=single)
+            self.assertEqual(profile['idle_tcb'], idle)
+            self.assertEqual(profile['idle_pc'], idle_file-bias)
+            self.assertEqual(profile['idle_layout'], 3 if single else 2)
+            self.assertEqual(profile['priority_offset'], 20)
+            for address in (idle_file, constructor+96, 0x7cc, wrapper+78):
+                altered = bytearray(image)
+                altered[address] ^= 4
+                self.assertEqual(find_deadline_idle(altered,base,wait,bias=bias,single=single), {})

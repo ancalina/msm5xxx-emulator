@@ -1,6 +1,7 @@
 """REX task selector with indexed absolute-deadline timer groups."""
 from ...arm import thumb_bl_target, thumb_literal_value
 from .tasks import _matches, _positions
+from .deadline_idle import find_deadline_idle
 
 _BACKEND_WAIT = (
     0xB570, 0x1C04, 0xF7FF, 0xFD01, 0x2800, 0xD004, 0x4A61, 0x494B, 0x4867, 0xF6EC,
@@ -124,4 +125,5 @@ def find_backend_task_profile(image):
             timer_initialize=initialize, timer_registry=default, rex_timer_group=group,
             tick_register=clock + 8, entries={}, task_next=28, task_prev=32,
             status_byte=80, status_word=36, callback_count=24, priority_offset=None))
+        candidates[-1].update(find_deadline_idle(image, base, wait))
     return candidates[0] if len(candidates) == 1 else None

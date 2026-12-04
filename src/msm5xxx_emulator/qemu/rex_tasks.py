@@ -62,7 +62,7 @@ def inspect_tasks(profile, read):
     if current not in seen or (profile['idle_tcb'] is not None and profile['idle_tcb'] not in seen):
         raise ValueError('REX current/idle task absent from task list')
     if 'timer_registry' in profile:
-        return _indexed_timers(profile, words, tasks)
+        return _deadline_timers(profile, words, tasks)
     owners = {task['tcb']: task for task in tasks}
     node, = words(profile['timer_head'], 1)
     previous = profile['timer_head']
@@ -93,14 +93,17 @@ def task_stall_line(tasks):
     return 'REX tasks=%d blocked=%d: %s' % (len(tasks), len(blocked), '; '.join(
         '%s wait=%#x sigs=%#x timers=%s' % (
             task['name'] or ('entry=%#x' % task['entry'] if task['entry'] else 'tcb=%#x' % task['tcb']),
-            task['wait_mask'], task['sigs'], ','.join('%#x:%d' % (timer['sigs'], timer['remaining_ticks'])
-                for timer in task['timers'] if timer['wakes']) or 'none') for task in blocked))
+            task['wait_mask'], task['sigs'], ','.join(('%#x:%d' % (timer['sigs'], timer['remaining_ticks'])) if timer['wakes']
+                else ('?%#x:%d' % (timer['address'], timer['remaining_ticks']))
+                for timer in task['timers'] if timer['wakes'] is not False) or 'none') for task in blocked))
 
 
-def _indexed_timers(profile, words, tasks):
+def _deadline_timers(profile, words, tasks):
     owners = {task['tcb']: task for task in tasks}
     now, = words(profile['tick_register'], 1)
     registry = profile['timer_registry']
+    group_next = profile.get('timer_group_next', 16)
+    timer_previous = profile.get('timer_previous', 64)
     group = registry
     groups = set()
     timers = set()
@@ -108,15 +111,17 @@ def _indexed_timers(profile, words, tasks):
         if not group or len(groups) >= 256:
             raise ValueError(f"invalid REX timer group at {group:#x}")
         groups.add(group)
-        origin, node, tail, _, following_group = words(group, 5)
+        header = words(group, (group_next + 4) // 4)
+        origin, node = header[:2]
+        following_group = header[group_next // 4]
         previous = 0
         while node:
             if node in timers or len(timers) >= 4096:
                 raise ValueError(f"cyclic/oversized REX deadline list at {node:#x}")
             timers.add(node)
-            record = words(node, 18)
-            owner, sigs, callback = record[1:4]
-            if record[6] != group or record[16] != previous:
+            record = words(node, profile.get('timer_words', 18))
+            owner, sigs, notification = record[1:4]
+            if record[6] != group or (timer_previous is not None and record[timer_previous // 4] != previous):
                 raise ValueError(f"broken REX deadline timer at {node:#x}")
             if owner:
                 if owner not in owners:
@@ -126,10 +131,10 @@ def _indexed_timers(profile, words, tasks):
                     (deadline-origin) & 0xFFFFFFFF) >= ((now-origin) & 0xFFFFFFFF) else 0
                 task = owners[owner]
                 task['timers'].append(dict(address=node, remaining_ticks=remaining, deadline=deadline,
-                    sigs=sigs, wakes=bool(sigs & task['wait_mask']) if not callback else None,
-                    **(dict(callback=callback) if callback else {})))
+                    sigs=sigs, wakes=bool(sigs & task['wait_mask']) if not notification else None,
+                    **(dict(notification_arg=notification) if notification else {})))
             previous, node = node, record[15]
-        if tail != previous:
+        if timer_previous is not None and header[2] != previous:
             raise ValueError(f"broken REX deadline tail in group {group:#x}")
         group = following_group
     if group != registry:

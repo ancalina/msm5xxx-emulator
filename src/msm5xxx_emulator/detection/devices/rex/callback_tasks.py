@@ -115,7 +115,7 @@ def find_callback_task_profile(image):
             continue
         candidates.append(dict(signature="rex-intrusive-callback-v1",
             current=base + 4, task_head=base + 12, timer_head=head,
-            timer_tail=head - 28, idle_tcb=base + 144, idle_pc=constructor - 24,
+            timer_tail=head - 28, idle_tcb=base + 144, idle_pc=constructor - 24, idle_layout=1,
             wait=wait, constructor=constructor, selector=selector, timer_set=timer_set, bootstrap=bootstraps[0],
             timer_tick=matching_ticks[0], entries={}, task_next=28, task_prev=32,
             status_byte=48, status_word=36, callback_count=24, name_offset=56,

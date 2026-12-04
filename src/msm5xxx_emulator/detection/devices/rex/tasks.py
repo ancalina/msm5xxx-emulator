@@ -148,7 +148,7 @@ def _find_plain_task_profile(image: bytes) -> dict | None:
             continue
         candidates.append(dict(signature="rex-intrusive-32-v1", current=base + 4,
             task_head=base + 12, timer_head=base + 64, timer_tail=base + 44,
-            idle_tcb=base + 84, idle_pc=idle, wait=wait, constructor=constructor, bootstrap=bootstraps[0],
+            idle_tcb=base + 84, idle_pc=idle, idle_layout=0, wait=wait, constructor=constructor, bootstrap=bootstraps[0],
             timer_tick=matching_ticks[0], entries=_entries(image, constructor)))
     return candidates[0] if len(candidates) == 1 else None
 
@@ -162,4 +162,8 @@ def find_task_profile(image: bytes) -> dict | None:
     if profile is not None:
         return profile
     from .backend_tasks import find_backend_task_profile
-    return find_backend_task_profile(image)
+    profile = find_backend_task_profile(image)
+    if profile is not None:
+        return profile
+    from .single_tasks import find_single_task_profile
+    return find_single_task_profile(image)

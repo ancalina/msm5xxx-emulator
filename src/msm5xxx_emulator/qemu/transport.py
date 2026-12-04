@@ -726,7 +726,7 @@ class Transport:
         )
         self._rex_tasks = device_domain('rex.tasks').find_task_profile(detector_image)
         self._rex_fast_forward = bool(rex_idle_fast_forward and self._rex_tasks is not None and
-            self._rex_tasks['signature'] in ('rex-intrusive-32-v1', 'rex-intrusive-callback-v1'))
+            self._rex_tasks.get('idle_layout') is not None)
         from ..devices.storage.descriptor_state import load_truncated_nor_state
         original_flash_size = self.config.flash_size
         truncated_bank_profile = truncated_legacy_state = None
@@ -2069,7 +2069,7 @@ class Transport:
                 profile = self._rex_tasks
                 machine += ",rex-idle-fast-forward=" + ":".join(
                     f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
-                machine += ":1" if profile.get("timer_callback") is not None else ":0"
+                machine += f":{profile['idle_layout']:x}"
             network_monitor_args = []
             if self.virtual_cell_status == "configured" or self._rex_tasks is not None:
                 from .network_control import NetworkMonitor
