@@ -1,9 +1,12 @@
 """Synthetic table-driven halfword keypad scanner evidence."""
 from __future__ import annotations
 
+import hashlib
 import struct
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
+import msm5xxx_emulator.detection.devices.input.table_rows as table_module
 
 from nor_fixtures import copy_consumer_fixture
 from test_startup_entry import reset_entry_fixture
@@ -212,6 +215,46 @@ class TableRowScannerTests(unittest.TestCase):
                     for column in range(4):
                         self.assertEqual(matrix_input_command(profile, (0, row, column), True),
                                          bytes((HOST_INPUT, 1, row, 15 ^ (1 << column))))
+
+    def test_status_prefix_keeps_bit_four_separate_and_checks_relocated_objects(self):
+        for size, (_, literals, gate) in table_module._STATUS_PREFIXES.items():
+            with self.subTest(size=size):
+                image = _image()
+                profile = find_table_row_scanners(image)[0]
+                config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                    ram_size=0x800000, flash_size=len(image), board_status_input=None)
+                start = profile['presence_site'] - 8 - size
+                values = {'D': profile['descriptor'], 'A': 0x01002000, 'B': 0x01002100}
+                for index, (offset, register, role) in enumerate(literals):
+                    _literal(image, start + offset, register, 0x800 + index * 4, values[role])
+                join = profile['sense_site'] + 0x56
+                for offset, event in ((size - 8, 0x51), (size - 4, 0x5e)):
+                    _put16(image, start + offset, 0x2700 | event)
+                    pc = start + offset + 2
+                    _put16(image, pc, 0xe000 | ((join - pc - 4) // 2 & 0x7ff))
+                _put32(image, profile['descriptor_source'] + 4, 0x03000720)
+                body = bytearray(image[start:start + size])
+                for offset, _, _ in literals:
+                    body[offset] = 0
+                # An independently assembled body exercises relocation and
+                # ownership; production uses the complete source-code digest.
+                spec = {size: (hashlib.sha256(body).hexdigest(), literals, gate)}
+                with patch.object(table_module, '_STATUS_PREFIXES', spec):
+                    value, admitted = table_row_property(image, config)
+                    self.assertTrue(value.endswith(',board-status-input=300072c:10:10'))
+                    aux = admitted['auxiliary_status']
+                    self.assertEqual((aux['mask'], aux['level'], aux['width'], aux['active_level']), (16, 16, 2, 0))
+                    self.assertEqual(aux['candidate_codes'], [0x51, 0x5e])
+                    self.assertEqual(aux['read_sites'], [start + 4])
+                    self.assertEqual(aux['hardware_gate'] is None, gate is None)
+                    bad = bytearray(image);bad[start + size - 8] ^= 1
+                    self.assertIsNone(table_module._status_contact(bad, profile, config))
+                    bad = bytearray(image);_put32(bad, 0x804, 0x03000720)
+                    self.assertIsNone(table_module._status_contact(bad, profile, config))
+                    occupied = SimpleNamespace(**vars(config));occupied.board_status_input = SimpleNamespace(address=0x03000670, mask=16, default=16)
+                    value, admitted = table_row_property(image, occupied)
+                    self.assertNotIn('board-status-input=', value)
+                    self.assertEqual(admitted['auxiliary_reject_reason'], 'existing-board-status-owner')
 
     def test_property_rejects_orphan_layout_and_incomplete_copy_ranges(self):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,

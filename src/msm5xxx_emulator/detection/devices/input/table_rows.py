@@ -1,6 +1,7 @@
 """Table-driven row outputs and a four-column multikey scan loop."""
 from __future__ import annotations
 
+import hashlib
 import re
 import struct
 
@@ -229,6 +230,90 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
     return found
 
 
+
+# Whole status prefixes, with only PC-relative literal displacements removed.
+# A/B identify two distinct RAM objects; their concrete addresses may relocate.
+_STATUS_PREFIXES = {
+    168: ('49177eb7e77c6710fd2641b7906637dc5e1e9ae8f347eab9bc01a95d213276aa',
+          ((0, 5, 'D'), (6, 2, 'A'), (12, 4, 'B'), (62, 1, 'B'),
+           (92, 0, 'B'), (102, 0, 'B'), (118, 0, 'B')), 20),
+    146: ('eeab114a4002bb3e45602157f78447debeda09f0a398df6cafec9108f81c22da',
+          ((0, 6, 'D'), (10, 5, 'A'), (32, 1, 'B'), (64, 1, 'B'),
+           (86, 0, 'A'), (108, 1, 'B'), (126, 1, 'B')), 16),
+    158: ('85a013815af3e418e2fb3414865a67d9b10f73edce1a1a9c171a4da268169840',
+          ((0, 0, 'D'), (8, 1, 'A'), (24, 1, 'A'), (36, 2, 'B'),
+           (60, 1, 'A'), (72, 2, 'B'), (88, 0, 'A'), (108, 1, 'A'),
+           (118, 0, 'B'), (136, 0, 'B')), None),
+    164: ('5ba26d2372441b41cf981fd8b40954414224ff5230aa978a259bff79ef30d94a',
+          ((0, 5, 'D'), (10, 6, 'A'), (34, 1, 'B'), (58, 2, 'A'),
+           (72, 1, 'B'), (88, 1, 'A'), (114, 2, 'A'), (126, 1, 'B'),
+           (144, 1, 'B')), 16),
+}
+
+
+def _status_contact(image, profile, config):
+    """Close bit four's separate qualification/candidate paths, not a key label."""
+    limit = min(len(image), config.flash_size)
+    found = []
+    for size, (digest, literals, gate_offset) in _STATUS_PREFIXES.items():
+        start = profile['presence_site'] - 8 - size
+        if start < 0 or start + size > limit:
+            continue
+        body = bytearray(image[start:start + size])
+        objects, spans = {'D': profile['descriptor']}, [(start, size)]
+        # shortcut: keep 0x80 spare RAM bytes around state objects; use
+        # individual access spans for a matching layout at a RAM boundary.
+        for offset, register, role in literals:
+            pc = start + offset
+            value = _literal(image, pc, register)
+            pool = ((pc + 4) & ~3) + (_word(image, pc) & 255) * 4
+            if (value is None or not 0 <= pool <= limit - 4
+                    or (role in objects and value != objects[role])
+                    or (role != 'D' and not config.ram_base + 0x80 <= value
+                        <= config.ram_base + config.ram_size - 0x80)):
+                break
+            objects[role] = value
+            spans.append((pool, 4))
+            body[offset] = 0
+        else:
+            if (objects['A'] == objects['B'] or
+                    hashlib.sha256(body).hexdigest() != digest):
+                continue
+            joins = []
+            for offset in range(0, size - 2, 2):
+                pc = start + offset
+                if _word(image, pc) in (0x2751, 0x275e):
+                    if _word(image, pc + 2) & 0xf800 != 0xe000:
+                        break
+                    targets = _thumb_successors(image, pc + 2, limit)
+                    if len(targets) != 1:
+                        break
+                    joins.append((_word(image, pc) & 255, targets[0]))
+            else:
+                if (sorted(event for event, _ in joins) != [0x51, 0x5e]
+                        or len({join for _, join in joins}) != 1
+                        or not profile['sense_site'] < joins[0][1] <= profile['sense_site'] + 0x200):
+                    continue
+                gate = None
+                if gate_offset is not None:
+                    if struct.unpack_from('<I', image, profile['descriptor_source'] + 4)[0] != 0x03000720:
+                        continue
+                    # shortcut: GPIO720[13] direction/physical role is unknown;
+                    # trace its initializer before assigning an input/output role.
+                    gate = dict(register=0x03000720, mask=0x2000,
+                                required_masked=0, read_site=start + gate_offset,
+                                physical_role='unverified')
+                source = 'copied-row-bit4-status-v1'
+                found.append(dict(address=profile['sense_address'], width=2,
+                    mask=16, level=16, active_level=0, source=source,
+                    physical_identity='unverified', read_sites=[start + 4],
+                    candidate_codes=[0x51, 0x5e], candidate_join=joins[0][1],
+                    qualification_counter_limit=10, hold_counter_limit=20, counter_units='scanner calls',
+                    downstream_filter='unverified', hardware_gate=gate,
+                    dependencies=spans))
+    return found[0] if len(found) == 1 else None
+
+
 def table_row_property(image, config, *, status_descriptor_claimed=False):
     if status_descriptor_claimed or getattr(config, "load_address", None) != 0:
         return None, None
@@ -254,4 +339,12 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
     # contacts visible at every sense reader, including the pre-scan path.
     fields = (profile["descriptor"], profile["presence_site"], profile["sense_site"],
               profile["row_ports"][0], profile["row_masks"][0], 0, 0)
-    return "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields), profile
+    value = "matrix-halfword-wires=" + ":".join(f"{field:x}" for field in fields)
+    auxiliary = _status_contact(image, profile, config)
+    if auxiliary is not None:
+        profile['auxiliary_status'] = auxiliary
+        profile['status_input_contract'] = {'grammar': auxiliary['source']}
+        profile['dependencies'] = sorted(set(profile['dependencies']) | set(auxiliary['dependencies']))
+        from .released_contact import append_row_contact_properties
+        value = append_row_contact_properties(value, profile, config)
+    return value, profile

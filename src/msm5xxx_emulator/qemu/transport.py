@@ -3306,6 +3306,14 @@ class Transport:
                 and isinstance(matrix.get('status_input_contract'), dict)
                 and matrix['status_input_contract'].get('grammar') == 'byte-status-candidate-inputs-v1'):
             expected = (0x03000670, 16, 16, 1, 0)
+        elif (matrix.get('grammar') == 'table-row-halfword-seven-v1'
+                and matrix.get('columns') == 4 and matrix.get('no_key') == 15
+                and matrix.get('sense_address') == 0x0300072c
+                and isinstance(matrix.get('status_input_contract'), dict)
+                and matrix['status_input_contract'].get('grammar') == 'copied-row-bit4-status-v1'
+                and aux.get('source') == 'copied-row-bit4-status-v1'
+                and aux.get('candidate_codes') == [0x51, 0x5e]):
+            expected = (0x0300072c, 16, 16, 2, 0)
         elif (matrix.get('grammar') == 'descriptor-dispatch-six-row-v1'
                 and matrix.get('columns') == 4 and matrix.get('no_key') == 15
                 and matrix.get('sense_address') in (0x0300066c, 0x0300072c)):

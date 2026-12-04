@@ -3903,6 +3903,33 @@ class FoldInputTransportTests(unittest.TestCase):
         transport.matrix_input_profile['status_input_contract'] = None
         self.assertFalse(transport.set_auxiliary_input(True))
 
+    def test_copied_table_status_remains_unclassified_and_preserves_held_cell(self):
+        transport = MODULE.Transport.__new__(MODULE.Transport)
+        transport.config = SimpleNamespace(board_status_input=None)
+        auxiliary = dict(address=0x0300072c, mask=16, level=16, width=2, active_level=0,
+            source='copied-row-bit4-status-v1', candidate_codes=[0x51, 0x5e])
+        transport.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
+            rows=7, columns=4, no_key=15, sense_address=0x0300072c,
+            auxiliary_status=auxiliary, status_input_contract={'grammar':'copied-row-bit4-status-v1'})
+        transport.board_status_snapshot = None
+        transport.decoder = SimpleNamespace(input_error='')
+        transport.input_socket = mock.Mock()
+        transport.matrix_held = {('matrix-cell', 2, 1): (0, 2, 1)}
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x0300066c, 0, 0))
+        self.assertFalse(transport.set_auxiliary_input(True))
+        transport._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x0300072c, 0, 0))
+        self.assertFalse(transport.can_set_fold())
+        self.assertTrue(transport.set_auxiliary_input(True))
+        self.assertTrue(transport.set_auxiliary_input(False))
+        self.assertEqual(transport.input_socket.sendall.call_args_list,
+            [mock.call(bytes((0x81, 0, 0, 0))), mock.call(bytes((0x81, 16, 0, 0)))])
+        self.assertEqual(len(transport.matrix_held), 1)
+        auxiliary['width'] = 1
+        self.assertFalse(transport.set_auxiliary_input(True))
+        auxiliary['width'] = 2
+        transport.matrix_input_profile['status_input_contract'] = None
+        self.assertFalse(transport.set_auxiliary_input(True))
+
     def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
         transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(
