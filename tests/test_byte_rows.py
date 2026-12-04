@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from msm5xxx_emulator.detection.devices.input.byte_rows import (
     byte_row_property,
     _status_inputs,
+    _presence,
     direct_row_wiring,
     direct_row_wiring_from_profile,
     find_byte_row_scanners,
@@ -481,6 +482,27 @@ class ByteRowScannerTests(unittest.TestCase):
                 self.config.board_status_input = SimpleNamespace(
                     address=0x03000694, mask=mask, default=default)
                 self.assertEqual(byte_row_property(image, self.config), (None, None))
+
+
+class CopiedPresenceRegisterTests(unittest.TestCase):
+    def test_guarded_clear_and_copied_nibble_need_the_same_source_and_mask(self):
+        image, _ = _fixture()
+        _put16(image, 0x1f0, 0xb520)
+        _put16(image, 0x1f2, 0x2500)
+        _put16(image, 0x1f4, 0x2c00)
+        _branch(image, 0x1f6, 1, 0x1d0)
+        _jump(image, 0x1f8, 0x204)
+        _put16(image, 0x216, 0x0704)  # sensed r0 -> masked r4
+        _put16(image, 0x218, 0x0f24)
+        _put16(image, 0x21a, 0x2c0f)
+        arguments = (0x1f0, 0x230, 0x03000694, [(0x03000724, 0x3f)], ())
+        self.assertEqual(_presence(bytes(image), *arguments)[0], 0x214)
+        wrong = bytearray(image)
+        _put16(wrong, 0x21a, 0x2b0f)  # compare an unrelated register
+        self.assertIsNone(_presence(bytes(wrong), *arguments))
+        wrong = bytearray(image)
+        _put16(wrong, 0x208, 0x203f)  # outputs not cleared
+        self.assertIsNone(_presence(bytes(wrong), *arguments))
 
 
 if __name__ == "__main__":

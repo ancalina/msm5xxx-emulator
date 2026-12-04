@@ -165,9 +165,11 @@ def _presence(image, entry, loop, address, masks, byte_memory):
         if not 0 <= destination <= 7 or not 0 <= base <= 7:
             continue
         literal = facts.thumb_literal_value(pc - 2, base)
-        if literal != address - 4 or tuple(_word(image, pc + offset) for offset in (2, 4, 6)) != (
-                0x0700 | destination << 3 | destination,
-                0x0f00 | destination << 3 | destination, 0x280f | destination << 8):
+        temporary = _word(image, pc + 2) & 7
+        masked = tuple(_word(image, pc + offset) for offset in (2, 4, 6)) == (
+            0x0700 | destination << 3 | temporary,
+            0x0f00 | temporary << 3 | temporary, 0x280f | temporary << 8)
+        if literal != address - 4 or not masked:
             if advanced_reads is None:
                 from .direct_sense_rows import _direct_reads
                 function = facts.function(CodeAddress(entry), budget=2048)
@@ -182,7 +184,7 @@ def _presence(image, entry, loop, address, masks, byte_memory):
             for start in range(max(entry, pc - 80), pc - 2, 2):
                 if facts.thumb_call_target(start) is None:
                     continue
-                initial = _region_values(image, entry, start)
+                initial = _entry_values(image, entry, start)
                 if initial is None:
                     continue
                 result = _row_outputs(image, start, pc, initial, -0x10000, 0,
