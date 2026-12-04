@@ -141,6 +141,18 @@ def drive_select_property(image,config):
  value='matrix-halfword-five-wires='+':'.join(f'{v:x}'for v in fields)
  from .released_contact import append_row_contact_properties
  return append_row_contact_properties(value,profile,config),profile
+def _event_table(image,site,size,subtract,limit):
+    """Keep event-table metadata optional; electrical geometry does not use it."""
+    literal=facts_for(image).literal(CodeAddress(site))
+    value=_literal(image,site,1)
+    if literal is None or value is None or not 0<=literal.pool<=limit-4:
+        return None,set()
+    address=value-subtract
+    if not 0<=address<=limit-size:
+        return None,set()
+    return address,{(literal.pool,4),(address,size)}
+
+
 def _at(image,config,x):
  words={0:0x8df1,4:0x4019,8:0x0062,12:0x5a9a,16:0x439a,18:0x4311,20:0x85f1,22:0x8df1,24:0x6ab2,26:0x8011,28:0x2800,30:0xd101,36:0x2014,42:0x6b70,44:0x8800,46:0x06c0,48:0x0ec0,50:0x281f,54:0x2100,56:0x466a,58:0x5c52,60:0x4282,64:0x3101,66:0x0609,68:0x0e09,70:0x2905,76:0x4348,82:0x1840,84:0x5d07,86:0x3501,88:0x062d,90:0x0e2d,92:0x3401,94:0x0624,96:0x0e24}
  shifted = _word(image,x+4)==0x0949
@@ -183,8 +195,7 @@ def _at(image,config,x):
  else:
   _need(_word(image,entry)==0xb5fc and _word(image,entry+4)==0x4668 and _word(image,entry+6)==0xc90c and _word(image,entry+8)==0xc00c,'column-copy')
   columns_at=_literal(image,entry+2,1)
- events=_literal(image,x+78,1)-(0 if short else _word(image,x+80)&255)
- _need(0<=events<=min(len(image),config.flash_size)-count*5,'event-table-bound')
+ events,event_dependencies=_event_table(image,x+78,count*5,0 if short else _word(image,x+80)&255,min(len(image),config.flash_size))
  _need(columns_at is not None and 0<=columns_at<=min(len(image),config.flash_size)-8,'column-table');columns=list(image[columns_at:columns_at+5]);_need(sorted(columns)==[15,23,27,29,30],'column-senses')
  _need(all(_irq(image,facts.thumb_call_target(pc))is not None for pc in(x-4,x+32)),'row-irqs')
  delay=facts.thumb_call_target(x+38);_need(delay is not None,'delay-call')
@@ -203,8 +214,8 @@ def _at(image,config,x):
   if result is not None and drive in result[0]and result[0][drive].zero&mask==mask:pres.append(pc)
  _need(len(pres)==1,'drive-clear-presence')
  profile = dict(entry=entry,rows=count,row_ports=[select,0],row_masks=[mask,0],row_wire_order=[bits.index(v&mask)for v in values],row_active_level=1,sense_address=sense,columns=5,no_key=31,senses=columns,descriptor=descriptor,descriptor_source=descrom,table=table,table_source=tabrom,presence_site=pres[0],sense_site=x+44,row_loop=x-4,postscan=post,copy_source=copy.source,copy_target=copy.target,copy_size=copy.size)
- dependencies=set(copy.evidence)|set(rowcopy.evidence)|delay_evidence
- dependencies.update(((descrom,0x38),(tabrom,count*2),(columns_at,8),(events,count*5),(x-14,116)))
+ dependencies=set(copy.evidence)|set(rowcopy.evidence)|delay_evidence|event_dependencies
+ dependencies.update(((descrom,0x38),(tabrom,count*2),(columns_at,8),(x-14,116)))
  dependencies.update((site.address,facts.decode(site).size)for site in prefix.instructions)
  dependencies.update((literal.pool,4)for literal in prefix.literals)
  for pc in (entry+6 if column_call is not None else entry+2,*[x+off for off in literals]):

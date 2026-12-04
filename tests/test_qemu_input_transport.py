@@ -204,6 +204,15 @@ class QEMUInputTransportTests(unittest.TestCase):
         transport.matrix_input_profile = None
         self.assertTrue(transport.set_matrix_cell(0, 0, False))
         self.assertEqual(transport.matrix_held, {})
+        transport.matrix_input_profile=dict(profile,grammar='descriptor-drive-select-low5-v1',
+            event_table=None,event_codes=[],labels_verified=False)
+        for row,wire in enumerate(profile['row_wire_order']):
+            for column,sense in enumerate(profile['single_key_column_sense']):
+                self.assertTrue(transport.set_matrix_cell(row,column,True))
+                self.assertEqual(packets[-1],bytes((0x80,1,wire,sense)))
+                self.assertTrue(transport.set_matrix_cell(row,column,False))
+        transport.matrix_input_profile['row_wire_order']=[0]*6
+        self.assertFalse(transport.set_matrix_cell(0,0,True))
         transport.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
             rows=7, columns=4, no_key=15, single_key_column_sense=[14, 13, 11, 7],
             event_codes=[], labels_verified=False)

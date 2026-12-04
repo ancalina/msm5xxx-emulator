@@ -4,10 +4,21 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear, _settle, _status
+from msm5xxx_emulator.detection.devices.input.drive_select_rows import _prefix_clear, _settle, _status, _event_table
 
 
 class DriveSelectRowsTests(unittest.TestCase):
+    def test_event_table_metadata_can_be_missing_without_a_geometry_dependency(self):
+        image=bytearray(0x280)
+        struct.pack_into('<H',image,0x20,0x4907)
+        struct.pack_into('<I',image,0x40,0x244)
+        self.assertEqual(_event_table(bytes(image),0x20,30,4,len(image)),
+                         (0x240,{(0x40,4),(0x240,30)}))
+        for pointer in(0x1000100,0xffffffff,0):
+            struct.pack_into('<I',image,0x40,pointer)
+            self.assertEqual(_event_table(bytes(image),0x20,30,4,len(image)),(None,set()))
+        self.assertEqual(_event_table(bytes(image),0x20,30,4,0x40),(None,set()))
+
     def test_status_state_byte_offsets_keep_the_same_physical_contact(self):
         from msm5xxx_emulator.detection.facts import CodeAddress
         image=bytearray(0x200);pc=0x40;x=0x140

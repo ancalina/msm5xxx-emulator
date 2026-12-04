@@ -3470,8 +3470,12 @@ class Transport:
                     or sorted(order) != list(range(profile['rows']))):
                 return False
             hardware_row = order[row]
-        return self._set_input_contact(('matrix-cell', row, column), pressed,
-                                       (0, hardware_row, column), None)
+        try:
+            return self._set_input_contact(('matrix-cell', row, column), pressed,
+                                           (0, hardware_row, column), None)
+        except ValueError as error:
+            self.decoder.input_error=str(error)
+            return False
 
     def _set_input_contact(self, bit, pressed, position, sideband):
         profile = self.matrix_input_profile

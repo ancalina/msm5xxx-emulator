@@ -142,7 +142,7 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
             raise ValueError("invalid detector-resolved descriptor row order")
         # These key-table positions already use the hardware row number.
         # The raw scan-cell API converts its scan index before this encoder.
-    if profile.get("grammar") in ("sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
+    if profile.get("grammar") in ("sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1", "descriptor-drive-select-low5-v1"):
         order = profile.get("row_wire_order")
         if not isinstance(order, list) or sorted(order) != list(range(rows)):
             raise ValueError("invalid detector-resolved row wiring")

@@ -99,7 +99,9 @@ low. Both conditions must hold for a pressed cell to pull a column low. The
 GPIO720/GPIO660 bit2 status contact is a separate unclassified input. Its source codes
 do not establish a physical END, power, or fold label. The exact row loop and
 its copied descriptor, prefix signal-clear store, IRQ helpers and settling
-driver are checked independently of event table contents.
+driver are checked independently of event table contents. Raw cell input follows
+the source row permutation and remains available when event-table storage
+cannot be resolved; semantic key labels remain unavailable.
 
 Input and board-contact admission clip source bytes to the configured NOR
 extent. Trailing file bytes must not become immutable values at RAM addresses.
