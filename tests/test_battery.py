@@ -109,3 +109,29 @@ class BatteryTests(unittest.TestCase):
         transport.set_battery_level(-1)
         transport._network_monitor.set_battery_input.assert_called_with(0x40, None)
         self.assertEqual(transport.battery_state()['raw'], 220)
+
+    def test_transport_tracks_calibration_without_rewriting_stable_input(self):
+        transport = object.__new__(Transport)
+        transport._battery_lock = threading.Lock()
+        transport._battery_profile = {'margin': 24, 'selector': 0x20}
+        transport._battery_level, transport._battery_raw = -1, 194
+        transport._battery_default_raw = 194
+        transport._battery_pending, transport._battery_error = False, ''
+        transport._network_monitor = Mock()
+        transport._network_monitor.battery_curve.side_effect = [
+            (124, 156, 176)] + [(119, 151, 171)] * 4
+        self.assertEqual(transport.set_battery_level(0)['raw'], 123)
+        transport._apply_battery()
+        self.assertEqual(transport.battery_state()['raw'], 118)
+        transport._apply_battery()
+        self.assertEqual(transport._network_monitor.set_battery_input.call_count, 2)
+        transport._network_monitor.set_battery_input.side_effect = RuntimeError('native failure')
+        self.assertEqual(transport.set_battery_level(0)['error'], 'native failure')
+        transport._network_monitor.set_battery_input.side_effect = None
+        transport._apply_battery()
+        self.assertEqual(transport._network_monitor.set_battery_input.call_count, 4)
+        self.assertEqual(transport.battery_state()['error'], '')
+        transport.set_battery_level(-1)
+        transport._apply_battery()
+        transport._network_monitor.set_battery_input.assert_called_with(0x20, None)
+        self.assertEqual(transport._network_monitor.battery_curve.call_count, 5)

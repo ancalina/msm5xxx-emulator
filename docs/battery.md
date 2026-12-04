@@ -51,6 +51,8 @@ Four matched routines use a ten-sample ring filter. Its branch bounds are
 counts on each side. Inputs stay within the sampler's valid range `90..245`.
 The emulator reads these actual firmware calibration bytes through the existing QEMU monitor; it does not
 replace calibration, cached readings, bar state, or guest code.
+Non-default levels follow calibration live; stable mappings do not cause
+repeated ADC writes. Default does not poll calibration or override ADC.
 
 These routines do not provide a capacity percentage or a proven millivolt
 conversion. The documented linear capacity default is therefore:

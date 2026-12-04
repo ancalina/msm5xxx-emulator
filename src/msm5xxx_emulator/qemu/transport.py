@@ -3161,7 +3161,9 @@ class Transport:
         )
         try:
             while not stop.is_set() and self.process.poll() is None:
-                if (getattr(self, '_battery_pending', False) and
+                # Firmware calibration can change at a fixed battery level.
+                if ((getattr(self, '_battery_pending', False) or
+                     getattr(self, '_battery_level', -1) >= 0) and
                         time.monotonic() >= self._battery_next_update):
                     self._battery_next_update = time.monotonic() + 0.5
                     self._apply_battery()
@@ -3430,7 +3432,7 @@ class Transport:
 
     def _apply_battery(self):
         with self._battery_lock:
-            if not self._battery_pending or self._battery_profile is None:
+            if self._battery_profile is None or not self._battery_pending and self._battery_level < 0:
                 return
             try:
                 if self._battery_level == -1:
@@ -3443,9 +3445,11 @@ class Transport:
                             self._battery_profile.get('adc_margin', (0, 0)),
                             self._battery_profile.get('raw_bounds', (0, 255)))
                     except ValueError:
+                        self._battery_pending = True
                         return  # Guest calibration has not initialized yet.
-                self._network_monitor.set_battery_input(
-                    self._battery_profile['selector'], None if self._battery_level == -1 else raw)
+                if self._battery_pending or self._battery_error or raw != self._battery_raw:
+                    self._network_monitor.set_battery_input(
+                        self._battery_profile['selector'], None if self._battery_level == -1 else raw)
             except (OSError, RuntimeError, ValueError) as error:
                 self._battery_error = str(error)
             else:
