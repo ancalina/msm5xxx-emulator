@@ -4060,6 +4060,23 @@ static bool msm5xxx_poc_row734_sense(uint16_t backing, uint16_t enable728,
     return true;
 }
 
+/* Physical row734 outputs conduct only while the matching enable728 bit is low. */
+static bool msm5xxx_poc_row734_physical_sense(uint16_t backing,
+        uint16_t enable728, uint16_t output734, bool pressed,
+        unsigned row, unsigned sense, uint16_t *result)
+{
+    *result = backing;
+    if (pressed && (row >= 6 ||
+        !(sense == 30 || sense == 29 || sense == 27 ||
+          sense == 23 || sense == 15))) {
+        return false;
+    }
+    unsigned row_bit = row < 5 ? 1U << row : 0x80;
+    bool selected = (output734 & row_bit) && !(enable728 & row_bit);
+    *result = (backing & 0xffe0) | (pressed && selected ? sense : 31);
+    return true;
+}
+
 /* Temporary opt-in electrical approximation, independent of control backing. */
 static bool msm5xxx_poc_loop_sense(uint16_t backing, uint16_t output728,
                                   uint16_t output720, bool presence,
@@ -5421,9 +5438,6 @@ static uint16_t msm5xxx_poc_matrix_row734_read(MSM5xxxPOCMachineState *s,
         s->matrix_row734_boot_reads++;
     } else {
         s->matrix_row734_normal_reads++;
-        if (s->matrix_input_pressed && (value & 31) != 31) {
-            s->matrix_input_active_reads++;
-        }
     }
     s->matrix_row734_reason = 0;
     return value;
@@ -5442,6 +5456,30 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
     CPUState *cpu = current_cpu;
     uint32_t pc;
 
+    if (s->matrix_input_row734 && !offset && (size == 1 || size == 2)) {
+        uint16_t value;
+        uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+
+        /* Keep source/descriptor checks as telemetry; physical pins also serve
+         * other readers and arbitrary output/enable combinations. */
+        if (size == 2 && qemu_in_vcpu_thread() && cpu && cpu == CPU(s->cpu) &&
+            cpu->running && cpu->neg.can_do_io) {
+            pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
+            msm5xxx_poc_matrix_row734_read(s, backing, pc);
+        }
+        if (!msm5xxx_poc_row734_physical_sense(backing,
+                msm5xxx_poc_backing_read(msm, 0x728, 2),
+                msm5xxx_poc_backing_read(msm, 0x734, 2),
+                s->matrix_input_pressed, s->matrix_input_row,
+                s->matrix_input_sense, &value)) {
+            s->matrix_input_rejections++;
+            return backing;
+        }
+        if (s->matrix_input_pressed && (value & 31) != 31) {
+            s->matrix_input_active_reads++;
+        }
+        return value & (size == 1 ? 0xff : 0xffff);
+    }
     if (s->matrix_input_wires && s->matrix_input_electrical && !offset &&
         (size == 1 || size == 2)) {
         uint16_t value;
@@ -5598,10 +5636,6 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
         }
         return value;
     }
-    if (s->matrix_input_row734) {
-        return msm5xxx_poc_matrix_row734_read(s, backing, pc);
-    }
-
     if (s->matrix_input_sv130_low5) {
         uint16_t value;
         if (msm5xxx_poc_guest_u32(s->matrix_input_descriptor) !=

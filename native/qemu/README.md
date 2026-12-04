@@ -51,7 +51,9 @@ sideband and GPIO670 bit-4 (candidate 0x87) through the auxiliary input. Both
 remain unclassified. The GPIO670 software gate and the original two-scan press /
 one-scan release filter remain firmware-owned; their key table is not required.
 Halfword wire and KP low-five models read physical row-latch state for byte and
-halfword sense accesses, including readers outside the matched scanner. KP rows
+halfword sense accesses, including readers outside the matched scanner. Row734
+rows conduct when their GPIO734 output is high and their GPIO728 enable is low;
+source and RAM checks remain diagnostic telemetry. KP rows
 use GPIO728 bits 1–4 and GPIO720 bits 10/9, with pull-ups when no row is selected
 and conduction through any selected held row. Split low-five rows use GPIO728
 bits 0–4 and GPIO724 bit 14 with the same physical sensing semantics. Their source read PCs remain

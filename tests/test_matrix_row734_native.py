@@ -98,10 +98,38 @@ int main(void) {
 }
 ''')
 
+    def test_physical_enable_and_output_combinations(self):
+        helper = native_function(self.source(), "msm5xxx_poc_row734_physical_sense")
+        compile_and_run("#include <stdint.h>\n#include <stdbool.h>\n#include <assert.h>\n" + helper + r'''
+int main(void) {
+    const unsigned pins[] = {1,2,4,8,16,128};
+    const unsigned senses[] = {30,29,27,23,15};
+    uint16_t value;
+    for (unsigned enable=0;enable<64;enable++) for (unsigned output=0;output<64;output++) {
+        unsigned e=0x6060,o=0x6060;
+        for(unsigned i=0;i<6;i++) { if(enable&(1U<<i))e|=pins[i];if(output&(1U<<i))o|=pins[i]; }
+        assert(msm5xxx_poc_row734_physical_sense(0xa5e2,e,o,false,255,0,&value));
+        assert(value==0xa5ff);
+        for(unsigned row=0;row<6;row++)for(unsigned col=0;col<5;col++) {
+            bool selected=(o&pins[row])&&!(e&pins[row]);
+            assert(msm5xxx_poc_row734_physical_sense(0xa5e2,e,o,true,row,senses[col],&value));
+            assert(value==(0xa5e0|(selected?senses[col]:31)));
+        }
+    }
+    assert(!msm5xxx_poc_row734_physical_sense(0xa5e2,0,1,true,6,30,&value));
+    assert(value==0xa5e2);
+    for(unsigned sense=0;sense<256;sense++) {
+        bool valid=sense==30||sense==29||sense==27||sense==23||sense==15;
+        assert(msm5xxx_poc_row734_physical_sense(0xa5e2,0,1,true,0,sense,&value)==valid);
+        assert(value==(valid?(0xa5e0|sense):0xa5e2));
+    }
+}
+''')
+
     def test_actual_callback_property_host_reset_and_fallback(self):
         source = self.source()
         names = ("msm5xxx_poc_halfword_sense", "msm5xxx_poc_mapped_halfword_sense",
-                 "msm5xxx_poc_low5_sense", "msm5xxx_poc_kp_low5_sense", "msm5xxx_poc_row734_sense", "msm5xxx_poc_loop_sense",
+                 "msm5xxx_poc_low5_sense", "msm5xxx_poc_kp_low5_sense", "msm5xxx_poc_row734_sense", "msm5xxx_poc_row734_physical_sense", "msm5xxx_poc_loop_sense",
                  "msm5xxx_poc_row734_u16", "msm5xxx_poc_matrix_row734_reset",
                  "msm5xxx_poc_matrix_row734_read", "msm5xxx_poc_matrix_halfword_read",
                  "msm5xxx_poc_matrix_halfword_write", "msm5xxx_poc_loop_status_matches",
@@ -305,62 +333,73 @@ int main(void) {
                                         (0xa5e0|(selected==held?senses[col]:31)));
         }
     }
+    /* Every reader sees the same pin levels, including byte and non-CPU reads. */
+    s.matrix_input_pressed=true;s.matrix_input_row=5;s.matrix_input_sense=15;
+    pc=0x200;drive(0x81);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ef);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0xef);
+    vcpu=false;current_cpu=NULL;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ef);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0xef);
+    put(0x728,0x80);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+    put(0x728,1);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ef);
+    put(0x728,0);vcpu=true;current_cpu=&cpu_state;
     s.matrix_input_pressed=false;pc=0x122;drive(1);
     for (unsigned plane=0;plane<2;plane++) {
         pc=rowpc[plane];row_maps[plane][0]^=1;
-        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==7);
+        assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==7);
         row_maps[plane][0]^=1;
-        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+        assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
     }
     pc=0x122;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
     uint64_t reads=s.matrix_row734_normal_reads,rejects=s.matrix_input_rejections;
-    pc=0x200;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);
-    pc=0x122;assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0xe2);
+    pc=0x200;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2);
+    pc=0x122;assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0xff);
     assert(msm5xxx_poc_matrix_halfword_read(&s,1,1)==0xa5);
-    vcpu=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);vcpu=true;
-    current_cpu=NULL;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);current_cpu=&cpu_state;
-    cpu_state.running=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);cpu_state.running=true;
-    cpu_state.neg.can_do_io=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);cpu_state.neg.can_do_io=true;
+    vcpu=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);vcpu=true;
+    current_cpu=NULL;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);current_cpu=&cpu_state;
+    cpu_state.running=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);cpu_state.running=true;
+    cpu_state.neg.can_do_io=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);cpu_state.neg.can_do_io=true;
     assert(s.matrix_row734_normal_reads==reads && s.matrix_input_rejections==rejects);
-    cpu_state.env.thumb=false;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2);assert(s.matrix_row734_reason==1);cpu_state.env.thumb=true;
+    cpu_state.env.thumb=false;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2);assert(s.matrix_row734_reason==1);cpu_state.env.thumb=true;
     cpu_state.env.regs[6]=D+4;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==6);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==6);
     cpu_state.env.regs[6]=D;cpu_state.env.regs[1]=0x03000720;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==6);
-    code_base(pc,1,5);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
-    code_base(pc,1,1);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==6);
+    code_base(pc,1,5);assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
+    code_base(pc,1,1);assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
     cpu_state.env.regs[1]=D;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==6);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==6);
     code(pc,1);
     for(unsigned off=0;off<4;off++) {
         unsigned at=(unsigned[]){4,0x20,0x28,0x34}[off];uint32_t old;memcpy(&old,descriptor+at,4);word(at,0);
-        assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==2);word(at,old);
+        assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==2);word(at,old);
     }
-    descriptor[0x2c]^=1;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==3);descriptor[0x2c]^=1;
-    descriptor[0x2e]^=1;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==3);descriptor[0x2e]^=1;
-    for(unsigned at=pc-2;at<=pc;at+=2) { rom[at]^=1;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==1);rom[at]^=1; }
-    drive(3);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==4);
-    drive(1);put(0x728,1);descriptor[0x2c]=1;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==4);
+    descriptor[0x2c]^=1;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==3);descriptor[0x2c]^=1;
+    descriptor[0x2e]^=1;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==3);descriptor[0x2e]^=1;
+    for(unsigned at=pc-2;at<=pc;at+=2) { rom[at]^=1;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==1);rom[at]^=1; }
+    drive(3);assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==4);
+    drive(1);put(0x728,1);descriptor[0x2c]=1;assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==4);
     /* Boot admission precedes descriptor materialization, unlike normal scans. */
     s=setup();memset(descriptor,0,sizeof(descriptor));pc=0x182;drive(0x1f);
     cpu_state.env.regs[0]=0;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==1);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==1);
     cpu_state.env.regs[0]=0x03000720;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
     assert(s.matrix_row734_boot_seen && s.matrix_row734_boot_reads==1);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_boot_reads==1);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_boot_reads==1);
     s.matrix_input_pressed=true;s.matrix_input_row=5;s.matrix_input_sense=15;s.matrix_row734_reason=4;
     s.matrix_input_active_reads=41;s.matrix_input_rejections=42;
     msm5xxx_poc_matrix_row734_reset(&s);
     assert(s.matrix_input_pressed && s.matrix_input_row==5 && s.matrix_input_sense==15);
     assert(s.matrix_input_active_reads==41 && s.matrix_input_rejections==42);
     assert(!s.matrix_row734_boot_seen && !s.matrix_row734_boot_reads && !s.matrix_row734_normal_reads && !s.matrix_row734_reason);
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==5 && !s.matrix_row734_boot_seen);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==5 && !s.matrix_row734_boot_seen);
     s.matrix_input_pressed=false;rom[0x1a0]^=1;
-    assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==1);rom[0x1a0]^=1;
-    drive(0x9f);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5e2 && s.matrix_row734_reason==4);
-    drive(0x1f);assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0xa5ff);
+    assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==1);rom[0x1a0]^=1;
+    drive(0x9f);assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5e2 && s.matrix_row734_reason==4);
+    drive(0x1f);assert(msm5xxx_poc_matrix_row734_read(&s,0xa5e2,pc)==0xa5ff);
     /* All writes retain their real backing bytes, independently of the plane. */
     msm5xxx_poc_matrix_halfword_write(&s,0,0x7352,2);assert(msm5xxx_poc_backing_read(backing,0x72c,2)==0x7352);
     s=setup();pc=0x122;drive(1);put(0x720,0xa5a2);
