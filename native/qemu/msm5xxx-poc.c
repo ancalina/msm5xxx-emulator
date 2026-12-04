@@ -16586,6 +16586,11 @@ static void msm5xxx_poc_pmic_control_reset(void *opaque)
     msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
 }
 
+static uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
+                                         unsigned size);
+static void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
+                                       uint64_t value, unsigned size);
+
 static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
                                              unsigned size)
 {
@@ -16599,11 +16604,16 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     bool output = msm5xxx_poc_backing_read(msm,
         msm5xxx_poc_pmic_offset(s, 2), halfword ? 2 : 4) & (1u << data_bit);
     bool high;
-    uint64_t value = msm5xxx_poc_backing_read(msm, address, size);
+    uint64_t value;
     uint32_t byte = input + data_bit / 8;
 
-    value = msm5xxx_poc_gpio_input_merge(s, MSM5XXX_POC_MSM_BASE + address,
-                                         value, size);
+    if (!halfword && context->offset == 0x720) {
+        value = msm5xxx_poc_gpio_bank_read(s, offset, size);
+    } else {
+        value = msm5xxx_poc_backing_read(msm, address, size);
+        value = msm5xxx_poc_gpio_input_merge(s, MSM5XXX_POC_MSM_BASE + address,
+                                             value, size);
+    }
 
     if (!output && address <= byte && byte < address + size &&
         msm5xxx_pmic_serial_input(&s->pmic_serial, &high)) {
@@ -16630,6 +16640,10 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
     uint32_t lines, dirs;
 
+    if (!halfword && context->offset == 0x720) {
+        msm5xxx_poc_gpio_bank_write(s, offset, value, size);
+        return;
+    }
     msm5xxx_poc_backing_write(msm, context->offset + offset, value, size);
     lines = msm5xxx_poc_backing_read(msm, port, width);
     dirs = msm5xxx_poc_backing_read(msm, direction, width);

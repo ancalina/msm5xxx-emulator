@@ -66,6 +66,8 @@ struct MSM5xxxPOCMachineState {
     bool experimental_contract_gpio_bit9_low;
     bool experimental_contract_gpio_pmic_serial;
     MSM5xxxPmicSerial pmic_serial;
+    unsigned pmic_control_variant;
+    struct { MSM5xxxPOCMachineState *machine; uint32_t offset; } pmic_control_context[3];
     uint32_t uart_console_base;
     bool board_status_input_enabled, board_status_input_descriptor;
     bool raw_nand_main_enabled, small_nand_enabled;
@@ -173,9 +175,24 @@ static uint64_t pmic_read_value(MSM5xxxPOCMachineState *s, unsigned offset,
             'msm5xxx_poc_gpio_pmic_serial_edge',
             'msm5xxx_poc_gpio_bank_read',
             'msm5xxx_poc_gpio_bank_write',
+            'msm5xxx_poc_pmic_offset',
+            'msm5xxx_poc_pmic_control_read',
+            'msm5xxx_poc_pmic_control_write',
             'msm5xxx_poc_experimental_status_read',
             'msm5xxx_poc_experimental_status_write')) + r'''
 int main(void) {
+    for (unsigned variant = 0; variant <= 3; variant += 3) {
+        MSM5xxxPOCMachineState pmic = {0};
+        pmic.pmic_control_variant = variant;
+        pmic.pmic_control_context[1].machine = &pmic;
+        pmic.pmic_control_context[1].offset = 0x720;
+        pmic.gpio_ready_bit21 = true;
+        pmic.msm.bytes[0x722] = 0x20;
+        msm5xxx_poc_pmic_control_write(&pmic.pmic_control_context[1], 0, 0, 4);
+        assert(pmic.msm.bytes[0x722] == 0x20);
+        assert(msm5xxx_poc_pmic_control_read(
+            &pmic.pmic_control_context[1], 0, 4) == (1u << 21));
+    }
     MSM5xxxPOCMachineState s = {0};
     assert(msm5xxx_poc_external_lcd_18_data_configuration_valid(&s));
     s.external_lcd_18_data_offset = 0x40000;
