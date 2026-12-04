@@ -16638,6 +16638,7 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     unsigned select = halfword ? s->pmic_control_variant : 16;
     uint32_t old_lines = msm5xxx_poc_backing_read(msm, port, width);
     uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
+    uint64_t reads = s->pmic_serial.reads, writes = s->pmic_serial.writes;
     uint32_t lines, dirs;
 
     if (!halfword && context->offset == 0x720) {
@@ -16651,6 +16652,13 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
         old_lines & (1u << clock), lines & (1u << clock),
         old_direction & (1u << data), dirs & (1u << data),
         lines & (1u << data), !(lines & (1u << select)));
+    if (s->pmic_serial.reads != reads || s->pmic_serial.writes != writes) {
+        qemu_log_mask(LOG_UNIMP, "pmic-serial variant=%u %s reg=%02x value=%02x\n",
+                      s->pmic_control_variant,
+                      s->pmic_serial.writes != writes ? "write" : "read",
+                      s->pmic_serial.address,
+                      s->pmic_serial.registers[s->pmic_serial.address]);
+    }
 }
 
 static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {

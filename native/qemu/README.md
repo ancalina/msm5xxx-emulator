@@ -159,6 +159,10 @@ an incomplete frame. Complete writes replace the stored byte.
 Reset low bits are a virtual policy derived from the firmware's pre-write
 requirements; physical part identity and upper reset bits are unverified.
 `pmic-control-state` reports completed read/write transaction counts.
+QEMU `-d unimp` logs each completed `pmic-control` transaction as its wiring
+variant, read/write operation, six-bit register and stored byte. Aborted frames
+produce no transaction record. Register 0x0a/0x0c status-clear semantics remain
+unverified; they retain ordinary byte storage rather than an inferred W0C/W1C.
 
 `experimental-contract-lcd-1c-selector` requires `external-lcd-1c=on`. It binds
 writes at offset 0 as a command/data selector (0/1) and offset 2 as the payload.

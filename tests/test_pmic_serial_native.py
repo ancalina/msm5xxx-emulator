@@ -47,6 +47,13 @@ int main(void) {
         assert(read_byte(&s, reg) == value);
     }
     assert(s.writes == 64 && s.reads == 72);
+    /* First/last data bits and all upper control bits survive a transaction. */
+    const unsigned bytes[] = {0x00, 0x80, 0xa5, 0xff};
+    for (unsigned i = 0; i < sizeof(bytes) / sizeof(bytes[0]); i++) {
+        command(&s, 0x3f, false);
+        for (int n = 7; n >= 0; n--) bit(&s, (bytes[i] >> n) & 1);
+        assert(read_byte(&s, 0x3f) == bytes[i]);
+    }
     /* Deselect discards partial commands and partial writes. */
     for (unsigned count = 1; count < 15; count++) {
         msm5xxx_pmic_serial_reset(&s, defaults);

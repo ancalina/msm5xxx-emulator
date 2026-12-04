@@ -18,7 +18,7 @@ class PmicControlQemuTests(unittest.TestCase):
                     (',gpio-ready-bit21=on,experimental-contract-gpio-bit9-low=on'
                      if not halfword else ''),
                     '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
-                    '-qtest', 'stdio'], stdin=subprocess.PIPE,
+                    '-qtest', 'stdio', '-d', 'unimp'], stdin=subprocess.PIPE,
                     stdout=subprocess.PIPE, stderr=errors, text=True, bufsize=1)
                 def command(operation, address, value=None):
                     request = f'{operation} {address:#x}' + ('' if value is None else f' {value:#x}')
@@ -81,6 +81,16 @@ class PmicControlQemuTests(unittest.TestCase):
                         self.assertEqual(idle & (1 << data), 0)
                         self.assertEqual(idle & (1 << 9), 0)
                         self.assertNotEqual(idle & (1 << 21), 0)
+                    errors.flush()
+                    errors.seek(0)
+                    transactions = [line for line in errors.read().decode().splitlines()
+                                    if line.startswith('pmic-serial ')]
+                    prefix = f'pmic-serial variant={variant} '
+                    self.assertEqual(transactions, [
+                        prefix + 'read reg=04 value=18',
+                        prefix + 'write reg=04 value=a5',
+                        prefix + 'read reg=04 value=a5',
+                        prefix + 'read reg=04 value=a5'])
                 finally:
                     process.terminate()
                     process.wait(timeout=15)

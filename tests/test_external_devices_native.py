@@ -85,6 +85,7 @@ struct MSM5xxxPOCMachineState {
 };
 #define MSM5XXX_POC_MSM_BASE 0x03000000
 #define LOG_GUEST_ERROR 1
+#define LOG_UNIMP 2
 #define QEMU_CLOCK_VIRTUAL 0
 static char log_text[128];
 static unsigned small_nand_sync_calls, small_nand_arm_calls;
