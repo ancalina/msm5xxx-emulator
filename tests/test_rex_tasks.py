@@ -42,6 +42,27 @@ class RexTasksTest(unittest.TestCase):
                 self.assertIsNone(find_task_profile(altered), hex(address))
             self.assertIsNone(find_task_profile(image[:0x400]))
 
+    def test_constructor_location_and_idle_binding_are_independent(self):
+        image = firmware()
+        profile = find_task_profile(image)
+        original = profile['constructor']
+        image[0x800:0x800+142] = image[original:original+142]
+        image[original:original+142] = bytes(142)
+        for site, register, value, pool in ((0x832,0,original-11,0x900),
+            (0x83c,0,original-11,0x904),(0x858,1,0x100000c,0x908),(0x86c,2,0x100000c,0x90c)):
+            struct.pack_into('<H', image, site, 0x4800 | register<<8 | ((pool-((site+4)&~3))//4))
+            struct.pack_into('<I', image, pool, value)
+        delta = (0x800-0x63e-4) & 0x7fffff
+        struct.pack_into('<2H', image, 0x63e, 0xf000 | delta>>12, 0xf800 | (delta>>1&0x7ff))
+        moved = find_task_profile(image)
+        self.assertEqual(moved['constructor'], 0x800)
+        self.assertEqual(moved['idle_pc'], profile['idle_pc'])
+        struct.pack_into('<I', image, 0x6c4, 0x501)
+        inspected = find_task_profile(image)
+        self.assertIsNotNone(inspected)
+        self.assertIsNone(inspected['idle_pc'])
+        self.assertNotIn('idle_layout', inspected)
+
     def test_constructor_entry_binding_rejects_clobbers_and_redefinitions(self):
         from msm5xxx_emulator.detection.devices.rex.tasks import _entries
         image = bytearray(0x1000)
@@ -97,6 +118,31 @@ class RexTasksTest(unittest.TestCase):
             memory[address-base:address-base+4] = original
         put(profile['current'], 0)
         self.assertEqual(inspect_tasks(profile, read), [])
+
+    def test_signal_only_timer_ignores_unused_owner_and_zero_deadline(self):
+        profile = dict(current=0x1000, task_head=0x1040, task_next=28,
+            task_prev=32, status_byte=48, status_word=36, name_offset=56,
+            name_size=12, idle_tcb=None, idle_pc=None, entries={},
+            timer_head=0x1080, timer_tail=0x10a0, timer_signal_only=True)
+        memory = bytearray(0x1000)
+        def put(address, *values):
+            struct.pack_into('<%dI' % len(values), memory, address-0x1000, *values)
+        def read(address, size):
+            return memory[address-0x1000:address-0x1000+size]
+        put(0x1000, 0x1100)
+        put(0x1040+28, 0x1100)
+        put(0x1100+12, 0, 4, 10, 99, 0, 0x1040)
+        put(0x1080, 0x1200)
+        put(0x1200, 0x1220, 0x1080, 0, 0x1100, 4)
+        put(0x1220, 0x10a0, 0x1200, 8, 0, 0)
+        put(0x10a4, 0x1220)
+        tasks = inspect_tasks(profile, read)
+        self.assertEqual(tasks[0]['wait_mask'], 4)
+        self.assertEqual(tasks[0]['timers'][0]['remaining_ticks'], 0)
+        self.assertNotIn('callbacks', tasks[0])
+        put(0x1220+16, 4)
+        with self.assertRaises(ValueError):
+            inspect_tasks(profile, read)
 
 
 class RexMonitorTest(unittest.TestCase):
@@ -334,7 +380,7 @@ class RexDeadlineTasksTest(unittest.TestCase):
             struct.pack_into('<I', image, pool, value)
         for site, register, value, pool in ((0x400+46,6,0x30000000,0x700),
             (0x400+76,0,0x30000000,0x704), (0x100+82,0,0x30000000,0x380),
-            (0x200+12,1,0x30000200,0x3fc), (0xa00+16,0,0x30000434,0xd00),
+            (0x200+12,1,0x30000000-20,0x3fc), (0xa00+16,0,0x30000434,0xd00),
             (0xc00+154,0,0x30000434,0xf00), (0x1300,2,0x88004000,0x1400)):
             literal(site, register, value, pool)
         for site,target in ((0x400+80,0x100),(0x200+14,0x800),(0x800+30,0xa00),
@@ -349,6 +395,15 @@ class RexDeadlineTasksTest(unittest.TestCase):
             altered = bytearray(image)
             altered[address] ^= 4
             self.assertIsNone(find_task_profile(altered), hex(address))
+
+        for site, veneer, target in ((0x200+14,0x1800,0x800),
+            (0xc00+126,0x1810,0x1300),(0x1200+4,0x1820,0x1300)):
+            delta=(veneer-((site+4)&~3))&0x7fffff
+            struct.pack_into('<2H',image,site,0xf000|delta>>12,0xe800|(delta>>1&0x7ff))
+            struct.pack_into('<3I',image,veneer,0xe59fc000,0xe12fff1c,target+1)
+        self.assertEqual(find_task_profile(image)['timer_registry'],0x30000400)
+        image[0x1804] ^= 4
+        self.assertIsNone(find_task_profile(image))
 
 
 class RexSingleTasksTest(unittest.TestCase):
@@ -429,3 +484,32 @@ class RexDeadlineIdleTest(unittest.TestCase):
                 altered = bytearray(image)
                 altered[address] ^= 4
                 self.assertEqual(find_deadline_idle(altered,base,wait,bias=bias,single=single), {})
+
+
+class RexSignalTasksTest(unittest.TestCase):
+    def test_signal_timer_family_closes_globals_and_calls(self):
+        from msm5xxx_emulator.detection.devices.rex.signal_tasks import (
+            _WAIT_SIGNAL, _SELECT_SIGNAL, _SET_SIGNAL, _TICK_SIGNAL, _CTOR_SIGNAL)
+        image = bytearray(0x1800)
+        wait, base = 0x600, 0x14000000
+        for address, template in ((wait,_WAIT_SIGNAL),(0x100,_SELECT_SIGNAL),
+            (0x300,_SET_SIGNAL),(wait-80,_TICK_SIGNAL),(0x900,_CTOR_SIGNAL)):
+            struct.pack_into('<%dH' % len(template), image, address, *template)
+        for site, register, pool in ((wait+8,6,0x800),(wait+38,0,0x804),
+            (0x102,1,0x200),(0x312,0,0x500),(wait-76,0,0x810),
+            (wait-74,7,0x814),(0x900+170,0,0xc00),(0x900+172,2,0xc04)):
+            struct.pack_into('<H', image, site, 0x4800 | register<<8 |
+                ((pool-((site+4)&~3))//4))
+            struct.pack_into('<I', image, pool, base)
+        for site,target in ((wait+42,0x100),(wait+78,0x300),(wait+84,wait),
+            (0x300+72,0x1200),(wait-80+52,0x1200)):
+            delta=(target-site-4)&0x7fffff
+            struct.pack_into('<2H',image,site,0xf000|delta>>12,0xf800|(delta>>1&0x7ff))
+        profile=find_task_profile(image)
+        self.assertEqual(profile['signature'],'rex-intrusive-signal20-v1')
+        self.assertEqual(profile['current'],base+20)
+        self.assertTrue(profile['timer_signal_only'])
+        for address in (0x100+20,0x300+40,wait-80+38,0xc04):
+            altered=bytearray(image)
+            altered[address]^=4
+            self.assertIsNone(find_task_profile(altered),hex(address))

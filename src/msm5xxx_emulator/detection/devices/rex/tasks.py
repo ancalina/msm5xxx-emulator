@@ -118,38 +118,38 @@ def _find_plain_task_profile(image: bytes) -> dict | None:
     """Require wait, stack construction and timer mutation to agree on globals."""
     candidates = []
     ticks = list(_positions(image, _TICK))
+    constructors = list(_positions(image, _INIT))
     for wait in _positions(image, _WAIT):
-        constructors = [wait + delta for delta in (102, 112) if _matches(image, wait + delta, _INIT)]
-        if len(constructors) != 1:
-            continue
-        constructor = constructors[0]
         base = thumb_literal_value(image, wait + 8, 5)
         if base is None or base & 3 or base < 0x100000:
             continue
-        if thumb_literal_value(image, constructor + 88, 1) != base + 12:
+        matching_constructors = [constructor for constructor in constructors if
+            thumb_literal_value(image, constructor + 88, 1) == base + 12 and
+            thumb_literal_value(image, constructor + 108, 2) == base + 12]
+        if len(matching_constructors) != 1:
             continue
-        if thumb_literal_value(image, constructor + 108, 2) != base + 12:
-            continue
-        wrapper = thumb_literal_value(image, constructor + 50, 0)
-        if wrapper not in (constructor - 11, constructor - 21) or thumb_literal_value(image, constructor + 60, 0) != wrapper:
-            continue
-        idle = (wrapper & ~1) - 2
-        if image[idle:idle + 2] != b"\xfe\xe7":
-            continue
-        bootstraps = [match.start() - 2 for match in re.finditer(b"\x00\x23\x08\x60\xc8\x1d", image)
-            if _matches(image, match.start() - 2, _BOOTSTRAP)
-            and thumb_literal_value(image, match.start() - 2, 1) == base
-            and thumb_literal_value(image, match.start() + 46, 1) == idle | 1
-            and thumb_bl_target(image, match.start() + 60) == constructor]
-        if len(bootstraps) != 1:
-            continue
+        constructor = matching_constructors[0]
         matching_ticks = [tick for tick in ticks if thumb_literal_value(image, tick + 10, 0) == base + 64]
         if len(matching_ticks) != 1:
             continue
-        candidates.append(dict(signature="rex-intrusive-32-v1", current=base + 4,
+        profile = dict(signature="rex-intrusive-32-v1", current=base + 4,
             task_head=base + 12, timer_head=base + 64, timer_tail=base + 44,
-            idle_tcb=base + 84, idle_pc=idle, idle_layout=0, wait=wait, constructor=constructor, bootstrap=bootstraps[0],
-            timer_tick=matching_ticks[0], entries=_entries(image, constructor)))
+            idle_tcb=None, idle_pc=None, wait=wait, constructor=constructor,
+            timer_tick=matching_ticks[0], entries=_entries(image, constructor))
+        bootstraps = []
+        for match in re.finditer(b"\x00\x23\x08\x60\xc8\x1d", image):
+            boot = match.start() - 2
+            if (_matches(image, boot, _BOOTSTRAP) and
+                thumb_literal_value(image, boot, 1) == base and
+                thumb_bl_target(image, boot + 62) == constructor):
+                entry = thumb_literal_value(image, boot + 48, 1)
+                if entry is not None and entry & 1 and image[entry - 1:entry + 1] == b"\xfe\xe7":
+                    bootstraps.append((boot, entry - 1))
+        if len(bootstraps) == 1:
+            boot, idle = bootstraps[0]
+            profile.update(idle_tcb=base + 84, idle_pc=idle, idle_layout=0, bootstrap=boot)
+        # shortcut: task inspection does not require an idle binding; enable warp only after its bootstrap is closed.
+        candidates.append(profile)
     return candidates[0] if len(candidates) == 1 else None
 
 
@@ -166,4 +166,8 @@ def find_task_profile(image: bytes) -> dict | None:
     if profile is not None:
         return profile
     from .single_tasks import find_single_task_profile
-    return find_single_task_profile(image)
+    profile = find_single_task_profile(image)
+    if profile is not None:
+        return profile
+    from .signal_tasks import find_signal_task_profile
+    return find_signal_task_profile(image)

@@ -92,7 +92,7 @@ null; REX embedded names are bounded to the code-proven field size.
 
 `Transport(..., rex_idle_fast_forward=True)` opts into native idle warp for
 code-proven intrusive REX lists. Default: false. Native machine property:
-`rex-idle-fast-forward=current:head:idle:pc:layout` (hex; layout 0 plain, 1 callback, 2 indexed, 3 singly linked); `rex-idle-state` reports
+`rex-idle-fast-forward=current:head:idle:pc:layout` (hex; layout 0 plain, 1 callback, 2 indexed, 3 singly linked, 4 signal-only); `rex-idle-state` reports
 park/wake counters. Admission requires the idle self-branch, unmasked
 interrupts and every other task blocked. QEMU observes all virtual timers. The opt-in disables host real-time alignment
 and host sleeps; guest clock/timer ordering remains emulated. Unsupported

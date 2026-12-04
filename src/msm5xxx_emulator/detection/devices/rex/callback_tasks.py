@@ -78,11 +78,6 @@ def find_callback_task_profile(image):
             thumb_literal_value(image, constructor + 164, 0) != base + 12 or
             thumb_literal_value(image, constructor + 166, 2) != base + 12):
             continue
-        wrapper = thumb_literal_value(image, constructor + 58, 0)
-        if (wrapper != constructor - 21 or
-            thumb_literal_value(image, constructor + 68, 0) != wrapper or
-            image[constructor - 24:constructor - 22] != b"\xfe\xe7"):
-            continue
         timer_set = thumb_bl_target(image, wait + 66)
         if (timer_set is None or not _matches(image, timer_set, _CALLBACK_SET) or
             thumb_bl_target(image, wait + 72) != wait):
@@ -98,7 +93,8 @@ def find_callback_task_profile(image):
         bootstraps = []
         for match in re.finditer(b"\x00\x20\x02\x91\x00\x92", image):
             boot = match.start() - 4
-            if not _matches(image, boot, _IDLE_BOOTSTRAP):
+            if (image[constructor - 24:constructor - 22] != b"\xfe\xe7" or
+                not _matches(image, boot, _IDLE_BOOTSTRAP)):
                 continue
             if (thumb_literal_value(image, boot, 2) != constructor - 23 or
                 thumb_literal_value(image, boot + 12, 1) != base):
@@ -111,13 +107,14 @@ def find_callback_task_profile(image):
                 thumb_bl_target(image, wrapper + 54) != constructor):
                 continue
             bootstraps.append(boot)
-        if len(bootstraps) != 1:
-            continue
         candidates.append(dict(signature="rex-intrusive-callback-v1",
             current=base + 4, task_head=base + 12, timer_head=head,
-            timer_tail=head - 28, idle_tcb=base + 144, idle_pc=constructor - 24, idle_layout=1,
-            wait=wait, constructor=constructor, selector=selector, timer_set=timer_set, bootstrap=bootstraps[0],
+            timer_tail=head - 28, idle_tcb=None, idle_pc=None,
+            wait=wait, constructor=constructor, selector=selector, timer_set=timer_set,
             timer_tick=matching_ticks[0], entries={}, task_next=28, task_prev=32,
             status_byte=48, status_word=36, callback_count=24, name_offset=56,
             name_size=12, timer_callback=20, callback_overrides_suspend=True))
+        if len(bootstraps) == 1:
+            candidates[-1].update(idle_tcb=base + 144, idle_pc=constructor - 24,
+                                  idle_layout=1, bootstrap=bootstraps[0])
     return candidates[0] if len(candidates) == 1 else None

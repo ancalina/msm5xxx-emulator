@@ -73,6 +73,7 @@ _NOTIFY = (
 
 
 def find_backend_task_profile(image):
+    from .single_tasks import _resolve
     candidates = []
     waits = list(_positions(image, _BACKEND_WAIT))
     if not waits:
@@ -88,12 +89,13 @@ def find_backend_task_profile(image):
             thumb_literal_value(image, wait + 76, 0) != base or
             thumb_literal_value(image, selector + 82, 0) != base):
             continue
-        nearby = [address for address in definitions if wait - 0x1000 < address < wait]
+        nearby = [address for address in definitions if
+            thumb_literal_value(image, address + 12, 1) == base - 20]
         if len(nearby) != 1:
             continue
         define = nearby[0]
         group = thumb_literal_value(image, define + 12, 1)
-        notify = thumb_bl_target(image, define + 14)
+        notify = _resolve(image, define + 14, 0)
         if notify is None or not _matches(image, notify, _NOTIFY):
             continue
         initialize = thumb_bl_target(image, notify + 30)
@@ -111,10 +113,10 @@ def find_backend_task_profile(image):
         if len(matching_sets) != 1:
             continue
         timer_set = matching_sets[0]
-        counter = thumb_bl_target(image, timer_set + 126)
+        counter = _resolve(image, timer_set + 126, 0)
         if counter is None or not _matches(image, counter, _COUNTER):
             continue
-        if not any(thumb_bl_target(image, address + 4) == counter for address in remaining):
+        if not any(_resolve(image, address + 4, 0) == counter for address in remaining):
             continue
         clock = thumb_literal_value(image, counter, 2)
         if clock is None:

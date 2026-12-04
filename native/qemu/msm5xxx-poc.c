@@ -4072,10 +4072,9 @@ static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_rex_fast_read(void *opaque, uint32_t address,
                                      uint32_t *value)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint64_t end = (uint64_t)s->ram_base + MACHINE(s)->ram_size;
+    (void)opaque;
 
-    if ((address & 3) || address < s->ram_base || (uint64_t)address + 4 > end) {
+    if (address & 3) {
         return false;
     }
     MemoryRegionSection section = memory_region_find(get_system_memory(), address, 4);
@@ -24167,7 +24166,7 @@ static void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **err
     if (s->cpu || sscanf(value, "%x:%x:%x:%x:%x%c", &current, &head, &idle,
                          &pc, &layout, &trailing) != 5 ||
         current < 4 || current > UINT32_MAX - 16 ||
-        (current & 3) || layout > 3 || head != current + (layout < 2 ? 8 : 16) ||
+        (current & 3) || layout > 4 || head != current + (layout < 2 ? 8 : 16) ||
         !idle || (idle & 3) ||
         !pc || (pc & 1)) {
         error_setg(errp, "rex-idle-fast-forward requires current:head:idle:pc:layout before realization");

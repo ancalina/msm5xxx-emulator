@@ -40,8 +40,9 @@ def inspect_tasks(profile, read):
         if 'status_byte' in profile:
             suspended = exact_read(node + profile['status_byte'], 1)[0]
             status, = words(node + profile['status_word'], 1)
-            callbacks, = words(node + profile['callback_count'], 1)
-            extra = dict(suspended=bool(suspended or status), callbacks=callbacks)
+            extra = dict(suspended=bool(suspended or status))
+            if 'callback_count' in profile:
+                extra['callbacks'], = words(node + profile['callback_count'], 1)
             if 'name_offset' in profile:
                 raw = exact_read(node + profile['name_offset'], profile['name_size'])
                 name = raw.split(b'\0', 1)[0].decode('ascii', errors='replace') or None
@@ -73,9 +74,10 @@ def inspect_tasks(profile, read):
         seen.add(node)
         following, back, ticks, owner, sigs = words(node, 5)
         callback = words(node + profile['timer_callback'], 1)[0] if 'timer_callback' in profile else 0
-        if (back != previous or (owner not in owners and not (owner == 0 and
-                'timer_callback' in profile and (callback or not sigs))) or
-                (not ticks and 'timer_callback' not in profile)):
+        unused_owner = owner == 0 and ((
+            'timer_callback' in profile and (callback or not sigs)) or
+            (profile.get('timer_signal_only') and not sigs))
+        if back != previous or (owner not in owners and not unused_owner):
             raise ValueError(f"invalid REX timer at {node:#x}")
         if not owner:
             previous, node = node, following
