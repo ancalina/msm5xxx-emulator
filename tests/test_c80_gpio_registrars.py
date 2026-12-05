@@ -13,6 +13,11 @@ class C80GPIORegistrarTests(unittest.TestCase):
         routes = c80_gpio_registrars(image, controller)
         self.assertEqual(set(routes), {0xC1CD4})
         self.assertEqual(routes[0xC1CD4][4], 0xA45638)
+        # Primary A80 and GPIO child C88..C90 are separate address families.
+        for status in (0x03000A80, 0x03000A88, 0x03000C88, 0x03000C90):
+            with self.subTest(controller_status=hex(status)):
+                self.assertEqual(c80_gpio_registrars(
+                    image, dict(controller, status=status)), {})
         changed = bytearray(image)
         changed[0xA45638] ^= 4
         self.assertEqual(c80_gpio_registrars(bytes(changed), controller), {})
