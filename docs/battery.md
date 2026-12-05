@@ -115,6 +115,9 @@ ADC channels and the legacy SBI interface keep their configured inputs. Default
 keeps `0xc2`. The descriptor must select a physical conversion; cached or invalid
 descriptors and an uninitialized or unreachable calibration remain pending.
 
+SBI completion bit 16 and periodic timer bit 9 share the A80 status word.
+Reading or acknowledging either preserves the other, including subword access.
+
 For `S = min(255, floor((raw-E)*255/span))` above `E`, and zero otherwise,
 the source-qualified scaled empty/full bounds give ADC endpoints
 `E + floor(empty*span/255)` and `E + ceil(full*span/255)`. Levels interpolate

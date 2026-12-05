@@ -18237,7 +18237,12 @@ static uint64_t msm5xxx_poc_a80_read(void *opaque, hwaddr offset,
     uint32_t value = 0;
 
     msm5xxx_poc_a80_sync(s);
-    msm5xxx_timer_irq_read(&s->a80_irq, offset, size, &value);
+    /* Timer bit 9 and SBI bit 16 share the A80 W1C status word. */
+    if (msm5xxx_timer_irq_read(&s->a80_irq, offset, size, &value) &&
+        s->sbi_a00_enabled && offset < 4) {
+        return value | msm5xxx_poc_sbi_a80_read(
+            s, offset, MIN(size, 4U - (unsigned)offset));
+    }
     return value;
 }
 
@@ -18247,7 +18252,14 @@ static void msm5xxx_poc_a80_write(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = opaque;
 
     msm5xxx_poc_a80_sync(s);
-    msm5xxx_timer_irq_write(&s->a80_irq, offset, size, value);
+    if (msm5xxx_timer_irq_write(&s->a80_irq, offset, size, value) &&
+        s->sbi_a00_enabled && offset < 4) {
+        unsigned shared_size = MIN(size, 4U - (unsigned)offset);
+        uint64_t shared_value = value &
+            (UINT32_MAX >> ((4 - shared_size) * 8));
+
+        msm5xxx_poc_sbi_a80_write(s, offset, shared_value, shared_size);
+    }
     msm5xxx_poc_a80_update(s);
 }
 
