@@ -32,6 +32,8 @@ typedef struct {
   bool matrix_input_wires;
   uint32_t matrix_input_wire_port[2]; uint16_t matrix_input_wire_mask[2];
   uint32_t eeprom_gpio_base, board_status_input_address, raw_nand_ready_address;
+  uint8_t eeprom_data_offset, eeprom_direction_offset, eeprom_clock_offset;
+  uint8_t eeprom_data_mask, eeprom_clock_mask;
   uint8_t board_status_input_backing, board_status_input_mask, raw_nand_ready_mask, raw_nand_status;
   uint32_t board_status_peer_address; uint8_t board_status_peer_mask, board_status_peer_level;
 } MSM5xxxPOCMachineState;
@@ -41,6 +43,7 @@ static void msm5xxx_poc_eeprom_gpio_write(void *p, hwaddr a, uint64_t v, unsigne
 ''' + '\n'.join(function(n) for n in (
     'msm5xxx_poc_backing_read', 'msm5xxx_poc_backing_write',
     'msm5xxx_poc_board_status_input_read', 'msm5xxx_poc_board_status_input_write',
+    'msm5xxx_poc_board_status_peer_eeprom_shared',
     'msm5xxx_poc_board_status_peer_read', 'msm5xxx_poc_board_status_peer_write')) + r'''
 int main(void) {
   MSM5xxxPOCMachineState s={0};
