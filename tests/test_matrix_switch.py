@@ -48,8 +48,9 @@ class MatrixSwitchTests(unittest.TestCase):
         image, profile, proof = fixture()
         config = SimpleNamespace(flash_size=len(image), ram_base=0x01000000,
                                  ram_size=0x800000, board_status_input=None)
+        slot = 0
         def contract(_image, entry, expected, *_args, **_kwargs):
-            return proof if entry == 0x200 and expected['sha256'] == matrix_switch._CONTRACTS[0][1] else None
+            return proof if entry == 0x200 and expected['sha256'] == matrix_switch._CONTRACTS[slot][1] else None
         with mock.patch.object(matrix_switch, 'match_thumb_contract', side_effect=contract):
             actual = matrix_switch.matrix_switch_input(bytes(image), profile, config)
             self.assertEqual((actual['address'], actual['mask'], actual['default']), (0x03000728, 2, 2))
@@ -72,6 +73,17 @@ class MatrixSwitchTests(unittest.TestCase):
                 proof['literals'][offset] = saved
             proof['calls'][162] = 0x400
             self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
+            slot = 3
+            enabled_image = bytearray(image)
+            struct.pack_into('<H', enabled_image, 0x304, 0x7b0a)
+            proof['literals'] = {offset: 0x01000500 for offset in matrix_switch._CONTRACTS[slot][3]}
+            proof['literals'].update({0: 0x01000400, 16: profile['descriptor']})
+            proof['calls'] = {92: 0x400, 104: 0x300, 150: 0x400, 154: 0x450, 160: 0x300}
+            enabled = matrix_switch.matrix_switch_input(bytes(enabled_image), profile, config)
+            self.assertEqual(enabled['filter_field'], 0x0100040c)
+            self.assertEqual(enabled['read_sites'], [0x214])
+            proof['literals'][16] += 4
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(enabled_image), profile, config))
         profile.update(switch_input=actual, switch_input_contract={'grammar': matrix_switch.GRAMMAR},
             auxiliary_status=dict(address=0x0300072c, mask=16, level=16))
         value = append_row_contact_properties('matrix', profile, config)

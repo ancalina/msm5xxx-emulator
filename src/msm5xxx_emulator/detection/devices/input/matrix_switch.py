@@ -10,13 +10,18 @@ from .source_flow import closed_input_region
 GRAMMAR = 'table-matrix-switch-v1'
 _LITERALS = {0: 0, 18: 1, 26: 3, 32: 3, 50: 3, 52: 5,
              54: 6, 96: 0, 102: 0, 166: 0, 174: 0}
+# Body, calls/literals, descriptor literal, state literal/field, GPIO read,
+# and original enqueue call offsets. The enabled-state guard remains in code.
 _CONTRACTS = (
     (188, '8bd4bf70d134ec7c39ee008b535bbdbf59ebd25dab22f475723f340da0c44cfc',
-     (106, 112, 162), _LITERALS, 18, (112, 162)),
+     (106, 112, 162), _LITERALS, 0, 18, 8, 6, (112, 162)),
     (188, 'dad5de77583d0388ad0324baa2c5867b4d65baa989448c08e6c3520b175c6900',
-     (106, 112, 162), _LITERALS, 18, (112, 162)),
+     (106, 112, 162), _LITERALS, 0, 18, 8, 6, (112, 162)),
     (156, 'd7a6355a4c701c0757d98a1514bf039e074e9cbeedd20b88e4e6223450c11599',
-     (138, 144), {0: 0, 26: 1, 28: 2, 30: 5, 46: 0, 104: 0}, 30, (144,)),
+     (138, 144), {0: 0, 26: 1, 28: 2, 30: 5, 46: 0, 104: 0}, 0, 30, 8, 6, (144,)),
+    (182, '7748ee01d67725a2158edbf57f8804abff3c90c42d79662bb58ed5fd750c1fea',
+     (92, 104, 150, 154, 160), {0: 2, 16: 0, 36: 0, 42: 0, 52: 0,
+                              96: 0, 164: 0, 172: 0}, 16, 0, 12, 20, (104, 160)),
 )
 
 
@@ -52,11 +57,11 @@ def matrix_switch_input(image, profile, config):
     for site, target in region.calls:
         if not region.dominates(site, CodeAddress(presence)):
             continue
-        for size, digest, calls, literals, state_offset, sinks in _CONTRACTS:
+        for size, digest, calls, literals, descriptor_offset, state_offset, field, read, sinks in _CONTRACTS:
             body = match_thumb_contract(image, target.address, dict(
                 size=size, sha256=digest, calls=calls, literals=literals), bound,
                 facts=facts)
-            if body is None or body['literals'][0] != profile['descriptor']:
+            if body is None or body['literals'][descriptor_offset] != profile['descriptor']:
                 continue
             if any(not config.ram_base <= value <= config.ram_base + config.ram_size - 0x30
                    for value in body['literals'].values()):
@@ -71,7 +76,7 @@ def matrix_switch_input(image, profile, config):
             consumer = facts.function(CodeAddress(sink), budget=1024)
             if (not queued or not consumer.complete or not any(
                     access.operation == 'read' and access.width == 1
-                    and access.address == state + 8 for access in consumer.accesses)):
+                    and access.address == state + field for access in consumer.accesses)):
                 continue
             dependencies = {(entry, presence + 2 - entry), (target.address, size),
                             (rom, 0x38), *queued}
@@ -79,7 +84,8 @@ def matrix_switch_input(image, profile, config):
             found.append(dict(address=address, mask=2, default=2, active_level=1,
                 width=1, physical_identity='unverified', high_event=0x5f, low_event=0x60,
                 high_equal_scans=1, low_equal_scans=2,
-                filter_field=state + 8, event_sink=sink,
-                read_sites=[target.address + 6], function=target.address,
+                cadence_scope='counter starts released; original software guards retained',
+                filter_field=state + field, event_sink=sink,
+                read_sites=[target.address + read], function=target.address,
                 source=GRAMMAR, dependencies=sorted(dependencies)))
     return found[0] if len(found) == 1 else None
