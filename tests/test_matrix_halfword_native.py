@@ -1356,6 +1356,27 @@ int main(void) {
         msm5xxx_poc_set_matrix_loop(&s,bad_loop[i],&err);
         assert(err && !s.matrix_input_enabled);
     }
+    /* A boot contact shares a sense pin before keypad outputs are enabled. */
+    s=(MSM5xxxPOCMachineState){.cpu=&cpu_state,
+        .matrix_input_wires=true,.matrix_input_electrical=true,
+        .matrix_input_halfword=true,.matrix_input_enabled=true,
+        .matrix_input_rows=6,.matrix_input_address=0x0300066c,
+        .matrix_input_no_key=15,.boot_contact_enabled=true,
+        .boot_contact_address=0x0300066c,.boot_contact_pc=0x8ca,
+        .boot_contact_mask=4,.boot_contact_width=1};
+    s.matrix_input_wire_port[0]=0x03000660;s.matrix_input_wire_mask[0]=0x20;
+    s.matrix_input_wire_port[1]=0x03000668;s.matrix_input_wire_mask[1]=0x1f;
+    current_cpu=&cpu_state;vcpu=true;cpu_state.env.thumb=true;
+    put(0x66c,0);put(0x674,0);pc=0x8ca;
+    assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&s));
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==4);
+    assert(s.boot_contact_reads==1 && s.boot_contact_releases==1);
+    pc=0x8cc;assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0);
+    pc=0x8ca;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0);
+    s.matrix_input_pressed=true;s.matrix_input_row=0;s.matrix_input_sense=11;
+    put(0x660,0);put(0x668,0);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0);
+    assert(s.boot_contact_reads==2 && s.boot_contact_releases==1);
     s=(MSM5xxxPOCMachineState){.cpu=&cpu_state,
         .matrix_input_wires=true,.matrix_input_electrical=true,
         .matrix_input_halfword=true,.matrix_input_enabled=true,

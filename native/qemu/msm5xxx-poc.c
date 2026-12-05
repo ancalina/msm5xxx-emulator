@@ -5531,6 +5531,17 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
     CPUState *cpu = current_cpu;
     uint32_t pc;
 
+    /* The source-qualified boot contact owns its pin before keypad setup. */
+    if (s->matrix_input_wires && !offset && qemu_in_vcpu_thread() &&
+        cpu == CPU(s->cpu) && cpu->running && cpu->neg.can_do_io &&
+        s->cpu->env.thumb) {
+        uint16_t value;
+
+        pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
+        if (msm5xxx_poc_matrix_wire_boot_value(s, backing, pc, size, &value)) {
+            return value;
+        }
+    }
     if (s->matrix_input_row734 && !offset && (size == 1 || size == 2)) {
         uint16_t value;
         uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
@@ -5583,16 +5594,6 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
             s->matrix_input_active_reads++;
         }
         return value;
-    }
-    if (s->matrix_input_wires && !offset && qemu_in_vcpu_thread() &&
-        cpu == CPU(s->cpu) && cpu->running && cpu->neg.can_do_io &&
-        s->cpu->env.thumb) {
-        uint16_t value;
-
-        pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-        if (msm5xxx_poc_matrix_wire_boot_value(s, backing, pc, size, &value)) {
-            return value;
-        }
     }
     if (s->matrix_input_encoded &&
         !msm5xxx_poc_matrix_encoded_read_gate(s, offset, size)) {

@@ -72,6 +72,8 @@ this input independently of a held matrix cell and the auxiliary contact.
 The high default selects the source's high switch state; software guards remain
 firmware-owned. A peer sharing the EEPROM GPIO aperture retains that backing
 and its writes; overlapping EEPROM data, direction or clock pins are rejected.
+An existing boot contact on a matrix sense pin retains its source-qualified
+read before keypad output directions are enabled.
 
 The four-byte board input packet is `(0x81, level, endpoint, 0)`: endpoint 0
 controls the primary status input and endpoint 1 controls its configured peer.
