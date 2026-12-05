@@ -76,10 +76,10 @@ class BoardADCReaderTests(unittest.TestCase):
         self.assertFalse(rejected["accepted"])
         self.assertEqual(rejected["reject_reason"],
                          "battery-filter-policy-mismatch")
-        with tempfile.NamedTemporaryFile(suffix=".bin") as changed:
-            changed.write(image)
-            changed.flush()
-            fallback = detect(Path(changed.name))
+        with tempfile.TemporaryDirectory() as directory:
+            changed = Path(directory) / "changed.bin"
+            changed.write_bytes(image)
+            fallback = detect(changed)
         self.assertEqual(fallback.board_adc_value, 0xC2)
         self.assertFalse(fallback.dc0_board_adc_profile["accepted"])
         self.assertIn("battery-filter-policy-mismatch",
