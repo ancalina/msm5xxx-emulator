@@ -60,7 +60,7 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
             if type(code) is not int or not 0 <= code <= 255 or code & 15 == 15:
                 return None
             return event, code >> 5, code & 31
-        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
+        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
             event = dict(zip(range(11, 23), b"123456789*0#")).get(bit) if event_code is None else event_code
             events = profile["event_codes"]
             if type(event) is not int or event not in b"123456789*0#" or events.count(event) != 1:
@@ -234,7 +234,7 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
 
 def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[str, object] | None:
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get('grammar') in
-                ('byte-row-six-keypad-v1', 'direct-low-nibble-6-row-v1')):
+                ('byte-row-six-keypad-v1', 'byte-row-seven-keypad-v1', 'direct-low-nibble-6-row-v1')):
             contact = self.matrix_input_profile.get('sideband_input')
             if contact is not None and contact == self.matrix_input_sideband_producer:
                 if not isinstance(contact, dict) or tuple(contact.get(key) for key in

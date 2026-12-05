@@ -56,6 +56,14 @@ Halfword wire and KP low-five models read physical row-latch state for byte and
 halfword sense accesses, including readers outside the matched scanner.
 Output-row wire models preserve GPIO readback until every declared row's output
 enable is set; reset-time GPIO tests run before the keypad configures those pins.
+
+Byte GPIO scans may select six rows in a loop and a seventh row in a separate
+column*7+6 phase. Detection proves the extra bank is inactive in the loop,
+selected alone in the tail phase, and selected with all other rows for presence.
+The scan order is independent of register order and key-table availability.
+A source-linked GPIO694 bit4 contact remains separate from the low4 columns;
+its original candidate filter requires two equal press scans and one release.
+
 Row734 rows conduct when their GPIO734 output is high and their GPIO728 enable is low;
 source and RAM checks remain diagnostic telemetry. KP rows
 use GPIO728 bits 1–4 and GPIO720 bits 10/9, with pull-ups when no row is selected

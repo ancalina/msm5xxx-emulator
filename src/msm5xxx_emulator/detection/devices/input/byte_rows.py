@@ -13,6 +13,7 @@ from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
 
 GRAMMAR = "byte-row-six-keypad-v1"
+PHASE_GRAMMAR = "byte-row-seven-keypad-v1"
 _PORTS = (0x03000660, 0x03000664, 0x03000668, 0x0300066c,
           0x03000720, 0x03000724, 0x03000728)
 
@@ -97,7 +98,7 @@ def _row_wires(outputs, *, width=8, descending=True):
         return None
     pins = [(port, 1 << bit) for port, mask in selected
             for bit in range(width) if mask & 1 << bit]
-    if len(pins) != 6:
+    if len(outputs) not in (6, 7) or len(pins) != len(outputs):
         return None
     order = []
     for output in outputs:
@@ -109,7 +110,7 @@ def _row_wires(outputs, *, width=8, descending=True):
         if len(low) != 1:
             return None
         order.append(low[0])
-    if sorted(order) != list(range(6)):
+    if sorted(order) != list(range(len(outputs))):
         return None
     return selected, order
 
@@ -377,6 +378,32 @@ def find_byte_row_scanners(image, config):
         presence = _presence(image, entry, loop, literal + 4, ports, byte_memory)
         if presence is None:
             continue
+        from .byte_phase import phase_row_wiring
+        phase = phase_row_wiring(image, entry, loop, sense, finish, row, initial,
+                                 outputs, byte_memory, _PORTS, presence[0])
+        if phase is False:
+            continue
+        phase_codes = None
+        if phase is not None:
+            wiring = _row_wires(phase[0])
+            if wiring is None:
+                continue
+            ports, order = wiring
+            presence = _presence(image, entry, loop, literal + 4, ports, byte_memory)
+            if presence is None:
+                continue
+            rows = 7
+            events_at = None
+            table = phase[3]
+            if 28 <= table <= min(len(image), config.flash_size) - 16:
+                indices = [image[table + raw] for raw in (14, 13, 11, 7)]
+                if sorted(indices) == list(range(4)):
+                    phase_codes = [image[table - 28 + column * 7 + index]
+                                   for column in indices for index in range(7)]
+                    events_at, event_load = table - 28, sense + 22
+                    dependencies.add((table - 28, 44))
+            dependencies.update(phase[2])
+            used_shadows.update(phase[4])
         dependencies.update(presence[1])
         dependencies.add((entry, finish - entry))
         if events_at is not None:
@@ -385,12 +412,13 @@ def find_byte_row_scanners(image, config):
             dependencies.update(copy.evidence)
             if any(copy.source_address(address, size) is None for address, size in ram_dependencies):
                 continue
-        found.append({"grammar": GRAMMAR, "rows": 6, "columns": 4,
+        found.append({"grammar": PHASE_GRAMMAR if phase is not None else GRAMMAR, "rows": rows, "columns": 4,
+            **({"phase_sense_site": phase[1], "read_sites": [presence[0], sense, phase[1]]} if phase is not None else {}),
             "sense_address": literal + 4, "presence_site": presence[0], "sense_site": sense,
             **({"event_load_site": event_load, "event_register": _word(image, event_load) & 7,
-                "event_table": events_at, "event_codes": list(image[events_at:events_at + 24])}
+                "event_table": events_at, "event_codes": phase_codes if phase_codes is not None else list(image[events_at:events_at + 24])}
                if events_at is not None else {"key_table_status": "not-source-closed"}),
-            "labels_verified": events_at is not None and all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
+            "labels_verified": phase is None and events_at is not None and all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
             "row_ports": [port for port, _ in ports], "row_masks": [mask for _, mask in ports],
             "row_wire_order": order, "row_loop": loop, "no_key": 15, "row_active_level": 0,
             "single_key_column_sense": [14, 13, 11, 7],
@@ -413,10 +441,14 @@ def find_byte_row_scanners(image, config):
                     (profile['event_table'], 24), (profile['column_table'], 16)})})
     for profile in found:
         contacts = _status_inputs(image, profile, config)
+        if contacts is None and profile['grammar'] == PHASE_GRAMMAR:
+            from .byte_phase import phase_status_input
+            contacts = phase_status_input(image, _thumb_function_start(image, profile['presence_site']), config)
         if contacts is not None:
             profile.update(contacts)
+            contract = contacts.get('status_input_contract', contacts.get('sideband_input_contract'))
             profile['dependencies'] = sorted(set(profile['dependencies']) |
-                set(profile['status_input_contract']['dependencies']))
+                set(contract['dependencies']))
     return found
 
 

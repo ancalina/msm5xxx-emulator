@@ -221,6 +221,23 @@ class QEMUInputTransportTests(unittest.TestCase):
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
                 self.assertEqual(packets[-1], bytes((0x80, 1, row, sense)))
                 self.assertTrue(transport.set_matrix_cell(row, column, False))
+        contact = dict(register=0x03000694, register_width=1, mask=16,
+                       polarity='active-low', event=0x51)
+        phase_profile = dict(grammar='byte-row-seven-keypad-v1', rows=7, columns=4,
+            no_key=15, single_key_column_sense=[14, 13, 11, 7],
+            row_wire_order=[1, 2, 3, 4, 5, 6, 0], event_codes=[],
+            labels_verified=False, sideband_input=contact)
+        transport.matrix_input_profile = phase_profile
+        transport.matrix_input_sideband_producer = contact
+        for row, wire in enumerate(phase_profile['row_wire_order']):
+            for column, sense in enumerate(phase_profile['single_key_column_sense']):
+                self.assertTrue(transport.set_matrix_cell(row, column, True))
+                self.assertEqual(packets[-1], bytes((0x80, 1, wire, sense)))
+                self.assertTrue(transport.set_matrix_cell(row, column, False))
+        self.assertTrue(transport.set_key(7, True, 0x51))
+        self.assertEqual(packets[-1], bytes((0x80, 1, 255, 16)))
+        self.assertTrue(transport.set_key(7, False, 0x51))
+        self.assertEqual(packets[-1], bytes((0x80, 0, 0, 0)))
 
     def test_sv130_low5_property_from_real_qemu_decoder(self):
         from msm5xxx_emulator.detection.registry import device_domain
