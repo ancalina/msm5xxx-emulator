@@ -659,8 +659,11 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion board_status_input;
     /* Optional second independent byte input; unmasked bits are real GPIO. */
     MemoryRegion board_status_input_peer;
+    /* shortcut: two status endpoints; upgrade when another source-closed
+     * physical input must coexist with both. */
     uint32_t board_status_peer_address;
     uint8_t board_status_peer_mask, board_status_peer_level;
+    uint32_t board_status_peer_events, board_status_peer_rejections;
     MemoryRegion sd810_accessory_input;
     MemoryRegion matrix_input;
     MemoryRegion matrix_input_encoded_row;
@@ -1403,18 +1406,23 @@ static void msm5xxx_poc_input_stream_write(MSM5xxxPOCMachineState *s)
 }
 
 /* Independent physical input: never occupies the held-key slot. */
-static void msm5xxx_poc_board_status_stream_write(MSM5xxxPOCMachineState *s)
+static void msm5xxx_poc_board_status_stream_write(MSM5xxxPOCMachineState *s,
+                                                bool peer)
 {
     uint8_t *record = s->matrix_input_ack;
 
     assert(!s->matrix_input_ack_length);
     memset(record, 0, MSM5XXX_POC_LCD_STREAM_RECORD_SIZE);
     record[0] = MSM5XXX_POC_BOARD_STATUS_TELEMETRY;
-    record[1] = s->board_status_input_level;
-    record[2] = s->board_status_input_mask;
-    msm5xxx_poc_backing_write(record, 4, s->board_status_input_address, 4);
-    msm5xxx_poc_backing_write(record, 8, s->board_status_input_events, 4);
-    msm5xxx_poc_backing_write(record, 12, s->board_status_input_rejections, 4);
+    record[1] = peer ? s->board_status_peer_level : s->board_status_input_level;
+    record[2] = peer ? s->board_status_peer_mask : s->board_status_input_mask;
+    record[3] = peer;
+    msm5xxx_poc_backing_write(record, 4, peer ? s->board_status_peer_address :
+                            s->board_status_input_address, 4);
+    msm5xxx_poc_backing_write(record, 8, peer ? s->board_status_peer_events :
+                            s->board_status_input_events, 4);
+    msm5xxx_poc_backing_write(record, 12, peer ? s->board_status_peer_rejections :
+                            s->board_status_input_rejections, 4);
     s->matrix_input_ack_length = MSM5XXX_POC_LCD_STREAM_RECORD_SIZE;
     s->matrix_input_ack_offset = 0;
     msm5xxx_poc_input_stream_flush(NULL, G_IO_OUT, s);
@@ -1584,9 +1592,20 @@ static void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
         record = s->matrix_input_buffer;
         if (record[0] == MSM5XXX_POC_HOST_BOARD_STATUS &&
             s->board_status_input_enabled) {
-            if ((record[1] & ~s->board_status_input_mask) ||
-                record[2] || record[3]) {
-                s->board_status_input_rejections++;
+            bool peer = record[2] == 1 && s->board_status_peer_address;
+            unsigned mask = peer ? s->board_status_peer_mask :
+                s->board_status_input_mask;
+
+            if ((record[1] & ~mask) || record[2] > 1 ||
+                (record[2] == 1 && !peer) || record[3]) {
+                if (peer) {
+                    s->board_status_peer_rejections++;
+                } else {
+                    s->board_status_input_rejections++;
+                }
+            } else if (peer) {
+                s->board_status_peer_level = record[1];
+                s->board_status_peer_events++;
             } else {
                 unsigned old_level = s->board_status_input_level;
                 s->board_status_input_level = record[1];
@@ -1597,7 +1616,7 @@ static void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
                 msm5xxx_poc_sd810_fold_edge(s, old_level, record[1]);
             }
             s->matrix_input_buffer_length = 0;
-            msm5xxx_poc_board_status_stream_write(s);
+            msm5xxx_poc_board_status_stream_write(s, peer);
             continue;
         }
         if (!s->matrix_input_host_enabled ||
@@ -20918,7 +20937,7 @@ static void msm5xxx_poc_init(MachineState *machine)
         );
         if (s->board_status_input_enabled) {
             /* Positive capability/readback; old transports ignore kind 10. */
-            msm5xxx_poc_board_status_stream_write(s);
+            msm5xxx_poc_board_status_stream_write(s, false);
         }
     } else if (s->matrix_input_host_enabled) {
         error_report("matrix-input requires input-chardev");

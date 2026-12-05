@@ -64,6 +64,20 @@ The scan order is independent of register order and key-table availability.
 A source-linked GPIO694 bit4 contact remains separate from the low4 columns;
 its original candidate filter requires two equal press scans and one release.
 
+Some copied-row scanners also sample a separate GPIO728 bit1 switch. Its
+source filter produces 0x5f on the high path and 0x60 on the low path, requiring
+one equal high scan and two equal low scans under the original guards. The
+physical sensor type remains unverified. `set_matrix_switch(asserted)` controls
+this input independently of a held matrix cell and the auxiliary contact.
+The high default selects the source's high switch state; software guards remain
+firmware-owned.
+
+The four-byte board input packet is `(0x81, level, endpoint, 0)`: endpoint 0
+controls the primary status input and endpoint 1 controls its configured peer.
+Levels must fit the selected mask. Board telemetry byte 3 identifies the same
+endpoint; addresses, masks, levels and accepted/rejected command counts remain
+independent. The peer keeps unrelated GPIO bits and row latches intact.
+
 Row734 rows conduct when their GPIO734 output is high and their GPIO728 enable is low;
 source and RAM checks remain diagnostic telemetry. KP rows
 use GPIO728 bits 1–4 and GPIO720 bits 10/9, with pull-ups when no row is selected

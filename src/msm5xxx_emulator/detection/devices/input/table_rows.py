@@ -349,6 +349,12 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
         profile['auxiliary_status'] = auxiliary
         profile['status_input_contract'] = {'grammar': auxiliary['source']}
         profile['dependencies'] = sorted(set(profile['dependencies']) | set(auxiliary['dependencies']))
+        from .matrix_switch import matrix_switch_input
+        switch = matrix_switch_input(image, profile, config)
+        if switch is not None:
+            profile['switch_input'] = switch
+            profile['switch_input_contract'] = {'grammar': switch['source']}
+            profile['dependencies'] = sorted(set(profile['dependencies']) | set(switch['dependencies']))
         from .released_contact import append_row_contact_properties
         value = append_row_contact_properties(value, profile, config)
     return value, profile

@@ -1,0 +1,86 @@
+"""Keep a source-proved switch separate from row wires and key labels."""
+import struct
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from msm5xxx_emulator.core.config import BoardStatusInput
+from msm5xxx_emulator.detection.devices.input import matrix_switch
+from msm5xxx_emulator.detection.devices.input.released_contact import append_row_contact_properties
+from test_table_rows import _bl
+
+
+def fixture():
+    image = bytearray(0x1000)
+    def word(at, value):
+        struct.pack_into('<H', image, at, value)
+    def literal(at, register, pool, value):
+        word(at, 0x4800 | register << 8 | (pool - ((at + 4) & ~3)) // 4)
+        struct.pack_into('<I', image, pool, value)
+    word(0x100, 0xb500)
+    _bl(image, 0x102, 0x200)
+    literal(0x106, 0, 0x480, 0x0300072c)
+    word(0x108, 0x8800)
+    _bl(image, 0x10a, 0x300)
+    word(0x10e, 0xbc08)
+    word(0x110, 0x4718)
+    word(0x200, 0x4770)
+    word(0x300, 0xb500)
+    literal(0x302, 1, 0x500, 0x01000400)
+    word(0x304, 0x7a0a)  # Read the switch-controlled acceptance byte.
+    literal(0x306, 1, 0x504, 0x01000600)
+    word(0x308, 0x7088)  # Store the original r0 event argument.
+    word(0x30a, 0xbc08)
+    word(0x30c, 0x4718)
+    struct.pack_into('<I', image, 0x824, 0x03000728)
+    profile = dict(grammar='table-row-halfword-seven-v1', descriptor=0x01000100,
+        descriptor_source=0x800, presence_site=0x108,
+        row_ports=[0x03000724, 0], row_masks=[0x7f00, 0], sense_address=0x0300072c)
+    literals = {offset: 0x01000500 for offset in matrix_switch._LITERALS}
+    literals.update({0: profile['descriptor'], 18: 0x01000400})
+    proof = dict(literals=literals, calls={106: 0x400, 112: 0x300, 162: 0x300},
+                 pools=[(0x700, 0x704)])
+    return image, profile, proof
+
+
+class MatrixSwitchTests(unittest.TestCase):
+    def test_literal_contract_still_requires_owned_calls_pins_and_consumer(self):
+        image, profile, proof = fixture()
+        config = SimpleNamespace(flash_size=len(image), ram_base=0x01000000,
+                                 ram_size=0x800000, board_status_input=None)
+        def contract(_image, entry, expected, *_args, **_kwargs):
+            return proof if entry == 0x200 and expected['sha256'] == matrix_switch._CONTRACTS[0][1] else None
+        with mock.patch.object(matrix_switch, 'match_thumb_contract', side_effect=contract):
+            actual = matrix_switch.matrix_switch_input(bytes(image), profile, config)
+            self.assertEqual((actual['address'], actual['mask'], actual['default']), (0x03000728, 2, 2))
+            self.assertEqual((actual['high_event'], actual['low_event']), (0x5f, 0x60))
+            self.assertEqual((actual['high_equal_scans'], actual['low_equal_scans']), (1, 2))
+            self.assertEqual(actual['physical_identity'], 'unverified')
+            changed = bytearray(image)
+            struct.pack_into('<H', changed, 0x102, 0xd001)
+            _bl(changed, 0x104, 0x200)
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(changed), profile, config))
+            changed = bytearray(image)
+            struct.pack_into('<H', changed, 0x304, 0x784a)
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(changed), profile, config))
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image),
+                dict(profile, row_ports=[0x03000728], row_masks=[2]), config))
+            for offset, bad in ((0, 0x01000104), (26, 0x03000700)):
+                saved = proof['literals'][offset]
+                proof['literals'][offset] = bad
+                self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
+                proof['literals'][offset] = saved
+            proof['calls'][162] = 0x400
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
+        profile.update(switch_input=actual, switch_input_contract={'grammar': matrix_switch.GRAMMAR},
+            auxiliary_status=dict(address=0x0300072c, mask=16, level=16))
+        value = append_row_contact_properties('matrix', profile, config)
+        self.assertIn(',board-status-input-peer=3000728:2:2', value)
+        self.assertTrue(profile['switch_input_native'])
+        config.board_status_input = BoardStatusInput(0x03000670, 4, 4)
+        self.assertNotIn('board-status-input-peer', append_row_contact_properties('matrix', profile, config))
+        self.assertNotIn('switch_input_native', profile)
+
+
+if __name__ == '__main__':
+    unittest.main()

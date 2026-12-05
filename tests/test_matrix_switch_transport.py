@@ -1,0 +1,60 @@
+"""A physical switch and auxiliary key can coexist with a held matrix cell."""
+import struct
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+from msm5xxx_emulator.qemu.transport import Transport
+
+
+class MatrixSwitchTransportTests(unittest.TestCase):
+    def test_peer_readback_and_commands_do_not_replace_the_primary_contact(self):
+        target = Transport.__new__(Transport)
+        target.config = SimpleNamespace(board_status_input=None)
+        target.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
+            rows=7, columns=4, no_key=15, sense_address=0x0300072c,
+            auxiliary_status=dict(address=0x0300072c, mask=16, level=16, width=2,
+                active_level=0, source='copied-row-bit4-status-v1', candidate_codes=[0x51, 0x5e]),
+            status_input_contract={'grammar': 'copied-row-bit4-status-v1'},
+            switch_input=dict(address=0x03000728, mask=2, default=2, active_level=1, width=1),
+            switch_input_contract={'grammar': 'table-matrix-switch-v1'}, switch_input_native=True)
+        target.board_status_snapshot = None
+        target.board_status_peer_snapshot = None
+        target._board_status_peer_initializing = False
+        target.decoder = SimpleNamespace(input_error='')
+        target.input_socket = mock.Mock()
+        target.matrix_held = {('matrix-cell', 2, 1): (0, 2, 1)}
+        def record(endpoint, address, mask, level, events):
+            target._replay_record(bytes((10, level, mask, endpoint)) +
+                                 struct.pack('<III', address, events, 0))
+        self.assertFalse(target.set_matrix_switch(True))
+        record(0, 0x0300072c, 16, 16, 0)
+        record(0, 0x0300072c, 16, 16, 0)
+        self.assertEqual(target.input_socket.sendall.call_args_list,
+                         [mock.call(bytes((0x81, 2, 1, 0)))])
+        self.assertFalse(target.can_set_matrix_switch())
+        record(1, 0x03000668, 2, 2, 1)
+        record(2, 0x03000728, 2, 2, 1)
+        self.assertFalse(target.can_set_matrix_switch())
+        record(1, 0x03000728, 2, 2, 1)
+        self.assertTrue(target.can_set_matrix_switch())
+        self.assertFalse(target.can_set_fold())
+        self.assertTrue(target.set_matrix_switch(False))
+        self.assertTrue(target.set_auxiliary_input(True))
+        self.assertTrue(target.set_matrix_switch(True))
+        record(1, 0x03000728, 2, 0, 2)
+        self.assertEqual(target.board_status_snapshot['level'], 16)
+        self.assertEqual(target.board_status_snapshot['events'], 0)
+        self.assertEqual(target.board_status_peer_snapshot['level'], 0)
+        self.assertEqual(len(target.matrix_held), 1)
+        self.assertEqual(target.input_socket.sendall.call_args_list[-3:], [
+            mock.call(bytes((0x81, 0, 1, 0))), mock.call(bytes((0x81, 0, 0, 0))),
+            mock.call(bytes((0x81, 2, 1, 0)))])
+        self.assertFalse(target.set_matrix_switch(1))
+        target.matrix_input_profile['switch_input_native'] = False
+        self.assertFalse(target.can_set_matrix_switch())
+        self.assertFalse(target.set_matrix_switch(True))
+
+
+if __name__ == '__main__':
+    unittest.main()

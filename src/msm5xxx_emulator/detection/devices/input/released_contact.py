@@ -38,6 +38,18 @@ def append_row_contact_properties(value, profile, config):
     contact = profile.get('released_contact')
     if contact is not None and not physical:
         value += f",experimental-matrix-contact={contact['status_site']:x}:10"
+    switch = profile.get('switch_input')
+    profile.pop('switch_input_native', None)
+    if switch is not None:
+        contract = profile.get('switch_input_contract')
+        if (physical and profile.get('grammar') == 'table-row-halfword-seven-v1'
+                and isinstance(contract, dict) and contract.get('grammar') == 'table-matrix-switch-v1'
+                and switch.get('address') in (0x03000668, 0x03000728)
+                and tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) == (2, 2, 1, 1)):
+            value += f",board-status-input-peer={switch['address']:x}:2:2"
+            profile['switch_input_native'] = True
+        else:
+            profile['switch_input_reject_reason'] = 'switch-status-owner-unavailable'
     return value
 
 _MATRIX_GRAMMARS = {

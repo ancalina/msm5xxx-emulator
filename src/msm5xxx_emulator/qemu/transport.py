@@ -818,6 +818,8 @@ class Transport:
         self.input_send_completed_ns = 0
         self.input_send_duration_ns = 0
         self.board_status_snapshot: dict[str, int] | None = None
+        self.board_status_peer_snapshot: dict[str, int] | None = None
+        self._board_status_peer_initializing = False
         self._uis_idle_addresses = (
             qemu_uis_idle_observer_addresses(self.config)
             if observe_uis_idle else None
@@ -3030,18 +3032,28 @@ class Transport:
             self.input_host_events = int.from_bytes(record[8:12], "little")
             self.input_active_reads = int.from_bytes(record[12:16], "little")
         elif record[0] == BOARD_STATUS_TELEMETRY:
-            profile = self._board_input_profile()
+            peer = record[3] == 1
+            profile = self._matrix_switch_profile() if peer else self._board_input_profile()
             address = int.from_bytes(record[4:8], "little")
             if (profile is not None and address == profile.address
-                    and record[2] == profile.mask and record[3] == 0
+                    and record[2] == profile.mask and record[3] in (0, 1)
                     and not record[1] & ~profile.mask):
-                self.board_status_snapshot = {
+                snapshot = {
                     "address": address,
                     "mask": record[2],
                     "level": record[1],
                     "events": int.from_bytes(record[8:12], "little"),
                     "rejections": int.from_bytes(record[12:16], "little"),
                 }
+                if peer:
+                    self.board_status_peer_snapshot = snapshot
+                    self._board_status_peer_initializing = False
+                else:
+                    self.board_status_snapshot = snapshot
+                    switch = self._matrix_switch_profile()
+                    if (switch is not None and getattr(self, 'board_status_peer_snapshot', None) is None
+                            and not getattr(self, '_board_status_peer_initializing', False)):
+                        self._board_status_peer_initializing = self._set_board_input_level(switch.default, 1)
         elif record[0] == AUDIO_WRITE:
             self._replay_audio_write(record)
         elif record[0] == AUDIO_STATUS:
@@ -3341,6 +3353,31 @@ class Transport:
         profile = self.config.board_status_input
         return profile if profile is not None else self._auxiliary_input_profile()
 
+    def _matrix_switch_profile(self):
+        matrix = getattr(self, 'matrix_input_profile', None)
+        if (not isinstance(matrix, dict) or matrix.get('grammar') != 'table-row-halfword-seven-v1'
+                or matrix.get('switch_input_native') is not True
+                or matrix.get('switch_input_contract') != {'grammar': 'table-matrix-switch-v1'}):
+            return None
+        switch = matrix.get('switch_input')
+        if (not isinstance(switch, dict) or switch.get('address') not in (0x03000668, 0x03000728)
+                or tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) != (2, 2, 1, 1)):
+            return None
+        return BoardStatusInput(switch['address'], 2, 2)
+
+    def can_set_matrix_switch(self) -> bool:
+        """The source proves a separate switch; its physical label is unknown."""
+        profile = self._matrix_switch_profile()
+        snapshot = getattr(self, 'board_status_peer_snapshot', None)
+        return (profile is not None and snapshot is not None
+                and (snapshot.get('address'), snapshot.get('mask')) == (profile.address, profile.mask))
+
+    def set_matrix_switch(self, asserted: bool) -> bool:
+        if type(asserted) is not bool or not self.can_set_matrix_switch():
+            return False
+        profile = self._matrix_switch_profile()
+        return self._set_board_input_level(profile.default if asserted else 0, 1)
+
     def can_set_fold(self) -> bool:
         profile = self.config.board_status_input
         matrix = getattr(self, 'matrix_input_profile', None)
@@ -3385,9 +3422,9 @@ class Transport:
             return False
         return self._set_board_input_level(status.default ^ (status.mask if pressed else 0))
 
-    def _set_board_input_level(self, level: int) -> bool:
+    def _set_board_input_level(self, level: int, endpoint: int = 0) -> bool:
         try:
-            self.input_socket.sendall(bytes((HOST_BOARD_STATUS, level, 0, 0)))
+            self.input_socket.sendall(bytes((HOST_BOARD_STATUS, level, endpoint, 0)))
         except OSError as error:
             self.decoder.input_error = f"QEMU board input transport failed: {error}"
             return False
