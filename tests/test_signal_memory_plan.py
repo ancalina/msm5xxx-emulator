@@ -81,7 +81,7 @@ class SignalMemoryPlanTests(unittest.TestCase):
             ram_size=0x00800000, flash_size=len(self.original))
 
     def make_plan(self, *, original=None, loaded=None, config=None,
-                  bootstrap_plan=None, reset=True, profile=None):
+                  bootstrap_plan=None, external_plan=None, reset=True, profile=None):
         reset_result = (_reset_profile(), 'accepted') if reset else (None, 'absent')
         with patch.object(plan_module, 'detect_external_cs0a', return_value=reset_result), \
              patch.object(plan_module, 'find_signal_memory',
@@ -90,7 +90,23 @@ class SignalMemoryPlanTests(unittest.TestCase):
                 self.original if original is None else original,
                 self.loaded if loaded is None else loaded,
                 self.config if config is None else config,
-                bootstrap_plan=bootstrap_plan)
+                bootstrap_plan=bootstrap_plan, external_plan=external_plan)
+
+    def test_validated_dsp_aperture_backs_upload_pages_without_duplicate_ram(self):
+        evidence = Evidence('qdsp-source', (0x08000000, 0x09000000), (0x10,), 'linkage')
+        capability = Capability('external:dsp_memory', (evidence.name,), (evidence,),
+            properties=(('external-dsp-memory', True),),
+            claims=(ResourceClaim('address', 'dsp_memory', 0x08000000, 0x09000000),))
+        external = resolve_proposals((Decision('accepted', capability=capability),)).plan
+        profile = _profile([{'base': 0x08000000, 'length': 0x4000},
+                            {'base': 0x08200000, 'length': 0x4000},
+                            {'base': 0x52000000, 'length': 0x1000}])
+        self.assertEqual(len(self.make_plan(profile=profile).claims), 3)
+        plan = self.make_plan(profile=profile, external_plan=external)
+        self.assertEqual(plan_module.project(plan), 'signal-memory=52000000:1000')
+        covered = _profile([{'base': 0x08000000, 'length': 0x4000}])
+        self.assertIsNone(plan_module.project(self.make_plan(
+            profile=covered, external_plan=external)))
 
     def test_ordinary_requires_reset_chip_select_and_guards_payload_bytes(self):
         plan = self.make_plan()

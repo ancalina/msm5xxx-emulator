@@ -53,7 +53,10 @@ mismatch is rejected. Original and loaded driver bodies,
 RAM-copy descriptor linkage, sector geometry and read callback are checked before
 admission. The separately qualified QDSP address translator, bounds checker and
 reset-control descriptor also admit the `0x08000000..0x08ffffff` program/data
-aperture, with the existing `0x08c00000` controller overlay. Neither the RAM test nor firmware battery/storage checks are bypassed.
+aperture, with the existing `0x08c00000` controller overlay. Upload-table RAM
+plans subtract that admitted aperture, retaining disjoint uploads without
+duplicating native RAM owners. Neither the RAM test nor firmware battery/storage
+checks are bypassed.
 
 ## Current representative gate
 

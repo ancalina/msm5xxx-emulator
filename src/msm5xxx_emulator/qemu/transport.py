@@ -1302,7 +1302,7 @@ class Transport:
                 "native fallback retained"
             )
         external_image = source_prefix(detector_image, self.config.flash_size)
-        external_property, external_reject = qemu_external_bus_property(
+        external_resolution, external_reject = device_domain('external_bus.projection').external_bus_plan(
             self.config.external_bus, external_image,
             self.config.ram_base, self.config.ram_size,
             primary_seed[:len(external_image)],
@@ -1310,6 +1310,9 @@ class Transport:
               self.config.ram_bootstrap_profile['reserved_size'])
              if ram_reserved is not None else None),
         )
+        external_property = ','.join(
+            f"{name}={'on' if type(value) is bool else value}"
+            for name, value in external_resolution.plan.properties) or None
         if external_property is not None:
             machine += "," + external_property
         elif external_reject is not None:
@@ -1380,7 +1383,8 @@ class Transport:
         signal_domain = device_domain('external_bus.signal_memory_plan')
         signal_plan = signal_domain.machine_plan(
             detector_image, firmware_image if bootstrap_binding is not None else primary_seed,
-            self.config, bootstrap_plan=bootstrap_plan)
+            self.config, bootstrap_plan=bootstrap_plan,
+            external_plan=external_resolution.plan)
         signal_property = signal_domain.project(signal_plan)
         if signal_property is not None:
             machine += ',' + signal_property

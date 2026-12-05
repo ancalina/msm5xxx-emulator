@@ -167,7 +167,8 @@ def _format(ranges):
 
 
 def machine_plan(original: bytes, loaded: bytes, config,
-                 bootstrap_plan: MachinePlan | None = None) -> MachinePlan:
+                 bootstrap_plan: MachinePlan | None = None,
+                 external_plan: MachinePlan | None = None) -> MachinePlan:
     """Plan only code-proven, uploaded memory ranges outside existing claims."""
     if (not isinstance(original, bytes) or not isinstance(loaded, bytes)
             or len(original) != len(loaded) or not _config_supported(config)):
@@ -201,6 +202,20 @@ def machine_plan(original: bytes, loaded: bytes, config,
         ranges = _subtract(ranges, occupied)
         if ranges is None:
             return resolve_proposals(()).plan
+
+    # A source-validated QDSP aperture already backs these upload pages.
+    # Keep disjoint uploads, without creating overlapping native RAM owners.
+    if external_plan is not None:
+        dsp_ranges = tuple((claim.start, claim.end)
+            for capability in external_plan.capabilities
+            if capability.name == 'external:dsp_memory'
+            and dict(capability.properties).get('external-dsp-memory') is True
+            for claim in capability.claims if claim.kind == 'address'
+            and claim.resource == 'dsp_memory')
+        if dsp_ranges:
+            ranges = _subtract(ranges, dsp_ranges)
+            if ranges is None:
+                return resolve_proposals(()).plan
 
     locations = tuple(sorted({start for start, _ in spans}))
     evidence = Evidence(_CAPABILITY, (source_kind, ranges, spans), locations, 'linkage')
