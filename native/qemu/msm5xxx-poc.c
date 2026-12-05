@@ -3907,9 +3907,21 @@ static const MemoryRegionOps msm5xxx_poc_board_status_input_ops = {
     .valid.max_access_size = 1,
 };
 
-/* A second source-declared external input may be on a different GPIO byte.
- * Use the passive MSM backing for output bits, and keep pin levels independent
- * of guest stores. This is not a RAM initialization or a CPU-state override. */
+static bool msm5xxx_poc_board_status_peer_eeprom_shared(MSM5xxxPOCMachineState *s)
+{
+    uint32_t address = s->board_status_peer_address;
+
+    return s->eeprom_gpio_enabled && address >= s->eeprom_gpio_base &&
+        address - s->eeprom_gpio_base < MSM5XXX_POC_EEPROM_GPIO_SIZE &&
+        !((address == s->eeprom_gpio_base + s->eeprom_data_offset &&
+           (s->board_status_peer_mask & s->eeprom_data_mask)) ||
+          (address == s->eeprom_gpio_base + s->eeprom_direction_offset &&
+           (s->board_status_peer_mask & s->eeprom_data_mask)) ||
+          (address == s->eeprom_gpio_base + s->eeprom_clock_offset &&
+           (s->board_status_peer_mask & s->eeprom_clock_mask)));
+}
+
+/* Keep the effective GPIO backing owner and independent external pin levels. */
 static uint64_t msm5xxx_poc_board_status_peer_read(void *opaque, hwaddr offset,
                                                  unsigned size)
 {
@@ -3920,7 +3932,10 @@ static uint64_t msm5xxx_poc_board_status_peer_read(void *opaque, hwaddr offset,
     if (offset || size != 1) {
         return 0;
     }
-    value = msm[s->board_status_peer_address - MSM5XXX_POC_MSM_BASE];
+    value = msm5xxx_poc_board_status_peer_eeprom_shared(s) ?
+        msm5xxx_poc_eeprom_gpio_read(s,
+            s->board_status_peer_address - s->eeprom_gpio_base, size) :
+        msm[s->board_status_peer_address - MSM5XXX_POC_MSM_BASE];
     return (value & ~s->board_status_peer_mask) |
            (s->board_status_peer_level & s->board_status_peer_mask);
 }
@@ -3932,7 +3947,12 @@ static void msm5xxx_poc_board_status_peer_write(void *opaque, hwaddr offset,
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
 
     if (!offset && size == 1) {
-        msm[s->board_status_peer_address - MSM5XXX_POC_MSM_BASE] = value;
+        if (msm5xxx_poc_board_status_peer_eeprom_shared(s)) {
+            msm5xxx_poc_eeprom_gpio_write(s,
+                s->board_status_peer_address - s->eeprom_gpio_base, value, size);
+        } else {
+            msm[s->board_status_peer_address - MSM5XXX_POC_MSM_BASE] = value;
+        }
     }
 }
 
@@ -21901,12 +21921,14 @@ static void msm5xxx_poc_init(MachineState *machine)
         MemoryRegionSection section = memory_region_find(
             get_system_memory(), s->board_status_peer_address, 1);
         bool conflict = !s->board_status_input_enabled ||
-            section.mr != &s->msm ||
+            (section.mr != &s->msm &&
+             !(msm5xxx_poc_board_status_peer_eeprom_shared(s) &&
+               section.mr == &s->eeprom_gpio)) ||
             !int128_eq(section.size, int128_make64(1));
 
         memory_region_unref(section.mr);
         if (conflict) {
-            error_report("board-status-input-peer requires a separate passive MSM byte");
+            error_report("board-status-input-peer requires a separate MSM byte or independent EEPROM GPIO pins");
             exit(EXIT_FAILURE);
         }
         memory_region_init_io(&s->board_status_input_peer, OBJECT(machine),

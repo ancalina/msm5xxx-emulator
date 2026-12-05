@@ -16,6 +16,7 @@ class BoardInputPeerNativeTests(unittest.TestCase):
     def test_independent_peer_packets_readback_and_framing(self):
         source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         names = ('backing_read', 'backing_write', 'board_status_stream_write',
+                 'board_status_peer_eeprom_shared',
                  'board_status_peer_read', 'board_status_peer_write', 'host_input_read')
         code = '\n'.join(_function(source, 'msm5xxx_poc_' + name) for name in names)
         fields = set(re.findall(r's->(\w+)', code)) - {'msm'}
@@ -24,7 +25,7 @@ class BoardInputPeerNativeTests(unittest.TestCase):
         declarations = '\n'.join(('uint8_t ' if name in arrays else 'uint32_t ') + name +
             (f'[{arrays[name]}]' if name in arrays else '') + ';' for name in sorted(fields))
         macros = '\n'.join(re.search(r'^#define ' + name + r'\s+.+$', source, re.M).group(0)
-            for name in ('MSM5XXX_POC_HOST_INPUT_SIZE', 'MSM5XXX_POC_HOST_INPUT',
+            for name in ('MSM5XXX_POC_EEPROM_GPIO_SIZE', 'MSM5XXX_POC_HOST_INPUT_SIZE', 'MSM5XXX_POC_HOST_INPUT',
                 'MSM5XXX_POC_HOST_BOARD_STATUS', 'MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW',
                 'MSM5XXX_POC_BOARD_STATUS_TELEMETRY', 'MSM5XXX_POC_LCD_STREAM_RECORD_SIZE'))
         program = r'''
@@ -40,6 +41,12 @@ typedef struct { uint8_t bytes[4096]; } MemoryRegion;
 ''' + macros + '\ntypedef struct { MemoryRegion msm;\n' + declarations + r'''
 } MSM5xxxPOCMachineState;
 static uint8_t last[16];
+static uint8_t eeprom_bytes[MSM5XXX_POC_EEPROM_GPIO_SIZE];
+static unsigned eeprom_reads, eeprom_writes;
+static uint64_t msm5xxx_poc_eeprom_gpio_read(void *s, hwaddr offset, unsigned size)
+{ (void)s; assert(offset<sizeof(eeprom_bytes) && size==1); eeprom_reads++; return eeprom_bytes[offset]; }
+static void msm5xxx_poc_eeprom_gpio_write(void *s, hwaddr offset, uint64_t value, unsigned size)
+{ (void)s; assert(offset<sizeof(eeprom_bytes) && size==1); eeprom_writes++; eeprom_bytes[offset]=value; }
 static unsigned input_acks, fold_edges;
 static uint8_t *memory_region_get_ram_ptr(MemoryRegion *m) { return m->bytes; }
 static void msm5xxx_poc_input_stream_flush(void *p, int events, MSM5xxxPOCMachineState *s)
@@ -91,6 +98,25 @@ int main(void) {
     s.board_status_peer_address=0x3000728;
     msm5xxx_poc_board_status_peer_write(&s,0,0x0f,1);
     assert(msm5xxx_poc_board_status_peer_read(&s,0,1)==0x0f && s.msm.bytes[0x729]==0x7a);
+    s.eeprom_gpio_enabled=true; s.eeprom_gpio_base=0x3000720;
+    s.eeprom_data_offset=8; s.eeprom_data_mask=8;
+    s.eeprom_direction_offset=14; s.eeprom_clock_offset=8; s.eeprom_clock_mask=4;
+    eeprom_bytes[8]=0x81;
+    assert(msm5xxx_poc_board_status_peer_eeprom_shared(&s));
+    assert(msm5xxx_poc_board_status_peer_read(&s,0,1)==0x83 && eeprom_reads==1);
+    msm5xxx_poc_board_status_peer_write(&s,0,0x91,1);
+    assert(eeprom_bytes[8]==0x91 && eeprom_writes==1 && s.msm.bytes[0x728]==0x0f);
+    for (unsigned i=0; i<2; i++) {
+        s.board_status_peer_mask=i ? 4 : 8;
+        assert(!msm5xxx_poc_board_status_peer_eeprom_shared(&s));
+    }
+    s.board_status_peer_address=0x300072e;
+    s.board_status_peer_mask=8;
+    assert(!msm5xxx_poc_board_status_peer_eeprom_shared(&s));
+    s.board_status_peer_mask=2;
+    assert(msm5xxx_poc_board_status_peer_eeprom_shared(&s));
+    s.board_status_peer_address=0x3000740;
+    assert(!msm5xxx_poc_board_status_peer_eeprom_shared(&s));
     assert(s.matrix_input_pressed && s.matrix_input_row==3 && s.matrix_input_host_events==1);
     return 0;
 }
