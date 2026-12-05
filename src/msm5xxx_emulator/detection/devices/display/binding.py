@@ -1,6 +1,6 @@
 """Source, loader and ownership admission for display consumers."""
 from __future__ import annotations
-from . import (boot_page, bytepair565, copied_window, gpio_serial, legacy_lcd, mux_page, rgb565_boot)
+from . import (boot_page, byte43, bytepair565, copied_window, gpio_serial, legacy_lcd, mux_page, rgb565_boot)
 
 _RULES = { 'mux': ((mux_page, 'find_mux_page_profile'), 'source-external-bit4-mono96-page-v1', ('width', 'height', 'clear_pages', 'clear_row_bytes',
     'command_port', 'data_port', 'mode_port', 'mode_mask', 'access_width'), (96, 64, 10, 96, 0x02000000, 0x02000000, 0x02800000, 0x10, 1),
@@ -149,12 +149,16 @@ def bind_window(original, loaded, cfg, *, ram_claimed=False):
         return None, 'source-register-contract-unclosed'
     return profile, 'static-source-candidate-awaiting-full-raster'
 
-LEGACY_FORMATS = {'byte31': (128, 128, 8), 'column16': (128, 160, 16), 'direct16': (176, 220, 16), 'half43': (128, 144, 16), 'byte565_boot': (120, 133, 16)}
+LEGACY_FORMATS = {'byte31': (128, 128, 8), 'column16': (128, 160, 16), 'direct16': (176, 220, 16), 'half43': (128, 144, 16), 'byte565_boot': (120, 133, 16), 'byte43': (128, 128, 16)}
 
 def bind_legacy(original, loaded, cfg, *, ram_claimed=False, window_present=False):
     if (window_present or _layout_failures(original, loaded, cfg, ram_claimed, chipset=False, canonical=False, ram_fields=False, extent=False)):
         return None
     protocol = legacy_lcd.find_legacy_lcd_profile(original, cfg.ram_base, cfg.ram_size)
+    if protocol is None:
+        profile = byte43.find_byte43_profile(original, cfg.ram_base, cfg.ram_size)
+        if profile is not None and byte43.find_byte43_profile(loaded, cfg.ram_base, cfg.ram_size) == profile:
+            return 'byte43' if _geometry(cfg, 128, 128) else None
     if protocol is None or legacy_lcd.find_legacy_lcd_profile(loaded, cfg.ram_base, cfg.ram_size) != protocol:
         return None
     return protocol if _geometry(cfg, *LEGACY_FORMATS[protocol][:2]) else None

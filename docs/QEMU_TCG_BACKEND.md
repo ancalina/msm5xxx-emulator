@@ -58,6 +58,12 @@ plans subtract that admitted aperture, retaining disjoint uploads without
 duplicating native RAM owners. Neither the RAM test nor firmware battery/storage
 checks are bypassed.
 
+An admitted byte-wide 43/42 LCD producer also supports MSB-first RGB565 and
+its two-pixel address offset. Original and loaded initialization/window/blit
+bundles must match; the retained raster requires the complete source init and
+full pixel coverage before publication. Unclassified control traffic retains
+the last complete raster and requires fresh initialization before further updates.
+
 ## Current representative gate
 
 `handset idle` means entry into the firmware's statically identified idle

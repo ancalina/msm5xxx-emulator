@@ -14,8 +14,12 @@ class LegacyPanel:
         self.protocol = protocol
         from msm5xxx_emulator.detection.registry import device_domain
         self.width, self.height, self.bits = device_domain('display.binding').LEGACY_FORMATS[protocol]
-        if protocol == 'byte565_boot':
+        if protocol in ('byte565_boot', 'byte43'):
             self.port = 0x02000000
+        if protocol == 'byte43':
+            self.byte43_init = device_domain('display.byte43').INIT_COMMANDS
+            self.byte43_step = 0
+            self.byte43_high = None
         self.byte565_phase = 0
         self.byte565_low = None
         self.sequence = 0
@@ -92,10 +96,90 @@ class LegacyPanel:
             self._byte31(address, size, value)
         elif self.protocol == 'half43':
             self._half43(address, size, value)
+        elif self.protocol == 'byte43':
+            self._byte43(address, size, value)
         elif self.protocol == 'byte565_boot':
             self._byte565_boot(address, size, value)
         else:
             self._column16(address, size, value)
+
+    def _byte43_reset(self, reason):
+        # Keep the last complete raster, but require fresh source initialization
+        # and full coverage before accepting another partial update.
+        self.rejection = reason
+        self.byte43_step = 0
+        self.byte43_high = self.pending = None
+        self.axes.clear()
+        self.args.clear()
+        self.covered = bytearray(len(self.covered))
+        self.coverage = 0
+        self.dirty = False
+        self._finish()
+
+    def _byte43(self, address, size, value):
+        """Source-bound inline axes, offset two and MSB-first byte pairs.
+
+        shortcut: only the verified 0x10=3/0x40=0x81 mode is modeled;
+        upgrade when another source-qualified mode consumer is recovered.
+        """
+        if address not in (self.port, self.port + 2):
+            return
+        if size != 1 or not 0 <= value <= 255:
+            self._byte43_reset('byte-transfer-required')
+            return
+        if self.byte43_step < len(self.byte43_init):
+            if address == self.port and value == self.byte43_init[self.byte43_step]:
+                self.byte43_step += 1
+                if self.byte43_step == len(self.byte43_init):
+                    self.rejection = None
+            else:
+                self.byte43_step = int(address == self.port and value == self.byte43_init[0])
+            return
+        if address == self.port:
+            if self.window is not None and self.coverage < len(self.covered):
+                self.covered = bytearray(len(self.covered))
+                self.coverage = 0
+                self.dirty = False
+            self._finish()
+            self.byte43_high = None
+            if self.pending is not None:
+                self.args.append(value)
+                if len(self.args) == (2 if self.pending in (0x42, 0x43) else 1):
+                    if self.pending in (0x42, 0x43):
+                        self.axes[self.pending] = tuple(self.args)
+                    elif ((self.pending == 0x10 and value != 3) or
+                          (self.pending == 0x40 and value != 0x81)):
+                        self._byte43_reset('unsupported-pixel-or-entry-mode')
+                        return
+                    self.pending = None
+                    self.args.clear()
+            elif value in (2, 0x20, 0x26, 0x28, 0x10, 0x30, 0x40, 0x34, 0x2a, 0x42, 0x43):
+                if value == 0x43:
+                    self.axes.clear()
+                self.pending = value
+            elif value not in (0, 0x2c, 0x50, 0x51):
+                self._byte43_reset('unsupported-command')
+            return
+        if self.pending is not None:
+            self._byte43_reset('incomplete-command')
+            return
+        if self.window is None:
+            x, y = self.axes.get(0x43), self.axes.get(0x42)
+            self.axes.clear()
+            if x is None or y is None:
+                return
+            window = (x[0] - 2, y[0] - 2, x[1] - 2, y[1] - 2)
+            if self.coverage < len(self.covered) and window != (0, 0, 127, 127):
+                return
+            self._begin(window)
+            if self.window is None:
+                return
+        if self.byte43_high is None:
+            self.byte43_high = value
+        else:
+            pixel = self.byte43_high << 8 | value
+            self.byte43_high = None
+            self._pixel(pixel)
 
     def _byte565_boot(self, address, size, value):
         """Retain one complete byte-pair boot canvas after its observed setup."""
