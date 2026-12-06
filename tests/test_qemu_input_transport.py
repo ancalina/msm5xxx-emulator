@@ -215,12 +215,14 @@ class QEMUInputTransportTests(unittest.TestCase):
         self.assertFalse(transport.set_matrix_cell(0,0,True))
         transport.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
             rows=7, columns=4, no_key=15, single_key_column_sense=[14, 13, 11, 7],
-            event_codes=[], labels_verified=False)
+            row_wire_order=list(range(7)), event_codes=[], labels_verified=False)
         for row in range(7):
             for column, sense in enumerate((14, 13, 11, 7)):
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
                 self.assertEqual(packets[-1], bytes((0x80, 1, row, sense)))
                 self.assertTrue(transport.set_matrix_cell(row, column, False))
+        transport.matrix_input_profile['row_wire_order'] = [0] * 7
+        self.assertFalse(transport.set_matrix_cell(0, 0, True))
         contact = dict(register=0x03000694, register_width=1, mask=16,
                        polarity='active-low', event=0x51)
         phase_profile = dict(grammar='byte-row-seven-keypad-v1', rows=7, columns=4,
