@@ -186,12 +186,14 @@ AUDIO_SOCKET_SEND_BUFFER = 1048576
 HOST_INPUT = 0x80
 HOST_BOARD_STATUS = 0x81
 PAUSE_TIMER_ADDRESS = device_domain("boot.transport_projection").PAUSE_TIMER_ADDRESS
+# 32768 pages of 512+16 bytes, matching MSM5XXX_MDOCPLUS_RAW_BYTES.
+MDOCPLUS_RAW_BYTES = 32768 * 528
 PERSISTENT_STATE_FILES = (
     "primary-writable.raw", "secondary.raw", "upper.raw", "upper-x16.raw",
     "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "boot-status-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
     "record-x16.raw", "catalog-x16.raw", "mapped-primary-x16.raw",
     "mapped-primary-x16-upper.raw",
-    "native-nand.json",
+    "native-nand.json", "mdocplus.raw",
 )
 LEGACY_STATE_OWNER = ".firmware-sha256"
 PAUSE_TIMER_LDR_OFFSETS = device_domain("boot.transport_projection").PAUSE_TIMER_LDR_OFFSETS
@@ -2004,6 +2006,23 @@ class Transport:
             ))
             self.config.detection_notes.append(
                 "QEMU main-area-only small-page x16 NAND bridge enabled"
+            )
+        mdocplus = device_domain('storage.mdocplus').mdocplus_profile(detector_image)
+        if mdocplus is not None:
+            mdocplus_state = ((state_dir / "mdocplus.raw") if state_dir is not None
+                              else (temporary / "mdocplus.raw"))
+            if mdocplus_state.exists():
+                if mdocplus_state.stat().st_size != MDOCPLUS_RAW_BYTES:
+                    raise ValueError("persistent DiskOnChip size mismatch")
+            else:
+                mdocplus_state.write_bytes(b"\xff" * MDOCPLUS_RAW_BYTES)
+            machine += f",mdocplus={mdocplus['base']:x}"
+            storage_args.extend((
+                "-drive",
+                f"file={mdocplus_state},if=none,format=raw,id=msm5xxx-mdocplus",
+            ))
+            self.config.detection_notes.append(
+                "QEMU DiskOnChip Millennium Plus enabled from the TrueFFS probe window"
             )
         if eeprom_reject is not None:
             self.config.detection_notes.append(
