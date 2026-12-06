@@ -8,6 +8,7 @@ from capstone import arm as a
 
 from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_successors
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from msm5xxx_emulator.detection.contracts import _normalized_thumb_sha256
 from msm5xxx_emulator.detection.startup_layouts import layouts
 from .row_execution import _Bits, _region_values, _row_clear_helper, _row_outputs, _word
 from .sparse_presence import cleared_prefix_presence, nibble_read_sites, presence_for_loop, released_contact
@@ -16,6 +17,11 @@ from .startup_copy import reset_linked_input_copy
 
 GRAMMAR = "sparse-halfword-six-row-v1"
 _GRAMMARS = {5: "sparse-halfword-five-row-v1", 6: GRAMMAR, 7: "sparse-halfword-seven-row-v1"}
+
+# shortcut: only the validated status body; admit another after input and cross-image checks.
+_SCAN_ENABLED_STATUS_BODY = (
+    0xf0, 'ec531c06d6c12c42087b5fd5c228066eda4e8a1004d74cdb8f866c15099d9fe3',
+    (124, 132, 144, 164, 198, 218, 228))
 def _row_footer(image, end):
     """Return a normalized register or stack row-counter backedge."""
     first = _word(image, end)
@@ -471,6 +477,20 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
                    for address, size in profile["ram_dependencies"])):
         return None, None
     profile["dependencies"] = sorted(set(profile["dependencies"]) | set(copy.evidence))
+    if profile["grammar"] == "sparse-halfword-six-row-v1":
+        from .semantics import detect_keyemu_semantics, KEYEMU_GRAMMAR_FINGERPRINT
+        semantics = detect_keyemu_semantics(image)
+        events = dict(semantics.event_map)
+        if (semantics.confidence == "exact-native"
+                and semantics.grammar_fingerprint == KEYEMU_GRAMMAR_FINGERPRINT
+                and events.get("M") == (0x5b,) and events.get("O") == (0x53,)
+                and events.get("release") == (0xff,)
+                and all(profile["event_codes"].count(event) == 1
+                        for event in (*b"123456789*0#", 0x5b, 0x53))):
+            profile["keyemu_mappings"] = {0: 0x5b, 5: 0x53}
+    status = _scan_status(image, config, profile)
+    if status is not None:
+        profile["scan_status"] = status
     fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"],
               profile["row_ports"][0], profile["row_masks"][0], profile["row_ports"][1], profile["row_masks"][1]]
     for source in profile.get("source_sites", ())[1:]:
@@ -479,3 +499,38 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
     from .released_contact import append_row_contact_properties
     value = append_row_contact_properties(value, profile, config)
     return value, profile
+
+
+def _scan_status(image, config, matrix):
+    """Close the scanner and paired status events to the same byte queue."""
+    from .contact_paths import queue_stores_argument
+    from .halfword_status import resolve_indirect_board_status
+    if (matrix.get("grammar") != "sparse-halfword-six-row-v1"
+            or struct.unpack_from('<I', image, matrix["descriptor_source"] + 4)[0] != 0x03000720):
+        return None
+    facts = facts_for(image)
+    start = matrix["event_load_site"] + 2
+    end = min(len(image), config.flash_size, start + 0x100)
+    from msm5xxx_emulator.detection.arm import _thumb_reachable
+    sites = _thumb_reachable(image, start, end)
+    found = []
+    for site in sites:
+        if (_word(image, site) != (0x1c00 | matrix["event_register"] << 3)
+                or site + 2 not in sites):
+            continue
+        sink = facts.thumb_call_target(site + 2)
+        if sink is None or not queue_stores_argument(image, sink, config):
+            continue
+        status, _, _ = resolve_indirect_board_status(
+            image, matrix=dict(matrix, queue_sink=f'{sink:x}'))
+        if status is None:
+            continue
+        body = facts.function(CodeAddress(status["helper"], 'thumb'), budget=512)
+        if (not body.complete or body.unresolved or body.truncated
+                or any(pc.address >= config.flash_size for pc in body.instructions)):
+            continue
+        if (_normalized_thumb_sha256(image, status["helper"], _SCAN_ENABLED_STATUS_BODY[0])
+                != _SCAN_ENABLED_STATUS_BODY[1:]):
+            continue
+        found.append(status)
+    return found[0] if len(found) == 1 else None

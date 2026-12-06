@@ -4,6 +4,29 @@ def qemu_halfword_status_property(image: bytes, load_address: int, matrix: dict 
     str | None]:
     """Use the closed loop's provisional scan level; no physical fold claim."""
     from . import resolve_indirect_board_status
+    if (isinstance(matrix, dict) and matrix.get("grammar") == "sparse-halfword-six-row-v1"
+            and matrix.get("scan_status") is not None):
+        if existing_status is not None:
+            return None, "conflicting-status-profile"
+        if level is not None:
+            return None, "sparse-status-level-not-admitted"
+        status = matrix["scan_status"]
+        if (not isinstance(status, dict) or type(status.get("queue_sink")) is not int
+                or status.get("descriptor") != matrix.get("descriptor")
+                or (status.get("pointer_offset"), status.get("width"), status.get("mask")) != (4, 2, 4)):
+            return None, "sparse-status-source-mismatch"
+        current, _, _ = resolve_indirect_board_status(image, load_address,
+            matrix=dict(matrix, queue_sink=f"{status['queue_sink']:x}"))
+        if current != status:
+            return None, "sparse-status-source-mismatch"
+        from ..sparse_rows import _SCAN_ENABLED_STATUS_BODY, _normalized_thumb_sha256
+        if (_normalized_thumb_sha256(image, status["helper"], _SCAN_ENABLED_STATUS_BODY[0])
+                != _SCAN_ENABLED_STATUS_BODY[1:]):
+            return None, "sparse-status-body-unverified"
+        # The paired 5F/60 helper shares the numeric event queue. High keeps
+        # that source-proven queue's ordinary-key filter open.
+        return (f"board-status-input=3000720:4:4,"
+                f"board-status-descriptor={status['descriptor']:x}"), None
     if level is None:
         if not (isinstance(matrix, dict) and matrix.get("grammar") == "indirect-halfword-loop-six-row-v1" and matrix.get("promotion") ==
             "temporary-evidence-gated"):

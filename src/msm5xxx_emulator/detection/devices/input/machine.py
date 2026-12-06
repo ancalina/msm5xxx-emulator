@@ -406,9 +406,17 @@ def project_loaded_contact(self, machine, boot_property, detector_image, primary
                 f"QEMU boot contact rejected: {contact_reject}; native fallback retained")
     return machine, boot_property
 
-def validate_loaded_status(loaded, board_status, seven_row_status):
+def validate_loaded_status(loaded, board_status, seven_row_status, *, matrix=None, config=None):
     if (seven_row_status is not None and board_status == seven_row_status and find_seven_row_board_status(loaded) != seven_row_status):
         raise ValueError('loaded seven-row lid source mismatch')
+    if isinstance(matrix, dict) and any(matrix.get(key) is not None
+                                      for key in ("scan_status", "keyemu_mappings")):
+        _, current = sparse_row_property(loaded, config)
+        fields = ("grammar", "descriptor", "presence_site", "sense_site", "source_sites",
+                  "row_ports", "row_masks", "row_wire_order", "event_codes",
+                  "scan_status", "keyemu_mappings")
+        if current is None or any(current.get(key) != matrix.get(key) for key in fields):
+            raise ValueError('loaded sparse-row status source mismatch')
 
 def project_external_input(self, machine, detector_image):
     """Compose a keypad only after its external bus backing is admitted."""

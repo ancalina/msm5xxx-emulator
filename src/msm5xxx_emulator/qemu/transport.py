@@ -1390,7 +1390,8 @@ class Transport:
             raise ValueError("loaded REX NOR veneer/copy source route changed")
         sharp_intel, intel_profile = device_domain('storage.selection').loaded_primary(
             self, primary_seed, len(detector_image), sharp_intel, intel_profile)
-        device_domain('input.machine').validate_loaded_status(primary_seed, board_status, seven_row_status)
+        device_domain('input.machine').validate_loaded_status(primary_seed, board_status, seven_row_status,
+            matrix=self.matrix_input_profile, config=self.config)
         try:
             machine = device_domain('rex.selection').revalidate_loaded_stack(
                 self, machine, detector_image, primary_seed)

@@ -1110,6 +1110,11 @@ class PageProtocolMixin:
         # require a complete scanout before treating it as a framebuffer.
         if count < pixels or count % pixels:
             return
+        if (source == "source-window-fifo-clear"
+                and not self._lcd_028_window_fifo_qualified):
+            # The initialized clear establishes size, not a framed scanout.
+            # Publishing it as a raw FIFO changes command decoding too early.
+            return
         if (getattr(self, "_lcd_028_window_fifo_qualified", False)
                 and port != (0x02800004, 2)):
             # A controller-bounded window outranks another port's unframed

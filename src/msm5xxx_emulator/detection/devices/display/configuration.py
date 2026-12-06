@@ -7,6 +7,7 @@ def configuration_fields(layout, drivers, storage):
         'framebuffer_rect_flush_address': drivers.framebuffer_rect_flush_address}
 
 from .selector_lcd import find_selector_lcd_profile
+from .window_fifo import find_window_fifo_geometry
 
 def bind_geometry(config, image):
     if config.load_address == 0 and config.image_kind == "firmware":
@@ -15,6 +16,11 @@ def bind_geometry(config, image):
             config.width = selector_panel["width"]
             config.height = selector_panel["height"]
             config.display_geometry_source = "source-selector-window-clear"
+        if config.display_geometry_source == "auto-default":
+            geometry = find_window_fifo_geometry(image)
+            if geometry is not None:
+                config.width, config.height = geometry
+                config.display_geometry_source = "source-window-fifo-clear"
 
 def apply_overrides(config, overrides):
     if (getattr(overrides, "width", None) is not None or getattr(overrides, "height", None) is not None):

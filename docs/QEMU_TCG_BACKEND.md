@@ -64,6 +64,17 @@ bundles must match; the retained raster requires the complete source init and
 full pixel coverage before publication. Unclassified control traffic retains
 the last complete raster and requires fresh initialization before further updates.
 
+The sparse halfword six-row keypad can bind its scan-enabled status level only
+when the descriptor-backed, paired-event debounce helper shares the scanner's
+byte queue. The live descriptor remains checked on GPIO reads, and the loaded
+source is revalidated. Menu and confirm mappings additionally require the exact
+same-image KEYEMUL grammar and unique corresponding matrix cells.
+
+A 42/43 window initializer with matching 16,384-pixel FIFO clear establishes
+128×128 geometry before execution. The decoder waits for a bounded window
+before publishing that port, so an unframed boot clear cannot select a raw
+protocol or displace the panel's later rectangle updates.
+
 ## Current representative gate
 
 `handset idle` means entry into the firmware's statically identified idle

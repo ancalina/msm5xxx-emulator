@@ -789,8 +789,10 @@ class DisplayControllerMixin:
             # Other raw apertures deliberately retain their rolling capture:
             # their command writes are often unrelated setup traffic.
             if (port[0] == 0x02800004
-                    and self._lcd_raw_counts[port]
-                    % max(1, self.config.width * self.config.height)):
+                    and (self._lcd_raw_counts[port]
+                         % max(1, self.config.width * self.config.height)
+                         or (getattr(self.config, "display_geometry_source", "external-config") == "source-window-fifo-clear"
+                             and not self._lcd_028_window_fifo_qualified))):
                 stream.clear()
                 self._lcd_raw_counts[port] = 0
         self._lcd_command = value & 0xFFFF

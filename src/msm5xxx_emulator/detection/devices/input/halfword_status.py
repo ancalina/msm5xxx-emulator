@@ -104,13 +104,16 @@ def _event_reaches_sink(image: bytes, start: int, lower: int, end: int, sink: in
             pending.extend(_thumb_successors(image, pc, end))
     return False
 
-def resolve_indirect_board_status(image: bytes, load_address: int = 0):
+def resolve_indirect_board_status(image: bytes, load_address: int = 0, *, matrix=None):
     """Find a unique status helper called before an accepted matrix scanner.
 
     The descriptor's live +4 pointer, MMIO ownership, and electrical level must
     still be verified by the runtime. A static candidate never enables a device.
     """
-    matrix, status, _ = resolve_indirect_matrix_input(image, load_address)
+    if matrix is None:
+        matrix, status, _ = resolve_indirect_matrix_input(image, load_address)
+    else:
+        status = "not-found"
     if matrix is None:
         return None, "matrix-" + status,[]
     if matrix.get('grammar') == 'indirect-halfword-loop-six-row-v1':

@@ -13,6 +13,7 @@ from msm5xxx_emulator.detection.devices.input.event_projection import (
     _matrix_input_position,
 )
 from msm5xxx_emulator.detection.devices.input.sparse_rows import (
+    _scan_status,
     find_sparse_row_scanners,
     sparse_row_property,
 )
@@ -541,6 +542,71 @@ class SparseRowScannerTests(unittest.TestCase):
             self.assertEqual(value.zero&0xffff,0)
         struct.pack_into('<H',image,0x28,0x80f9)
         self.assertIsNone(_row_outputs(bytes(image),0x20,0x40,initial,descriptor,rom))
+
+    @patch('msm5xxx_emulator.detection.devices.input.sparse_rows._normalized_thumb_sha256')
+    def test_scan_status_requires_paired_events_shared_queue_and_status_port(self, fingerprint):
+        from test_input_halfword_status import IndirectStatusTests
+        from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import qemu_halfword_status_property
+        from msm5xxx_emulator.detection.devices.input.sparse_rows import _SCAN_ENABLED_STATUS_BODY
+        fingerprint.return_value = _SCAN_ENABLED_STATUS_BODY[1:]
+        image = IndirectStatusTests()._image()
+        for site in range(0x100, 0x170, 2):
+            if image[site:site + 2] == b'\xff\xff':
+                _put16(image, site, 0x46c0)
+        _put16(image, 0x402, 0x1c20)  # ADDS r0,r4,#0: scanned event.
+        _bl(image, 0x404, 0x500)
+        _put16(image, 0x408, 0x4770)
+        _put16(image, 0x500, 0x7008)  # STRB r0,[r1].
+        _put16(image, 0x502, 0x4770)
+        _put32(image, 0x584, 0x03000720)
+        matrix = dict(grammar='sparse-halfword-six-row-v1', descriptor=0x01001000,
+                      descriptor_source=0x580, presence_site=0x380,
+                      sense_site=0x400, event_load_site=0x400, event_register=4)
+        config = SimpleNamespace(flash_size=len(image))
+        status = _scan_status(bytes(image), config, matrix)
+        self.assertIsNotNone(status)
+        self.assertEqual((status['queue_sink'], status['mask']), (0x500, 4))
+        admitted = dict(matrix, scan_status=status)
+        prop, reason = qemu_halfword_status_property(bytes(image), 0, admitted, None, None)
+        self.assertEqual(prop, 'board-status-input=3000720:4:4,board-status-descriptor=1001000')
+        self.assertIsNone(reason)
+        self.assertIsNone(qemu_halfword_status_property(bytes(image), 0, admitted, None, object())[0])
+        for site in (0x584, 0x106, 0x158, 0x402, 0x500):
+            with self.subTest(site=site):
+                bad = image.copy()
+                bad[site] ^= 1
+                self.assertIsNone(_scan_status(bytes(bad), config, matrix))
+                if site == 0x106:
+                    self.assertIsNone(qemu_halfword_status_property(bytes(bad), 0, admitted, None, None)[0])
+        fingerprint.return_value = None
+        self.assertIsNone(_scan_status(bytes(image), config, matrix))
+        self.assertIsNone(qemu_halfword_status_property(bytes(image), 0, admitted, None, None)[0])
+
+    def test_menu_confirm_require_exact_same_image_semantics_and_unique_cells(self):
+        from test_input_semantics import KeyemuSemanticsTests
+        from msm5xxx_emulator.detection.devices.input.machine import validate_loaded_status
+        image = _image()
+        profile, = find_sparse_row_scanners(image)
+        table = profile["event_table"]
+        image[table:table + 2] = bytes((0x5b, 0x53))
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x00800000, flash_size=len(image))
+        _, numeric = sparse_row_property(image, config)
+        self.assertNotIn("keyemu_mappings", numeric)
+        image.extend(KeyemuSemanticsTests._image("byte-offset-table"))
+        config.flash_size = len(image)
+        _, admitted = sparse_row_property(image, config)
+        owner = SimpleNamespace(matrix_input_profile=admitted)
+        self.assertEqual(_matrix_input_position(owner, 0, None), (0x5b, 0, 0))
+        self.assertEqual(_matrix_input_position(owner, 5, None), (0x53, 1, 0))
+        validate_loaded_status(bytes(image), None, None, matrix=admitted, config=config)
+        changed = image.copy()
+        changed[-0x400] ^= 1  # Withdraw the appended KEYEMUL normalizer proof.
+        with self.assertRaisesRegex(ValueError, 'loaded sparse-row status source mismatch'):
+            validate_loaded_status(bytes(changed), None, None, matrix=admitted, config=config)
+        image[table + 2] = 0x53
+        _, ambiguous = sparse_row_property(image, config)
+        self.assertNotIn("keyemu_mappings", ambiguous)
 
     def test_reset_copy_follows_bounded_call_argument_and_interworking_chain(self):
         image = _call_linked_copy_reset_fixture()

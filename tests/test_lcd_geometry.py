@@ -134,6 +134,22 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertEqual(emulator.frame_sequence, before + 1)
         self.assertEqual(emulator.display_snapshot()[2][387:390], b'\xff\x00\x00')
 
+    def test_static_fifo_size_waits_for_window_before_raw_publication(self):
+        emulator = self._routing_emulator()
+        emulator.config.display_geometry_source = "source-window-fifo-clear"
+        protocol = emulator._lcd_protocol
+        sequence = emulator.frame_sequence
+        for _ in range(128 * 128):
+            emulator._capture_raw_lcd_stream(0x02800004, 2, 0)
+        self.assertEqual(emulator.frame_sequence, sequence)
+        self.assertEqual(emulator._lcd_protocol, protocol)
+        for value in (0x43, 0, 127, 0x42, 0, 127):
+            emulator._lcd_write(None, 0, 0x02800000, 2, value, None)
+        for _ in range(128 * 128):
+            emulator._lcd_write(None, 0, 0x02800004, 2, 0xf800, None)
+        self.assertTrue(emulator._lcd_028_window_fifo_qualified)
+        self.assertEqual(emulator.display_snapshot()[2][:3], b'\xff\x00\x00')
+
     def test_packed_cursor_requires_linked_writer_and_mode(self):
         import struct
         image = bytearray(768)

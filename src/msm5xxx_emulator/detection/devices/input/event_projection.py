@@ -62,8 +62,14 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
             return event, code >> 5, code & 31
         if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
             event = dict(zip(range(11, 23), b"123456789*0#")).get(bit) if event_code is None else event_code
+            semantic = (profile.get("grammar") == "sparse-halfword-six-row-v1"
+                        and profile.get("keyemu_mappings") == {0: 0x5b, 5: 0x53})
+            if semantic and event_code is None:
+                event = profile["keyemu_mappings"].get(bit, event)
             events = profile["event_codes"]
-            if type(event) is not int or event not in b"123456789*0#" or events.count(event) != 1:
+            allowed = b"123456789*0#" + (b"[S" if semantic else b"")
+            if (type(event) is not int or events.count(event) != 1
+                    or event not in allowed):
                 return None
             index = events.index(event)
             rows = profile["rows"]
