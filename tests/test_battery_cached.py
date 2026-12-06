@@ -3,7 +3,8 @@ import struct
 
 from corpus import firmware_path
 from msm5xxx_emulator.detection.devices.sbi.battery import find_battery_profile
-from msm5xxx_emulator.detection.contracts import loaded_source_matches
+from msm5xxx_emulator.detection.contracts import loaded_source_matches, _normalized_thumb_sha256
+from msm5xxx_emulator.detection.devices.sbi.battery_cached import _BODIES
 import unittest
 from unittest.mock import Mock
 
@@ -83,12 +84,17 @@ class CachedBatteryTests(unittest.TestCase):
              'SCP-5400_1.033SP_JTAG', 'SCP-5400_1.033SP_JTAG.bin'),
             ('incoming-msm5xxx-all-manufacturers-20260726', 'Sanyo', 'SCP-5400',
              'SCP-5400_1.034SP_Memory', 'SCP-5400_1.034SP_Memory.bin'))
+        witnessed = {role: set() for role in _BODIES}
         for parts in paths:
             image = firmware_path(*parts).read_bytes()
             profile = find_battery_profile(image, 0x14000000, 0x800000)
             self.assertEqual((profile['bus'], profile['table'], profile['band_cuts']),
                              ('a00', 0x14197294, (217, 207)))
             self.assertTrue(loaded_source_matches(profile, image, image))
+            for role, (size, shapes) in _BODIES.items():
+                for start, end in profile['code_intervals']:
+                    if end - start == size and (shape := _normalized_thumb_sha256(image, start, size)) in shapes:
+                        witnessed[role].add(shape)
             self.assertIsNone(find_battery_profile(image, 0x1000000, 0x800000))
             for address in (0xd1e5a, 0x1905fe, 0x19083e, 0x25fcc0, 0x1698c, 0xd36c2, 0x5eb0e6):
                 changed = bytearray(image)
@@ -104,3 +110,5 @@ class CachedBatteryTests(unittest.TestCase):
                 changed = bytearray(image)
                 changed[start] ^= 1
                 self.assertFalse(loaded_source_matches(profile, image, bytes(changed)))
+        for role, (_, shapes) in _BODIES.items():
+            self.assertEqual(witnessed[role], set(shapes), role)
