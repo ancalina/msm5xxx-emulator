@@ -131,6 +131,18 @@ def _mapped_irq_helper(image: bytearray, entry: int, *, enable: bool) -> None:
         _put32(image, entry + 4 + offset * 4, word)
 
 
+def _two_bank_clear_fixture():
+    image=bytearray(0x1300);entry=0x1100;descriptor=0x1000000;rom=0x300
+    raw=bytes.fromhex('80b5a5f2f1ff0f4f3f23b98b1b029943b983b98b3a691180002801d1a5f2fcffa5f2e2ffb98d01235b029943b985b98d3a6a1180002801d1a5f2eeff80bc08bc1847')
+    image[entry:entry+len(raw)]=raw
+    _put16(image,entry+6,0x4f1e);_put32(image,0x1180,descriptor)
+    _mapped_irq_helper(image,0x1000,enable=False)
+    _mapped_irq_helper(image,0x1020,enable=True)
+    for off,target in((2,0x1000),(28,0x1020),(32,0x1000),(56,0x1020)):_bl(image,entry+off,target)
+    for off,port in((0x10,0x03000724),(0x20,0x03000728)):_put32(image,rom+off,port)
+    return image,entry,descriptor,rom
+
+
 def _image(*, preloop_clear: bool = False) -> bytearray:
     image = bytearray(0x5000)
     ram, descriptor_rom = 0x01000000, 0x1100
@@ -677,15 +689,23 @@ class SparseRowScannerTests(unittest.TestCase):
         _put16(image,2,0x2d08)
         self.assertIsNone(_row_footer(image,0))
 
+    def test_unsigned_row_bound_preserves_the_proved_physical_scan_order(self):
+        from msm5xxx_emulator.detection.devices.input.sparse_rows import _row_footer
+        image = _image()
+        original = find_sparse_row_scanners(image)[0]
+        _branch(image, 0x5e8, 3, 0x500)  # BLO after the zero-extended counter.
+        unsigned = find_sparse_row_scanners(image)[0]
+        for key in ('row_ports', 'row_masks', 'row_wire_order', 'rows', 'columns'):
+            self.assertEqual(unsigned[key], original[key])
+        _branch(image, 0x5e8, 2, 0x500)  # BHS is not a lower-bound backedge.
+        self.assertEqual(find_sparse_row_scanners(image), [])
+        footer = bytearray(16)
+        for offset, word in ((0, 0x3501), (2, 0x2d07), (4, 0xd200), (6, 0xe7fb)):
+            _put16(footer, offset, word)
+        self.assertEqual(_row_footer(footer, 0), (5, None, 7, 8, 0))
+
     def test_two_bank_clear_summary_matches_the_actual_irq_protected_body(self):
-        image=bytearray(0x1300);entry=0x1100;descriptor=0x1000000;rom=0x300
-        raw=bytes.fromhex('80b5a5f2f1ff0f4f3f23b98b1b029943b983b98b3a691180002801d1a5f2fcffa5f2e2ffb98d01235b029943b985b98d3a6a1180002801d1a5f2eeff80bc08bc1847')
-        image[entry:entry+len(raw)]=raw
-        _put16(image,entry+6,0x4f1e);_put32(image,0x1180,descriptor)
-        _mapped_irq_helper(image,0x1000,enable=False)
-        _mapped_irq_helper(image,0x1020,enable=True)
-        for off,target in((2,0x1000),(28,0x1020),(32,0x1000),(56,0x1020)):_bl(image,entry+off,target)
-        for off,port in((0x10,0x03000724),(0x20,0x03000728)):_put32(image,rom+off,port)
+        image,entry,descriptor,rom = _two_bank_clear_fixture()
         summary=_row_clear_helper(image,entry,descriptor)
         self.assertEqual(summary[2],((0x1c,0x3f00),(0x2c,0x200)))
         # A normal caller commits the shadow values after the abstract call.
@@ -701,6 +721,29 @@ class SparseRowScannerTests(unittest.TestCase):
             self.assertEqual(direct[0],modeled[0])
         _put16(image,entry+40,0x029b)
         self.assertIsNone(_row_clear_helper(image,entry,descriptor))
+
+    def test_row_clear_restores_the_register_saved_by_its_source_frame(self):
+        from capstone import arm as a
+        from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+        from msm5xxx_emulator.detection.devices.input.row_execution import _clear_outputs, _word
+        image,entry,descriptor,rom = _two_bank_clear_fixture()
+        facts = facts_for(image)
+        for site in facts.function(CodeAddress(entry)).instructions:
+            instruction = facts.decode(site)
+            if instruction.id in (a.ARM_INS_LDR, a.ARM_INS_LDRH, a.ARM_INS_STRH):
+                if instruction.operands[1].mem.base == a.ARM_REG_R7:
+                    _put16(image, site.address, (_word(image,site.address) & ~0x38) | 4 << 3)
+                elif instruction.operands[0].reg == a.ARM_REG_R7:
+                    _put16(image, site.address, (_word(image,site.address) & ~0x700) | 4 << 8)
+        _put16(image, entry, 0xb510)
+        _put16(image, entry+60, 0xbc10)
+        masks = ((0x03000724,0x3f00),(0x03000728,0x200))
+        self.assertIsNotNone(_clear_outputs(image,entry,masks,descriptor=descriptor,descriptor_rom=rom))
+        _put16(image,entry+60,0xbc80)
+        self.assertIsNone(_clear_outputs(image,entry,masks,descriptor=descriptor,descriptor_rom=rom))
+        _put16(image,entry+60,0xbc10)
+        _put16(image,entry+52,0xb001)
+        self.assertIsNone(_clear_outputs(image,entry,masks,descriptor=descriptor,descriptor_rom=rom))
 
     def test_six_row_switch_closes_valid_row_clear_helper_before_bound_check(self):
         profiles = find_sparse_row_scanners(_image(preloop_clear=True))
@@ -865,6 +908,7 @@ class SparseRowScannerTests(unittest.TestCase):
                 invalid[mutation] += 4
             with self.subTest(mutation=mutation), patch(detector, return_value=[first, invalid]):
                 self.assertEqual(sparse_row_property(image, config), (None, None))
+
 
     def test_rejects_scan_shape_and_wiring_mutations(self):
         mutations = {

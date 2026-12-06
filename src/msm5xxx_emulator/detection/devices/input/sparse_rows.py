@@ -59,9 +59,9 @@ def _row_footer(image, end):
     branch = compare + 2
     op = _word(image, branch)
     finish = branch + 2
-    if op & 0xff00 != 0xdb00:
+    if op & 0xff00 not in (0xdb00, 0xd300):
         finish = branch + 4
-        if (op & 0xff00 != 0xda00 or finish not in _thumb_successors(image, branch, len(image))
+        if (op & 0xff00 not in (0xda00, 0xd200) or finish not in _thumb_successors(image, branch, len(image))
                 or _word(image, branch + 2) & 0xf800 != 0xe000):
             return None
         branch += 2

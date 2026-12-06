@@ -58,14 +58,18 @@ def _region_values(image, entry, use):
 def _clear_outputs(image, helper, masks, *, descriptor=-0x10000,
                    descriptor_rom=0, byte_memory=(), byte_ports=()):
     """Prove a balanced clear/commit function before an all-rows sample."""
-    if helper is None or _word(image, helper) != 0xb580:
+    if helper is None:
+        return None
+    push = _word(image, helper)
+    saved = push & 255
+    if push & 0xff00 != 0xb500 or saved not in (0x10, 0x20, 0x40, 0x80):
         return None
     facts = facts_for(image)
     function = facts.function(CodeAddress(helper), budget=256)
     if not function.complete or function.unresolved or function.truncated:
         return None
     finish = max(site.address for site in function.instructions) - 4
-    if tuple(_word(image, finish + offset) for offset in (0, 2, 4)) != (0xbc80, 0xbc08, 0x4718):
+    if tuple(_word(image, finish + offset) for offset in (0, 2, 4)) != (0xbc00 | saved, 0xbc08, 0x4718):
         return None
     for site in function.instructions:
         if not helper + 2 <= site.address < finish:
@@ -75,7 +79,8 @@ def _clear_outputs(image, helper, masks, *, descriptor=-0x10000,
             _, written = instruction.regs_access()
         except Exception:
             return None
-        if any(register in written for register in (a.ARM_REG_R4, a.ARM_REG_R5, a.ARM_REG_R6)):
+        if (a.ARM_REG_SP in written or any(a.ARM_REG_R0 + number in written and not saved & (1 << number)
+                for number in range(4, 8))):
             return None
     result = _row_outputs(image, helper + 2, finish, {}, descriptor, descriptor_rom,
         byte_memory=byte_memory, byte_ports=byte_ports)
