@@ -69,6 +69,12 @@ class MatrixSwitchTests(unittest.TestCase):
             self.assertIn('board-status-input-peer=3000664:4:0', value)
             profile['row_masks'][1] |= 4
             self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
+            profile['row_masks'][1] &= ~4
+            image.extend(bytes(0x40))
+            _mapped_irq_helper(image, 0xff0, enable=True)
+            proof['calls'][0x66] = 0xff0
+            # The veneer entry fits in flash; its ARM body extends past it.
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
 
     def test_literal_contract_still_requires_owned_calls_pins_and_consumer(self):
         image, profile, proof = fixture()
