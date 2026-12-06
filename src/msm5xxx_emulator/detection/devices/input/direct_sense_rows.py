@@ -9,9 +9,10 @@ from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _Bits, _region_values, _row_outputs
 from .startup_copy import reset_linked_input_copy
 from .stack_lookup import stack_lookup_tables
+from .source_flow import literal_state_entry
 
 
-def _direct_reads(facts, function, address):
+def _direct_reads(facts, function, address, descriptor, descriptor_rom):
     """Prove direct byte reads, masked to the nibble compared against idle."""
     found = []
     for site in function.instructions:
@@ -24,7 +25,17 @@ def _direct_reads(facts, function, address):
             continue
         memory = ins.operands[1].mem
         value = facts.register_value(function, site, memory.base)
-        if value.kind != "const" or value.value + memory.disp != address:
+        base = value.value if value.kind == 'const' else None
+        if (value.kind == 'load' and len(value.operands) == 1
+                and value.operands[0].kind == 'const'):
+            offset = value.operands[0].value - descriptor
+            # Resolve copied pointer slots, never writable halfword shadows.
+            written = any(access.operation == 'write' and access.address < descriptor + offset + 4
+                          and descriptor + offset < access.address + access.width
+                          for access in function.accesses)
+            if not written and offset in (0, 4, 8, 0x10, 0x14, 0x18, 0x20, 0x24, 0x28, 0x30, 0x34):
+                base = struct.unpack_from('<I', facts.image, descriptor_rom + offset)[0]
+        if base is None or base + memory.disp != address:
             continue
         register = ins.operands[0].reg
         shift_start = site.address + 2
@@ -67,16 +78,20 @@ def find_direct_sense_rows(image, config):
     if config is None:
         return []
     facts, found = facts_for(image), []
-    for match in re.finditer(rb"\x00\x7b\x00\x07\x00\x0f\x0f\x28", image):
+    for match in re.finditer(rb"[\x00\x08\x10\x18\x20\x28\x30\x38]\x7b\x00\x07\x00\x0f\x0f\x28", image):
         sense = match.start()
         entry = _thumb_function_start(image, sense)
         if entry is None:
             continue
+        entry_proof = literal_state_entry(image, entry, config.ram_base, config.ram_size)
+        if entry_proof is not None:
+            pointers = [site for site in entry_proof['code_pointer_sites']
+                        if 0 <= site <= min(len(image), config.flash_size) - 4]
+            if not pointers:
+                continue
+            entry = entry_proof['entry']
         function = facts.function(CodeAddress(entry), budget=2048)
         if not function.complete or function.unresolved:
-            continue
-        reads = _direct_reads(facts, function, 0x0300066c)
-        if sense not in reads:
             continue
         for end in range(sense + 12, min(sense + 128, len(image) - 16), 2):
             footer = _row_footer(image, end)
@@ -87,10 +102,6 @@ def find_direct_sense_rows(image, config):
                 continue
             initial = _region_values(image, entry, loop)
             if initial is None or initial.get(a.ARM_REG_R0 + row, _Bits()).value() != 0:
-                continue
-            presences = [site for site in reads if site < loop
-                         and function.dominates(CodeAddress(site), CodeAddress(loop))]
-            if not presences:
                 continue
             stack_proof = stack_lookup_tables(image, entry, loop)
             tables, table_evidence = stack_proof if stack_proof is not None else ((), ())
@@ -109,6 +120,13 @@ def find_direct_sense_rows(image, config):
                 rom = copy.source_address(descriptor, 0x38)
                 if rom is None or struct.unpack_from('<I', image, rom + 0x34)[0] != 0x0300066c:
                     continue
+                reads = _direct_reads(facts, function, 0x0300066c, descriptor, rom)
+                if sense not in reads:
+                    continue
+                presences = [site for site in reads if site < loop
+                             and function.dominates(CodeAddress(site), CodeAddress(loop))]
+                if not presences:
+                    continue
                 copied = (copy.source, copy.source, copy.target, copy.size)
                 ram_dependencies = set()
                 scan = _scan_loop(image, sense, copied_row=copied,
@@ -116,6 +134,9 @@ def find_direct_sense_rows(image, config):
                 if scan is None or scan[:6] != (row, slot, rows, end, finish, loop):
                     continue
                 outputs, dependencies = [], set(copy.evidence) | set(scan[8]) | set(table_evidence)
+                if entry_proof is not None:
+                    dependencies.update(((entry, 2), (entry_proof['literal_pool'], 4)))
+                    dependencies.update((site, 4) for site in pointers)
                 for index in range(rows):
                     registers = {**initial, a.ARM_REG_R0 + row: _Bits.constant(index)}
                     result = _row_outputs(image, loop, sense, registers, descriptor, rom,
@@ -163,6 +184,7 @@ def find_direct_sense_rows(image, config):
                 if auxiliary is not None:
                     dependencies.update(auxiliary['dependencies'])
                 found.append(dict(grammar=_GRAMMARS[physical_rows], rows=physical_rows, columns=4,
+                    entry=entry,
                     scan_slot_count=rows, scan_slot_order=active_slots, inactive_scan_slots=inactive_slots,
                     event_table_scan_stride=rows,
                     descriptor=descriptor, descriptor_source=rom, presence_site=max(presences),

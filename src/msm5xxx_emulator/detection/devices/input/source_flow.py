@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 import hashlib
+import re
 
 from capstone import CS_GRP_CALL
 from capstone import arm as a
@@ -17,6 +18,40 @@ _LR = a.ARM_REG_LR
 _PC = a.ARM_REG_PC
 _REG_IDS = tuple(getattr(a, f"ARM_REG_R{i}") for i in range(13)) + (_LR,)
 _MAX_STATES = 4096
+
+
+def literal_state_entry(image, entry, ram_base, ram_size):
+    """Keep a registered RAM-state load preceding the scanner's PUSH."""
+    if type(entry) is not int or entry < 2 or entry & 1:
+        return None
+    facts = facts_for(image)
+    start = entry - 2
+    literal = facts.literal(CodeAddress(start))
+    push = facts.decode(CodeAddress(entry))
+    read = facts.decode(CodeAddress(entry + 2))
+    compare = facts.decode(CodeAddress(entry + 4))
+    if (literal is None or not a.ARM_REG_R0 <= literal.register <= a.ARM_REG_R3
+            or push is None or push.bytes != b'\xf0\xb5'
+            or read is None or read.id != a.ARM_INS_LDRB or read.writeback
+            or len(read.operands) != 2 or read.operands[0].type != a.ARM_OP_REG
+            or read.operands[0].reg != a.ARM_REG_R0
+            or read.operands[1].type != a.ARM_OP_MEM or read.operands[1].mem.index
+            or read.operands[1].mem.base != literal.register
+            or compare is None or compare.id != a.ARM_INS_CMP
+            or len(compare.operands) != 2 or compare.operands[0].type != a.ARM_OP_REG
+            or compare.operands[0].reg != a.ARM_REG_R0
+            or compare.operands[1].type != a.ARM_OP_IMM or compare.operands[1].imm != 0):
+        return None
+    offset = read.operands[1].mem.disp
+    if not 0 <= offset <= 31 or not ram_base <= literal.value <= ram_base + ram_size - offset - 1:
+        return None
+    sites = [match.start() for match in re.finditer(re.escape((start | 1).to_bytes(4, 'little')), image)
+             if not match.start() & 3]
+    if not sites or (entry | 1).to_bytes(4, 'little') in image:
+        return None
+    return dict(entry=start, interior_push=entry, state=literal.value, code_pointer_sites=sites,
+                literal_pool=literal.pool,
+                proof='source Thumb code pointer and RAM-state LDR before PUSH/LDRB/CMP')
 
 
 def _freeze(regs, slots):

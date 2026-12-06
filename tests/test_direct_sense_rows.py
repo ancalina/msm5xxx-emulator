@@ -31,6 +31,65 @@ def fixture():
 
 
 class DirectSenseRowsTests(unittest.TestCase):
+    def test_registered_ram_state_load_before_push_is_part_of_the_entry(self):
+        image = fixture()
+        _put16(image, 0x3fe, 0x4900 | ((0x7e0 - 0x400) // 4))
+        _put32(image, 0x7e0, 0x01000200)
+        _put32(image, 0x7e4, 0x3ff)
+        for pc, word in ((0x400, 0xb5f0), (0x402, 0x7948), (0x404, 0x2800),
+                         (0x410, 0x2700), (0x5ea, 0xbcf0), (0x5ec, 0xbc08), (0x5ee, 0x4718)):
+            _put16(image, pc, word)
+        _branch(image, 0x406, 0, 0x410)
+        from test_sparse_rows import _unconditional
+        _unconditional(image, 0x408, 0x5ea)
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x800000, flash_size=len(image))
+        value, profile = sparse_row_property(bytes(image), config)
+        self.assertIsNotNone(value)
+        self.assertEqual(profile['entry'], 0x3fe)
+        self.assertIn((0x7e4, 4), profile['dependencies'])
+        _put32(image, 0x7e4, 0x401)
+        from msm5xxx_emulator.detection.devices.input.source_flow import literal_state_entry
+        self.assertIsNone(literal_state_entry(bytes(image), 0x400, config.ram_base, config.ram_size))
+
+    def test_held_gpio_pointer_comes_from_immutable_descriptor_fields(self):
+        image = fixture()
+        _put32(image, 0x1104, 0x03000660)
+        _put16(image, 0x41e, 0x6866)  # LDR r6,[r4,#4].
+        _put16(image, 0x420, 0x7b30)
+        _put16(image, 0x5c6, 0x46c0)
+        _put16(image, 0x5c8, 0x7b30)
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x800000, flash_size=len(image))
+        value, profile = sparse_row_property(bytes(image), config)
+        self.assertIsNotNone(value)
+        self.assertEqual(profile['sense_address'], 0x0300066c)
+        changed = bytearray(image)
+        for pc, register, pool, value in ((0x410, 4, 0x7d0, 0x01000100),
+                                         (0x412, 0, 0x7d4, 0x03000664)):
+            _put16(changed, pc, 0x4800 | register << 8 | ((pool - ((pc + 4) & ~3)) // 4))
+            _put32(changed, pool, value)
+        _put16(changed, 0x414, 0x6060)  # Change D+4 before loading the held pointer.
+        self.assertEqual(sparse_row_property(bytes(changed), config), (None, None))
+        _put32(image, 0x1104, 0x03000664)
+        self.assertEqual(sparse_row_property(bytes(image), config), (None, None))
+
+    def test_gpio_base_held_across_rows_is_not_the_sample_destination(self):
+        image = fixture()
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                 ram_size=0x800000, flash_size=len(image))
+        _, original = sparse_row_property(bytes(image), config)
+        _put16(image, 0x41e, 0x4e00 | ((0x7f0 - ((0x41e + 4) & ~3)) // 4))
+        _put16(image, 0x420, 0x7b30)  # LDRB r0,[r6,#12].
+        _put16(image, 0x5c6, 0x46c0)  # Keep the GPIO base from the presence path.
+        _put16(image, 0x5c8, 0x7b30)
+        value, profile = sparse_row_property(bytes(image), config)
+        self.assertIsNotNone(value)
+        for key in ('rows', 'columns', 'row_ports', 'row_masks', 'row_wire_order', 'sense_address'):
+            self.assertEqual(profile[key], original[key])
+        _put32(image, 0x7f0, 0x03000664)
+        self.assertEqual(sparse_row_property(bytes(image), config), (None, None))
+
     def test_optional_auxiliary_owner_does_not_replace_an_existing_input(self):
         image = fixture()
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
