@@ -50,10 +50,18 @@ class RowOutputHelperTests(unittest.TestCase):
                      (0x1020, 24)):
             self.assertIn(span, dependencies)
 
+    def test_supported_seven_bit_clear_preserves_the_same_row_geometry(self):
+        image = _helper_image()
+        before = find_sparse_row_scanners(image)[0]
+        _put16(image, 0x0A08, 0x237F)
+        after = find_sparse_row_scanners(image)[0]
+        for field in ('rows', 'columns', 'row_ports', 'row_masks', 'row_wire_order'):
+            self.assertEqual(after[field], before[field])
+
     def test_rejects_changed_descriptor_mask_commit_and_irq_pair(self):
         mutations = (
             (0x0A24, lambda image: _put32(image, 0x0A24, 0x01000104)),
-            (0x0A08, lambda image: _put16(image, 0x0A08, 0x237F)),
+            (0x0A08, lambda image: _put16(image, 0x0A08, 0x237E)),
             (0x0A16, lambda image: _put16(image, 0x0A16, 0x8012)),
         )
         for label, (site, mutate) in enumerate(mutations):

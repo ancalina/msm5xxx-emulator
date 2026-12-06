@@ -12,7 +12,7 @@ from .stack_lookup import stack_lookup_tables
 from .source_flow import literal_state_entry
 
 
-def _direct_reads(facts, function, address, descriptor, descriptor_rom):
+def _direct_reads(facts, function, address, descriptor=None, descriptor_rom=None):
     """Prove direct byte reads, masked to the nibble compared against idle."""
     found = []
     for site in function.instructions:
@@ -26,7 +26,8 @@ def _direct_reads(facts, function, address, descriptor, descriptor_rom):
         memory = ins.operands[1].mem
         value = facts.register_value(function, site, memory.base)
         base = value.value if value.kind == 'const' else None
-        if (value.kind == 'load' and len(value.operands) == 1
+        if (descriptor is not None and descriptor_rom is not None
+                and value.kind == 'load' and len(value.operands) == 1
                 and value.operands[0].kind == 'const'):
             offset = value.operands[0].value - descriptor
             # Resolve copied pointer slots, never writable halfword shadows.
