@@ -151,8 +151,8 @@ class RexMonitorTest(unittest.TestCase):
         from pathlib import Path
         import tempfile
         import threading
-        from msm5xxx_emulator.qemu.network_control import NetworkMonitor
-        monitor = object.__new__(NetworkMonitor)
+        from msm5xxx_emulator.qemu.network_control import MachineMonitor
+        monitor = object.__new__(MachineMonitor)
         monitor.pause_sequence = 0
         monitor.lock = threading.Lock()
         commands = []
@@ -182,8 +182,8 @@ class RexMonitorTest(unittest.TestCase):
         from pathlib import Path
         import tempfile
         import threading
-        from msm5xxx_emulator.qemu.network_control import NetworkMonitor
-        monitor = object.__new__(NetworkMonitor)
+        from msm5xxx_emulator.qemu.network_control import MachineMonitor
+        monitor = object.__new__(MachineMonitor)
         monitor.pause_sequence = 0
         monitor.lock = threading.Lock()
         commands = []
