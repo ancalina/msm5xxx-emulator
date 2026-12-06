@@ -290,7 +290,8 @@ class HelperTests(unittest.TestCase):
             try:
                 if Path(f"/proc/{pid}/stat").read_text().split()[2] == "Z":
                     return
-            except FileNotFoundError:
+            except (FileNotFoundError, ProcessLookupError):
+                # procfs can report ESRCH if the process exits during read().
                 return
             time.sleep(0.02)
         os.kill(pid, 9)

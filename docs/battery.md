@@ -133,10 +133,15 @@ five-column compensation table. The live load band and activity flags select
 the row; its first matching cut supplies the signed correction to row zero.
 An independent producer flag can increment the sample by one before correction.
 The setting enumerates valid ADC bytes to invert that exact computation, then
-interpolates between row zero's empty cut minus one and full cut. With the
+interpolates between row zero's empty cut minus one and full cut, choosing the
+nearest attainable corrected quantity. Compensation can leave integer gaps. With the
 observed table and inactive load band these endpoints are 178 and 183; 50 maps
 to 181. Default still removes the override and reads 194. Uninitialized tables,
 invalid descriptors and unreachable endpoints remain pending. No millivolt or
 physical capacity conversion is claimed. The firmware retains its averaging,
 warning hysteresis and low-input handling; changing the ADC cannot restart a
 firmware that has stopped sampling.
+
+In the verified cached consumer, restoring Default updates the ADC and cache to
+194 while the empty icon remains latched by the firmware's discharge hysteresis.
+Saturated icon cuts remain pending until their valid ADC range is proven live.

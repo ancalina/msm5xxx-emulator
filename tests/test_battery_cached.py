@@ -50,6 +50,8 @@ class CachedBatteryTests(unittest.TestCase):
                         column = next((i for i, cut in enumerate(selected) if sample >= cut - 1), 4)
                         self.assertEqual(sample + table[column] - selected[column],
                                          178 + (5 * level + 50) // 100)
+        # Original active-row ROM cannot produce quantity179: nearest is178.
+        self.assertEqual(cached_raw_for_level(10, table, 1, 217, 1, 0, 0, 0, 0, (217, 207)), 162)
         transport = object.__new__(Transport)
         transport._battery_lock = threading.Lock()
         transport._battery_profile = profile

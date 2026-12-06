@@ -309,6 +309,7 @@ def cached_raw_for_level(level, table, ready, load, activity, activity_mode,
     validate_level(level)
     if level == -1:
         return 194
+    # shortcut: saturated cuts stay pending, extend after live calibration proves a valid ADC range.
     values = (ready, load, activity, activity_mode, activity_state, increment_blocked)
     if (not isinstance(table, (tuple, list)) or len(table) != 30 or
             any(type(v) is not int or not 0 <= v <= 255 for v in (*table, *values)) or
