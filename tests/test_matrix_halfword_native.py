@@ -77,6 +77,7 @@ int main(void) {
             "static uint16_t msm5xxx_poc_encoded_port_value(",
             "static bool msm5xxx_poc_matrix_contact_site_valid(",
             "static bool msm5xxx_poc_matrix_wire_contact(",
+            "static uint32_t msm5xxx_poc_matrix_wire_control_register(",
             "static bool msm5xxx_poc_matrix_wire_outputs_enabled(",
             "static bool msm5xxx_poc_matrix_wire_sense(",
             "static bool msm5xxx_poc_matrix_wire_boot_contact_shared(",
@@ -169,7 +170,7 @@ typedef struct {
     uint8_t matrix_input_backing;
     bool matrix_input_wires, matrix_input_encoded, matrix_input_encoded_aliases;
     bool matrix_input_external_wires;
-    uint32_t matrix_input_wire_port[2], matrix_input_wire_site_count;
+    uint32_t matrix_input_wire_port[2], matrix_input_wire_control[2], matrix_input_wire_site_count;
     uint16_t matrix_input_wire_mask[2]; uint32_t matrix_input_wire_sites[8];
     uint32_t matrix_input_encoded_row_site, matrix_input_encoded_row_site2;
     uint32_t matrix_input_encoded_col_site, matrix_input_encoded_col_site2;
