@@ -10,7 +10,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_success
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.startup_layouts import layouts
 from .row_execution import _Bits, _region_values, _row_clear_helper, _row_outputs, _word
-from .sparse_presence import nibble_read_sites, presence_for_loop, released_contact
+from .sparse_presence import cleared_prefix_presence, nibble_read_sites, presence_for_loop, released_contact
 from .startup_copy import reset_linked_input_copy
 
 
@@ -153,6 +153,23 @@ def _scan_loop(image, sense, compare_offset=6, *, copied_row=None, ram_dependenc
     return matches[0] if len(matches) == 1 else None
 
 
+def _electrical_loop(image, sense, compare_offset=6):
+    """Close the released-column backedge without reading a key table."""
+    matches = []
+    for end in range(sense + compare_offset + 6, min(sense + 128, len(image) - 16), 2):
+        footer = _row_footer(image, end)
+        if footer is None:
+            continue
+        row, slot, rows, finish, loop = footer
+        branch = sense + compare_offset + 2
+        if (not sense - 0x400 <= loop < sense
+                or _word(image, branch) & 0xff00 != 0xd000
+                or end not in _thumb_successors(image, branch, len(image))):
+            continue
+        matches.append((row, slot, rows, end, finish, loop, None, None, set()))
+    return matches[0] if len(matches) == 1 else None
+
+
 def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
     facts = facts_for(image)
     found = []
@@ -191,18 +208,20 @@ def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
             continue
         descriptor_register = a.ARM_REG_R0 + (pointer >> 3 & 7)
         scan = _scan_loop(image, sense, compare_offset)
+        if scan is None and not alternate:
+            scan = _electrical_loop(image, sense, compare_offset)
         if scan is None:
             continue
         row, row_slot, rows, end, finish, loop, event_load, events_at, lookup_dependencies = scan
-        event_instruction = facts.decode(CodeAddress(event_load, "thumb"))
+        event_instruction = facts.decode(CodeAddress(event_load, "thumb")) if event_load is not None else None
         event_register_id = (event_instruction.operands[0].reg
             if event_instruction is not None and event_instruction.id == a.ARM_INS_LDRB
             and event_instruction.operands
             and event_instruction.operands[0].type == a.ARM_OP_REG else None)
-        if event_register_id is None or not a.ARM_REG_R0 <= event_register_id <= a.ARM_REG_R7:
+        if event_load is not None and (event_register_id is None or not a.ARM_REG_R0 <= event_register_id <= a.ARM_REG_R7):
             continue
-        event_register = event_register_id - a.ARM_REG_R0
-        events = list(image[events_at:events_at + 4 * rows])
+        event_register = event_register_id - a.ARM_REG_R0 if event_load is not None else None
+        events = list(image[events_at:events_at + 4 * rows]) if events_at is not None else []
         entry = _thumb_function_start(image, loop)
         if entry is None:
             continue
@@ -277,8 +296,9 @@ def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
                 continue
         bank = sense_address - 12
         outputs, ram_dependencies = [], set()
-        dependencies = {(copy_at, 20), (descriptor_rom, 0x38),
-            (events_at, 4 * rows), (entry, finish - entry)}
+        dependencies = {(copy_at, 20), (descriptor_rom, 0x38), (entry, finish - entry)}
+        if events_at is not None:
+            dependencies.add((events_at, 4 * rows))
         if contact is not None:
             dependencies.update(contact["dependencies"])
         if reset_copy is not None:
@@ -346,12 +366,19 @@ def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
                     if values is not None and values.get(register, _Bits()).value() == descriptor:
                         presences.append(pc)
             if len(presences) != 1:
+                cleared = cleared_prefix_presence(image, facts, entry, loop, descriptor, descriptor_rom, ports, masks)
+                if cleared is not None:
+                    presences = [cleared[0]]
+                    dependencies.update(cleared[1])
+            if len(presences) != 1:
                 continue
         while len(ports) < 2:
             ports.append(0); masks.append(0)
         found.append({"grammar": _GRAMMARS[rows], "rows": rows, "columns": 4,
             "descriptor": descriptor, "presence_site": presences[0], "sense_site": sense, "sense_address": sense_address,
-            "row_loop": loop, "event_load_site": event_load, "event_register": event_register,
+            "row_loop": loop,
+            **({"event_load_site": event_load, "event_register": event_register}
+               if event_load is not None else {"key_table_status": "not-source-closed"}),
             "row_counter": {"register": row} if row_slot is None else {"stack_offset": row_slot},
             "row_ports": ports, "row_masks": masks, "row_wire_order": order, "row_active_level": 0,
             "event_codes": events, "event_table": events_at, "no_key": 15,

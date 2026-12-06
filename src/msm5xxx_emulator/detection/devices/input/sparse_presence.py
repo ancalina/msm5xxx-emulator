@@ -86,7 +86,6 @@ def nibble_read_sites(facts, function, descriptor):
                                   "branch_site": branch_site.address,
                                   "branch_cc": branch.cc})
                     break
-            break
     return tuple(sites)
 
 
@@ -115,6 +114,41 @@ def presence_for_loop(facts, function, samples, loop_site):
     if not candidates:
         return None
     return max(candidates, key=lambda sample: sample["read_site"])["read_site"]
+
+
+def cleared_prefix_presence(image, facts, entry, loop, descriptor, descriptor_rom, ports, masks):
+    """Allow state loads between the nibble shifts and its no-key comparison."""
+    import struct
+    from .row_clear import _row_clear_helper
+    from .source_flow import closed_input_region
+    from msm5xxx_emulator.detection.arm import _thumb_successors
+    stops = {loop}
+    for pc in range(entry, loop, 2):
+        word = struct.unpack_from('<H', image, pc)[0]
+        if word & 0xf800 == 0xe000 or word & 0xf000 == 0xd000:
+            stops.update(target for target in _thumb_successors(image, pc, len(image))
+                         if not entry <= target < loop)
+    prefix = closed_input_region(image, entry, tuple(sorted(stops)))
+    if prefix is None:
+        return None
+    samples = nibble_read_sites(facts, prefix, descriptor)
+    candidates = []
+    for sample in samples:
+        read = sample['read_site']
+        if read < 8:
+            continue
+        loads = [facts.decode(CodeAddress(pc)) for pc in (read - 4, read - 2)]
+        summary = _row_clear_helper(image, facts.thumb_call_target(read - 8), descriptor)
+        if (summary is None or any(ins is None or ins.id != a.ARM_INS_LDR for ins in loads)
+                or not prefix.dominates(CodeAddress(read - 8), CodeAddress(read))):
+            continue
+        cleared = {struct.unpack_from('<I', image, descriptor_rom + offset - 0xc)[0]: mask
+                   for offset, mask in summary[2]}
+        if any(cleared.get(port, 0) & mask != mask for port, mask in zip(ports, masks)):
+            continue
+        if presence_for_loop(facts, prefix, (sample,), loop) is not None:
+            candidates.append((read, summary[1]))
+    return max(candidates, key=lambda item: item[0]) if candidates else None
 
 
 def _callee_register_dependencies(image, facts, call_site, register,

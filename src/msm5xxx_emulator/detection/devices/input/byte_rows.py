@@ -8,7 +8,7 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_successors
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _Bits, _clear_outputs, _region_values, _row_outputs, _word
-from .sparse_rows import _row_footer, _scan_loop
+from .sparse_rows import _electrical_loop, _scan_loop
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
 
@@ -197,22 +197,6 @@ def _presence(image, entry, loop, address, masks, byte_memory):
         if proof is not None:
             candidates.append((pc, proof))
     return candidates[0] if len(candidates) == 1 else None
-
-
-def _electrical_loop(image, sense):
-    """Close the idle scan independently of unavailable key-table contents."""
-    matches = []
-    for end in range(sense + 12, min(sense + 128, len(image) - 16), 2):
-        footer = _row_footer(image, end)
-        if footer is None:
-            continue
-        row, slot, rows, finish, loop = footer
-        if (slot is not None or rows != 6 or not sense - 0x400 <= loop < sense
-                or _word(image, sense + 8) & 0xff00 != 0xd000
-                or end not in _thumb_successors(image, sense + 8, len(image))):
-            continue
-        matches.append((row, slot, rows, end, finish, loop, None, None, set()))
-    return matches[0] if len(matches) == 1 else None
 
 
 def _status_inputs(image, profile, config):

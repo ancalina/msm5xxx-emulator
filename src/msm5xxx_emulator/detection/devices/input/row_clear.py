@@ -43,8 +43,11 @@ def _row_clear_helper(image, entry, descriptor):
             if irq is None:return None
             spans.update(irq)
         return body['pools'][0][0],tuple(sorted(spans)),((0x1c,0x3f00),(0x2c,0x200))
+    mask_word = _word(image, entry + 8)
+    if mask_word not in (0x233f, 0x237f):
+        return None
     expected = {
-        0: ("push", "{lr}"), 8: ("movs", "r3, #0x3f"), 12: ("lsls", "r3, r3, #8"),
+        0: ("push", "{lr}"), 8: ("movs", f"r3, #{mask_word & 255:#x}"), 12: ("lsls", "r3, r3, #8"),
         14: ("bics", "r2, r3"), 18: ("ldrh", "r2, [r1, #0x1c]"), 20: ("ldr", "r1, [r1, #0x10]"),
         22: ("strh", "r2, [r1]"), 24: ("cmp", "r0, #0"), 32: ("pop", "{r3}"),
         34: ("bx", "r3"),
@@ -78,6 +81,7 @@ def _row_clear_helper(image, entry, descriptor):
         return None
     if facts.thumb_call_target(entry + 2) == facts.thumb_call_target(entry + 28):
         return None
-    return (literal.pool, ((entry, 36), (literal.pool, 4), *lock_spans, *unlock_spans), ((0x1c,0x3f00),))
+    return (literal.pool, ((entry, 36), (literal.pool, 4), *lock_spans, *unlock_spans),
+            ((0x1c, (mask_word & 255) << 8),))
 
 

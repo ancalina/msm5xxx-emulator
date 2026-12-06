@@ -667,6 +667,29 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
                          bytes((HOST_INPUT, 1, profile['row_wire_order'][5], 7)))
 
+    def test_unavailable_key_lookup_keeps_source_proved_electrical_rows(self):
+        original = find_sparse_row_scanners(_image())[0]
+        for unavailable_table in (False, True):
+            image = bytearray(_image())
+            if unavailable_table:
+                pool = next(at for at in range(0x800, 0x900, 4)
+                            if struct.unpack_from('<I', image, at)[0] == original['event_table'])
+                _put32(image, pool, 0x01007000)
+            else:
+                _put16(image, 0x5d6, 0x2105)
+            config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+                                     ram_size=0x00800000, flash_size=len(image))
+            prop, profile = sparse_row_property(bytes(image), config)
+            self.assertIsNotNone(prop)
+            for key in ('row_ports', 'row_masks', 'row_wire_order', 'rows', 'columns',
+                        'sense_address', 'no_key', 'single_key_column_sense'):
+                self.assertEqual(profile[key], original[key])
+            self.assertFalse(profile['labels_verified'])
+            self.assertEqual(profile['key_table_status'], 'not-source-closed')
+            self.assertNotIn('event_load_site', profile)
+            self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
+                             bytes((HOST_INPUT, 1, original['row_wire_order'][5], 7)))
+
     def test_public_finder_uses_reset_linked_copy_when_shared_layout_is_unavailable(self):
         image = _image()
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
@@ -751,6 +774,40 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertEqual(profiles[0]["rows"], 6)
         self.assertTrue(any(start == 0x1080 for start, _ in
                             profiles[0]["dependencies"]))
+
+    def test_single_bank_clear_summary_keeps_all_seven_source_mask_bits(self):
+        image = _image(preloop_clear=True)
+        _put16(image, 0x1088, 0x237f)
+        summary = _row_clear_helper(bytes(image), 0x1080, 0x01000100)
+        self.assertEqual(summary[2], ((0x1c, 0x7f00),))
+        _put16(image, 0x1088, 0x237e)
+        self.assertIsNone(_row_clear_helper(bytes(image), 0x1080, 0x01000100))
+
+    def test_delayed_presence_uses_the_comparison_that_reaches_the_scan(self):
+        from msm5xxx_emulator.detection.facts import facts_for
+        from msm5xxx_emulator.detection.devices.input.sparse_presence import cleared_prefix_presence
+        image = bytearray(_image(preloop_clear=True))
+        _put32(image, 0x1110, 0x03000724)
+        _bl(image, 0x418, 0x1080)
+        for pc, word in ((0x420, 0x8800), (0x422, 0x7821), (0x424, 0x0700),
+                         (0x426, 0x7821), (0x428, 0x0f00), (0x42a, 0x2900),
+                         (0x430, 0x280f), (0x440, 0x280f)):
+            _put16(image, pc, word)
+        _branch(image, 0x42c, 1, 0x430)
+        _unconditional(image, 0x42e, 0x440)
+        _branch(image, 0x432, 0, 0x450)
+        _unconditional(image, 0x434, 0x600)
+        _unconditional(image, 0x450, 0x600)
+        _branch(image, 0x442, 0, 0x450)
+        _unconditional(image, 0x444, 0x4fc)
+        def presence(mask):
+            data = bytes(image)
+            return cleared_prefix_presence(data, facts_for(data), 0x400, 0x4fc,
+                0x01000100, 0x1100, [0x03000724], [mask])
+        self.assertEqual(presence(0x3f00)[0], 0x420)
+        self.assertIsNone(presence(0x7f00))
+        _put16(image, 0x428, 0x0ec0)  # A different column mask is not a nibble.
+        self.assertIsNone(presence(0x3f00))
 
     def test_seven_row_pc_table_and_presence_pointer_project_all_wires(self):
         image, sites = _seven_row_image()
@@ -920,7 +977,6 @@ class SparseRowScannerTests(unittest.TestCase):
                             if struct.unpack_from("<I", image, at)[0] == 1), 0x10),
             "unsupported row instruction": lambda image: _put16(image, 0x528, 0xB000),
             "descriptor MMIO pointer": lambda image: _put32(image, 0x1100 + 0x34, 0x03000720),
-            "column lookup arithmetic": lambda image: _put16(image, 0x5D6, 0x2105),
         }
         for name, mutate in mutations.items():
             with self.subTest(name=name):
