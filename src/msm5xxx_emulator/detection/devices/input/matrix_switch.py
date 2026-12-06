@@ -74,6 +74,8 @@ def _record_switch_input(image, profile, config):
         dependencies = {(entry, presence + 2 - entry), (target.address, 118),
                         (rom, 0x48), *lock, *unlock, *queued}
         dependencies.update((start, end - start) for start, end in body['pools'])
+        if any(not 0 <= at <= bound - size for at, size in dependencies):
+            continue
         found.append(dict(address=address, mask=4, default=0, active_level=1,
             width=1, physical_identity='unverified', high_event=0xc8, low_event=0xff,
             high_equal_scans=4, low_equal_scans=4,
