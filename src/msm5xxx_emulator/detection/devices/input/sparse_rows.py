@@ -506,6 +506,7 @@ def _scan_status(image, config, matrix):
     from .contact_paths import queue_stores_argument
     from .halfword_status import resolve_indirect_board_status
     if (matrix.get("grammar") != "sparse-halfword-six-row-v1"
+            or any(matrix.get(key) is None for key in ("descriptor_source", "event_load_site", "event_register"))
             or struct.unpack_from('<I', image, matrix["descriptor_source"] + 4)[0] != 0x03000720):
         return None
     facts = facts_for(image)
