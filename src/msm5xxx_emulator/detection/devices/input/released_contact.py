@@ -42,11 +42,15 @@ def append_row_contact_properties(value, profile, config):
     profile.pop('switch_input_native', None)
     if switch is not None:
         contract = profile.get('switch_input_contract')
+        old_switch = (isinstance(contract, dict) and contract.get('grammar') == 'table-matrix-switch-v1'
+            and switch.get('address') in (0x03000668, 0x03000728)
+            and tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) == (2, 2, 1, 1))
+        record_switch = (contract == {'grammar': 'rom-row-bit2-switch-v1'}
+            and switch.get('source') == 'rom-row-bit2-switch-v1' and switch.get('address') == 0x03000664
+            and tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) == (4, 0, 1, 1))
         if (physical and profile.get('grammar') == 'table-row-halfword-seven-v1'
-                and isinstance(contract, dict) and contract.get('grammar') == 'table-matrix-switch-v1'
-                and switch.get('address') in (0x03000668, 0x03000728)
-                and tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) == (2, 2, 1, 1)):
-            value += f",board-status-input-peer={switch['address']:x}:2:2"
+                and (old_switch or record_switch)):
+            value += f",board-status-input-peer={switch['address']:x}:{switch['mask']:x}:{switch['default']:x}"
             profile['switch_input_native'] = True
         else:
             profile['switch_input_reject_reason'] = 'switch-status-owner-unavailable'

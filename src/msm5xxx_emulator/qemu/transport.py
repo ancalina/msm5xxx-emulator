@@ -3363,14 +3363,24 @@ class Transport:
     def _matrix_switch_profile(self):
         matrix = getattr(self, 'matrix_input_profile', None)
         if (not isinstance(matrix, dict) or matrix.get('grammar') != 'table-row-halfword-seven-v1'
-                or matrix.get('switch_input_native') is not True
-                or matrix.get('switch_input_contract') != {'grammar': 'table-matrix-switch-v1'}):
+                or matrix.get('switch_input_native') is not True):
             return None
         switch = matrix.get('switch_input')
-        if (not isinstance(switch, dict) or switch.get('address') not in (0x03000668, 0x03000728)
-                or tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) != (2, 2, 1, 1)):
+        if not isinstance(switch, dict):
             return None
-        return BoardStatusInput(switch['address'], 2, 2)
+        contract = matrix.get('switch_input_contract')
+        if (contract == {'grammar': 'table-matrix-switch-v1'}
+                and switch.get('address') in (0x03000668, 0x03000728)):
+            expected = (2, 2, 1, 1)
+        elif (contract == {'grammar': 'rom-row-bit2-switch-v1'}
+                and switch.get('source') == 'rom-row-bit2-switch-v1'
+                and switch.get('address') == 0x03000664):
+            expected = (4, 0, 1, 1)
+        else:
+            return None
+        if tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) != expected:
+            return None
+        return BoardStatusInput(switch['address'], switch['mask'], switch['default'])
 
     def can_set_matrix_switch(self) -> bool:
         """The source proves a separate switch; its physical label is unknown."""
@@ -3383,7 +3393,7 @@ class Transport:
         if type(asserted) is not bool or not self.can_set_matrix_switch():
             return False
         profile = self._matrix_switch_profile()
-        return self._set_board_input_level(profile.default if asserted else 0, 1)
+        return self._set_board_input_level(profile.mask if asserted else 0, 1)
 
     def can_set_fold(self) -> bool:
         profile = self.config.board_status_input

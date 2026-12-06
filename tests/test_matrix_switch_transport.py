@@ -8,6 +8,21 @@ from msm5xxx_emulator.qemu.transport import Transport
 
 
 class MatrixSwitchTransportTests(unittest.TestCase):
+    def test_default_low_peer_can_assert_a_separate_high_input(self):
+        target = Transport.__new__(Transport)
+        target.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
+            switch_input_native=True, switch_input_contract={'grammar': 'rom-row-bit2-switch-v1'},
+            switch_input=dict(address=0x03000664, mask=4, default=0, active_level=1, width=1,
+                              source='rom-row-bit2-switch-v1'))
+        target.board_status_peer_snapshot = dict(address=0x03000664, mask=4)
+        target._set_board_input_level = mock.Mock(return_value=True)
+        self.assertTrue(target.set_matrix_switch(True))
+        self.assertTrue(target.set_matrix_switch(False))
+        self.assertEqual(target._set_board_input_level.call_args_list,
+                         [mock.call(4, 1), mock.call(0, 1)])
+        target.matrix_input_profile['switch_input']['mask'] = 2
+        self.assertFalse(target.can_set_matrix_switch())
+
     def test_peer_readback_and_commands_do_not_replace_the_primary_contact(self):
         target = Transport.__new__(Transport)
         target.config = SimpleNamespace(board_status_input=None)

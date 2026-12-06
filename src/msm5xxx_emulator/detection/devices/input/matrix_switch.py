@@ -25,11 +25,71 @@ _CONTRACTS = (
 )
 
 
+def _record_switch_input(image, profile, config):
+    """A separate bit-two qualifier enqueues high/low events after equal samples."""
+    from .row_clear import _irq
+    bound = min(len(image), config.flash_size)
+    rom = profile.get('descriptor_source')
+    if type(rom) is not int or not 0 <= rom <= bound - 0x48:
+        return None
+    address = struct.unpack_from('<I', image, rom + 0x14)[0]
+    if address != 0x03000664 or any(port == address and mask & 4 for port, mask in
+            zip(profile.get('row_ports', ()), profile.get('row_masks', ()))):
+        return None
+    facts = facts_for(image)
+    presence = profile['presence_site']
+    entry = _thumb_function_start(image, presence)
+    stops = {presence}
+    for pc in range(entry, presence, 2):
+        word = int.from_bytes(image[pc:pc + 2], 'little')
+        if word & 0xf800 == 0xe000 or word & 0xf000 == 0xd000:
+            stops.update(target for target in _thumb_successors(image, pc, bound)
+                         if not entry <= target < presence)
+    region = closed_input_region(image, entry, tuple(sorted(stops)), budget=2048)
+    if region is None:
+        return None
+    found = []
+    for site, target in region.calls:
+        if not region.dominates(site, CodeAddress(presence)):
+            continue
+        body = match_thumb_contract(image, target.address, dict(size=118,
+            sha256='ec93a270b51517f18f04dfdc7a5722c768842b8e34af098cad9d9b9336b640b9',
+            calls=(0x3c, 0x58, 0x5e, 0x66, 0x6e),
+            literals={0: 1, 0xc: 2, 0x4c: 0, 0x6c: 0}), bound, facts=facts)
+        if body is None or body['literals'][0] != profile['descriptor']:
+            continue
+        state = body['literals'][0xc]
+        if any(not config.ram_base <= value <= config.ram_base + config.ram_size - size
+               or value < profile['descriptor'] + 0x48 and profile['descriptor'] < value + size
+               for value, size in ((state, 0x14), (body['literals'][0x4c], 1),
+                                   (body['literals'][0x6c], 16))):
+            continue
+        sink = body['calls'][0x58]
+        lock = _irq(image, body['calls'][0x3c])
+        unlock = _irq(image, body['calls'][0x66])
+        queued = queue_stores_argument(image, sink, config)
+        if (sink != body['calls'][0x5e] or not lock or not unlock or not queued
+                or body['calls'][0x3c] == body['calls'][0x66]):
+            continue
+        dependencies = {(entry, presence + 2 - entry), (target.address, 118),
+                        (rom, 0x48), *lock, *unlock, *queued}
+        dependencies.update((start, end - start) for start, end in body['pools'])
+        found.append(dict(address=address, mask=4, default=0, active_level=1,
+            width=1, physical_identity='unverified', high_event=0xc8, low_event=0xff,
+            high_equal_scans=4, low_equal_scans=4,
+            cadence_scope='changed sample then three equal samples; original guards retained',
+            event_sink=sink, read_sites=[target.address + 8], function=target.address,
+            source='rom-row-bit2-switch-v1', dependencies=sorted(dependencies)))
+    return found[0] if len(found) == 1 else None
+
+
 def matrix_switch_input(image, profile, config):
-    # shortcut: closed, descriptor-bound bit1 helpers only; upgrade for another
-    # source-proved helper before admitting its physical input.
+    # shortcut: these closed descriptor-bound qualifiers only; upgrade for
+    # another source-proved helper before admitting its physical input.
     if profile.get('grammar') != 'table-row-halfword-seven-v1':
         return None
+    if profile.get('wire_registers') is not None:
+        return _record_switch_input(image, profile, config)
     bound = min(len(image), config.flash_size)
     rom = profile.get('descriptor_source')
     if type(rom) is not int or not 0 <= rom <= bound - 0x38:

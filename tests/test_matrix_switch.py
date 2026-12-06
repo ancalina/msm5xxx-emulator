@@ -44,6 +44,32 @@ def fixture():
 
 
 class MatrixSwitchTests(unittest.TestCase):
+    def test_rom_record_switch_requires_a_disjoint_pin_and_original_queue(self):
+        from test_sparse_rows import _mapped_irq_helper
+        image, profile, _ = fixture()
+        profile.update(descriptor_size=0x48, wire_registers=[0x03000670, 0x03000670, 0x03000674],
+            row_ports=[0x03000660, 0x03000664], row_masks=[0x6600, 0x203], sense_address=0x03000670)
+        struct.pack_into('<I', image, 0x814, 0x03000664)
+        _mapped_irq_helper(image, 0x400, enable=False)
+        _mapped_irq_helper(image, 0x420, enable=True)
+        proof = dict(literals={0: profile['descriptor'], 0xc: 0x01000400,
+                              0x4c: 0x01000700, 0x6c: 0x01000800},
+            calls={0x3c: 0x400, 0x58: 0x300, 0x5e: 0x300, 0x66: 0x420, 0x6e: 0x600},
+            pools=[(0x700, 0x710)])
+        config = SimpleNamespace(flash_size=len(image), ram_base=0x01000000,
+                                 ram_size=0x800000, board_status_input=None)
+        with mock.patch.object(matrix_switch, 'match_thumb_contract',
+                               side_effect=lambda _image, entry, *_a, **_k: proof if entry == 0x200 else None):
+            switch = matrix_switch.matrix_switch_input(bytes(image), profile, config)
+            self.assertEqual((switch['address'], switch['mask'], switch['default']), (0x03000664, 4, 0))
+            self.assertEqual((switch['high_equal_scans'], switch['low_equal_scans']), (4, 4))
+            profile.update(auxiliary_status=dict(address=0x03000670, mask=16, level=16),
+                switch_input=switch, switch_input_contract={'grammar': switch['source']})
+            value = append_row_contact_properties('matrix', profile, config)
+            self.assertIn('board-status-input-peer=3000664:4:0', value)
+            profile['row_masks'][1] |= 4
+            self.assertIsNone(matrix_switch.matrix_switch_input(bytes(image), profile, config))
+
     def test_literal_contract_still_requires_owned_calls_pins_and_consumer(self):
         image, profile, proof = fixture()
         config = SimpleNamespace(flash_size=len(image), ram_base=0x01000000,

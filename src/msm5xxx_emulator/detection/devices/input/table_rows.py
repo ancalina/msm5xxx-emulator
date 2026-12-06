@@ -465,6 +465,12 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
         value = 'matrix-halfword-wires=' + ':'.join(f'{field:x}' for field in fields)
         value += ',matrix-halfword-wire-registers=' + ':'.join(
             f'{field:x}' for field in profile['wire_registers'])
+        from .matrix_switch import matrix_switch_input
+        switch = matrix_switch_input(image, profile, config)
+        if switch is not None:
+            profile['switch_input'] = switch
+            profile['switch_input_contract'] = {'grammar': switch['source']}
+            profile['dependencies'] = sorted(set(map(tuple, profile['dependencies'])) | set(switch['dependencies']))
         from .released_contact import append_row_contact_properties
         value = append_row_contact_properties(value, profile, config)
         return value, profile
