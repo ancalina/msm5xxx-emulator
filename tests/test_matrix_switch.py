@@ -63,6 +63,7 @@ class MatrixSwitchTests(unittest.TestCase):
             switch = matrix_switch.matrix_switch_input(bytes(image), profile, config)
             self.assertEqual((switch['address'], switch['mask'], switch['default']), (0x03000664, 4, 0))
             self.assertEqual((switch['high_equal_scans'], switch['low_equal_scans']), (4, 4))
+            self.assertEqual(switch['matrix_event_sink_sites'], [0x10a])
             profile.update(auxiliary_status=dict(address=0x03000670, mask=16, level=16),
                 switch_input=switch, switch_input_contract={'grammar': switch['source']})
             value = append_row_contact_properties('matrix', profile, config)

@@ -76,12 +76,22 @@ def _record_switch_input(image, profile, config):
         dependencies.update((start, end - start) for start, end in body['pools'])
         if any(not 0 <= at <= bound - size for at, size in dependencies):
             continue
-        found.append(dict(address=address, mask=4, default=0, active_level=1,
+        switch = dict(address=address, mask=4, default=0, active_level=1,
             width=1, physical_identity='unverified', high_event=0xc8, low_event=0xff,
             high_equal_scans=4, low_equal_scans=4,
             cadence_scope='changed sample then three equal samples; original guards retained',
             event_sink=sink, read_sites=[target.address + 8], function=target.address,
-            source='rom-row-bit2-switch-v1', dependencies=sorted(dependencies)))
+            source='rom-row-bit2-switch-v1', dependencies=sorted(dependencies))
+        owner = facts.function(CodeAddress(entry), budget=4096)
+        calls = [call.address for call, callee in owner.calls
+                 if call.address > profile.get('sense_site', presence) and callee.address == sink]
+        if owner.complete and not owner.unresolved and not owner.truncated and calls:
+            spans = {(pc.address, facts.decode(pc).size) for pc in owner.instructions}
+            spans.update((literal.pool, 4) for literal in owner.literals)
+            if all(0 <= at <= bound - size for at, size in spans):
+                switch['matrix_event_sink_sites'] = sorted(calls)
+                switch['dependencies'] = sorted(dependencies | spans)
+        found.append(switch)
     return found[0] if len(found) == 1 else None
 
 

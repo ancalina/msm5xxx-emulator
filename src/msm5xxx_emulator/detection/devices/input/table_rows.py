@@ -470,6 +470,9 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
         if switch is not None:
             profile['switch_input'] = switch
             profile['switch_input_contract'] = {'grammar': switch['source']}
+            if switch.get('matrix_event_sink_sites'):
+                profile['event_sink'] = switch['event_sink']
+                profile['event_sink_sites'] = switch['matrix_event_sink_sites']
             profile['dependencies'] = sorted(set(map(tuple, profile['dependencies'])) | set(switch['dependencies']))
         from .released_contact import append_row_contact_properties
         value = append_row_contact_properties(value, profile, config)
