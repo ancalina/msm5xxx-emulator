@@ -21,6 +21,40 @@ def _imm(ins, index):
     return operand.imm if operand.type == a.ARM_OP_IMM else None
 
 
+def inline_watchdog_pulse(facts, function, start, protected, nor_end):
+    """A copied word may be followed by a literal-bound byte 1/0 pulse."""
+    sites = tuple(CodeAddress(start.address + offset, start.isa, start.phase, start.bank)
+                  for offset in range(0, 10, 2))
+    if start.isa != 'thumb' or any(site not in function.instructions for site in sites):
+        return None
+    high, load, high_store, low, low_store = (facts.decode(site) for site in sites)
+    if any(ins is None or ins.size != 2 or ins.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
+           for ins in (high, load, high_store, low, low_store)):
+        return None
+    data, port = _reg(high, 0), _reg(load, 0)
+    literal = facts.literal(sites[1])
+    if (high.id not in (a.ARM_INS_MOV, a.ARM_INS_MOVS) or _imm(high, 1) != 1
+            or low.id not in (a.ARM_INS_MOV, a.ARM_INS_MOVS)
+            or _reg(low, 0) != data or _imm(low, 1) != 0
+            or data is None or port is None or data == port or {data, port} & set(protected)
+            or load.id != a.ARM_INS_LDR or literal is None or literal.register != port
+            or literal.value != 0x03000600 or not 0 <= literal.pool <= nor_end - 4):
+        return None
+    for store in (high_store, low_store):
+        if (store.id != a.ARM_INS_STRB or len(store.operands) != 2
+                or _reg(store, 0) != data or store.operands[1].type != a.ARM_OP_MEM
+                or store.operands[1].mem.base != port or store.operands[1].mem.index
+                or store.operands[1].mem.disp or store.writeback):
+            return None
+    after = CodeAddress(start.address + 10, start.isa, start.phase, start.bank)
+    edges = {}
+    for left, right in function.control_edges:
+        edges.setdefault(left, set()).add(right)
+    if any(edges.get(left) != {right} for left, right in zip(sites, (*sites[1:], after))):
+        return None
+    return after, sites
+
+
 def _field_end(facts, function, fields, compare_site, end_reg,
                destination_cell, size_cell, cut_edges):
     definitions = facts.reaching_definitions(

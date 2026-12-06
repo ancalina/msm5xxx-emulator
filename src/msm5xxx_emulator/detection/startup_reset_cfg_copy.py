@@ -7,7 +7,7 @@ from capstone import arm as a
 from .facts import CodeAddress
 from .startup_reset_cfg_models import LinkedThumbWordCopy
 from .startup_reset_ldm_copy import ldm_word_loop_proof
-from .startup_reset_pulsed_copy import pulsed_word_loop_proof
+from .startup_reset_pulsed_copy import inline_watchdog_pulse, pulsed_word_loop_proof
 from .startup_reset_chunked_copy import chunked_word_loop_proof
 
 
@@ -397,6 +397,14 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
             continue
         body_exit_site = following(store_site)
         body_exit = instruction_by_site.get(body_exit_site)
+        pulse_sites = ()
+        if body_exit is not None and body_exit.id != a.ARM_INS_B:
+            pulse = inline_watchdog_pulse(facts, function, body_exit_site,
+                (source_register, destination_register, end_register), nor_end)
+            if pulse is None:
+                continue
+            body_exit_site, pulse_sites = pulse
+            body_exit = instruction_by_site.get(body_exit_site)
         if (body_exit is None or body_exit.id != a.ARM_INS_B
                 or body_exit.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID)
                 or len(body_exit.operands) != 1):
@@ -448,7 +456,7 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                     _imm(body_branch, 0), compare_site.isa,
                     compare_site.phase, compare_site.bank)}
                 or edges.get(body_site) != {store_site}
-                or edges.get(store_site) != {body_exit_site}
+                or edges.get(store_site) != {pulse_sites[0] if pulse_sites else body_exit_site}
                 or edges.get(body_exit_site) != {update_sites[0]}
                 or any(edges.get(left) != {right} for left, right in
                        zip(update_sites, (*update_sites[1:], back_site)))
@@ -457,7 +465,7 @@ def _loop_proof(facts, function, fields, source_cell, destination_cell,
                     not in function.back_edges):
             continue
         loop_nodes = {compare_site, branch_site, body_branch_site, body_site,
-                      store_site, body_exit_site, *update_sites, back_site}
+                      store_site, *pulse_sites, body_exit_site, *update_sites, back_site}
         if CodeAddress(exit_target, compare_site.isa,
                        compare_site.phase, compare_site.bank) in loop_nodes:
             continue

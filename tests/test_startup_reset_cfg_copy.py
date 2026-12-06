@@ -107,6 +107,26 @@ class StartupResetCfgCopyTests(unittest.TestCase):
         self.assertEqual(copy.source_address(0x01000018, 4), 0x518)
         self.assertIn((0x300, 12), copy.evidence)
 
+    def test_branched_copy_keeps_its_exact_watchdog_pulse_and_cursor_updates(self):
+        image = _branched_copy_fixture()
+        for pc, word in ((0x130, 0x2001), (0x132, 0x492f), (0x134, 0x7008),
+                         (0x136, 0x2000), (0x138, 0x7008), (0x140, 0x4770)):
+            _put16(image, pc, word)
+        _put32(image, 0x1f0, 0x03000600)
+        _unconditional(image, 0x13a, 0x120)
+        _branch(image, 0x11c, 2, 0x140)
+        copy = reset_linked_copy(image, ((0x01000018, 4),), **self.options)
+        self.assertIsNotNone(copy)
+        self.assertEqual((copy.source, copy.target, copy.size), (0x500, 0x01000000, 0x40))
+        self.assertIn((0x134, 2), copy.evidence)
+        self.assertIn((0x1f0, 4), copy.evidence)
+        for pc, value, width in ((0x136, 0x2001, 2), (0x1f0, 0x03000604, 4),
+                                 (0x13a, 0xe000 | ((0x122 - 0x13e) // 2 & 0x7ff), 2)):
+            changed = bytearray(image)
+            (_put16 if width == 2 else _put32)(changed, pc, value)
+            with self.subTest(pc=pc):
+                self.assertIsNone(reset_linked_copy(changed, ((0x01000018, 4),), **self.options))
+
     def test_same_isa_manual_call_keeps_its_validated_return_to_the_copy(self):
         image=_branched_copy_fixture()
         _put32(image,0x84,0x200)
