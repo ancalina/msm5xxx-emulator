@@ -110,7 +110,135 @@ def _presence(image, start, end, descriptor, clear):
     return found[0] if len(found) == 1 else None
 
 
-def find_table_row_scanners(image: bytes) -> list[dict]:
+def _record_row_scanners(image, config):
+    """Two ROM words per row drive independently shadowed halfword banks."""
+    from .byte_rows import _row_wires
+    from .row_execution import _Bits, _clear_outputs, _region_values, _row_outputs
+    from .sparse_rows import _row_footer, _scan_loop
+
+    facts = facts_for(image)
+    found = []
+    for match in re.finditer(rb"\x00\x88\x00\x07\x00\x0f\x0f\x28", image):
+        sense = match.start()
+        pointer = _word(image, sense - 2)
+        if sense & 1 or pointer & 0xffc7 != 0x6c40:
+            continue
+        base = pointer >> 3 & 7
+        if base < 4:
+            continue
+        scans = []
+        for end in range(sense + 12, min(sense + 128, len(image) - 16), 2):
+            footer = _row_footer(image, end)
+            if (footer is not None and footer[1] is None and footer[2] == 7
+                    and sense - 0x100 <= footer[4] < sense
+                    and _branch(image, sense + 8, 0) == end):
+                scans.append((end, footer))
+        if len(scans) != 1:
+            continue
+        end, (row, _, rows, finish, loop) = scans[0]
+        entry = _thumb_function_start(image, loop)
+        initial = _region_values(image, entry, loop)
+        if initial is None or initial.get(arm.ARM_REG_R0 + row, _Bits()).value() != 0:
+            continue
+        descriptor = initial.get(arm.ARM_REG_R0 + base, _Bits()).value()
+        if descriptor is None:
+            continue
+        copy = reset_linked_input_copy(image, ((descriptor, 0x48),),
+            ram_base=config.ram_base, ram_size=config.ram_size,
+            flash_size=config.flash_size)
+        if copy is None:
+            continue
+        descriptor_rom = copy.source_address(descriptor, 0x48)
+        address = struct.unpack_from('<I', image, descriptor_rom + 0x44)[0]
+        if address != 0x03000670:
+            continue
+        outputs, dependencies = [], set(copy.evidence)
+        for index in range(rows):
+            registers = dict(initial)
+            registers[arm.ARM_REG_R0 + row] = _Bits.constant(index)
+            result = _row_outputs(image, loop, sense - 2, registers,
+                descriptor, descriptor_rom,
+                preserved_registers={arm.ARM_REG_R0 + row: index,
+                                     arm.ARM_REG_R0 + base: descriptor})
+            if result is None:
+                break
+            outputs.append(result[0])
+            dependencies.update(result[1])
+        wiring = _row_wires(outputs, width=16, descending=False) if len(outputs) == rows else None
+        if wiring is None or len(wiring[0]) != 2:
+            continue
+        ports, order = wiring
+        # This descriptor layout owns both output and enable pointers.
+        links = [struct.unpack_from('<I', image, descriptor_rom + off)[0]
+                 for off in (0, 8, 0x10, 0x18)]
+        if links != [ports[0][0], ports[0][0] + 16, ports[1][0], ports[1][0] + 16]:
+            continue
+        clear = facts.thumb_call_target(finish)
+        clear_dependencies = _clear_outputs(image, clear, ports,
+            descriptor=descriptor, descriptor_rom=descriptor_rom)
+        if clear_dependencies is None:
+            continue
+        presence = []
+        for pc in range(max(entry, loop - 0x80), loop - 8, 2):
+            if (_word(image, pc - 2) == pointer
+                    and tuple(_word(image, pc + off) for off in (0, 2, 4, 6)) ==
+                        (0x8800, 0x0700, 0x0f00, 0x280f)
+                    and facts.thumb_call_target(pc - 6) == clear):
+                presence.append(pc)
+        if len(presence) != 1:
+            continue
+        before_presence = _region_values(image, entry, presence[0] - 2)
+        if (before_presence is None or
+                before_presence.get(arm.ARM_REG_R0 + base, _Bits()).value() != descriptor):
+            continue
+        dependencies.update(clear_dependencies)
+        dependencies.update(((entry, finish + 4 - entry), (descriptor_rom, 0x48)))
+        dependencies.update((literal.pool, 4) for pc in range(entry, finish + 4, 2)
+                            if (literal := facts.literal(CodeAddress(pc))) is not None)
+        scan = _scan_loop(image, sense)
+        codes = list(image[scan[7]:scan[7] + 28]) if scan is not None else []
+        labels = len(codes) == 28 and all(codes.count(event) == 1 for event in b'123456789*0#')
+        profile = dict(grammar=GRAMMAR, rows=7, columns=4, descriptor=descriptor,
+            descriptor_size=0x48, descriptor_source=descriptor_rom,
+            presence_site=presence[0], sense_site=sense, sense_address=address,
+            row_loop=loop, row_ports=[port for port, _ in ports],
+            row_masks=[mask for _, mask in ports], row_wire_order=order,
+            row_active_level=0, no_key=15, single_key_column_sense=[14, 13, 11, 7],
+            wire_registers=[address, links[1], links[3]],
+            copy_source=copy.source, copy_target=copy.target, copy_size=copy.size,
+            labels_verified=labels, event_codes=codes, label_dependencies=[],
+            token_cells=[dict(token=chr(event), event=event, row=codes.index(event) % 7,
+                              column=codes.index(event) // 7)
+                         for event in b'123456789*0#'] if labels else [],
+            dependencies=sorted(dependencies))
+        if scan is not None:
+            profile.update(event_table=scan[7], event_load_site=scan[6],
+                           event_register=_word(image, scan[6]) & 7)
+            profile['label_dependencies'] = sorted(set(scan[8]) | {(scan[7], 28)})
+        pc = presence[0]
+        branch = _word(image, pc - 8)
+        delta = branch & 2047
+        join = pc - 4 + 2 * (delta - 2048 if delta & 1024 else delta)
+        if (_word(image, pc - 26) == 0xab00
+                and _literal(image, pc - 24, base) == descriptor
+                and _word(image, pc - 20) == pointer
+                and _word(image, pc - 18) == 0x8800
+                and _word(image, pc - 16) == 0x06c0
+                and _branch(image, pc - 14, 4) == pc - 6
+                and _word(image, pc - 12) & 0xff00 == 0x2000
+                and _word(image, pc - 10) == 0x7018
+                and branch & 0xf800 == 0xe000 and join == finish + 4):
+            source = 'rom-row-bit4-candidate-v1'
+            profile['auxiliary_status'] = dict(address=address, width=2, mask=16,
+                level=16, active_level=0, source=source, physical_identity='unverified',
+                read_sites=[pc - 18], candidate_codes=[_word(image, pc - 12) & 255],
+                candidate_join=join, downstream_filter='unverified')
+            profile['status_input_contract'] = dict(grammar=source)
+        found.append(profile)
+    return found
+
+
+def find_table_row_scanners(image: bytes, config=None) -> list[dict]:
     """Close row table, copy layout, pull-up polarity and column/event loops."""
     found = []
     facts = facts_for(image)
@@ -227,6 +355,8 @@ def find_table_row_scanners(image: bytes) -> list[dict]:
             "token_cells": [{"token": chr(event), "event": event,
                 "row": events.index(event) % 7, "column": events.index(event) // 7}
                 for event in b"123456789*0#"] if labels_verified else [], "dependencies": dependencies})
+    if config is not None:
+        found.extend(_record_row_scanners(image, config))
     return found
 
 
@@ -317,7 +447,7 @@ def _status_contact(image, profile, config):
 def table_row_property(image, config, *, status_descriptor_claimed=False):
     if status_descriptor_claimed or getattr(config, "load_address", None) != 0:
         return None, None
-    profiles = find_table_row_scanners(image)
+    profiles = find_table_row_scanners(image, config)
     if len(profiles) != 1:
         return None, None
     profile = profiles[0]
@@ -325,6 +455,19 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
            for at, size in profile['label_dependencies']):
         profile.update(event_codes=[], labels_verified=False, token_cells=[], label_dependencies=[])
     profile['dependencies'].extend(profile['label_dependencies'])
+    if 'wire_registers' in profile:
+        if any(not 0 <= at <= min(len(image), config.flash_size) - size
+               for at, size in profile['dependencies']):
+            return None, None
+        fields = (profile['descriptor'], profile['presence_site'], profile['sense_site'],
+                  profile['row_ports'][0], profile['row_masks'][0],
+                  profile['row_ports'][1], profile['row_masks'][1])
+        value = 'matrix-halfword-wires=' + ':'.join(f'{field:x}' for field in fields)
+        value += ',matrix-halfword-wire-registers=' + ':'.join(
+            f'{field:x}' for field in profile['wire_registers'])
+        from .released_contact import append_row_contact_properties
+        value = append_row_contact_properties(value, profile, config)
+        return value, profile
     if (not config.ram_base <= profile["descriptor"] <= config.ram_base + config.ram_size - 0x38
             or any(not 0 <= at <= min(len(image), config.flash_size) - size
                    for at, size in profile["dependencies"])):

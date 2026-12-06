@@ -146,6 +146,7 @@ int main(void) {
             "msm5xxx_poc_matrix_encoded_read_gate",
             "msm5xxx_poc_encoded_port_value",
             "msm5xxx_poc_matrix_wire_contact",
+            "msm5xxx_poc_matrix_wire_control_register",
             "msm5xxx_poc_matrix_wire_outputs_enabled",
             "msm5xxx_poc_matrix_wire_sense",
             "msm5xxx_poc_matrix_wire_boot_contact_shared",
@@ -216,7 +217,7 @@ typedef struct {
     uint32_t matrix_input_descriptor,matrix_input_presence_site,matrix_input_sense_site;
     uint32_t matrix_input_sense_site2;
     uint32_t matrix_input_contact_site,matrix_input_kp_contact2,matrix_row734_presence2,matrix_row734_sense2,matrix_row734_boot_site;
-    uint32_t matrix_input_wire_port[2],matrix_input_wire_site_count,matrix_input_wire_sites[8];
+    uint32_t matrix_input_wire_port[2],matrix_input_wire_control[2],matrix_input_wire_site_count,matrix_input_wire_sites[8];
     uint16_t matrix_input_wire_mask[2];
     uint32_t matrix_input_encoded_row_site,matrix_input_encoded_row_site2;
     uint32_t matrix_input_encoded_col_site,matrix_input_encoded_col_site2;

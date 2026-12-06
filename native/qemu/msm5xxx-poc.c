@@ -851,6 +851,8 @@ struct MSM5xxxPOCMachineState {
     uint32_t matrix_input_encoded_idle_site;
     uint32_t matrix_input_encoded_aux_site;
     uint32_t matrix_input_wire_port[2];
+    uint32_t matrix_input_wire_control[2];
+    uint32_t matrix_input_wire_sense_override;
     uint16_t matrix_input_wire_mask[2];
     uint32_t matrix_input_wire_sites[8];
     uint8_t matrix_input_wire_site_count;
@@ -5312,6 +5314,57 @@ static bool msm5xxx_poc_matrix_wire_contact(
     return true;
 }
 
+static uint32_t msm5xxx_poc_matrix_wire_control_register(
+    MSM5xxxPOCMachineState *s, unsigned port)
+{
+    uint32_t address = s->matrix_input_wire_port[port];
+
+    if (s->matrix_input_wire_control[port]) {
+        return s->matrix_input_wire_control[port];
+    }
+    return address == MSM5XXX_POC_MSM_BASE + 0x674 ||
+           address == MSM5XXX_POC_MSM_BASE + 0x734 ? address - 12 :
+                                                   address + 12;
+}
+
+static bool msm5xxx_poc_matrix_wire_registers_valid(MSM5xxxPOCMachineState *s)
+{
+    uint32_t sense = s->matrix_input_wire_sense_override;
+
+    if (!sense) {
+        return !s->matrix_input_wire_control[0] &&
+               !s->matrix_input_wire_control[1];
+    }
+    if (!s->matrix_input_wires ||
+        (sense != MSM5XXX_POC_MSM_BASE + 0x66c &&
+         sense != MSM5XXX_POC_MSM_BASE + 0x670 &&
+         sense != MSM5XXX_POC_MSM_BASE + 0x72c)) {
+        return false;
+    }
+    for (unsigned port = 0; port < 2; port++) {
+        uint32_t address = s->matrix_input_wire_port[port];
+        uint32_t control = s->matrix_input_wire_control[port];
+        uint32_t distance;
+
+        if (!address) {
+            if (control) {
+                return false;
+            }
+            continue;
+        }
+        if (!control) {
+            return false;
+        }
+        distance = address == MSM5XXX_POC_MSM_BASE + 0x674 ||
+                   address == MSM5XXX_POC_MSM_BASE + 0x734 ?
+                   address - control : control - address;
+        if (distance != 12 && distance != 16) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s)
 {
     /* shortcut: shared input bits belong to the matrix after all declared
@@ -5324,7 +5377,8 @@ static bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s)
             address == MSM5XXX_POC_MSM_BASE + 0x734) {
             continue;
         }
-        if ((msm5xxx_poc_matrix_wire_backing_read(s, address + 12) & mask) != mask) {
+        if ((msm5xxx_poc_matrix_wire_backing_read(s,
+                msm5xxx_poc_matrix_wire_control_register(s, port)) & mask) != mask) {
             return false;
         }
     }
@@ -5361,7 +5415,7 @@ static bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
         if (s->matrix_input_wire_port[port] == MSM5XXX_POC_MSM_BASE + 0x734 ||
             s->matrix_input_wire_port[port] == MSM5XXX_POC_MSM_BASE + 0x674) {
             uint16_t drive = msm5xxx_poc_matrix_wire_backing_read(
-                s, s->matrix_input_wire_port[port] - 12);
+                s, msm5xxx_poc_matrix_wire_control_register(s, port));
 
             value = ~(value & ~drive);
         }
@@ -18797,7 +18851,7 @@ static bool msm5xxx_poc_matrix_wires_conflict(MSM5xxxPOCMachineState *s)
                 address != MSM5XXX_POC_MSM_BASE + 0x674) {
                 continue;
             }
-            address -= 12;
+            address = msm5xxx_poc_matrix_wire_control_register(s, i % 2);
         }
 
         if (!mask) {
@@ -19020,6 +19074,11 @@ static void msm5xxx_poc_init(MachineState *machine)
     bool direct_x16_nor_enabled = s->intel_x16_nor_enabled ||
                                   s->amd_x16_nor_enabled;
     unsigned i;
+
+    if (!msm5xxx_poc_matrix_wire_registers_valid(s)) {
+        error_report("matrix-halfword-wire-registers requires matching row wires and GPIO control registers");
+        exit(EXIT_FAILURE);
+    }
 
     if (s->matrix_input_electrical &&
         (!s->matrix_input_enabled || !s->matrix_input_halfword ||
@@ -19383,9 +19442,10 @@ static void msm5xxx_poc_init(MachineState *machine)
             s->matrix_input_wire_site_count < 2 ||
             s->matrix_input_wire_site_count >
                 ARRAY_SIZE(s->matrix_input_wire_sites) ||
-            msm5xxx_poc_matrix_wire_registers(
+            (s->matrix_input_wire_sense_override ?
+             s->matrix_input_wire_sense_override : msm5xxx_poc_matrix_wire_registers(
                 s->matrix_input_wire_port[0],
-                s->matrix_input_wire_port[1]) != s->matrix_input_address) {
+                s->matrix_input_wire_port[1])) != s->matrix_input_address) {
             error_report("matrix-halfword-wires has invalid sites or bank");
             exit(EXIT_FAILURE);
         }
@@ -23964,7 +24024,8 @@ static void msm5xxx_poc_set_matrix_halfword_wires_common(Object *obj,
     s->matrix_input_wire_port[1] = ports[1];
     s->matrix_input_wire_mask[0] = masks[0];
     s->matrix_input_wire_mask[1] = masks[1];
-    s->matrix_input_address = sense_register;
+    s->matrix_input_address = s->matrix_input_wire_sense_override ?
+        s->matrix_input_wire_sense_override : sense_register;
     s->matrix_input_wire_site_count = 2 + field_count - 7;
     s->matrix_input_wire_sites[0] = parsed[1];
     s->matrix_input_wire_sites[1] = parsed[2];
@@ -23978,6 +24039,65 @@ invalid:
                "DESCRIPTOR:PRESENCE_PC:SENSE_PC:PORT0:MASK0:PORT1:MASK1"
                "[:READ_PC ...]", five_senses ? "matrix-halfword-five-wires" :
                                              "matrix-halfword-wires");
+}
+
+static char *msm5xxx_poc_get_matrix_halfword_wire_registers(Object *obj,
+                                                         Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    (void)errp;
+    return s->matrix_input_wire_sense_override ?
+        g_strdup_printf("%x:%x:%x", s->matrix_input_wire_sense_override,
+            s->matrix_input_wire_control[0], s->matrix_input_wire_control[1]) :
+        g_strdup("");
+}
+
+static void msm5xxx_poc_set_matrix_halfword_wire_registers(Object *obj,
+    const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    g_auto(GStrv) fields = NULL;
+    uint64_t parsed[3];
+
+    if (s->cpu || !value || !*value) {
+        goto invalid;
+    }
+    fields = g_strsplit(value, ":", -1);
+    if (g_strv_length(fields) != ARRAY_SIZE(parsed)) {
+        goto invalid;
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(parsed); i++) {
+        const char *end;
+
+        if (!fields[i][0] || !g_ascii_isxdigit(fields[i][0]) ||
+            qemu_strtou64(fields[i], &end, 16, &parsed[i]) < 0 ||
+            *end || parsed[i] > UINT32_MAX) {
+            goto invalid;
+        }
+    }
+    if ((parsed[0] != MSM5XXX_POC_MSM_BASE + 0x66c &&
+         parsed[0] != MSM5XXX_POC_MSM_BASE + 0x670 &&
+         parsed[0] != MSM5XXX_POC_MSM_BASE + 0x72c) ||
+        !parsed[1]) {
+        goto invalid;
+    }
+    for (unsigned i = 1; i < ARRAY_SIZE(parsed); i++) {
+        if (parsed[i] && (parsed[i] < MSM5XXX_POC_MSM_BASE + 0x660 ||
+                         parsed[i] > MSM5XXX_POC_MSM_BASE + 0x738 ||
+                         (parsed[i] & 3))) {
+            goto invalid;
+        }
+    }
+    s->matrix_input_wire_sense_override = parsed[0];
+    s->matrix_input_wire_control[0] = parsed[1];
+    s->matrix_input_wire_control[1] = parsed[2];
+    if (s->matrix_input_wires) {
+        s->matrix_input_address = parsed[0];
+    }
+    return;
+invalid:
+    error_setg(errp, "expected matrix-halfword-wire-registers=SENSE:CONTROL_A:CONTROL_B");
 }
 
 static void msm5xxx_poc_set_matrix_halfword_wires(Object *obj,
@@ -26988,6 +27108,11 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_matrix_halfword_wires);
     object_class_property_set_description(oc, "matrix-halfword-wires",
         "Descriptor-gated halfword matrix with selected GPIO row wires");
+    object_class_property_add_str(oc, "matrix-halfword-wire-registers",
+        msm5xxx_poc_get_matrix_halfword_wire_registers,
+        msm5xxx_poc_set_matrix_halfword_wire_registers);
+    object_class_property_set_description(oc, "matrix-halfword-wire-registers",
+        "Source-bound sense and row-control registers for halfword GPIO wires");
     object_class_property_add_str(oc, "matrix-halfword-five-wires",
         msm5xxx_poc_get_matrix_halfword_five_wires,
         msm5xxx_poc_set_matrix_halfword_five_wires);

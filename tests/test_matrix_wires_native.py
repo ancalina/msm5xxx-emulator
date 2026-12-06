@@ -32,6 +32,7 @@ class MatrixWireNativeTests(unittest.TestCase):
         sensing = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
             "matrix_wire_register", "matrix_wire_field_count_valid", "matrix_wire_site",
             "matrix_wire_registers", "matrix_wire_backing_read", "matrix_wire_board_shared", "matrix_halfword_backing_read",
+            "matrix_wire_control_register", "matrix_wire_registers_valid",
             "matrix_wire_outputs_enabled", "matrix_wire_sense", "matrix_contact_site_valid", "matrix_wire_contact",
             "matrix_wire_boot_contact_shared", "matrix_wire_boot_value"))
         conflicts = _function(source, "msm5xxx_poc_matrix_wires_conflict")
@@ -40,7 +41,7 @@ class MatrixWireNativeTests(unittest.TestCase):
         declarations = "\n".join(
             ("uint16_t " if field == "matrix_input_wire_mask" else "uint32_t ") +
             field + ("[2]" if field in ("matrix_input_wire_port",
-                                         "matrix_input_wire_mask") else
+                                         "matrix_input_wire_mask", "matrix_input_wire_control") else
                      "[8]" if field == "matrix_input_wire_sites" else "") + ";"
             for field in fields)
         size = re.search(r"^#define MSM5XXX_POC_EEPROM_GPIO_SIZE\s+(.+)$", source, re.M).group(1)
@@ -115,6 +116,45 @@ int main(void)
     const unsigned bits[] = {9, 10, 11, 1, 2, 3};
     MSM5xxxPOCMachineState s = matrix();
     uint16_t value;
+    {
+        MSM5xxxPOCMachineState mode = matrix660();
+        assert(msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wire_sense_override = 0x03000670;
+        assert(!msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wire_control[0] = 0x03000670;
+        mode.matrix_input_wire_control[1] = 0x03000674;
+        assert(msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        output(0x66c, 0xffff); output(0x670, 0); output(0x674, 0xffff);
+        assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+        output(0x670, mode.matrix_input_wire_mask[0]);
+        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&mode));
+        mode.matrix_input_wire_control[1]++;
+        assert(!msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wire_control[1]--;
+        mode.matrix_input_wire_port[1] = 0;
+        assert(!msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wire_control[1] = 0;
+        assert(msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wires = false;
+        assert(!msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        mode.matrix_input_wires = true;
+        mode.matrix_input_wire_port[0] = 0x03000674;
+        mode.matrix_input_wire_control[0] = 0x03000664;
+        mode.matrix_input_wire_mask[0] = 1;
+        mode.matrix_input_wire_mask[1] = 0;
+        mode.matrix_input_rows = 1;
+        mode.matrix_input_row = 0;
+        mode.matrix_input_pressed = true;
+        mode.matrix_input_sense = 14;
+        assert(msm5xxx_poc_matrix_wire_registers_valid(&mode));
+        output(0x674, 1); output(0x664, 0);
+        assert(msm5xxx_poc_matrix_wire_sense(&mode, 0xffff, &value));
+        assert(value == 0xfffe);
+        output(0x664, 1);
+        assert(msm5xxx_poc_matrix_wire_sense(&mode, 0xffff, &value));
+        assert(value == 0xffff);
+        memset(backing, 0, sizeof(backing));
+    }
     {
         MSM5xxxPOCMachineState mode = matrix660();
         mode.matrix_input_wire_mask[0] = 0x4200;

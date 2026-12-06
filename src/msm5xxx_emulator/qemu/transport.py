@@ -3328,6 +3328,13 @@ class Transport:
             expected = (0x03000670, 16, 16, 1, 0)
         elif (matrix.get('grammar') == 'table-row-halfword-seven-v1'
                 and matrix.get('columns') == 4 and matrix.get('no_key') == 15
+                and matrix.get('sense_address') == 0x03000670
+                and isinstance(matrix.get('status_input_contract'), dict)
+                and matrix['status_input_contract'].get('grammar') == 'rom-row-bit4-candidate-v1'
+                and aux.get('source') == 'rom-row-bit4-candidate-v1'):
+            expected = (0x03000670, 16, 16, 2, 0)
+        elif (matrix.get('grammar') == 'table-row-halfword-seven-v1'
+                and matrix.get('columns') == 4 and matrix.get('no_key') == 15
                 and matrix.get('sense_address') == 0x0300072c
                 and isinstance(matrix.get('status_input_contract'), dict)
                 and matrix['status_input_contract'].get('grammar') == 'copied-row-bit4-status-v1'

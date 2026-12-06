@@ -176,6 +176,88 @@ def _image(row_register: int = 5, ram_base: int = 0x01000000, *,
 
 
 class TableRowScannerTests(unittest.TestCase):
+    def test_rom_word_pairs_prove_rows_without_key_labels(self):
+        image = _image()
+        image[0x400:0xa00] = bytes(0x600)
+        descriptor = 0x01000100
+        _put16(image, 0x400, 0xb5f0)
+        _literal(image, 0x402, 6, 0x800, descriptor)
+        _bl(image, 0x404, 0xc00)
+        for pc, word in ((0x408, 0x6c70), (0x40a, 0x8800),
+                         (0x40c, 0x0700), (0x40e, 0x0f00), (0x410, 0x280f)):
+            _put16(image, pc, word)
+        _branch(image, 0x412, 0, 0x48e)
+        _literal(image, 0x414, 7, 0x804, 0x1800)
+        _put16(image, 0x416, 0x2400)
+        # Each record replaces precisely four bits in bank A and three in B.
+        words = (0x89b1, 0x220f, 0x4391, 0x00e5, 0x597b, 0x4013,
+                 0x4319, 0x81b1, 0x6832, 0x8011, 0x8bb1, 0x2307,
+                 0x4399, 0x19ea, 0x6852, 0x401a, 0x4311, 0x83b1,
+                 0x6932, 0x8011)
+        for index, word in enumerate(words):
+            _put16(image, 0x418 + index * 2, word)
+        for pc in range(0x440, 0x470, 2):
+            _put16(image, pc, 0x46c0)
+        for pc, word in ((0x470, 0x6c70), (0x472, 0x8800), (0x474, 0x0700),
+                         (0x476, 0x0f00), (0x478, 0x280f)):
+            _put16(image, pc, word)
+        _branch(image, 0x47a, 0, 0x480)
+        _put16(image, 0x47c, 0x46c0)
+        _put16(image, 0x47e, 0x46c0)
+        for index, word in enumerate((0x3401, 0x0624, 0x0e24, 0x2c07)):
+            _put16(image, 0x480 + index * 2, word)
+        _branch(image, 0x488, 3, 0x418)
+        _bl(image, 0x48a, 0xc00)
+        for pc, word in ((0x48e, 0xbcf0), (0x490, 0xbc08), (0x492, 0x4718)):
+            _put16(image, pc, word)
+        # A balanced clear helper uses the same descriptor and both shadows.
+        for index, word in enumerate((0xb510, 0x4c1f, 0x89a1, 0x220f, 0x4391,
+                0x81a1, 0x6822, 0x8011, 0x8ba1, 0x2207, 0x4391, 0x83a1,
+                0x6922, 0x8011, 0xbc10, 0xbc08, 0x4718)):
+            _put16(image, 0xc00 + index * 2, word)
+        _put32(image, 0xc80, descriptor)
+        for off, value in ((0, 0x03000660), (8, 0x03000670),
+                           (0x10, 0x03000664), (0x18, 0x03000674),
+                           (0x44, 0x03000670)):
+            _put32(image, 0x1100 + off, value)
+        for row in range(7):
+            _put32(image, 0x1800 + row * 8, 15 ^ (1 << row) if row < 4 else 15)
+            _put32(image, 0x1804 + row * 8, 7 ^ (1 << (row - 4)) if row >= 4 else 7)
+        config = SimpleNamespace(load_address=0, flash_size=len(image),
+                                 ram_base=0x01000000, ram_size=0x10000)
+        value, profile = table_row_property(bytes(image), config)
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile['row_masks'], [15, 7])
+        self.assertEqual(profile['row_wire_order'], list(range(7)))
+        self.assertFalse(profile['labels_verified'])
+        self.assertIn('matrix-halfword-wire-registers=3000670:3000670:3000674', value)
+        # A separate bit-four path writes a candidate byte and skips scanning.
+        for pc, word in ((0x3ec, 0xb5f0), (0x3ee, 0x2200), (0x3f0, 0xab00),
+                         (0x3f4, 0x701a), (0x3f6, 0x6c70), (0x3f8, 0x8800),
+                         (0x3fa, 0x06c0), (0x3fe, 0x205f), (0x400, 0x7018)):
+            _put16(image, pc, word)
+        _literal(image, 0x3f2, 6, 0x7e0, descriptor)
+        _branch(image, 0x3fc, 4, 0x404)
+        _put16(image, 0x402, 0xe000 | ((0x48e - 0x406) // 2))
+        config.board_status_input = None
+        value, profile = table_row_property(bytes(image), config)
+        self.assertEqual(profile['auxiliary_status']['candidate_codes'], [0x5f])
+        self.assertEqual(profile['auxiliary_status']['read_sites'], [0x3f8])
+        self.assertIn('board-status-input=3000670:10:10', value)
+        from msm5xxx_emulator.qemu.transport import Transport
+        transport = Transport.__new__(Transport)
+        transport.matrix_input_profile = profile
+        self.assertEqual(transport._auxiliary_input_profile().address, 0x03000670)
+        permuted = {**profile, 'row_wire_order': list(reversed(range(7)))}
+        self.assertEqual(matrix_input_command(permuted, (0, 1, 2), True),
+                         bytes((HOST_INPUT, 1, 5, 11)))
+        # Removing the stack-record owner invalidates only the special path.
+        _put16(image, 0x3f0, 0x46c0)
+        _, profile = table_row_property(bytes(image), config)
+        self.assertNotIn('auxiliary_status', profile)
+        _put32(image, 0x1118, 0x03000670)
+        self.assertEqual(table_row_property(bytes(image), config), (None, None))
+
     def test_table_scan_with_both_row_registers_and_relocated_ram(self):
         for row_register, ram_base in ((5, 0x01000000), (6, 0x01200000)):
             with self.subTest(row_register=row_register, ram_base=hex(ram_base)):
