@@ -128,4 +128,7 @@ def find_profile(image, ram_base, ram_size):
                                     scaled_low=low, scaled_full=full, entry=bar,
                                     code_intervals=tuple((entry, entry + length) for entry, length in bodies) + tuple(extra),
                                     literal_intervals=tuple((pool, pool + 4) for pool in sorted(pools))))
-    return matches[0] if len(matches) == 1 else None
+    if matches:
+        return matches[0] if len(matches) == 1 else None
+    from .battery_cached import find_profile as find_cached_profile
+    return find_cached_profile(image, ram_base, ram_size, bridge, bridge_bodies)

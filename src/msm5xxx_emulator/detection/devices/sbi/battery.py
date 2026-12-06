@@ -301,3 +301,35 @@ def find_battery_profile(image, ram_base, ram_size):
         return matches[0] if len(matches) == 1 else None
     from .battery_flags import find_profile
     return find_profile(image, facts, ram_base, ram_size, reader, reader_size, selector)
+
+
+def cached_raw_for_level(level, table, ready, load, activity, activity_mode,
+                         activity_state, increment_blocked, increment_flags, cuts):
+    """Invert the guest's six-row correction; interpolate its empty/full icon cuts."""
+    validate_level(level)
+    if level == -1:
+        return 194
+    values = (ready, load, activity, activity_mode, activity_state, increment_blocked)
+    if (not isinstance(table, (tuple, list)) or len(table) != 30 or
+            any(type(v) is not int or not 0 <= v <= 255 for v in (*table, *values)) or
+            ready != 1 or type(increment_flags) is not int or not 0 <= increment_flags <= 65535 or
+            not isinstance(cuts, (tuple, list)) or len(cuts) != 2 or
+            any(type(v) is not int for v in cuts) or not 255 >= cuts[0] > cuts[1] >= 0 or
+            not 122 < table[2] <= table[1] <= table[0] < 255 or table[4] >= table[2]):
+        raise ValueError("battery calibration is not ready")
+    low, full = table[2] - 1, table[0]
+    target = low + ((full - low) * level + 50) // 100
+    band = 0 if load >= cuts[0] else 1 if load >= cuts[1] else 2
+    active = activity_mode == 2 or activity_state != 0 or activity == 1
+    row = (5 if active else 2) - band
+    curve = table[row * 5:row * 5 + 5]
+    increment = not increment_blocked and bool(increment_flags & 2)
+    candidates = []
+    for raw in range(122, 255):  # 255 is the descriptor's invalid-sample sentinel.
+        sample = min(255, raw + increment)
+        column = next((i for i, cut in enumerate(curve) if cut - 1 <= sample), 4)
+        quantity = max(0, min(255, sample + table[column] - curve[column]))
+        candidates.append((quantity, raw))
+    if not all(any(quantity == endpoint for quantity, _ in candidates) for endpoint in (low, full)):
+        raise ValueError("battery calibration is not ready")
+    return min(candidates, key=lambda pair: (abs(pair[0] - target), pair[1]))[1]

@@ -127,3 +127,16 @@ consumers, 181/209 for the veneer-linked consumer, and 165/216 for the table
 consumer across its four source configurations. These are voltage defaults,
 not a proven electrochemical capacity curve. Firmware averaging, warnings and
 power-off behavior remain active.
+
+A separately closed cached-ADC producer uses logical channel 0 and a six-row,
+five-column compensation table. The live load band and activity flags select
+the row; its first matching cut supplies the signed correction to row zero.
+An independent producer flag can increment the sample by one before correction.
+The setting enumerates valid ADC bytes to invert that exact computation, then
+interpolates between row zero's empty cut minus one and full cut. With the
+observed table and inactive load band these endpoints are 178 and 183; 50 maps
+to 181. Default still removes the override and reads 194. Uninitialized tables,
+invalid descriptors and unreachable endpoints remain pending. No millivolt or
+physical capacity conversion is claimed. The firmware retains its averaging,
+warning hysteresis and low-input handling; changing the ADC cannot restart a
+firmware that has stopped sampling.

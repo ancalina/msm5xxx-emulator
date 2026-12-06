@@ -3461,6 +3461,10 @@ class Transport:
                     try:
                         if bus == 'dc0':
                             raw = device_domain('sbi').dc0_raw_for_level(self._battery_level, *curve)
+                        elif bus == 'a00' and 'table' in self._battery_profile:
+                            *calibration, selector = curve
+                            raw = device_domain('sbi').cached_raw_for_level(
+                                self._battery_level, *calibration)
                         elif bus == 'a00':
                             minimum, span, selector = curve
                             raw = device_domain('sbi').a00_raw_for_level(

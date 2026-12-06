@@ -143,10 +143,19 @@ class MachineMonitor:
             fields = (('minimum', 2), ('span', 2)) + (
                 (('kind', 1), ('channel', 1), ('mode', 1)) if profile['bus'] == 'a00' else
                 (('enabled', 1), ('correction_active', 1), ('correction', 2)))
+            addresses = profile
+            if 'table' in profile:
+                addresses = dict(profile)
+                for i in range(30):
+                    addresses[f'table_{i}'] = profile['table'] + i
+                fields = tuple((key, 1) for key in (
+                    'kind', 'channel', 'mode', 'ready', 'load', 'activity', 'activity_mode',
+                    'activity_state', 'increment_blocked', *(f'table_{i}' for i in range(30))))
+                fields += (('increment_flags', 2),)
             with self.lock:
                 values = {}
                 for key, width in fields:
-                    address = profile[key]
+                    address = addresses[key]
                     if type(address) is not int or not 0 <= address <= 0x100000000 - width:
                         raise ValueError("invalid battery calibration address")
                     reply = self._command('human-monitor-command', {
@@ -158,8 +167,15 @@ class MachineMonitor:
                     values[key] = int(match[2], 16)
                 if profile['bus'] == 'a00':
                     if values['kind'] != 0 or values['channel'] == 255:
+                        if 'table' in profile:
+                            raise ValueError('battery channel is not ready')
                         return 0, 0, 0
                     selector = (values['channel'] << 1 & 0x0e) | (values['mode'] << 4 & 0x70)
+                    if 'table' in profile:
+                        return (tuple(values[f'table_{i}'] for i in range(30)),
+                                *(values[key] for key in ('ready', 'load', 'activity', 'activity_mode',
+                                  'activity_state', 'increment_blocked', 'increment_flags')),
+                                profile['band_cuts'], selector)
                     return values['minimum'], values['span'], selector
                 if not values['enabled']:
                     return 0, 0, 0
