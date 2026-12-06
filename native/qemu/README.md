@@ -252,6 +252,16 @@ supplied sector bytes. Erase takes 1 ms of virtual time. Reset preserves
 committed private media; migration is unsupported. No physical IDs or missing
 media are supplied. T4NVZV02's different 0x60/0xd0 bus is not admitted.
 
+`mdocplus=BASE` maps a DiskOnChip Millennium Plus register window (0x2000
+bytes, `DoC_Mplus_*` layout) with the named private `msm5xxx-mdocplus` backend:
+one 16 MiB floor, ChipID `41`, 32768 pages of 512+16 bytes, 32 pages per block.
+The detector takes BASE from the TrueFFS scan, which writes DOCControl and its
+complement to CtrlConfirm and accepts ChipID `40`/`41`, at the end of a single
+direct call chain. The window may replace part of an inferred main-RAM span but
+no other device. New media is erased and the guest formats it. Program and erase
+reach the backend before the array changes; a failed write leaves the array
+unchanged and sets NAND status FAIL. Reset keeps stored contents.
+
 `serial-rf-synth` models the external GPIO serial synthesizer selected by a
 matched bank-2 pin initializer, slave-4 writer, GPIO port table, and bit-zero
 lock consumer. GPIO

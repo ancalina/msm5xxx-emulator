@@ -53,6 +53,7 @@
 #include "msm5xxx-search2.h"
 #include "msm5xxx-ma5-audio.h"
 #include "msm5xxx-small-page-nand.h"
+#include "msm5xxx-mdocplus.h"
 #include "msm5xxx-boot-nand.h"
 #include "msm5xxx-boot-control.h"
 #include "msm5xxx-boot-lcd-ports.h"
@@ -505,6 +506,12 @@ struct MSM5xxxPOCMachineState {
     uint64_t small_nand_persisted, small_nand_errors, small_nand_persists;
     uint64_t small_nand_trace_count;
     uint32_t small_nand_ready_trace_count;
+    bool mdocplus_enabled;
+    uint32_t mdocplus_base;
+    MSM5xxxMDocPlus mdocplus;
+    BlockBackend *mdocplus_blk;
+    uint8_t *mdocplus_raw;
+    MemoryRegion mdocplus_io;
     MemoryRegion sbi;
     MemoryRegion decoder_output_region, combiner_position_region;
     char *decoder_sync_description;
@@ -14613,6 +14620,161 @@ static void msm5xxx_poc_small_nand_init(MachineState *machine,
     }
 }
 
+static void msm5xxx_poc_mdocplus_persist(MSM5xxxPOCMachineState *s)
+{
+    size_t offset;
+    size_t length;
+    int ret;
+
+    if (!msm5xxx_mdocplus_pending(&s->mdocplus, &offset, &length)) {
+        return;
+    }
+    ret = blk_pwrite(s->mdocplus_blk, offset, length, s->mdocplus.staged, 0);
+    if (ret < 0) {
+        error_report("DiskOnChip Millennium Plus write failed: %s",
+                     strerror(-ret));
+    }
+    msm5xxx_mdocplus_complete(&s->mdocplus, ret >= 0);
+}
+
+static uint64_t msm5xxx_poc_mdocplus_read(void *opaque, hwaddr offset,
+                                          unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint64_t value = 0;
+    unsigned i;
+
+    for (i = 0; i < size; i++) {
+        value |= (uint64_t)msm5xxx_mdocplus_read(&s->mdocplus, offset + i)
+                 << (8 * i);
+    }
+    return value;
+}
+
+static void msm5xxx_poc_mdocplus_write(void *opaque, hwaddr offset,
+                                       uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    unsigned i;
+
+    for (i = 0; i < size; i++) {
+        msm5xxx_mdocplus_write(&s->mdocplus, offset + i, value >> (8 * i));
+        msm5xxx_poc_mdocplus_persist(s);
+    }
+}
+
+static const MemoryRegionOps msm5xxx_poc_mdocplus_ops = {
+    .read = msm5xxx_poc_mdocplus_read,
+    .write = msm5xxx_poc_mdocplus_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+    .impl = {
+        .min_access_size = 1,
+        .max_access_size = 4,
+    },
+};
+
+static void msm5xxx_poc_mdocplus_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    msm5xxx_mdocplus_reset(&s->mdocplus);
+}
+
+static void msm5xxx_poc_mdocplus_init(MachineState *machine,
+                                      MSM5xxxPOCMachineState *s, Error **errp)
+{
+    MemoryRegionSection window;
+    bool owned;
+    int ret;
+
+    if (!s->mdocplus_enabled) {
+        return;
+    }
+    window = memory_region_find(get_system_memory(), s->mdocplus_base,
+                                MSM5XXX_MDOCPLUS_WINDOW);
+    /* An inferred RAM span may cover the chip select the firmware probes. */
+    owned = window.mr != NULL &&
+            (window.mr != machine->ram ||
+             !int128_eq(window.size, int128_make64(MSM5XXX_MDOCPLUS_WINDOW)));
+    memory_region_unref(window.mr);
+    if (owned) {
+        error_setg(errp, "mdocplus window overlaps an existing route");
+        return;
+    }
+    s->mdocplus_blk = blk_by_name("msm5xxx-mdocplus");
+    if (!s->mdocplus_blk) {
+        error_setg(errp, "mdocplus requires a named raw backend");
+        return;
+    }
+    blk_ref(s->mdocplus_blk);
+    ret = blk_set_perm(s->mdocplus_blk,
+                       BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE, 0, errp);
+    if (ret < 0) {
+        return;
+    }
+    if (blk_getlength(s->mdocplus_blk) != (int64_t)MSM5XXX_MDOCPLUS_RAW_BYTES) {
+        error_setg(errp, "mdocplus backend must be %zu bytes",
+                   MSM5XXX_MDOCPLUS_RAW_BYTES);
+        return;
+    }
+    s->mdocplus_raw = g_malloc(MSM5XXX_MDOCPLUS_RAW_BYTES);
+    ret = blk_pread(s->mdocplus_blk, 0, MSM5XXX_MDOCPLUS_RAW_BYTES,
+                    s->mdocplus_raw, 0);
+    if (ret < 0) {
+        error_setg_errno(errp, -ret, "mdocplus initial read failed");
+        return;
+    }
+    msm5xxx_mdocplus_init(&s->mdocplus, s->mdocplus_raw);
+    memory_region_init_io(&s->mdocplus_io, OBJECT(machine),
+                          &msm5xxx_poc_mdocplus_ops, s, "msm5xxx-poc.mdocplus",
+                          MSM5XXX_MDOCPLUS_WINDOW);
+    memory_region_add_subregion_overlap(get_system_memory(), s->mdocplus_base,
+                                        &s->mdocplus_io, 2);
+    qemu_register_reset(msm5xxx_poc_mdocplus_reset, s);
+}
+
+static char *msm5xxx_poc_get_mdocplus(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (!s->mdocplus_enabled) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%x", s->mdocplus_base);
+}
+
+static void msm5xxx_poc_set_mdocplus(Object *obj, const char *value,
+                                     Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    const char *end;
+    uint64_t parsed;
+
+    if (s->cpu) {
+        error_setg(errp, "mdocplus is immutable after initialization");
+        return;
+    }
+    if (!value || !*value) {
+        s->mdocplus_enabled = false;
+        return;
+    }
+    if (!g_ascii_isxdigit(*value) ||
+        qemu_strtou64(value, &end, 16, &parsed) < 0 || *end ||
+        parsed < 0x01000000 ||
+        parsed > 0x03000000 - MSM5XXX_MDOCPLUS_WINDOW ||
+        (parsed & (MSM5XXX_MDOCPLUS_WINDOW - 1))) {
+        error_setg(errp, "mdocplus requires a 0x2000-aligned hex base "
+                   "in 01000000..02ffe000");
+        return;
+    }
+    s->mdocplus_base = parsed;
+    s->mdocplus_enabled = true;
+}
+
 /* Observation only: never advances a clock or completes a transaction. */
 static char *msm5xxx_poc_get_small_nand_state(Object *obj, Error **errp)
 {
@@ -21868,6 +22030,7 @@ static void msm5xxx_poc_init(MachineState *machine)
     memory_region_add_subregion(get_system_memory(), MSM5XXX_POC_MMIO_BASE,
                                 &s->mmio);
     msm5xxx_poc_small_nand_init(machine, s, &error_fatal);
+    msm5xxx_poc_mdocplus_init(machine, s, &error_fatal);
     msm5xxx_poc_spi_nv_init(machine, s, &error_fatal);
     msm5xxx_poc_boot_keysense_init(machine, s, &error_fatal);
     msm5xxx_poc_boot_contact_init(machine, s, &error_fatal);
@@ -27358,6 +27521,11 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "experimental-small-page-nand",
         "Explicit virtual NAND DATA:ALE:CLE:READY:MASK[:IDLE_RESET_NS] route");
+    object_class_property_add_str(oc, "mdocplus", msm5xxx_poc_get_mdocplus,
+                                  msm5xxx_poc_set_mdocplus);
+    object_class_property_set_description(
+        oc, "mdocplus",
+        "Detector-provided DiskOnChip Millennium Plus window BASE");
     object_class_property_add_str(oc, "raw-nand-main",
                                   msm5xxx_poc_get_raw_nand_main,
                                   msm5xxx_poc_set_raw_nand_main);
