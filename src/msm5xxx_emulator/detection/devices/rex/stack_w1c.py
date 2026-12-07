@@ -10,6 +10,15 @@ import struct
 import hashlib
 from msm5xxx_emulator.detection.devices.rex.rules import (_normalized_thumb_sha256, _legacy_620_vector_copy, rex_5ms_registration_targets, REX_5MS_ARM_PATTERN)
 
+# Controller initializers and their all-ones acknowledge load. The second
+# compiler clears +0x18 before acknowledging both banks.
+_INIT_BODIES = {'8d320800092ad7384096c95aeea7a590e53cc2a96ccfc781d7af2f33eac8721b': 46,
+    '5a7c555f7153b7fa943109c9b6fd18edbc16e14adc60152a239ae18d8737df6f': 48}
+
+def _acknowledge_load(image: bytes, init: int) -> int | None:
+    digest, calls = _normalized_thumb_sha256(image, init, 84) or (None, ())
+    return _INIT_BODIES.get(digest) if calls == (2, 8, 26, 30, 42, 58, 66, 72, 78) else None
+
 def find_stack_w1c_irq_profile(image: bytes, ram_base: int, ram_size: int) -> dict[str, object] | None:
     """Bind copied vector, dispatcher, registrar, installed callback and delta-5 walk."""
     if type(ram_base) is not int or type(ram_size) is not int or ram_base < 0 or (ram_size <= 0) or (ram_base + ram_size > 4294967296):
@@ -165,9 +174,8 @@ def find_stack_w1c_irq_profile(image: bytes, ram_base: int, ram_size: int) -> di
         second_offset = (second >> 6 & 31) * 4
         if base + first_offset != handler_slot or second_offset != first_offset + 4:
             continue
-        if not shape(init, 84, '8d320800092ad7384096c95aeea7a590e53cc2a96ccfc781d7af2f33eac8721b', (2, 8, 26, 30, 42, 58, 66, 72, 78)):
-            continue
-        if not refs(init,[(16, 5, status), (46, 0, 65535), (62, 1, handler | 1)]):
+        acknowledge = _acknowledge_load(image, init)
+        if acknowledge is None or not refs(init,[(16, 5, status), (acknowledge, 0, 65535), (62, 1, handler | 1)]):
             continue
         if any((call(init, off) != lock for off in [2, 8, 30])) or any((call(init, off) != unlock for off in [26, 42, 58])):
             continue
