@@ -28,6 +28,7 @@ from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
+find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
 find_boot_keysense_release = device_domain('input.boot_keysense').find_boot_keysense_release
@@ -758,6 +759,8 @@ class Transport:
                     f"source-linked NOR extent 0x{extent:X}; 0x{missing:X} unprovided bytes are erased")
                 truncated_bank_profile, truncated_legacy_state = profile, state
         self.boot_format_nor_profile = find_boot_format_nor(
+            detector_image, self.config.ram_base, self.config.ram_size)
+        self.high_fs_nor_profile = find_high_fs_nor(
             detector_image, self.config.ram_base, self.config.ram_size)
         find_row734_input_profile = device_domain('input.row734').find_row734_input_profile
         find_protected_nor_profile = device_domain('storage.protected_nor').find_protected_nor_profile
@@ -1578,10 +1581,11 @@ class Transport:
         loader_size = None
         loader_exclude = None
         storage_args: list[str] = []
-        if self.boot_format_nor_profile is not None:
+        high_nor = self.boot_format_nor_profile or self.high_fs_nor_profile
+        if high_nor is not None:
             # CFI02's independent region properties survive the machine's
             # scalar capacity setup. Both AMD 8MiB devices share this geometry.
-            for index, (count, length) in enumerate(self.boot_format_nor_profile["erase_regions"]):
+            for index, (count, length) in enumerate(high_nor["erase_regions"]):
                 for prop, value in (("num-blocks", count), ("sector-length", length)):
                     storage_args.extend(("-global",
                         f"driver=cfi.pflash02,property={prop}{index},value={value}"))
