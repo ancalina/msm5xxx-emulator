@@ -212,6 +212,39 @@ class StaticControllerCandidateTests(unittest.TestCase):
         self.assertNotIn("promotion", fallback)
         self.assertNotIn("group_row_size", fallback)
 
+    def test_doubly_linked_timer_walker(self) -> None:
+        shapes = device_domain('rex.rules')
+        walker = shapes.timer_shapes._LINKED_WALKER
+        image = bytearray(b"".join((word or 0).to_bytes(2, "little") for word in walker))
+        self.assertTrue(shapes.legacy_rex_timer_advance_at(bytes(image), 0))
+        for index, word in enumerate(walker):
+            if word is not None:
+                changed = bytearray(image)
+                changed[2 * index] ^= 1
+                with self.subTest(index=index):
+                    self.assertFalse(shapes.legacy_rex_timer_advance_at(bytes(changed), 0))
+
+    def test_copied_two_bank_route_needs_no_input_descriptor(self) -> None:
+        project = device_domain('rex.transport_projection').c80_rex_irq_profile
+        status, enable, ram = 0x03000C80, 0x03000C94, 0x01000000
+        candidate = dict(signature="static-c80-overlay-controller-callback-v1", accepted=True, active=False,
+            controller_class="legacy-c80-two-bank-group10-v1", promotion="temporary-evidence-gated",
+            pending_read_semantics="latched-read", vector=0x18, mask=0x200, callback_delta=5, callback_validation_size=68,
+            status=status, enable=enable, status_bank_count=2, group_row_size=10, status_banks=(status, status + 4),
+            clear_banks=(status, status + 4), controller_write_banks=(enable, enable + 4),
+            controller_aperture=(status, enable + 6), time_tick_status_bank=status, time_tick_clear_bank=status,
+            time_tick_mask=0x200, vector_target=ram, wrapper_file_offset=0x1000, wrapper_validation_size=0x40,
+            handler_slot=ram + 0x100, handler_file_offset=0x2000, handler_runtime_address=0x03800068, wrapper_runtime_address=0x1000,
+            handler_validation_size=0x100, callback_slot=ram + 0x104, callback_file_offset=0x3000,
+            callback_runtime_address=0x3000)
+        config = SimpleNamespace(rex_static_controller_candidate=candidate, load_address=0, ram_base=ram,
+            ram_size=0x100000, flash_size=0x10000,
+            linker=SimpleNamespace(data_source=0x4000, data_target=ram, data_size=0x100),
+            overlays=[SimpleNamespace(source=0x2000, target=0x03800068, size=0x200)])
+        self.assertTrue(project(config, False).endswith(":3000"))
+        candidate["clear_banks"] = (status,)
+        self.assertIsNone(project(config, False))
+
     def test_overlay_b590_registrar_requires_closed_literal_relations(self) -> None:
         root = firmware_path("incoming-20260814")
         expected = {

@@ -59,10 +59,19 @@ def rex_timer_advance_at(image: bytes, position: int) -> bool:
         == (0xE001, 0x1B00, 0x60A8, 0x682D) and literal(27, 0) and words[28] == 0x4285 and words[29] & 0xFF00 == 0xD100 and words[30:32] == (0x2F00, 0xD101) and
         bl(32) and words[34] == 0xBDF0)
 
+# Halfwords of the walker; None is a literal load, a branch or a BL half.
+_LINKED_WALKER = (0xB5F0, 0x1C07, None, None, 0x2500, 0x3E14, 0x6800, None, 0x6881, 0x6804, 0x42B9, None, 0x6085, 0x6842, 0x6014, 0x6841,
+    0x6802, 0x6051, 0x6901, 0x2900, None, 0x68C0, None, None, None, 0x1BC9, 0x6081, 0x1C20, 0x42B0, None, 0xBCF0, 0xBC08, 0x4718)
+
+
 def legacy_rex_timer_advance_at(image: bytes, position: int) -> bool:
     """Validate the older register-renamed REX active-timer walker."""
     if position < 0 or position + 0x38 > len(image):
         return False
+    # Doubly linked variant: unlink an expired timer, signal its task, keep walking.
+    if position + 2 * len(_LINKED_WALKER) <= len(image) and all(word is None or image[position + 2 * index:position + 2 * index + 2] ==
+            word.to_bytes(2, "little") for index, word in enumerate(_LINKED_WALKER)):
+        return True
     return (image[position:position + 2] == b"\xf0\xb5" and b"\xa0\x42" in image[position:position + 0x30] and b"\x00\x20\xb8\x60" in image[position:position +
         0x38])
 

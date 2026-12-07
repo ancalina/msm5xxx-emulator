@@ -68,7 +68,8 @@ def capture_mapped(layout, runtime_position, mapped_runtime, mapped_file, rex_st
             ram_size=layout.ram_size,))
         if rex_static_controller_candidate is not None:
             if rex_static_controller_candidate["accepted"]:
-                layout.detection_notes.append("static C80 index-0x2B copied-handler delta-5 controller " "candidate detected; first-bank TIME_TICK only")
+                layout.detection_notes.append(f"static C80 index-0x{rex_static_controller_candidate['index']:02X} copied-handler delta-5 controller "
+                    "candidate detected; first-bank TIME_TICK only")
             else:
                 layout.detection_notes.append(
                     "static C80 copied-handler controller candidate rejected: "
