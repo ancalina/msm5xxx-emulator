@@ -371,9 +371,18 @@ var desktopDebugArguments: [String] {
         let label = "Synthetic long soft key label" as NSString
         let needed = ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width) + 16
         try require(3 * width + 2 * KeypadMetrics.columnGap >= needed, "Spanning label clipped")
+        let compactLayout = try JSONDecoder().decode(JSON.self, from: Data("""
+        {"navigation":{"row":1,"column":2,"column_span":4,"row_span":2},
+         "keys":[{"text":"M","row":1,"column":1},{"text":"1","row":4,"column":1,"column_span":2},
+                 {"text":"OK","row":1,"column":1,"group":"navigation"}]}
+        """.utf8))
+        let compact = KeypadMetrics(layout: compactLayout)
+        let half = compact.columnWidth(1, available: compact.width)
+        try require(half == 25 && 2 * half + KeypadMetrics.columnGap == 56, "Half columns must preserve the previous key width")
+        try require(compact.width == 262, "Compact keypad widened beyond the previous four-column minimum")
         let legacy = KeypadMetrics(layout: .null)
         try require(legacy.columns.count == 4 && legacy.rows == 9, "Legacy keypad fallback")
-        log("PASS synthetic keypad spans and legacy dimensions", output)
+        log("PASS synthetic keypad spans and legacy dimensions; half=25, span2=56, keypad=262 points", output)
     }
 
     private static func runFeedback(_ library: LibraryModel, samples: URL, output: URL) async throws {

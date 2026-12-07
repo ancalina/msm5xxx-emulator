@@ -6,6 +6,9 @@ import SwiftUI
     static let verticalPadding: CGFloat = 14
     static let columnGap: CGFloat = 6
     static let rowGap: CGFloat = 4
+    static let normalKeyWidth: CGFloat = 56
+    static let normalKeyPadding: CGFloat = 8
+    static let compactKeyPadding: CGFloat = 2
     var columns: [CGFloat]
     let rowHeight: CGFloat = 32
     var width: CGFloat { columns.reduce(0, +) + CGFloat(columns.count - 1) * Self.columnGap + 2 * Self.padding }
@@ -16,12 +19,17 @@ import SwiftUI
         navigation = layout["navigation"]
         let frontColumns = navigation.isNull ? 3 : 6
         rows = navigation.isNull ? 9 : 10
-        var columns = [CGFloat](repeating: 56, count: frontColumns + 1)
+        // Two half columns plus their gap occupy one previous full-width key.
+        let halfWidth = (Self.normalKeyWidth - Self.columnGap) / 2
+        var columns = [CGFloat](repeating: navigation.isNull ? Self.normalKeyWidth : halfWidth, count: frontColumns + 1)
+        columns[0] = Self.normalKeyWidth
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         for key in layout["keys"].array {
             let column = key["column"].int
             let span = max(1, key["column_span"].int)
-            let labelWidth = ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 16
+            let compact = !navigation.isNull && (key["group"].string == "navigation" || (column > 0 && span == 1))
+            let padding = compact ? Self.compactKeyPadding : Self.normalKeyPadding
+            let labelWidth = ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 2 * padding
             if key["group"].string == "navigation" {
                 let width = (3 * labelWidth + 2 * Self.columnGap - CGFloat(max(1, navigation["column_span"].int) - 1) * Self.columnGap) / CGFloat(max(1, navigation["column_span"].int))
                 columns[1] = max(columns[1], width)
@@ -45,7 +53,7 @@ import SwiftUI
         (0..<row).reduce(CGFloat.zero) { $0 + rowHeight($1) + Self.rowGap }
     }
     func columnWidth(_ column: Int, available: CGFloat) -> CGFloat {
-        let keyWidth = floor(columns[1] + max(0, available - width) / CGFloat(columns.count))
+        let keyWidth = columns[1] + max(0, available - width) / CGFloat(columns.count)
         if column == 0 {
             return max(columns[0], available - CGFloat(columns.count - 1) * keyWidth - CGFloat(columns.count - 1) * Self.columnGap - 2 * Self.padding)
         }

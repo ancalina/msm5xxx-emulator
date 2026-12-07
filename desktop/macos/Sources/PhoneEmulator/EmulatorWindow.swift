@@ -341,7 +341,9 @@ struct PhoneKey: View {
         Button {
             if session.editing { edit() } else { session.tap(bit) }
         } label: { Text(key["text"].string).fixedSize().frame(maxWidth: .infinity) }
-        .buttonStyle(PhoneKeyStyle { pressed in
+        .buttonStyle(PhoneKeyStyle(horizontalPadding:
+            !session.keypad.navigation.isNull && (key["group"].string == "navigation" || (key["column"].int > 0 && max(1, key["column_span"].int) == 1))
+                ? KeypadMetrics.compactKeyPadding : KeypadMetrics.normalKeyPadding) { pressed in
             guard !session.editing else { return }
             if pressed { session.press(bit) } else { session.release(bit) }
         })
@@ -379,10 +381,11 @@ struct SecondaryClickBridge: NSViewRepresentable {
 }
 
 struct PhoneKeyStyle: ButtonStyle {
+    var horizontalPadding: CGFloat = KeypadMetrics.normalKeyPadding
     let pressed: (Bool) -> Void
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .padding(.horizontal, 8).padding(.vertical, 5)
+            .padding(.horizontal, horizontalPadding).padding(.vertical, 5)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(configuration.isPressed ? AnyShapeStyle(.selection) : AnyShapeStyle(.quaternary), in: Rectangle())
             .contentShape(Rectangle())
