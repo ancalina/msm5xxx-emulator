@@ -13,7 +13,7 @@ from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_DATA_AD
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_READ_OFFSET)
 from msm5xxx_emulator.detection.registry import device_domain
 detect = boot_plan.detect
-from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_EXTENDED_FIXED, BOARD_ADC_READER_EXTENDED_SIZE, BOARD_ADC_READER_LITERAL, BOARD_ADC_READER_REORDERED_FIXED, BOARD_ADC_READER_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_SELECTOR_FIXED, BOARD_ADC_READER_SELECTOR_SIZE, BOARD_ADC_READER_VARIANT_SIZE, board_adc_reader_at, board_adc_reader_read_offset_at, find_dc0_board_adc_profile)
+from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_EXTENDED_FIXED, BOARD_ADC_READER_EXTENDED_SIZE, BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_FOUR_SELECTOR_FIXED, BOARD_ADC_READER_LITERAL, BOARD_ADC_READER_REORDERED_FIXED, BOARD_ADC_READER_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_SELECTOR_FIXED, BOARD_ADC_READER_SELECTOR_SIZE, BOARD_ADC_READER_VARIANT_SIZE, board_adc_reader_at, board_adc_reader_read_offset_at, find_dc0_board_adc_profile)
 from corpus import FIRMWARE_ROOT
 
 
@@ -128,6 +128,24 @@ class BoardADCReaderTests(unittest.TestCase):
         image[helper:helper + 2] = b"\x70\x47"
         for site in BOARD_ADC_READER_SELECTOR_BL_OFFSETS:
             delta = helper - (site + 4)
+            struct.pack_into("<HH", image, site, 0xF000 | (delta >> 12 & 0x7FF), 0xF800 | (delta >> 1 & 0x7FF))
+        self.assertTrue(board_adc_reader_at(image, 0))
+        self.assertEqual(find_board_adc_reader(image), 0)
+
+    def test_four_selector_reader_grammar_is_exact(self) -> None:
+        image = bytearray(0x200)
+        for offset, expected in BOARD_ADC_READER_FOUR_SELECTOR_FIXED:
+            image[offset:offset + len(expected)] = expected
+        struct.pack_into("<I", image, 0x98, BOARD_ADC_READER_LITERAL)
+        self.assertEqual(board_adc_reader_read_offset_at(image, 0), 0x80)
+        self.assertEqual(image[0x80:0x82], b"\x80\x89")
+        for at in (0x28, 0x32, 0x98):
+            changed = bytearray(image)
+            changed[at] ^= 1
+            self.assertIsNone(board_adc_reader_read_offset_at(changed, 0))
+        image[0x100:0x102] = b"\x70\x47"
+        for site in BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS:
+            delta = 0x100 - (site + 4)
             struct.pack_into("<HH", image, site, 0xF000 | (delta >> 12 & 0x7FF), 0xF800 | (delta >> 1 & 0x7FF))
         self.assertTrue(board_adc_reader_at(image, 0))
         self.assertEqual(find_board_adc_reader(image), 0)
