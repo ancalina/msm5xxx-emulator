@@ -13473,6 +13473,14 @@ static bool msm5xxx_poc_intel_adjacent_valid(const MSM5xxxPOCMachineState *s)
            (!s->audio_enabled || !(s->audio_base < end && audio_end > base));
 }
 
+/* LRS1337: a separate bottom-boot chip without partition or lock commands. */
+static bool msm5xxx_poc_sharp_boot_block(const MSM5xxxPOCMachineState *s)
+{
+    return s->intel_x16_nor_id0 == 0xb0 && s->intel_x16_nor_id1 == 0xe1 &&
+           s->intel_x16_nor_size == 0x200000 &&
+           s->intel_x16_nor_sector_size == 0x2000;
+}
+
 /* Explicit writable Sharp NV partition inside the primary ROM envelope.
  * The caller supplies its extent/geometry and preserves every supplied byte. */
 static bool msm5xxx_poc_sharp_primary_valid(const MSM5xxxPOCMachineState *s)
@@ -13482,7 +13490,8 @@ static bool msm5xxx_poc_sharp_primary_valid(const MSM5xxxPOCMachineState *s)
     uint64_t audio_end = (uint64_t)s->audio_base + s->audio_data_offset + 1;
     return s->sharp_primary_nv && !s->intel_adjacent_nv && s->intel_x16_nor_enabled &&
            s->memory_profile_enabled && s->intel_x16_nor_size &&
-           base >= 0x00400000 && base < end && end <= s->primary_nor_size &&
+           base >= (msm5xxx_poc_sharp_boot_block(s) ? 0x00200000 : 0x00400000) &&
+           base < end && end <= s->primary_nor_size &&
            s->primary_nor_size <= s->ram_base &&
            end <= MSM5XXX_POC_LCD_APERTURE_BASE &&
            !s->amd_x16_nor_enabled && !s->amd_adjacent_nv &&
@@ -19902,10 +19911,10 @@ static void msm5xxx_poc_init(MachineState *machine)
             qdev_prop_set_uint8(dev, "device-width", s->intel_adjacent_nv && !s->intel_adjacent_x16 ? 1 : 2);
             qdev_prop_set_uint8(dev, "max-device-width", s->intel_adjacent_nv && !s->intel_adjacent_x16 ? 1 : 2);
             qdev_prop_set_bit(dev, "big-endian", false);
-            if (s->intel_adjacent_x16) {
+            if (s->intel_adjacent_x16 || s->sharp_primary_nv) {
                 qdev_prop_set_bit(dev, "defer-erase-confirm", true);
             }
-            if (s->sharp_primary_nv) {
+            if (s->sharp_primary_nv && !msm5xxx_poc_sharp_boot_block(s)) {
                 qdev_prop_set_bit(dev, "sharp-pcr", true);
                 qdev_prop_set_bit(dev, "sharp-locks", true);
                 qdev_prop_set_bit(dev, "sharp-wp-high", s->sharp_nv_wp_high);

@@ -26,8 +26,8 @@ class SharpPCRDeviceTests(unittest.TestCase):
             backing = root / "flash.raw"
             backing.write_bytes(b"\xff" * 0x200000)
 
-            def session(action, sharp=True):
-                machine = (
+            def session(action, sharp=True, machine=None):
+                machine = machine or (
                     "memory-profile=800000:1000000:1007ffc,"
                     "sharp-primary-nv=600000:200000:10000:b0:b1,sharp-nv-status-mirror=on"
                     if sharp
@@ -155,3 +155,26 @@ class SharpPCRDeviceTests(unittest.TestCase):
                 write(0x600000, 0xFF)
 
             session(legacy, sharp=False)
+
+            backing.write_bytes(b"\x5a" * 0x200000)
+
+            def boot_block(write, read):
+                write(0x200000, 0x90)
+                self.assertEqual((read(0x200000), read(0x200002)), (0xB0, 0xE1))
+                write(0x200000, 0xFF)
+                for address in (0x202000, 0x210000):
+                    write(address, 0x20)
+                    write(address, 0xD0)
+                    self.assertEqual(read(address) & 0xFF, 0x80)
+                    write(address, 0xFF)
+                write(0x203FFE, 0x40)
+                write(0x203FFE, 0x1234)
+                write(0x203FFE, 0xFF)
+                self.assertEqual(read(0x203FFE), 0x1234)
+
+            session(boot_block, machine="memory-profile=1000000:1000000:1007ffc,sharp-nv-status-mirror=on,"
+                                        "sharp-primary-nv=200000:200000:2000:b0:e1")
+            self.assertEqual(
+                backing.read_bytes(),
+                b"\x5a" * 0x2000 + b"\xff" * 0x1FFE + b"\x34\x12" + b"\x5a" * 0xC000
+                + b"\xff" * 0x10000 + b"\x5a" * 0x1E0000)

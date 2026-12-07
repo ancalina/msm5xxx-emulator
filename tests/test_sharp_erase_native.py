@@ -103,6 +103,16 @@ int main(void) {
  pflash_sharp_erase_finish(&c3,0x18000,0xd0,2);
  assert(updated_address==0x10000 && updated_size==0x10000);
  for(unsigned i=0;i<sizeof(c3_storage);i++)assert(c3_storage[i]==(i>=0x10000 && i<0x20000 ? 0xff:0x5a));
+ /* The boot-block part without lock commands shares the block map. */
+ PFlashCFI01 e1=c3;e1.ident0=0xb0;e1.ident1=0xe1;e1.sharp_lock_state=NULL;
+ e1.sharp_pcr_enabled=e1.sharp_locks_enabled=false;e1.defer_erase_confirm=true;
+ assert(pflash_block_length(&e1,0xe000)==0x2000 && pflash_block_length(&e1,0x10000)==0x10000);
+ memset(c3_storage,0x5a,sizeof(c3_storage));e1.status=0;
+ pflash_sharp_erase_start(&e1,0x20000,0x20,2);pflash_sharp_erase_finish(&e1,0x20000,0xd0,2);
+ assert(e1.status==0x80 && updated_address==0x20000 && updated_size==0x10000);
+ assert(c3_storage[0x1ffff]==0x5a && c3_storage[0x20000]==0xff && c3_storage[0x30000]==0x5a);
+ e1.ident1=0xb1;assert(pflash_block_length(&e1,0x10000)==0x2000);
+ memset(c3_storage,0x5a,sizeof(c3_storage));
  c3.sharp_pcr_setup_address=0x2000;
  pflash_sharp_lock_command(&c3,0x3ffe,0xd0,2);
  assert(c3_locks[0]==1 && c3_locks[1]==0 && c3_locks[2]==1);

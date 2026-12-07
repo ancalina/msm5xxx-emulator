@@ -5,8 +5,8 @@ from pathlib import Path
 class SharpPrimaryNativeTests(unittest.TestCase):
  def test_disjoint_compatible_bank_and_all_owner_exclusions(self):
   source=read_native_source(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c')
-  match=re.search(r'^static bool msm5xxx_poc_sharp_primary_valid\(',source,re.M);self.assertIsNotNone(match)
-  brace=source.index('{',match.end());depth=1;end=brace+1
+  match=re.search(r'^static bool msm5xxx_poc_sharp_boot_block\(',source,re.M);self.assertIsNotNone(match)
+  brace=source.index('{',source.index('static bool msm5xxx_poc_sharp_primary_valid(',match.end()));depth=1;end=brace+1
   while depth:
    depth+=(source[end]=='{')-(source[end]=='}');end+=1
   code='''
@@ -16,7 +16,7 @@ class SharpPrimaryNativeTests(unittest.TestCase):
 #define MSM5XXX_POC_LCD_APERTURE_BASE 0x02000000
  typedef struct {
  bool sharp_primary_nv,intel_adjacent_nv,intel_x16_nor_enabled,memory_profile_enabled;
- uint32_t intel_x16_nor_base,intel_x16_nor_size,ram_base,primary_nor_size,audio_base,audio_data_offset;
+ uint32_t intel_x16_nor_id0,intel_x16_nor_id1,intel_x16_nor_sector_size,intel_x16_nor_base,intel_x16_nor_size,ram_base,primary_nor_size,audio_base,audio_data_offset;
  bool amd_x16_nor_enabled,amd_adjacent_nv,fujitsu_x16_nor_enabled,primary_x16_nor_enabled;
  bool record_x16_nor_enabled,mapped_primary_x16_nor_enabled,whole_primary_x16_enabled,protected_nor_enabled;
  bool upper_x8_nor_enabled,upper_x16_nor_enabled,raw_nand_main_enabled,small_nand_enabled,audio_enabled;
@@ -27,6 +27,10 @@ int main(void) {
  s.sharp_primary_nv=s.intel_x16_nor_enabled=s.memory_profile_enabled=true;
  s.intel_x16_nor_base=0x600000;s.primary_nor_size=0x800000;s.intel_x16_nor_size=0x200000;s.ram_base=0x1000000;
  assert(msm5xxx_poc_sharp_primary_valid(&s));
+ s.intel_x16_nor_base=0x200000;assert(!msm5xxx_poc_sharp_primary_valid(&s));
+ s.intel_x16_nor_id0=0xb0;s.intel_x16_nor_id1=0xe1;s.intel_x16_nor_sector_size=0x2000;
+ assert(msm5xxx_poc_sharp_primary_valid(&s));
+ s.intel_x16_nor_id1=0xb1;assert(!msm5xxx_poc_sharp_primary_valid(&s));s.intel_x16_nor_base=0x600000;
  s.intel_x16_nor_size++;assert(!msm5xxx_poc_sharp_primary_valid(&s));s.intel_x16_nor_size--;
  s.primary_nor_size--;assert(!msm5xxx_poc_sharp_primary_valid(&s));s.primary_nor_size++;
  bool *owners[]={&s.intel_adjacent_nv,&s.amd_x16_nor_enabled,&s.amd_adjacent_nv,&s.fujitsu_x16_nor_enabled,
