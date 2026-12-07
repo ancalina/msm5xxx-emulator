@@ -541,6 +541,9 @@ impl Emulator {
             let bit = key["bit"].as_i64().unwrap();
             let label = key["text"].as_str().unwrap_or("");
             let button = gtk::Button::builder().label(label).hexpand(true).build();
+            if let Some(text) = button.child().and_downcast::<gtk::Label>() {
+                text.set_ellipsize(gtk::pango::EllipsizeMode::End);
+            }
             let access = key["accessible_name"].as_str().unwrap_or(label);
             widgets::name(&button, access);
             button.set_tooltip_text(Some(access));

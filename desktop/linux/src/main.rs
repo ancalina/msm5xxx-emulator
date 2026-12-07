@@ -157,7 +157,7 @@ fn main() -> glib::ExitCode {
         }
         if let Some(display) = gtk::gdk::Display::default() {
             let css = gtk::CssProvider::new();
-            css.load_from_string("phone-keypad button { border-radius: 0; background-image: none; box-shadow: none; }");
+            css.load_from_string("phone-keypad button { border-radius: 0; background-image: none; box-shadow: none; padding-left: 2px; padding-right: 2px; min-width: 0; }");
             gtk::style_context_add_provider_for_display(&display, &css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
             gtk::IconTheme::for_display(&display)
                 .add_resource_path("/io/github/ancalina/MSM5xxx/icons");
