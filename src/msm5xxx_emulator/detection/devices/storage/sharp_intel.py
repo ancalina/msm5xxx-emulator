@@ -11,7 +11,7 @@ import re
 import struct
 import hashlib
 from msm5xxx_emulator.detection.layout_queries import find_linker_layout
-from msm5xxx_emulator.detection.fact_bodies import match_thumb_contract as _body
+from msm5xxx_emulator.detection.fact_bodies import match_thumb_contract as _body, match_thumb_shape
 
 def _irq_veneer(image: bytes, entry: int, restore: bool, depth: int = 0) -> bool:
     if depth > 1 or entry & 3 or not 0 <= entry <= len(image) - 24:
@@ -129,12 +129,52 @@ def legacy_sharp_pcr_profile(image: bytes, flash_size: int) -> dict | None:
     return dict(signature="sharp-address-pcr-block-lock-x16-v1", geometry=(0x400000, 0x400000, 0x10000, 0xb0, 0xb1), nv_geometry=(0x600000, 0x200000),
         initializer=init, pcr_setup=p, block_lock=lock, descriptor= descriptors[0], pcr_setup_word=0x600)
 
+# Identify at the descriptor's own offset, then walk the device table.
+_BOOT_BLOCK_PROBE = bytes.fromhex(
+    "08b511481149006b09684000401890210180018800ab198041885980ff210180"
+    "0b480be0a0318a8800ab1b889a4204d100aa5288c9888a4203d0043001680029"
+    "f0d1006808bd")
+# Method slot, size, calls, literal loads and the one that must name the driver root.
+_BOOT_BLOCK_METHODS = (
+    (1, 0xEA, "b26d194bbdd3f801c0127d2aa0937e14b58149d0713cd22047a28ad9e45c6b98", (0x2E, 0xC2, 0xE2), (0x08, 0x2C, 0xBA, 0xDA), 0x08),
+    (2, 0x50, "11cc8e5b0551b94e7d93a3866da0e3f93926f50c85178540061b4960d54691b5", (0x1A, 0x22, 0x2C), (0x04, 0x1E, 0x20), 0x04),
+    (3, 0x52, "a462eb519a49f0ddb2311b078eeb7329b669bf0dccc8fd0e6015996cd49de172", (0x22, 0x3E), (0x02, 0x2E, 0x3C), 0x02),
+)
+
+def sharp_boot_block_profile(image: bytes, flash_size: int) -> dict | None:
+    """Recognize the plain program/erase driver of a bottom-boot x16 EFS chip."""
+    probe = image.find(_BOOT_BLOCK_PROBE)
+    if probe < 0 or probe & 1:
+        return None
+    facts = facts_for(image)
+    view, root, table = (facts.thumb_literal_value(probe + off, reg) for off, reg in ((2, 0), (4, 1), (0x20, 0)))
+    layout = find_linker_layout(image, required_span=(table, 8)) if table is not None else None
+    if view is None or root is None or layout is None:
+        return None
+    desc = view - 0x80
+    if struct.unpack_from("<2I", image, layout.data_source + table - layout.data_target) != (desc, 0) or not 0 <= desc <= len(image) - 0xD0:
+        return None
+    count = struct.unpack_from("<I", image, desc + 4)[0]
+    ident, reserved, banks, words, used_words, *methods = struct.unpack_from("<11I", image, desc + 0xA4)
+    base, size = words * 2, 0x200000
+    if (count != 39 or struct.unpack_from("<39I", image, desc + 8) != (0x2000,) * 8 + (0x10000,) * 31 or ident != 0x00E100B0 or reserved or banks != 1 or
+        base < size or base % size or base + size > flash_size or not 0 < used_words * 2 <= size or max(probe, desc) >= base):
+        return None
+    for slot, length, digest, calls, literals, root_load in _BOOT_BLOCK_METHODS:
+        body = match_thumb_shape(image, methods[slot] & ~1, (length, digest, calls, literals), facts=facts)
+        if not methods[slot] & 1 or body is None or body[1][root_load] != root:
+            return None
+    return dict(signature="sharp-boot-block-x16-v1", geometry=(base, size, 0x2000, 0xB0, 0xE1), probe=probe, descriptor=desc)
+
 def find_sharp_intel_profile(image: bytes, flash_size: int, ram_base: int, ram_size: int) -> dict | None:
     if not 0 < len(image) <= flash_size <= ram_base < ram_base + ram_size <= 0x2000000:
         return None
     legacy = legacy_sharp_pcr_profile(image, flash_size)
     if legacy is not None:
         return legacy
+    boot_block = sharp_boot_block_profile(image, flash_size)
+    if boot_block is not None:
+        return boot_block
     ram_end = ram_base + ram_size
     def ram(p, n):
         return type(p) is int and ram_base <= p <= ram_end - n

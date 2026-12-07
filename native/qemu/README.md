@@ -160,6 +160,10 @@ exclusive writable x16 CFI01 partition inside the primary ROM envelope. It is
 experimental and disabled by default. The caller must preserve all supplied
 bytes in the drive seed and exclude that range from raw loader writes.
 
+ID `b0:e1` with size `200000` and sector `2000` selects a bottom-boot part:
+eight 8 KiB blocks, then 31 blocks of 64 KiB, with no partition or lock
+commands. Only this part may start at `200000`.
+
 Its `sharp-pcr` flash capability records matching halfword `60/04` transactions
 and reads back address-latched partition bits through identifier word 6. The
 flash property `sharp-pcr-reset` chooses a compatible bottom (`0x100`, default)
