@@ -47,11 +47,14 @@ def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
     automatic_fb0 = (signature == "static-fb0-controller-callback-v1" and fields_match(candidate, (('promotion', 'experimental-only'), ('status_bank_count', 2),
         ('pending_read_semantics', 'latched-read'), ('pending_ack_semantics', 'write-one-to-clear'), ('time_tick_status_bank', 50335664), ('time_tick_clear_bank',
         50335664), ('time_tick_mask', 512), ('group_row_size', 10), ('time_tick_control_address', 0x030006E0), ('handler_validation_size', 0x182),)))
-    if not enabled and not automatic and not automatic_fb0:
+    # A copied two-bank route has no input descriptor that could enable it later.
+    automatic_overlay = fields_match(candidate, (('signature', 'static-c80-overlay-controller-callback-v1'), ('controller_class', 'legacy-c80-two-bank-group10-v1')))
+    if not enabled and not automatic and not automatic_fb0 and not automatic_overlay:
         return None
     fb0 = signature == "static-fb0-controller-callback-v1"
     overlay = signature == "static-c80-overlay-controller-callback-v1"
-    required = { "signature": signature, "controller_class": ("legacy-c80-three-bank-group14-v1" if overlay else
+    three = overlay and candidate.get("controller_class") == "legacy-c80-three-bank-group14-v1"
+    required = { "signature": signature, "controller_class": ("legacy-c80-three-bank-group14-v1" if three else "legacy-c80-two-bank-group10-v1" if overlay else
         "legacy-fb0-index1b-delta5-controller-candidate-v1" if fb0 else "legacy-c80-index1e-delta5-controller-candidate-v1"), "accepted": True, "active": False,
         "vector": 0x18, "mask": 0x0200, "callback_delta": 5, "callback_validation_size": (0x54 if candidate.get("callback_validation_shape") == "group10-timer-list" else 68), }
     if (signature not in ("static-c80-controller-callback-v1", "static-c80-overlay-controller-callback-v1", "static-fb0-controller-callback-v1",) or any(candidate.get(key)
@@ -94,9 +97,10 @@ def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
         handler_overlays = [item for item in overlays if all(type(getattr(item, field, None)) is int for field in ("source", "target", "size")) and item.source
             <= handler and handler + handler_size <= item.source + item.size and item.target + handler - item.source == runtime_handler]
         class_invalid = (not fields_match(candidate, (('promotion', 'temporary-evidence-gated'), ('pending_read_semantics', 'latched-read'), ('status_bank_count',
-            3), ('group_row_size', 14), ('time_tick_mask', 512))) or tuple(candidate.get('status_banks', ())) != (status, status + 4, status + 48) or tuple(candidate.get('clear_banks',
-            ())) != (status, status + 4, enable + 56) or (tuple(candidate.get('controller_write_banks', ())) != (enable, enable + 4, enable + 48)) or (tuple(candidate.get('controller_aperture',
-            ())) != (status, enable + 58)) or (candidate.get('time_tick_status_bank') != status) or (candidate.get('time_tick_clear_bank') != status) or (linker
+            3 if three else 2), ('group_row_size', 14 if three else 10), ('time_tick_mask', 512))) or tuple(candidate.get('status_banks', ())) != (status, status
+            + 4) + ((status + 48,) if three else ()) or tuple(candidate.get('clear_banks', ())) != (status, status + 4) + ((enable + 56,) if three else ()) or
+            (tuple(candidate.get('controller_write_banks', ())) != (enable, enable + 4) + ((enable + 48,) if three else ())) or (tuple(candidate.get('controller_aperture',
+            ())) != (status, enable + (58 if three else 6))) or (candidate.get('time_tick_status_bank') != status) or (candidate.get('time_tick_clear_bank') != status) or (linker
             is None) or any((type(getattr(linker, field, None)) is not int for field in ('data_source', 'data_target', 'data_size'))) or (linker.data_target !=
             vector_target) or (linker.data_size < 4) or (not 0 <= linker.data_source <= flash_size - linker.data_size) or (len(handler_overlays) != 1) or (runtime_wrapper
             != wrapper) or (runtime_callback != callback))
@@ -114,7 +118,7 @@ def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
     # The experimental FB0 class shares the provisional 5-unit cadence;
     # physical timer frequency is not inferred from the callback alone.
     values = (status, enable, 0x0200, 5_000_000, vector_target, runtime_wrapper, handler_slot, runtime_handler, handler_size, callback_slot, runtime_callback,)
-    if overlay:
+    if three:
         values += (3,)
     return ":".join(f"{value:x}" for value in values)
 

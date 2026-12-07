@@ -226,10 +226,13 @@ def find_rex_static_overlay_controller_callback_candidate(image: bytes, file_to_
         vector_target or arm_b_word_target(struct.unpack_from("<I", image, vector_source)[0], vector_target,) != wrapper):
         return { "signature": "static-c80-overlay-controller-callback-v1", "accepted": False, "active": False, "semantic_limit": semantic_limit, "reject_reason":
             "legacy-overlay-vector-route-not-closed", }
-    required = { "controller_class": "legacy-c80-three-bank-group14-v1", "index": 0x2B, "mask": 0x0200, "status_bank_count": 3, "group_row_size": 14, }
+    three = route.get("index") == 0x2B
+    required = ({ "controller_class": "legacy-c80-three-bank-group14-v1", "index": 0x2B, "mask": 0x0200, "status_bank_count": 3, "group_row_size": 14, } if three
+        else { "controller_class": "legacy-c80-two-bank-group10-v1", "index": 0x1E, "mask": 0x0200, "status_bank_count": 2, "group_row_size": 10, })
     if (any(route.get(key) != value for key, value in required.items()) or not isinstance(status, int) or enable != status + 0x14 or route.get("status_banks")
-        != (status, status + 4, status + 0x30) or route.get("clear_banks") != (status, status + 4, enable + 0x38) or route.get("controller_write_banks") != (enable,
-        enable + 4, enable + 0x30) or route.get("controller_aperture") != (status, enable + 0x3A) or not isinstance(handler_slot, int) or not isinstance(callback_slot,
+        != (status, status + 4) + ((status + 0x30,) if three else ()) or route.get("clear_banks") != (status, status + 4) + ((enable + 0x38,) if three else ())
+        or route.get("controller_write_banks") != (enable, enable + 4) + ((enable + 0x30,) if three else ()) or route.get("controller_aperture") != (status,
+        enable + (0x3A if three else 6)) or not isinstance(handler_slot, int) or not isinstance(callback_slot,
         int) or not isinstance(vector_target, int) or not _ram_contains(handler_slot, 4, ram_base, ram_size) or not _ram_contains(callback_slot, 4, ram_base,
         ram_size) or not _ram_contains(vector_target, 4, ram_base, ram_size)):
         return { "signature": "static-c80-overlay-controller-callback-v1", "accepted": False, "active": False, "semantic_limit": semantic_limit, "reject_reason":
