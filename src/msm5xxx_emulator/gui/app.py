@@ -106,6 +106,7 @@ class Window(ControlsMixin, DisplayViewMixin):
                         foreground="#e8edf2", font=("TkFixedFont", 8), padding=0)
         style.configure("Phone.TButton", padding=(4, 1), width=6, anchor="center")
         style.configure("Tool.Phone.TButton", padding=(4, 1), width=10)
+        style.configure("Half.Phone.TButton", padding=(1, 1), anchor="center")
         self.root.configure(background="#1b1b1b")
 
     def _build(self) -> None:
@@ -133,6 +134,9 @@ class Window(ControlsMixin, DisplayViewMixin):
             parent = navigation if len(options) > 1 and options[1] == "navigation" else controls
             button = ttk.Button(parent, text=self._key_text(label),
                                 style="Phone.TButton", takefocus=False)
+            if parent is navigation or (column > 0 and span == 1):
+                # Half-width front keys and pad keys size to their label, not the full key width.
+                button.configure(width=0, style="Half.Phone.TButton")
             button.grid(row=row, column=column, columnspan=span,
                         sticky="ew" if parent is controls and column == 0 else "nsew", padx=2, pady=1)
             self.key_buttons[label] = button
