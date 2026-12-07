@@ -7,6 +7,27 @@ from ...signatures import find_all
 DMD_DOWNLOAD_5500_LITERALS = struct.pack("<5I", 0x030E0000, 0x030F0120, 0x00001388, 0x030E01A0, 0x0000FFFF)
 DMD_DOWNLOAD_5500_SIZE = 0x54
 DMD_DOWNLOAD_5500_DIAGNOSTIC_SIZE = 0x84
+# Same protocol with the start and completion words moved within the same blocks.
+DMD_DOWNLOAD_5500_MOVED_LITERALS = struct.pack("<5I", 0x030E0000, 0x030F0120, 0x00001388, 0x030E01C0, 0x0000FFFF)
+DMD_DOWNLOAD_5500_MOVED_SIZE = 0x70
+
+def is_dmd_download_5500_moved(image: bytes, entry: int) -> bool:
+    """Match the start/wait/ack grammar that uses 0x030F013A and 0x030E01DE."""
+    size = DMD_DOWNLOAD_5500_MOVED_SIZE
+    if not 0 <= entry <= len(image) - size or not facts_for(image).view.covers(entry, size):
+        return False
+    fixed = {
+        0: bytes.fromhex("b0b50020"),
+        8: bytes.fromhex("0023002803d000220021114807e011480188"),
+        0x1b: bytes.fromhex("2909d001880d48"),
+        0x23: bytes.fromhex("222830"),
+        0x2a: bytes.fromhex("0020b0bc08bc18470b481c1c4383"),
+        0x3c: bytes.fromhex("094f0a4d02e0381c"),
+        0x48: bytes.fromhex("e88b084b9842f8d1ec830120eae7"),
+        0x5c: DMD_DOWNLOAD_5500_MOVED_LITERALS,
+    }
+    return (all(image[entry + offset:entry + offset + len(value)] == value for offset, value in fixed.items())
+            and all(facts_for(image).thumb_call_target(entry + offset) is not None for offset in (4, 0x26, 0x38, 0x44)))
 
 def is_dmd_download_5500(image: bytes, entry: int = 0) -> bool:
     """Match complete MSM5500 DMD start/wait/ack grammar at one entry."""
@@ -46,6 +67,7 @@ def is_dmd_download_5500_diagnostic(image: bytes, entry: int) -> bool:
 def detect_dmd_download_5500(image: bytes) -> int | None:
     """Find one source-backed MSM5500 DMD download completion routine."""
     entries = [entry for literal in find_all(image, DMD_DOWNLOAD_5500_LITERALS) for entry, matcher in ((literal - 64, is_dmd_download_5500), (literal - 0x70, is_dmd_download_5500_diagnostic)) if matcher(image, entry)]
+    entries += [literal - 0x5c for literal in find_all(image, DMD_DOWNLOAD_5500_MOVED_LITERALS) if is_dmd_download_5500_moved(image, literal - 0x5c)]
     return entries[0] if len(entries) == 1 else None
 
 def qemu_5500_property(image: bytes, config: object, immutable_limit: int | None = None,) -> tuple[str | None, str | None]:
@@ -67,9 +89,13 @@ def qemu_5500_property(image: bytes, config: object, immutable_limit: int | None
     if entry != load + detected:
         return None, "address-mismatch"
     diagnostic = is_dmd_download_5500_diagnostic(primary, detected)
-    size = DMD_DOWNLOAD_5500_DIAGNOSTIC_SIZE if diagnostic else DMD_DOWNLOAD_5500_SIZE
+    moved = is_dmd_download_5500_moved(primary, detected)
+    size = (DMD_DOWNLOAD_5500_DIAGNOSTIC_SIZE if diagnostic else
+            DMD_DOWNLOAD_5500_MOVED_SIZE if moved else DMD_DOWNLOAD_5500_SIZE)
     if detected + size > limit:
         return None, "outside-immutable-primary-nor"
     if diagnostic:
         return f"dmd-5500={entry:x}:{primary[detected + 0x26]:x}:1", None
+    if moved:
+        return f"dmd-5500={entry:x}:{primary[detected + 0x1a]:x}:2", None
     return f"dmd-5500={entry:x}:{primary[detected + 16]:x}", None

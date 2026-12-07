@@ -165,6 +165,9 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 #define MSM5XXX_POC_DMD5500_FIRST 0x030e0000
 #define MSM5XXX_POC_DMD5500_SIZE 2
 #define MSM5XXX_POC_DMD5500_ROUTINE_SIZE 0x54
+#define MSM5XXX_POC_DMD5500_MOVED_START 0x030f013a
+#define MSM5XXX_POC_DMD5500_MOVED_COMPLETION 0x030e01de
+#define MSM5XXX_POC_DMD5500_MOVED_SIZE 0x70
 #define MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE 0x84
 #define MSM5XXX_POC_REX_CONTROLLER_SIZE 0x10
 #define MSM5XXX_POC_REX_C80_CONTROLLER_SIZE 0x1a
@@ -833,6 +836,7 @@ struct MSM5xxxPOCMachineState {
     bool dmd_5500_enabled;
     bool dmd_5500_pending;
     uint32_t dmd_5500_entry;
+    bool dmd_5500_moved;
     bool dmd_5500_diagnostic;
     uint16_t dmd_5500_expected_first;
     uint64_t dmd_5500_starts;
@@ -3613,6 +3617,19 @@ static bool msm5xxx_poc_dmd5100_topology(MSM5xxxPOCMachineState *s)
     return true;
 }
 
+static uint32_t msm5xxx_poc_dmd_5500_start_address(MSM5xxxPOCMachineState *s)
+{
+    return s->dmd_5500_moved ? MSM5XXX_POC_DMD5500_MOVED_START :
+                               MSM5XXX_POC_DMD5500_START;
+}
+
+static uint32_t msm5xxx_poc_dmd_5500_completion_address(
+    MSM5xxxPOCMachineState *s)
+{
+    return s->dmd_5500_moved ? MSM5XXX_POC_DMD5500_MOVED_COMPLETION :
+                               MSM5XXX_POC_DMD5500_COMPLETION;
+}
+
 static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
                                                 hwaddr offset,
                                                 unsigned size)
@@ -3621,7 +3638,8 @@ static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
 
     return msm5xxx_poc_backing_read(
-        msm, MSM5XXX_POC_DMD5500_START - MSM5XXX_POC_MSM_BASE + offset, size
+        msm, msm5xxx_poc_dmd_5500_start_address(s) - MSM5XXX_POC_MSM_BASE +
+             offset, size
     );
 }
 
@@ -3644,11 +3662,13 @@ static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint8_t *start = msm + MSM5XXX_POC_DMD5500_START - MSM5XXX_POC_MSM_BASE;
+    uint8_t *start = msm + msm5xxx_poc_dmd_5500_start_address(s) -
+                     MSM5XXX_POC_MSM_BASE;
     uint16_t old = msm5xxx_poc_backing_read(start, 0, 2);
 
     msm5xxx_poc_backing_write(start, offset, value, size);
-    if (!msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x48 : 0x20)) {
+    if (!msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x48 :
+                                    s->dmd_5500_moved ? 0x36 : 0x20)) {
         return;
     }
     if (!offset && size == 2 && value == 0 && old == UINT16_MAX &&
@@ -3656,7 +3676,8 @@ static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
             msm, MSM5XXX_POC_DMD5500_FIRST - MSM5XXX_POC_MSM_BASE, 2
         ) == s->dmd_5500_expected_first &&
         msm5xxx_poc_backing_read(
-            msm, MSM5XXX_POC_DMD5500_COMPLETION - MSM5XXX_POC_MSM_BASE, 2
+            msm, msm5xxx_poc_dmd_5500_completion_address(s) -
+                 MSM5XXX_POC_MSM_BASE, 2
         ) == 0 && !s->dmd_5500_pending) {
         s->dmd_5500_pending = true;
         s->dmd_5500_starts++;
@@ -3671,10 +3692,11 @@ static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint8_t *completion =
-        msm + MSM5XXX_POC_DMD5500_COMPLETION - MSM5XXX_POC_MSM_BASE;
+    uint8_t *completion = msm + msm5xxx_poc_dmd_5500_completion_address(s) -
+                          MSM5XXX_POC_MSM_BASE;
 
-    if (msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x5a : 0x32)) {
+    if (msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x5a :
+                                   s->dmd_5500_moved ? 0x48 : 0x32)) {
         if (!offset && size == 2 && s->dmd_5500_pending) {
             msm5xxx_poc_backing_write(completion, 0, UINT16_MAX, 2);
             s->dmd_5500_pending = false;
@@ -3695,7 +3717,8 @@ static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
 
     msm5xxx_poc_backing_write(
-        msm, MSM5XXX_POC_DMD5500_COMPLETION - MSM5XXX_POC_MSM_BASE + offset,
+        msm, msm5xxx_poc_dmd_5500_completion_address(s) -
+             MSM5XXX_POC_MSM_BASE + offset,
         value, size
     );
 }
@@ -21018,7 +21041,7 @@ static void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.dmd-5500-start",
                               MSM5XXX_POC_DMD5500_SIZE);
         memory_region_add_subregion_overlap(
-            get_system_memory(), MSM5XXX_POC_DMD5500_START,
+            get_system_memory(), msm5xxx_poc_dmd_5500_start_address(s),
             &s->dmd_5500_start, 1
         );
         memory_region_init_io(&s->dmd_5500_completion, OBJECT(machine),
@@ -21026,7 +21049,7 @@ static void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.dmd-5500-completion",
                               MSM5XXX_POC_DMD5500_SIZE);
         memory_region_add_subregion_overlap(
-            get_system_memory(), MSM5XXX_POC_DMD5500_COMPLETION,
+            get_system_memory(), msm5xxx_poc_dmd_5500_completion_address(s),
             &s->dmd_5500_completion, 1
         );
     }
@@ -23857,7 +23880,8 @@ static char *msm5xxx_poc_get_dmd_5500(Object *obj, Error **errp)
     return s->dmd_5500_enabled ?
         g_strdup_printf("%x:%x%s", s->dmd_5500_entry,
                         s->dmd_5500_expected_first,
-                        s->dmd_5500_diagnostic ? ":1" : "") : g_strdup("");
+                        s->dmd_5500_diagnostic ? ":1" :
+                        s->dmd_5500_moved ? ":2" : "") : g_strdup("");
 }
 
 static void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
@@ -23870,21 +23894,24 @@ static void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
     uint64_t entry;
     uint64_t expected_first;
     bool diagnostic = variant && !strcmp(variant, ":1");
+    bool moved = variant && !strcmp(variant, ":2");
     uint32_t size = diagnostic ? MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE :
-                                 MSM5XXX_POC_DMD5500_ROUTINE_SIZE;
+                    moved ? MSM5XXX_POC_DMD5500_MOVED_SIZE :
+                            MSM5XXX_POC_DMD5500_ROUTINE_SIZE;
 
     if (s->dmd_5500_enabled || !separator || separator == value ||
-        !separator[1] || (variant && !diagnostic) ||
+        !separator[1] || (variant && !diagnostic && !moved) ||
         qemu_strtou64(value, &end, 16, &entry) < 0 || end != separator ||
         qemu_strtou64(separator + 1, &end, 16, &expected_first) < 0 ||
         (variant ? end != variant : *end != '\0') ||
         entry > UINT32_MAX || expected_first > UINT16_MAX || (entry & 1) ||
         s->primary_nor_size < size || entry > s->primary_nor_size - size) {
-        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1]");
+        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1|:2]");
         return;
     }
     s->dmd_5500_entry = entry;
     s->dmd_5500_diagnostic = diagnostic;
+    s->dmd_5500_moved = moved;
     s->dmd_5500_expected_first = expected_first;
     s->dmd_5500_enabled = true;
 }
