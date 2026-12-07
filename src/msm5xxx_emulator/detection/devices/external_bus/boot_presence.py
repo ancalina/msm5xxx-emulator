@@ -6,6 +6,7 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.values import SymbolicValue
 from .observations import _reset_called, _reset_helper_source_spans
+from msm5xxx_emulator.detection.signatures import find_all
 
 
 def find_boot_presence(image: bytes):
@@ -289,8 +290,58 @@ def _presence_shape(facts, function, *, require_zero_suffix):
     return None
 
 
+def _word_released_board_input(facts, function, source):
+    """Recognize the qualified released-key board initialization form."""
+    # shortcut: fixed linked inputs cover this qualified 99-pin board form;
+    # upgrade when other boards' released-key boot behavior is validated.
+    # This initializer indexes 99 packed pin records, programs mux/pull fields,
+    # then writes the five GPIO output-enable banks. Literal offsets may move.
+    body = bytes.fromhex(
+        '4f4e810071580e04360eff2e3ed0ce03f70f0e072ed1012f2cd1202805d201268640'
+        '67463743bc4624e0272807d2061ce03637063f0e0126be4032431ae0372807d2061c'
+        '273e37043f0c0126be40334310e0432807d2061c373e37043f0c0126be40344306e0'
+        '061c433e37043f0c0126be403543272801d3432808d3314f38620e07b60e4903890f'
+        '3143796208e00927ff0638630e07b60e4903890f3143796301306328acd327486746'
+        'c76002610921c9060b604c604561f0bd')
+    image = facts.image
+    for offset in find_all(image, body[2:0x7c]):
+        at = offset - 2
+        if at < 0 or at & 1:
+            continue
+        code = image[at:at + len(body)]
+        if (len(code) != len(body) or any(code[i] != byte for i, byte in enumerate(body)
+                if i not in (0, 0x7c, 0xa6))):
+            continue
+        pc = at + facts.base
+        table = facts.literal(CodeAddress(pc, 'thumb'))
+        mux = facts.literal(CodeAddress(pc + 0x7c, 'thumb'))
+        output = facts.literal(CodeAddress(pc + 0xa6, 'thumb'))
+        if (table is None or mux is None or output is None
+                or mux.value != 0x80002200 or output.value != 0x80002200):
+            continue
+        registers = table.value - 0x54
+        if registers not in {literal.value for literal in function.literals}:
+            continue
+        raw = facts.view.read(registers, 0x54 + 99 * 4)
+        if (raw is None or int.from_bytes(raw[0x1c:0x20], 'little') != 0x48000040
+                or int.from_bytes(raw[0x40:0x44], 'little') != 0x48000050
+                # GPIO32 distinguishes the qualified board reset setup. It is
+                # not a key-sense pin; do not infer KEYSENSE from this alone.
+                or raw[0x54 + 32 * 4:0x54 + 33 * 4] != b'\x10\x20\x06\x00'
+                # KEYSENSE[0..4]: GPIO62,63,46,47,48, all input/pull-up.
+                or any(raw[0x54 + pin * 4:0x54 + (pin + 1) * 4]
+                       != bytes((bank << 4, pin, 6, 0))
+                       for pin, bank in ((62, 3), (63, 3), (46, 2), (47, 2), (48, 2)))):
+            continue
+        return [[source + registers - facts.base, len(raw)],
+                [source + at, len(body)],
+                *[[source + literal.pool - facts.base, 4]
+                  for literal in (table, mux, output)]]
+    return None
+
+
 def find_word_boot_presence(facts, reset, source=0):
-    """Prove reset uses the low-five-bit all-ones inactive-interface result."""
+    """Recognize reset presence for the qualified inactive-input board forms."""
     if not reset.instructions:
         return None
     candidates = [(function, path if len(path) > 1 else None)
@@ -303,6 +354,13 @@ def find_word_boot_presence(facts, reset, source=0):
         shape = _presence_shape(facts, function, require_zero_suffix=linked)
         if shape is None:
             continue
+        # A helper's absence branch describes a possible input, not its state.
+        # Preserve direct-reset admission; the linked extension is qualified
+        # only for the released-key board setup below. Other board forms keep
+        # the previous control-window behavior until their boot is validated.
+        pullup = _word_released_board_input(facts, function, source) if linked else []
+        if pullup is None:
+            continue
         absent_target, absent, read_at, branch_at = shape
         owners = list(path[:-1]) if path else []
         evidence = [item for item in (
@@ -314,9 +372,9 @@ def find_word_boot_presence(facts, reset, source=0):
         return {'value': 31, 'read_mask': 31, 'address': 0x48000050,
                 'branch_target': absent_target.address,
                 'span': evidence[1]['span'],
-                'extra_spans': [span for item in evidence
+                'extra_spans': [*pullup, *[span for item in evidence
                                 for span in (item.get('extra_spans', [])
-                                    + [item['span']]) if span != evidence[1]['span']],
+                                    + [item['span']]) if span != evidence[1]['span']]],
                 'sites': [{'at': source + read_at - facts.base,
                            'branch': source + branch_at - facts.base}]}
     return None

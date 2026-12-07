@@ -26,3 +26,17 @@ private bookkeeping; no guest-readable reset value or ready status is supplied.
 Unlisted addresses remain unmapped, including the distinct `0x60000044` input.
 
 Tests: `tests/test_boot_ebi_config.py`, `tests/test_boot_control_config_native.py`.
+
+The legacy boot clock owns `0x88004000..0x88008fff`, including the latched
+boot output at `0x88004010`. Enabling `boot-output-880` together with that clock
+reuses its backing; it does not allocate another route. Other overlaps remain
+errors. `tests/test_boot_w18_native.py` checks both options and output readback.
+
+For word NAND, a reset-linked helper's all-ones absence branch alone does not
+prove an inactive board state. Linked-helper admission of fixed `0x1f` is
+qualified for the consumed 99-pin board initializer with GPIO32 input/pull-up
+and all five key-sense pins (GPIO62,63,46,47,48) configured as input/pull-up.
+GPIO32 distinguishes the qualified board setup; it is not a key-sense pin.
+Other board setups retain control-window behavior until their released-key boot
+is validated. Direct-reset admission remains supported.
+`tests/test_word_boot_presence.py` checks these source signatures.

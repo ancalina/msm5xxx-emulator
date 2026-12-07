@@ -345,3 +345,26 @@
  
      pfl->blk_bytes = g_malloc(pfl->writeblock_size);
      pfl->blk_offset = -1;
+@@ -1283,6 +1553,14 @@
+     pfl->cmd = 0x00;
+     pfl->wcycle = 0;
+     memory_region_rom_device_set_romd(&pfl->mem, true);
++    if (pfl->w18) {
++        memset(pfl->w18_mode, 0, sizeof(pfl->w18_mode));
++        memset(pfl->w18_cycle, 0, sizeof(pfl->w18_cycle));
++        memset(pfl->w18_status, 0x80, sizeof(pfl->w18_status));
++        memset(pfl->w18_locks, 1, sizeof(pfl->w18_locks));
++        memset(pfl->w18_address, 0, sizeof(pfl->w18_address));
++        pflash_w18_update_romd(pfl);
++    }
+     /*
+      * The WSM ready timer occurs at most 150ns after system reset.
+      * This model deliberately ignores this delay.
+@@ -1300,6 +1578,7 @@
+ 
+ static const Property pflash_cfi01_properties[] = {
+     DEFINE_PROP_DRIVE("drive", PFlashCFI01, blk),
++    DEFINE_PROP_BOOL("w18", PFlashCFI01, w18, false),
+     DEFINE_PROP_BOOL("defer-erase-confirm", PFlashCFI01, defer_erase_confirm, false),
+     DEFINE_PROP_BOOL("sharp-pcr", PFlashCFI01, sharp_pcr_enabled, false),
+     DEFINE_PROP_BOOL("sharp-locks", PFlashCFI01, sharp_locks_enabled, false),

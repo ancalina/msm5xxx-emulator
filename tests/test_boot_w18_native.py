@@ -22,8 +22,8 @@ class BootW18NativeTests(unittest.TestCase):
             qtest, qmp = root / 'qtest', root / 'qmp'
             with (root / 'qemu.log').open('w') as log:
                 process = subprocess.Popen([
-                    'taskset', '-c', '4', os.environ['MSM5XXX_W18_QEMU'],
-                    '-M', 'msm5xxx-poc,standalone-boot-events=on,boot-w18=on,boot-legacy-clock=on,boot-legacy-map=on,boot-legacy-services=on',
+                    'taskset', '-c', '6', os.environ['MSM5XXX_W18_QEMU'],
+                    '-M', 'msm5xxx-poc,standalone-boot-events=on,boot-w18=on,boot-legacy-clock=on,boot-legacy-map=on,boot-legacy-services=on,boot-output-880=on',
                     '-m', '32M', '-nographic', '-S', '-monitor', 'none', '-serial', 'none',
                     '-drive', f'file={flash},if=pflash,format=raw,unit=0',
                     '-qtest', f'unix:{qtest},server=on,wait=off',
@@ -59,6 +59,8 @@ class BootW18NativeTests(unittest.TestCase):
                 def check(address, expected):
                     self.assertEqual(command(f'readw 0x{address:x}'), expected)
                 try:
+                    command('writel 0x88004010 0x12345678')
+                    self.assertEqual(command('readl 0x88004010'), 0x12345678)
                     check(0, 0x1234)
                     write(0x600000, 0x98)
                     check(0x600020, ord('Q'))

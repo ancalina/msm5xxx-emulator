@@ -20158,8 +20158,10 @@ static void msm5xxx_poc_init(MachineState *machine)
         static const hwaddr bases[] = { 0x58000000, 0x58000008, 0x60000240, 0x88004010 };
         static const char *names[] = { "boot-output-580-0", "boot-output-580-8",
                                       "boot-output-600", "boot-output-880" };
+        /* The legacy clock already backs the output at window offset 0x10. */
         const bool enabled[] = { s->boot_output_580, s->boot_output_580,
-                                 s->boot_output_600, s->boot_output_880 };
+                                 s->boot_output_600,
+                                 s->boot_output_880 && !s->boot_legacy_clock };
         unsigned i;
 
         for (i = 0; i < ARRAY_SIZE(bases); i++) {
