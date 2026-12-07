@@ -256,6 +256,15 @@ supplied sector bytes. Erase takes 1 ms of virtual time. Reset preserves
 committed private media; migration is unsupported. No physical IDs or missing
 media are supplied. T4NVZV02's different 0x60/0xd0 bus is not admitted.
 
+`companion-link=STATUS:BASE` models the command lane of a companion processor
+that owns the display. The detector takes both addresses from the linked frame
+sender, receiver and pixel writer. STATUS bits 0-5 are the chip's active-low
+ready inputs and bit 6 is its reset line. Each `02`, hex digits, `03` frame on
+BASE+`1c` is answered on BASE+`14`: `06` when the third decoded byte equals the
+frame length, otherwise `15`. Lane writes stay in the display trace, so the host
+decoder sees commands in order with the pixel bytes at BASE+`3a`. The audio and
+bulk receive lanes always report empty.
+
 `serial-rf-synth` models the external GPIO serial synthesizer selected by a
 matched bank-2 pin initializer, slave-4 writer, GPIO port table, and bit-zero
 lock consumer. GPIO

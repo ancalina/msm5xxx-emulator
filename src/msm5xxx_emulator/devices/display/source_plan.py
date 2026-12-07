@@ -13,6 +13,7 @@ from .indexed28 import Indexed28
 from .indexed44 import Indexed44
 from .indexed1c import Indexed1C
 from .padded_gray import PaddedGray
+from .companion_gray import CompanionGray
 
 
 def apply_source_plan(decoder, plan):
@@ -46,3 +47,5 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = DcsWindow(*choices['dcs_window'])
     elif choices.get('byte_dcs'):
         decoder._lcd_b0_source_page = ByteDcsWindow(*choices['byte_dcs'])
+    elif choices.get('companion'):
+        decoder._lcd_b0_source_page = CompanionGray(*choices['companion'])
