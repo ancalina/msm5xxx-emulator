@@ -274,7 +274,7 @@ struct KeypadView: View {
                     let nav = session.keypad.navigation
                     let width = cellWidth(nav["column"].int, max(1, nav["column_span"].int), area.size.width)
                     let height = session.keypad.rowY(nav["row"].int + max(1, nav["row_span"].int)) - session.keypad.rowY(nav["row"].int) - KeypadMetrics.rowGap
-                    ForEach(session.layout["keys"].array.filter { $0["group"].string == "navigation" }, id: \.selfID) { key in
+                    ForEach(session.layout["keys"].array.filter { $0["group"].string == "navigation" }, id: \.["label"].string) { key in
                         PhoneKey(session: session, key: key, edit: { edit(key) })
                             .frame(width: (width - 2 * KeypadMetrics.columnGap) / 3, height: (height - 2 * KeypadMetrics.rowGap) / 3)
                             .offset(x: cellX(nav["column"].int, area.size.width) + CGFloat(key["column"].int) * (width + KeypadMetrics.columnGap) / 3,
@@ -340,7 +340,14 @@ struct PhoneKey: View {
         let name = directions[key["text"].string].map(L) ?? key["text"].string
         Button {
             if session.editing { edit() } else { session.tap(bit) }
-        } label: { Text(key["text"].string).fixedSize().frame(maxWidth: .infinity) }
+        } label: {
+            if key["group"].string.isEmpty && key["column"].int > 0 && max(1, key["column_span"].int) == 1 && !session.keypad.navigation.isNull {
+                // Half-width satellite: smaller label so it fits half of the standard key.
+                Text(key["text"].string).font(.caption).lineLimit(1).minimumScaleFactor(0.8).frame(maxWidth: .infinity)
+            } else {
+                Text(key["text"].string).fixedSize().frame(maxWidth: .infinity)
+            }
+        }
         .buttonStyle(PhoneKeyStyle(horizontalPadding:
             !session.keypad.navigation.isNull && (key["group"].string == "navigation" || (key["column"].int > 0 && max(1, key["column_span"].int) == 1))
                 ? KeypadMetrics.compactKeyPadding : KeypadMetrics.normalKeyPadding) { pressed in

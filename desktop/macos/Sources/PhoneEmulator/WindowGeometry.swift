@@ -27,13 +27,10 @@ import SwiftUI
         for key in layout["keys"].array {
             let column = key["column"].int
             let span = max(1, key["column_span"].int)
-            let compact = !navigation.isNull && (key["group"].string == "navigation" || (column > 0 && span == 1))
-            let padding = compact ? Self.compactKeyPadding : Self.normalKeyPadding
-            let labelWidth = ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 2 * padding
-            if key["group"].string == "navigation" {
-                let width = (3 * labelWidth + 2 * Self.columnGap - CGFloat(max(1, navigation["column_span"].int) - 1) * Self.columnGap) / CGFloat(max(1, navigation["column_span"].int))
-                columns[1] = max(columns[1], width)
-            } else if columns.indices.contains(column) {
+            // The previous key is the standard size: half-width satellites and the pad never widen it.
+            if !navigation.isNull && (key["group"].string == "navigation" || (column > 0 && span == 1)) { continue }
+            let labelWidth = ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 2 * Self.normalKeyPadding
+            if columns.indices.contains(column) {
                 columns[column] = max(columns[column], (labelWidth - CGFloat(span - 1) * Self.columnGap) / CGFloat(span))
             }
         }
