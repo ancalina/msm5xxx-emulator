@@ -13,17 +13,18 @@ from msm5xxx_emulator.detection.devices.display import companion_writer as write
 from msm5xxx_emulator.detection.devices.display.source_writers import machine_plan, machine_properties
 from msm5xxx_emulator.detection.fact_bodies import thumb_body
 from msm5xxx_emulator.detection.facts import facts_for
-from msm5xxx_emulator.devices.display.companion_gray import CompanionGray
+from msm5xxx_emulator.devices.display.companion_indexed import _PALETTE, CompanionIndexed
 from msm5xxx_emulator.devices.display.source_plan import apply_source_plan
 from test_external_devices import _thumb_bl, ldr_literal, put16, put32
 
 BASE, COMMAND, DATA = 0x02800000, 0x0280001C, 0x0280003A
 GPIO = 0x03000660
-PRESENT, OPEN, CLOSE = 0x100, 0x200, 0x240
+REGISTER = 0x03000120
+PRESENT, OPEN, CLOSE, BACKDROP, WRITE = 0x100, 0x200, 0x240, 0x280, 0x2C0
 SENDER, RECEIVER, PIXELS = 0x1000, 0x2000, 0x3000
 
 
-def _image(*, status=GPIO, transfer=0x80, closer=CLOSE):
+def _image(*, status=GPIO, transfer=0x80, closer=CLOSE, write=WRITE):
     """Build placeholder driver bodies that carry only the fields the detector reads."""
     image = bytearray(b'\xc0\x46' * 0x2000)
     put16(image, PRESENT, *_thumb_bl(PRESENT, OPEN), 0x2100 | transfer, 0x0049, 0x6938,
@@ -31,6 +32,12 @@ def _image(*, status=GPIO, transfer=0x80, closer=CLOSE):
     for at, code in ((OPEN, writer._OPEN), (CLOSE, writer._CLOSE)):
         image[at:at + len(code)] = code
         put16(image, at + len(code), *_thumb_bl(at + len(code), SENDER), 0xBD0E)
+    put16(image, BACKDROP, 0x7D08, 0x2800, 0xD100, 0x7D39, ldr_literal(0, BACKDROP + 8, BACKDROP + 0x10),
+          *_thumb_bl(BACKDROP + 10, write))
+    put32(image, BACKDROP + 0x10, REGISTER)
+    for at, code in ((WRITE, writer._WRITE), (WRITE + 26, writer._WRITE_VALUE)):
+        image[at:at + len(code)] = code
+    put16(image, WRITE + 36, *_thumb_bl(WRITE + 36, SENDER))
     image[RECEIVER:RECEIVER + len(writer._RECEIVE)] = writer._RECEIVE
     for entry, base_at, loads in ((SENDER, 0x54, {0x38: (0, GPIO)}),
                                   (RECEIVER, 0x3C, {0x34: (0, status), 0x160: (4, GPIO)}),
@@ -92,14 +99,14 @@ class CompanionEvidenceTests(unittest.TestCase):
     def test_linked_driver_selects_panel_and_link(self):
         plan = machine_plan(self.image, self.image, _config())
         capability, = plan.capabilities
-        self.assertEqual(dict(capability.parameters)['companion'], (32, 16, BASE, COMMAND, DATA))
+        self.assertEqual(dict(capability.parameters)['companion'], (32, 16, BASE, COMMAND, DATA, REGISTER))
         self.assertEqual(machine_properties(plan), ',companion-link=300066c:2800000')
         decoder = SimpleNamespace()
         apply_source_plan(decoder, plan)
-        self.assertIsInstance(decoder._lcd_b0_source_page, CompanionGray)
+        self.assertIsInstance(decoder._lcd_b0_source_page, CompanionIndexed)
 
     def test_unlinked_or_inconsistent_driver_is_rejected(self):
-        for changes in ({'status': GPIO + 0x20}, {'transfer': 0x40}, {'closer': OPEN}):
+        for changes in ({'status': GPIO + 0x20}, {'transfer': 0x40}, {'closer': OPEN}, {'write': OPEN}):
             with self.subTest(changes):
                 self.assertIsNone(writer.find_companion_panel(_image(**changes)))
         for at in (SENDER + 0x80, RECEIVER + 0x80, PIXELS + 0x80):
@@ -118,24 +125,35 @@ class CompanionEvidenceTests(unittest.TestCase):
 
 class CompanionPixelTests(unittest.TestCase):
     def setUp(self):
-        self.panel = CompanionGray(4, 2, BASE, COMMAND, DATA)
+        self.panel = CompanionIndexed(4, 2, BASE, COMMAND, DATA, REGISTER)
 
     def _send(self, *writes):
         return [frame for address, value in writes
                 if (frame := self.panel.write(address, 2, value)[1]) is not None]
 
+    def _indexes(self, frame):
+        return [_PALETTE.index(frame[at:at + 3]) for at in range(0, len(frame), 3)]
+
     def test_open_transfer_publishes_low_nibble_first(self):
-        frame, = self._send(*_frame('0102050103'), *((DATA, value) for value in (0xF0, 0x21, 0, 0xFF)),
+        frame, = self._send(*_frame('0102050103'), *((DATA, value) for value in (0xF0, 0x32, 0, 0xFF)),
                             *_frame('010303'))
-        self.assertEqual(frame[::3], bytes((255, 0, 238, 221, 255, 255, 0, 0)))
-        self.assertEqual(frame[1::3], frame[::3])
+        self.assertEqual(self._indexes(frame), [0, 15, 2, 3, 0, 0, 15, 15])
+
+    def test_index_zero_shows_the_backdrop_register(self):
+        pixels = [*_frame('0102050100'), *[(DATA, 0x80)] * 4]
+        self.assertEqual(self._send(*_frame('000509200100030200')), [])
+        first, second = self._send(*pixels, *_frame('000509200100030500'))
+        self.assertEqual(self._indexes(first), [2, 8] * 4)
+        self.assertEqual(self._indexes(second), [5, 8] * 4)
+        for text in ('000509200100030500', '000509240100030700', '0005092001000307', '00050920010003xx00'):
+            self.assertEqual(self._send(*_frame(text)), [])
 
     def test_pixels_need_a_display_transfer_and_reopen_restarts(self):
         pixels = [(DATA, 0xFF)] * 4
         self.assertEqual(self._send(*pixels), [])
         self.assertEqual(self._send(*_frame('0102050200'), *pixels), [])
         frame, = self._send(*_frame('0102050100'), *pixels[:3], *_frame('0102050100'), *[(DATA, 0)] * 4)
-        self.assertEqual(set(frame), {255})
+        self.assertEqual(set(frame), {0})
         self.assertEqual(self._send(*pixels), [])
         self.assertEqual(self.panel.write(0x02000000, 2, 0), (False, None))
 
