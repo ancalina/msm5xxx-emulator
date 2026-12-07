@@ -148,16 +148,17 @@ def select_overlay(self, detector_image, primary_seed, direct_protocol_conflict,
         self.config.detection_notes.append("temporary source-closed missing NV NOR bank enabled; " "physical geometry and logical bounds kept distinct; "
             "compatible virtual device, original chip identity unverified")
     native_ram_size = self.config.ram_size
-    if self.boot_format_nor_profile is not None:
+    high_nor = self.boot_format_nor_profile or self.high_fs_nor_profile
+    if high_nor is not None:
         if any(p is not None for p in (amd_profile, intel_profile, primary_profile, record_profile, mapped_primary_profile, upper_x16_profile, ram_reserved)):
-            raise ValueError("boot-format NOR conflicts with an existing owner")
-        profile = self.boot_format_nor_profile
-        amd_profile = (profile["base"], profile["size"], 0x2000, profile["id0"], profile["id1"], 0)
+            raise ValueError("NOR above RAM conflicts with an existing owner")
+        amd_profile = (high_nor["base"], high_nor["size"], 0x2000, high_nor["id0"], high_nor["id1"], 0)
         # Bundled QEMU admits AMD devices inside its RAM allocation only.
         # Every byte of this extra backing is covered by the NOR device.
-        native_ram_size = profile["base"] + profile["size"] - self.config.ram_base
+        native_ram_size = high_nor["base"] + high_nor["size"] - self.config.ram_base
         self.config.detection_notes.append("copied formatter: missing 0x01800000 AMD x16 NOR and pulse watchdog enabled; "
-            "both compatible 8MiB parts use source-described mixed erase sectors")
+            "both compatible 8MiB parts use source-described mixed erase sectors" if self.boot_format_nor_profile is not None else
+            f"filesystem driver: missing 0x{high_nor['base']:08x} AMD x16 NOR enabled with source-described erase sectors")
     return (record_profile, amd_profile, legacy_nv_profile, legacy_nv_properties, native_ram_size,)
 
 def select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude):
