@@ -257,20 +257,50 @@ struct KeypadView: View {
     let edit: (JSON) -> Void
     var body: some View {
         GeometryReader { area in
-            Grid(horizontalSpacing: KeypadMetrics.columnGap, verticalSpacing: KeypadMetrics.rowGap) {
-                ForEach(0..<9) { row in
-                    GridRow {
-                        ForEach(0..<4) { column in
+            ZStack(alignment: .topLeading) {
+                ForEach(0..<session.keypad.rows, id: \.self) { row in
+                    ForEach(0..<session.keypad.columns.count, id: \.self) { column in
+                        if !covered(row, column) {
+                            let span = session.layout["keys"].array.first {
+                                $0["group"].string != "navigation" && $0["row"].int == row && $0["column"].int == column
+                            }.map { max(1, $0["column_span"].int) } ?? 1
                             cell(row, column)
-                                .frame(width: session.keypad.columnWidth(column, available: area.size.width), height: session.keypad.rowHeight)
+                                .frame(width: cellWidth(column, span, area.size.width), height: session.keypad.rowHeight(row))
+                                .offset(x: cellX(column, area.size.width), y: session.keypad.rowY(row))
                         }
+                    }
+                }
+                if !session.keypad.navigation.isNull {
+                    let nav = session.keypad.navigation
+                    let width = cellWidth(nav["column"].int, max(1, nav["column_span"].int), area.size.width)
+                    let height = session.keypad.rowY(nav["row"].int + max(1, nav["row_span"].int)) - session.keypad.rowY(nav["row"].int) - KeypadMetrics.rowGap
+                    ForEach(session.layout["keys"].array.filter { $0["group"].string == "navigation" }, id: \.selfID) { key in
+                        PhoneKey(session: session, key: key, edit: { edit(key) })
+                            .frame(width: (width - 2 * KeypadMetrics.columnGap) / 3, height: (height - 2 * KeypadMetrics.rowGap) / 3)
+                            .offset(x: cellX(nav["column"].int, area.size.width) + CGFloat(key["column"].int) * (width + KeypadMetrics.columnGap) / 3,
+                                    y: session.keypad.rowY(nav["row"].int) + CGFloat(key["row"].int) * (height + KeypadMetrics.rowGap) / 3)
                     }
                 }
             }.padding(.horizontal, KeypadMetrics.padding).padding(.vertical, KeypadMetrics.verticalPadding)
         }.background(.background)
     }
+    func cellWidth(_ column: Int, _ span: Int, _ available: CGFloat) -> CGFloat {
+        session.keypad.columnWidth(column, available: available) * CGFloat(span) + CGFloat(span - 1) * KeypadMetrics.columnGap
+    }
+    func cellX(_ column: Int, _ available: CGFloat) -> CGFloat {
+        (0..<column).reduce(CGFloat.zero) { $0 + session.keypad.columnWidth($1, available: available) + KeypadMetrics.columnGap }
+    }
+    func covered(_ row: Int, _ column: Int) -> Bool {
+        let nav = session.keypad.navigation
+        if !nav.isNull && (nav["row"].int..<nav["row"].int + max(1, nav["row_span"].int)).contains(row)
+            && (nav["column"].int..<nav["column"].int + max(1, nav["column_span"].int)).contains(column) { return true }
+        return session.layout["keys"].array.contains {
+            $0["group"].string != "navigation" && $0["row"].int == row &&
+                column > $0["column"].int && column < $0["column"].int + max(1, $0["column_span"].int)
+        }
+    }
     @ViewBuilder func cell(_ row: Int, _ column: Int) -> some View {
-        if let key = session.layout["keys"].array.first(where: { $0["row"].int == row && $0["column"].int == column }) {
+        if let key = session.layout["keys"].array.first(where: { $0["group"].string != "navigation" && $0["row"].int == row && $0["column"].int == column }) {
             PhoneKey(session: session, key: key, edit: { edit(key) })
         } else if row == 3 && column == 0 {
             let fold = session.state["fold"]
@@ -279,10 +309,10 @@ struct KeypadView: View {
                 .disabled(fold.isNull || !session.running).frame(maxWidth: .infinity)
                 .accessibilityLabel(L(fold.bool ? "fold_access_close" : "fold_access_open"))
                 .help(fold.isNull ? L("fold_not_supported") : L(fold.bool ? "fold_access_close" : "fold_access_open"))
-        } else if column == 0 && row >= 4 && row <= 7 {
+        } else if column == 0 && row >= session.keypad.rows - 5 && row <= session.keypad.rows - 2 {
             let metrics = session.layout["metrics"].array
-            if metrics.indices.contains(row - 4) {
-                let metric = metrics[row - 4], value = session.running ? session.state["metrics"][metrics[row - 4]["key"].string].text : "—"
+            if metrics.indices.contains(row - (session.keypad.rows - 5)) {
+                let metric = metrics[row - (session.keypad.rows - 5)], value = session.running ? session.state["metrics"][metrics[row - (session.keypad.rows - 5)]["key"].string].text : "—"
                 VStack(alignment: .leading, spacing: 0) {
                     Text(metric["title"].string).font(.caption).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.75)
@@ -291,7 +321,7 @@ struct KeypadView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).help(metric["description"].string)
                     .accessibilityElement(children: .combine)
             }
-        } else if column == 0 && row == 8 && session.editing {
+        } else if column == 0 && row == session.keypad.rows - 1 && session.editing {
             Button(L("done")) { session.editing = false }
                 .buttonStyle(PhoneKeyStyle { _ in })
                 .disabled(session.sheet != nil || session.busy)

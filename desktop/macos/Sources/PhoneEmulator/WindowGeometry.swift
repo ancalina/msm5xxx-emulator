@@ -8,28 +8,46 @@ import SwiftUI
     static let rowGap: CGFloat = 4
     var columns: [CGFloat]
     let rowHeight: CGFloat = 32
-    var width: CGFloat { columns.reduce(0, +) + 3 * Self.columnGap + 2 * Self.padding }
-    var height: CGFloat { 9 * rowHeight + 8 * Self.rowGap + 2 * Self.verticalPadding }
+    var width: CGFloat { columns.reduce(0, +) + CGFloat(columns.count - 1) * Self.columnGap + 2 * Self.padding }
+    var height: CGFloat { rowY(rows) - Self.rowGap + 2 * Self.verticalPadding }
+    let rows: Int
+    let navigation: JSON
     init(layout: JSON) {
-        var columns = [CGFloat](repeating: 56, count: 4)
+        navigation = layout["navigation"]
+        let frontColumns = navigation.isNull ? 3 : 6
+        rows = navigation.isNull ? 9 : 10
+        var columns = [CGFloat](repeating: 56, count: frontColumns + 1)
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         for key in layout["keys"].array {
             let column = key["column"].int
-            if columns.indices.contains(column) {
-                columns[column] = max(columns[column], ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 16)
+            let span = max(1, key["column_span"].int)
+            let labelWidth = ceil((key["text"].string as NSString).size(withAttributes: [.font: font]).width) + 16
+            if key["group"].string == "navigation" {
+                let width = (3 * labelWidth + 2 * Self.columnGap - CGFloat(max(1, navigation["column_span"].int) - 1) * Self.columnGap) / CGFloat(max(1, navigation["column_span"].int))
+                columns[1] = max(columns[1], width)
+            } else if columns.indices.contains(column) {
+                columns[column] = max(columns[column], (labelWidth - CGFloat(span - 1) * Self.columnGap) / CGFloat(span))
             }
         }
         for title in [L("fold_short_open"), L("fold_short_close")] {
             columns[0] = max(columns[0], ceil((title as NSString).size(withAttributes: [.font: font]).width) + 16)
         }
-        let keyWidth = columns[1...3].max()!
-        columns.replaceSubrange(1...3, with: repeatElement(keyWidth, count: 3))
+        let keyWidth = columns[1...frontColumns].max()!
+        columns.replaceSubrange(1...frontColumns, with: repeatElement(keyWidth, count: frontColumns))
         self.columns = columns
     }
+    func rowHeight(_ row: Int) -> CGFloat {
+        guard !navigation.isNull,
+              (navigation["row"].int..<navigation["row"].int + max(1, navigation["row_span"].int)).contains(row) else { return rowHeight }
+        return (3 * rowHeight + 3 * Self.rowGap) / CGFloat(max(1, navigation["row_span"].int)) - Self.rowGap
+    }
+    func rowY(_ row: Int) -> CGFloat {
+        (0..<row).reduce(CGFloat.zero) { $0 + rowHeight($1) + Self.rowGap }
+    }
     func columnWidth(_ column: Int, available: CGFloat) -> CGFloat {
-        let keyWidth = floor(columns[1] + max(0, available - width) / 4)
+        let keyWidth = floor(columns[1] + max(0, available - width) / CGFloat(columns.count))
         if column == 0 {
-            return max(columns[0], available - 3 * keyWidth - 3 * Self.columnGap - 2 * Self.padding)
+            return max(columns[0], available - CGFloat(columns.count - 1) * keyWidth - CGFloat(columns.count - 1) * Self.columnGap - 2 * Self.padding)
         }
         return keyWidth
     }

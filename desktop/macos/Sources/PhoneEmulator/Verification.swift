@@ -50,6 +50,7 @@ var desktopDebugArguments: [String] {
             defer { ProcessInfo.processInfo.endActivity(activity) }
             do {
                 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+                try keypadMetricsRegression(output)
                 if args.contains("--verify-feedback") { try await runFeedback(library, samples: samples, output: output) }
                 else { try await run(library, samples: samples, output: output) }
                 try "PASS\n".write(to: output.appendingPathComponent("result.txt"), atomically: true, encoding: .utf8)
@@ -199,14 +200,25 @@ var desktopDebugArguments: [String] {
             log("PASS two visible primary-action toolbar controls \(name)", output)
             let keys = controller.session.layout["keys"].array
             let digits = phoneKeys.filter { row in
-                keys.contains { "phone-key-\($0["bit"].int)" == row["accessibilityIdentifier"] && (1...3).contains($0["column"].int) }
+                keys.contains { "phone-key-\($0["bit"].int)" == row["accessibilityIdentifier"] && ["1", "2", "3"].contains($0["text"].string) }
             }
             let widths = digits.compactMap { Double($0["width"] ?? "") }
-            let heights = phoneKeys.compactMap { Double($0["height"] ?? "") }
+            let heights = digits.compactMap { Double($0["height"] ?? "") }
+            let identifiers = phoneKeys.compactMap { $0["accessibilityIdentifier"] }
+            try require(identifiers.count == keys.count && Set(identifiers).count == keys.count, "Missing or duplicate keypad keys")
+            let nav = controller.session.layout["navigation"]
+            if !nav.isNull {
+                let navKeys = keys.filter { $0["group"].string == "navigation" }
+                let expected = Double(controller.session.keypad.rowHeight)
+                for key in navKeys {
+                    let bounds = phoneKeys.first { $0["accessibilityIdentifier"] == "phone-key-\(key["bit"].int)" }
+                    try require(abs((Double(bounds?["height"] ?? "") ?? 0) - expected) < 1, "Navigation key does not fit its row span")
+                }
+            }
             try require(widths.count == digits.count && !widths.isEmpty, "Missing keypad accessibility bounds")
-            try require((widths.max()! - widths.min()!) < 1, "Keypad columns 1–3 have different widths")
+            try require((widths.max()! - widths.min()!) < 1, "Digit keys 1–3 have different widths")
             try require(heights.allSatisfy { abs($0 - Double(controller.session.keypad.rowHeight)) < 1 }, "Keypad buttons have different heights")
-            log("PASS keypad bounds \(name): columns 1–3 width=\(widths[0]), button height=\(heights.first ?? 0)", output)
+            log("PASS keypad bounds \(name): digits 1–3 width=\(widths[0]), button height=\(heights.first ?? 0)", output)
         }
         if !desktopDebugArguments.contains("--verify") { return }
         try require(!rows.isEmpty, "No exposed accessibility tree in " + name)
@@ -346,6 +358,24 @@ var desktopDebugArguments: [String] {
         }
         log("PASS secondary 3×, 1× minimum, aspect ratio, resize, both snap sides, follow, minimize/restore, detach, remembered side and live Dock icon", output)
     }
+    private static func keypadMetricsRegression(_ output: URL) throws {
+        let layout = try JSONDecoder().decode(JSON.self, from: Data("""
+        {"navigation":{"row":1,"column":2,"column_span":4,"row_span":2},
+         "keys":[{"text":"Synthetic long soft key label","row":0,"column":1,"column_span":3},
+                 {"text":"OK","row":1,"column":1,"group":"navigation"}]}
+        """.utf8))
+        let metrics = KeypadMetrics(layout: layout)
+        try require(metrics.columns.count == 7 && metrics.rows == 10, "Final keypad dimensions")
+        try require(Set(metrics.columns.dropFirst()).count == 1, "Unequal front columns")
+        let width = metrics.columnWidth(1, available: metrics.width)
+        let label = "Synthetic long soft key label" as NSString
+        let needed = ceil(label.size(withAttributes: [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]).width) + 16
+        try require(3 * width + 2 * KeypadMetrics.columnGap >= needed, "Spanning label clipped")
+        let legacy = KeypadMetrics(layout: .null)
+        try require(legacy.columns.count == 4 && legacy.rows == 9, "Legacy keypad fallback")
+        log("PASS synthetic keypad spans and legacy dimensions", output)
+    }
+
     private static func runFeedback(_ library: LibraryModel, samples: URL, output: URL) async throws {
         NSApp.appearance = NSAppearance(named: .aqua)
         try await until("library initialized") { !library.settings.isEmpty && !library.scanning }
