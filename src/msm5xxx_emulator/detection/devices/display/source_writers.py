@@ -31,7 +31,7 @@ def _companion(original, loaded, cfg):
             or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
             and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
         return None
-    geometry = tuple(panel[key] for key in ('width', 'height', 'base', 'command_port', 'data_port'))
+    geometry = tuple(panel[key] for key in ('width', 'height', 'base', 'command_port', 'data_port', 'backdrop'))
     evidence = Evidence('display-writer', ('companion', *geometry),
                         tuple(start for start, _ in panel['spans']), 'linkage')
     return Capability('source-display-writer', (evidence.name,), (evidence,),
