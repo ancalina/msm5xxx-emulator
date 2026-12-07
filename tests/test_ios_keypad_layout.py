@@ -15,24 +15,45 @@ class IOSKeypadLayoutTests(unittest.TestCase):
         ).group(1)
         # Evaluate the actual scalar expression, not a duplicate implementation.
         for available, screen, expected in [
-            (900, 400, 357.2), (720, 400, 318),
-            (672, 400, 270), (600, 400, 270), (350, 200, 270),
+            (900, 400, 367.2), (720, 400, 318),
+            (708, 400, 306), (600, 400, 306), (350, 200, 306),
         ]:
             height = eval(expression, {"__builtins__": {}, "min": min, "max": max},
                           {"availableHeight": available, "screenHeight": screen})
             self.assertAlmostEqual(height, expected)
-            top = max(32, (height - 14) / 7.8 * 0.8)
-            self.assertGreaterEqual((height - 14 - top) / 7, 32)
+            top = max(32, (height - 114) / 5.8 * 0.8)
+            self.assertGreaterEqual((height - 114 - top) / 5, 32)
 
-    def test_top_keys_reuse_controls_and_leave_only_shortcuts_3_4_in_more(self):
+    def test_final_layout_has_each_front_key_once(self):
         source = (ROOT / "ContentView.swift").read_text()
-        self.assertIn('[("Soft L", 23), ("Short 1", 25), ("Short 2", 26), ("Soft R", 24)]', source)
-        self.assertIn('ForEach(27..<29', source)
-        self.assertNotIn('ForEach(23..<29', source)
-        self.assertIn('key(text(label), bit)', source)
-        self.assertIn('case 23...26: return text(Self.extraKeys[bit - 23])', source)
-        for language, labels in [('en', ['Soft L', 'Short 1', 'Short 2', 'Soft R']),
-                                 ('ko', ['기능L', '단축1', '단축2', '기능R'])]:
+        rows = source.split('private static let keypad:', 1)[1].split('private static let extraKeys', 1)[0]
+        navigation = source.split('private var navigationKeys:', 1)[1].split('private var emulatorView:', 1)[0]
+        bits = [int(bit) for bit in re.findall(r'\("[^"\n]+", (\d+)\)', rows)]
+        bits += [int(bit) for bit in re.findall(
+            r'key\((?:text\("[^"\n]+"\)|"[^"\n]+"), (\d+)\)', navigation)]
+        self.assertEqual(sorted(bits), [bit for bit in range(28) if bit not in (8, 10)])
+        self.assertIn('[("Soft L", 23), ("Soft R", 24)]', rows)
+        self.assertIn('[("Call", 3), ("Clear", 2), ("End", 7)]', rows)
+        self.assertEqual(re.findall(r'key\(text\("([^"\n]+)"\), (\d+)\)', navigation),
+                         [('Menu', '0'), ('Short 1', '25'), ('Short 2', '26'), ('Short 3', '27')])
+        self.assertIn('ForEach(28..<29', source)
+        self.assertNotIn('ForEach(27..<29', source)
+        self.assertIn('case 23...27: return text(Self.extraKeys[bit - 23])', source)
+        self.assertIn('.frame(height: 100)', source)
+        for language, labels in [('en', ['Soft L', 'Soft R', 'Short 1', 'Short 2', 'Short 3', 'Clear']),
+                                 ('ko', ['기능L', '기능R', '단축1', '단축2', '단축3', '취소'])]:
             strings = (ROOT / f'{language}.lproj/Localizable.strings').read_text()
-            for key, label in zip(['Soft L', 'Short 1', 'Short 2', 'Soft R'], labels):
+            for key, label in zip(['Soft L', 'Soft R', 'Short 1', 'Short 2', 'Short 3', 'Clear'], labels):
                 self.assertEqual(strings.count(f'"{key}" = "{label}";'), 1)
+
+    def test_navigation_spans_six_equal_columns(self):
+        source = (ROOT / "ContentView.swift").read_text()
+        navigation = source.split('private var navigationKeys:', 1)[1].split('private var emulatorView:', 1)[0]
+        column_expression = re.search(r'let columnWidth = ([^\n]+)', navigation).group(1)
+        pad_expression = re.search(r'frame\(width: (columnWidth \* 4[^)]+)\)', navigation).group(1)
+        for width in (192, 320, 500):
+            column = eval(column_expression.replace('geometry.size.width', 'width'),
+                          {"__builtins__": {}}, {"width": width})
+            pad = eval(pad_expression, {"__builtins__": {}}, {"columnWidth": column})
+            self.assertAlmostEqual(column * 2 + pad + 4, width)
+            self.assertAlmostEqual(pad, column * 4 + 6)

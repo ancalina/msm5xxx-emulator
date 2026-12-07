@@ -52,15 +52,14 @@ struct ContentView: View {
     @AppStorage("network_start_time_enabled") private var networkStartTimeEnabled = false
     @AppStorage("network_start_time") private var networkStartTime = 1037837100.0
 
-    // Same order, labels and guest bits as Android's KEY_LAYOUT; volume keys sit in the side column.
+    // Rows D-H of the front keypad; volume keys stay in the side column.
     private static let keypad: [[(String, Int)]] = [
-        [("Menu", 0), ("▲", 1), ("Cancel", 2)], [("◀", 4), ("OK", 5), ("▶", 6)],
-        [("Call", 3), ("▼", 9), ("End", 7)], [("1", 11), ("2", 12), ("3", 13)],
+        [("Call", 3), ("Clear", 2), ("End", 7)], [("1", 11), ("2", 12), ("3", 13)],
         [("4", 14), ("5", 15), ("6", 16)], [("7", 17), ("8", 18), ("9", 19)],
         [("*", 20), ("0", 21), ("#", 22)],
     ]
 
-    private static let topKeys = [("Soft L", 23), ("Short 1", 25), ("Short 2", 26), ("Soft R", 24)]
+    private static let topKeys = [("Soft L", 23), ("Soft R", 24)]
 
     private static let extraKeys = ["Left function key", "Right function key", "Shortcut 1", "Shortcut 2", "Shortcut 3", "Shortcut 4"]
 
@@ -335,7 +334,7 @@ struct ContentView: View {
                     }
                 }
                 Button(text("Settings…")) { settingsPresentation = UUID(); showingSettings = true }
-                ForEach(27..<29, id: \.self) { bit in
+                ForEach(28..<29, id: \.self) { bit in
                     if engine.inputBits.contains(bit) {
                         Button(text(Self.extraKeys[bit - 23])) {
                             engine.key(bit, pressed: true)
@@ -356,6 +355,35 @@ struct ContentView: View {
         }
     }
 
+    private var navigationKeys: some View {
+        GeometryReader { geometry in
+            // Six equal columns with five existing 2 pt gaps; the pad spans four.
+            let columnWidth = (geometry.size.width - 10) / 6
+            HStack(spacing: 2) {
+                VStack(spacing: 2) {
+                    key(text("Menu"), 0)
+                    key(text("Short 1"), 25)
+                }
+                .frame(width: columnWidth)
+                VStack(spacing: 2) {
+                    key("▲", 1).frame(width: (columnWidth * 4 + 2) / 3)
+                    HStack(spacing: 2) {
+                        key("◀", 4)
+                        key("OK", 5)
+                        key("▶", 6)
+                    }
+                    key("▼", 9).frame(width: (columnWidth * 4 + 2) / 3)
+                }
+                .frame(width: columnWidth * 4 + 6)
+                VStack(spacing: 2) {
+                    key(text("Short 2"), 26)
+                    key(text("Short 3"), 27)
+                }
+                .frame(width: columnWidth)
+            }
+        }
+    }
+
     private var emulatorView: some View {
         GeometryReader { available in
             let screenHeight = engine.frame.map {
@@ -363,6 +391,9 @@ struct ContentView: View {
             } ?? 0
             let keypadHeight = CGFloat(HandsetInputState.keypadHeight(
                 availableHeight: Double(available.size.height), screenHeight: Double(screenHeight)))
+            // The navigation pad needs three 32 pt rows and two 2 pt gaps.
+            let topHeight = max(32, (keypadHeight - 114) / 5.8 * 0.8)
+            let rowHeight = (keypadHeight - 114 - topHeight) / 5
             VStack(spacing: 2) {
                 ZStack {
                     Color.black
@@ -397,7 +428,9 @@ struct ContentView: View {
                                     key(text(label), bit)
                                 }
                             }
-                            .frame(height: max(32, (keypadHeight - 14) / 7.8 * 0.8))
+                            .frame(height: topHeight)
+                            navigationKeys
+                                .frame(height: 100)
                             ForEach(0..<Self.keypad.count, id: \.self) { row in
                                 HStack(spacing: 2) {
                                     ForEach(0..<3, id: \.self) { column in
@@ -405,6 +438,7 @@ struct ContentView: View {
                                         key(text(label), bit)
                                     }
                                 }
+                                .frame(height: rowHeight)
                             }
                         }
                     }
@@ -630,7 +664,7 @@ struct ContentView: View {
 
     private func spokenKey(_ bit: Int, fallback: String) -> String {
         switch bit {
-        case 23...26: return text(Self.extraKeys[bit - 23])
+        case 23...27: return text(Self.extraKeys[bit - 23])
         case 10: return text("Volume up")
         case 8: return text("Volume down")
         case 1: return text("Up")
