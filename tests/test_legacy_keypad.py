@@ -137,6 +137,19 @@ class LegacyKeypadTests(unittest.TestCase):
                 changed[offset] ^= 1
                 self.assertIsNone(qemu_legacy_board_revision_property(changed, 0x800000, {}))
 
+    def test_boot_block_driver_qualifies_the_early_revision_reader(self):
+        from msm5xxx_emulator.qemu.transport import qemu_legacy_board_revision_property
+        image = bytearray(0x300)
+        branch(image, 0x11c, 0x180)
+        image[0x180:0x194] = bytes.fromhex('08b50448007b00ab58700020187000a8008808bd')
+        struct.pack_into('<I', image, 0x194, 0x03000750)
+        with patch('msm5xxx_emulator.detection.devices.dmd.dual.find_dmd5000_profile', return_value={'entry': 0x100}):
+            for boot_block, expected in (({}, 'board-revision=300075c:60'), (None, None)):
+                with patch.dict(qemu_legacy_board_revision_property.__globals__,
+                                sharp_boot_block_profile=lambda *_args: boot_block,
+                                legacy_sharp_pcr_profile=lambda *_args: None):
+                    self.assertEqual(qemu_legacy_board_revision_property(image, 0x800000, None), expected)
+
     def test_loaded_source_must_still_match_keypad(self):
         from msm5xxx_emulator.qemu.transport import qemu_legacy_keypad_source_matches
         candidate = {'signature': 'synthetic'}
