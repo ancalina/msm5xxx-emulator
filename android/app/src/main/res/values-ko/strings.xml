@@ -279,4 +279,8 @@
     <string name="battery_level">배터리 잔량</string>
     <string name="battery_default">기본값</string>
     <string name="battery_live">지원하는 휴대폰에는 즉시 적용됩니다.</string>
+    <string name="key_soft_left_compact">기능L</string>
+    <string name="key_soft_right_compact">기능R</string>
+    <string name="key_shortcut_1_compact">단축1</string>
+    <string name="key_shortcut_2_compact">단축2</string>
 </resources>

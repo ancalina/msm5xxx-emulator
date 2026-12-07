@@ -279,4 +279,8 @@
     <string name="battery_level">Battery level</string>
     <string name="battery_default">Default</string>
     <string name="battery_live">Changes apply immediately on supported phones.</string>
+    <string name="key_soft_left_compact">Soft L</string>
+    <string name="key_soft_right_compact">Soft R</string>
+    <string name="key_shortcut_1_compact">Short 1</string>
+    <string name="key_shortcut_2_compact">Short 2</string>
 </resources>

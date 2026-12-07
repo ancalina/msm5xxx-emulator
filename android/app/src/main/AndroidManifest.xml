@@ -23,8 +23,7 @@
             android:launchMode="singleTask"
             android:resizeableActivity="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
-            android:theme="@android:style/Theme.Material.NoActionBar"
-            android:screenOrientation="portrait" />
+            android:theme="@android:style/Theme.Material.NoActionBar" />
         <activity android:name=".UpdateInstallActivity" android:exported="false" />
         <activity
             android:name=".SettingsActivity"

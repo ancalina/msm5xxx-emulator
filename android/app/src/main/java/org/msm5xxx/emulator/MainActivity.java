@@ -107,6 +107,10 @@ public final class MainActivity extends ComponentActivity {
     private static final long FRAME_UPDATE_INTERVAL_NS = 33_333_333L;
     private static final long METRIC_UPDATE_INTERVAL_NS = 1_000_000_000L;
     private static final KeySpec[] KEY_LAYOUT = {
+            new KeySpec(R.string.key_soft_left_compact, 23, 0, 0),
+            new KeySpec(R.string.key_shortcut_1_compact, 25, 0, 1),
+            new KeySpec(R.string.key_shortcut_2_compact, 26, 0, 2),
+            new KeySpec(R.string.key_soft_right_compact, 24, 0, 3),
             new KeySpec(R.string.key_menu, 0, 0, 0),
             new KeySpec(R.string.key_up, 1, 0, 1),
             new KeySpec(R.string.key_cancel, 2, 0, 2),
@@ -202,8 +206,8 @@ public final class MainActivity extends ComponentActivity {
             };
     private BackendBridge.Status latestStatus;
     private Button moreButton;
-    private final Button[] keyButtons = new Button[23];
-    private final View[] keyTargets = new View[23];
+    private final Button[] keyButtons = new Button[27];
+    private final View[] keyTargets = new View[27];
     private boolean backendProbeStarted;
     private boolean qemuReady;
     private boolean detectorRuntimeReady;
@@ -375,11 +379,22 @@ public final class MainActivity extends ComponentActivity {
 
     private View buildContent() {
         appRoot = new FrameLayout(this);
-        LinearLayout content = new LinearLayout(this);
+        LinearLayout content = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int rows = 8;
+                if (getChildCount() == 2) {
+                    Bitmap image = frameView.bitmap;
+                    int imageHeight = image == null ? 0 : Math.round(
+                            (float) MeasureSpec.getSize(widthSpec) * image.getHeight() / image.getWidth());
+                    getChildAt(1).getLayoutParams().height = HandsetGeometry.keypadHeight(
+                            MeasureSpec.getSize(heightSpec), imageHeight, rows, dp(32), dp(48));
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         appRoot.addView(content, new FrameLayout.LayoutParams(-1, -1));
         content.setOrientation(LinearLayout.VERTICAL);
         content.setBackgroundColor(Color.rgb(18, 18, 18));
-        int padding = dp(2);
         content.setPadding(0, 0, 0, 0);
 
         frameView = new FrameView(this);
@@ -389,11 +404,12 @@ public final class MainActivity extends ComponentActivity {
         displayHost = new FrameLayout(this);
         displayHost.addView(frameView, new FrameLayout.LayoutParams(-1, -1));
         content.addView(displayHost, new LinearLayout.LayoutParams(-1, 0, 1));
-        displayHost.setMinimumHeight(dp(120));
 
         GridLayout keypad = new GridLayout(this);
         keypad.setColumnCount(3);
         keypad.setRowCount(7);
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
         for (KeySpec key : KEY_LAYOUT) {
@@ -414,7 +430,9 @@ public final class MainActivity extends ComponentActivity {
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             FrameLayout target = handsetTarget(button, key.bit);
             boolean volume = key.bit == 8 || key.bit == 10;
-            if (volume) {
+            if (key.bit >= 23) {
+                topRow.addView(target, new LinearLayout.LayoutParams(0, -1, 1));
+            } else if (volume) {
                 LinearLayout.LayoutParams volumeParams =
                         new LinearLayout.LayoutParams(
                                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
@@ -488,9 +506,11 @@ public final class MainActivity extends ComponentActivity {
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f));
         controls.addView(keypad, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 3));
-        LinearLayout.LayoutParams controlsLayout = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(336));
-        content.addView(controls, controlsLayout);
+        LinearLayout keypadBlock = new LinearLayout(this);
+        keypadBlock.setOrientation(LinearLayout.VERTICAL);
+        keypadBlock.addView(topRow, new LinearLayout.LayoutParams(-1, 0, 1));
+        keypadBlock.addView(controls, new LinearLayout.LayoutParams(-1, 0, 7));
+        content.addView(keypadBlock, new LinearLayout.LayoutParams(-1, dp(384)));
         buildSecondaryPanel();
         return appRoot;
     }
@@ -2073,6 +2093,10 @@ public final class MainActivity extends ComponentActivity {
 
     private String spokenKeyLabel(KeySpec key) {
         switch (key.bit) {
+            case 23: return getString(R.string.key_soft_left);
+            case 24: return getString(R.string.key_soft_right);
+            case 25: return getString(R.string.key_shortcut_1);
+            case 26: return getString(R.string.key_shortcut_2);
             case 10: return getString(R.string.volume_up_spoken);
             case 8: return getString(R.string.volume_down_spoken);
             case 1: return getString(R.string.key_up_spoken);
@@ -2162,7 +2186,7 @@ public final class MainActivity extends ComponentActivity {
 
     private FrameLayout handsetTarget(Button button, int bit) {
         FrameLayout target = new FrameLayout(this);
-        target.setMinimumHeight(dp(48));
+        target.setMinimumHeight(dp(32));
         target.setEnabled(false);
         target.setClickable(true);
         target.setFocusable(true);
@@ -2358,6 +2382,8 @@ public final class MainActivity extends ComponentActivity {
             target.clear();
             target.bitmap = bitmap;
             bitmap = null;
+            target.requestLayout();
+            requestLayout();
             target.setContentDescription(getContentDescription());
             target.invalidate();
             invalidate();
@@ -2377,6 +2403,9 @@ public final class MainActivity extends ComponentActivity {
             }
             Bitmap previous = bitmap;
             bitmap = frame.bitmap;
+            if (previous == null
+                    || previous.getWidth() != bitmap.getWidth()
+                    || previous.getHeight() != bitmap.getHeight()) requestLayout();
             setContentDescription(getContext().getString(R.string.phone_screen));
             if (previous != null) {
                 previous.recycle();
@@ -2396,7 +2425,7 @@ public final class MainActivity extends ComponentActivity {
             int width = Math.max(1, Math.round(current.getWidth() * scale));
             int height = Math.max(1, Math.round(current.getHeight() * scale));
             int left = (getWidth() - width) / 2;
-            int top = 0;
+            int top = (getHeight() - height) / 2;
             canvas.drawBitmap(current, null,
                     new Rect(left, top, left + width, top + height), paint);
         }

@@ -97,9 +97,12 @@ opted in on Android 13+ and require an Android 15+ device for visual verificatio
 The existing nearest-neighbour LCD renderer and flat, square keypad remain custom
 handset content hosted with `AndroidView`. Their input queue, minimum press time,
 keyboard mapping, audio and external `Presentation` display paths are retained.
-The keypad has seven equal rows and three equal main columns; the wider side
-column contains volume, lid and autosizing live counters. On short windows the
-LCD fits the available area at its aspect ratio and is aligned to the top.
+A full-width top row contains Soft L, Short 1, Short 2 and Soft R; Shortcut 3/4
+remain in More. The seven main rows, three main columns and side column retain
+their layout. Unsupported keys use the existing dimmed mapping controls.
+In portrait the LCD keeps its full width and is vertically centred; keypad rows
+shrink from 48 to 32 dp before the LCD shrinks. Rotation and the external display
+retain aspect-preserving rendering.
 Hardware settings are grouped into pages; drafts are saved only with Save.
 Network time uses Material date and time pickers with calendar, dial and keyboard
 input; Clear returns to the device clock.
