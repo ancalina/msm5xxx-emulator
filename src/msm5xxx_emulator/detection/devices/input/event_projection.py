@@ -60,7 +60,7 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
             if type(code) is not int or not 0 <= code <= 255 or code & 15 == 15:
                 return None
             return event, code >> 5, code & 31
-        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1"):
+        if profile is not None and profile.get("grammar") in ("table-row-halfword-seven-v1", "sparse-halfword-five-row-v1", "sparse-halfword-six-row-v1", "sparse-halfword-seven-row-v1", "byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "descriptor-dispatch-six-row-v1", "halfword-offset-six-row-v1", "pair-row-halfword-seven-v1", "external-latches-six-row-low5-v1", "mapped-halfword-seven-row-v1", "halfword-five-column-rows-v1", "three-port-halfword-seven-row-v1"):
             event = dict(zip(range(11, 23), b"123456789*0#")).get(bit) if event_code is None else event_code
             semantic = (profile.get("grammar") == "sparse-halfword-six-row-v1"
                         and profile.get("keyemu_mappings") == {0: 0x5b, 5: 0x53})
@@ -247,6 +247,9 @@ def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[st
                         ('register', 'register_width', 'mask', 'polarity', 'event')) != (0x03000694, 1, 16, 'active-low', 0x51):
                     return None
                 return contact if bit == 7 and event_code in (None, contact['event']) else None
+        if self.matrix_input_profile is not None and self.matrix_input_profile.get("grammar") == "three-port-halfword-seven-row-v1":
+            contact = self.matrix_input_profile["sideband_input"]
+            return contact if bit == 7 and event_code in (None, contact["event"]) else None
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get("sd810_end_contact") is True and bit == 7 and event_code in (None, 0x51)):
             return {"register_width": 1, "polarity": "active-low", "mask": 0x10}
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get("grammar") == "distributed-seven-byte-v1"):

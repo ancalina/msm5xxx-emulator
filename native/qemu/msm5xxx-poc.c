@@ -851,12 +851,14 @@ struct MSM5xxxPOCMachineState {
     uint32_t matrix_input_encoded_col_site2;
     uint32_t matrix_input_encoded_idle_site;
     uint32_t matrix_input_encoded_aux_site;
-    uint32_t matrix_input_wire_port[2];
-    uint32_t matrix_input_wire_control[2];
+    uint32_t matrix_input_wire_port[3];
+    uint32_t matrix_input_wire_control[3];
     uint32_t matrix_input_wire_sense_override;
-    uint16_t matrix_input_wire_mask[2];
+    uint16_t matrix_input_wire_mask[3];
     uint32_t matrix_input_wire_sites[8];
     uint8_t matrix_input_wire_site_count;
+    uint32_t matrix_key_irq_slot, matrix_key_irq_callback;
+    uint16_t matrix_key_irq_mask;
     bool matrix_input_halfword;
     bool matrix_input_low5;
     bool matrix_input_sv130_low5;
@@ -1564,6 +1566,8 @@ static void msm5xxx_poc_lcd_trace_flush(void *opaque)
 static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level);
 
+static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
+
 static int msm5xxx_poc_host_input_can_read(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -1646,6 +1650,7 @@ static void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
             if (record[1]) {
                 s->matrix_input_row = record[2];
                 s->matrix_input_sense = record[3];
+                msm5xxx_poc_matrix_key_irq(s);
             }
             s->matrix_input_host_events++;
         }
@@ -3829,7 +3834,7 @@ static uint64_t msm5xxx_poc_board_status_input_read(void *opaque,
     }
     value = s->board_status_input_backing;
     if (s->matrix_input_wires) {
-        for (unsigned i = 0; i < 2; i++) {
+        for (unsigned i = 0; i < 3; i++) {
             uint32_t port = s->matrix_input_wire_port[i];
             if (s->matrix_input_wire_mask[i] &&
                 address >= port && address < port + 2) {
@@ -3878,7 +3883,7 @@ static void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
             (value & ~s->board_status_input_mask) |
             (s->board_status_input_backing & s->board_status_input_mask);
         if (s->matrix_input_wires) {
-            for (unsigned i = 0; i < 2; i++) {
+            for (unsigned i = 0; i < 3; i++) {
                 uint32_t port = s->matrix_input_wire_port[i];
                 if (s->matrix_input_wire_mask[i] &&
                     address >= port && address < port + 2) {
@@ -5313,6 +5318,10 @@ static bool msm5xxx_poc_matrix_wire_contact(
         return true;
     }
     *value = (backing & ~0x10U) | s->experimental_matrix_contact_level;
+    if (s->matrix_input_pressed &&
+        s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
+        *value &= ~s->matrix_input_sideband_mask;
+    }
     return true;
 }
 
@@ -5343,7 +5352,7 @@ static bool msm5xxx_poc_matrix_wire_registers_valid(MSM5xxxPOCMachineState *s)
          sense != MSM5XXX_POC_MSM_BASE + 0x72c)) {
         return false;
     }
-    for (unsigned port = 0; port < 2; port++) {
+    for (unsigned port = 0; port < 3; port++) {
         uint32_t address = s->matrix_input_wire_port[port];
         uint32_t control = s->matrix_input_wire_control[port];
         uint32_t distance;
@@ -5371,7 +5380,7 @@ static bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s)
 {
     /* shortcut: shared input bits belong to the matrix after all declared
      * output rows are enabled; upgrade when GPIO mux/pull controls are modeled. */
-    for (unsigned port = 0; port < 2; port++) {
+    for (unsigned port = 0; port < 3; port++) {
         uint32_t address = s->matrix_input_wire_port[port];
         uint16_t mask = s->matrix_input_wire_mask[port];
 
@@ -5396,6 +5405,7 @@ static bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
 
     if ((sense_mask != 0xf && sense_mask != 0x1f) ||
         (s->matrix_input_pressed &&
+         s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW &&
         (s->matrix_input_row >= s->matrix_input_rows ||
          s->matrix_input_sense > sense_mask ||
          !s->matrix_input_sense ||
@@ -5405,7 +5415,7 @@ static bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
         return false;
     }
     *result = (backing & ~sense_mask) | sense_mask;
-    for (unsigned port = 0; port < 2; port++) {
+    for (unsigned port = 0; port < 3; port++) {
         uint16_t value;
         uint16_t mask = s->matrix_input_wire_mask[port];
 
@@ -8294,6 +8304,20 @@ static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
     s->rex_irq_backing[8] = msm5xxx_gpio_irq_edge(
         s->rex_irq_backing[8], 1, !!old_level, !!new_level, enabled, rising);
     s->rex_irq_pending[1] |= 0x2000; /* Parent line 29, C84 bit 13. */
+    msm5xxx_poc_rex_irq_update(s);
+}
+
+/* An idle scanner holds every drive low and sleeps until a key closes a
+ * sense line. Latch that line only while the guest has its scanner installed;
+ * a running scan already samples the contact. */
+static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s)
+{
+    if (!s->matrix_key_irq_mask || !s->rex_irq_route_active ||
+        msm5xxx_poc_guest_u32(s->matrix_key_irq_slot) !=
+            s->matrix_key_irq_callback) {
+        return;
+    }
+    s->rex_irq_pending[0] |= s->matrix_key_irq_mask;
     msm5xxx_poc_rex_irq_update(s);
 }
 
@@ -18846,16 +18870,16 @@ static bool msm5xxx_poc_matrix_wires_conflict(MSM5xxxPOCMachineState *s)
     if (!s->matrix_input_wires) {
         return false;
     }
-    for (unsigned i = 0; i < 4; i++) {
-        uint32_t address = s->matrix_input_wire_port[i % 2];
-        uint16_t mask = s->matrix_input_wire_mask[i % 2];
+    for (unsigned i = 0; i < 6; i++) {
+        uint32_t address = s->matrix_input_wire_port[i % 3];
+        uint16_t mask = s->matrix_input_wire_mask[i % 3];
 
-        if (i >= 2) {
+        if (i >= 3) {
             if (address != MSM5XXX_POC_MSM_BASE + 0x734 &&
                 address != MSM5XXX_POC_MSM_BASE + 0x674) {
                 continue;
             }
-            address = msm5xxx_poc_matrix_wire_control_register(s, i % 2);
+            address = msm5xxx_poc_matrix_wire_control_register(s, i % 3);
         }
 
         if (!mask) {
@@ -19547,6 +19571,29 @@ static void msm5xxx_poc_init(MachineState *machine)
         (!s->raw_nand_main_enabled ||
          s->raw_nand_data_address != MSM5XXX_POC_RAW_NAND_MIDDLE_DATA_BASE)) {
         error_report("raw-nand-ready requires the middle NAND controller");
+        exit(EXIT_FAILURE);
+    }
+    /* Machine properties arrive in any order, so total the rows here. */
+    s->matrix_input_rows += ctpop16(s->matrix_input_wire_mask[2]);
+    if (s->matrix_input_wire_mask[2] &&
+        (!s->matrix_input_wires || s->matrix_input_wire_sense_override ||
+         !s->matrix_input_wire_port[1] || s->matrix_input_rows > 8 ||
+         s->matrix_input_wire_port[2] <= s->matrix_input_wire_port[1] ||
+         msm5xxx_poc_matrix_wire_register(s->matrix_input_wire_port[2]) !=
+             s->matrix_input_address)) {
+        error_report("matrix-halfword-third-port requires two lower row ports in one bank");
+        exit(EXIT_FAILURE);
+    }
+    if (s->matrix_key_irq_mask &&
+        (!s->matrix_input_wires || !s->experimental_matrix_contact_enabled ||
+         !s->rex_irq_c80 || s->rex_irq_read_consume ||
+         s->rex_irq_status_address != MSM5XXX_POC_MSM_BASE + 0xc80 ||
+         (s->matrix_key_irq_mask & s->rex_irq_mask) ||
+         s->matrix_key_irq_slot < s->ram_base ||
+         (uint64_t)s->matrix_key_irq_slot + 4 >
+             (uint64_t)s->ram_base + machine->ram_size ||
+         (s->matrix_key_irq_callback & ~1U) >= s->primary_nor_size)) {
+        error_report("matrix-key-irq requires row wires, their contact and the C80 route");
         exit(EXIT_FAILURE);
     }
     if (s->sd810_fold_irq_enabled) {
@@ -24045,6 +24092,66 @@ invalid:
                                              "matrix-halfword-wires");
 }
 
+static char *msm5xxx_poc_get_matrix_third_port(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    (void)errp;
+    return s->matrix_input_wire_mask[2] ?
+        g_strdup_printf("%x:%x", s->matrix_input_wire_port[2],
+                        (unsigned)s->matrix_input_wire_mask[2]) : g_strdup("");
+}
+
+static void msm5xxx_poc_set_matrix_third_port(Object *obj, const char *value,
+                                              Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    unsigned port, mask;
+    int consumed = -1;
+
+    if (s->cpu || s->matrix_input_wire_mask[2] ||
+        sscanf(value, "%x:%x%n", &port, &mask, &consumed) != 2 ||
+        consumed < 0 || value[consumed] || !mask || mask > UINT16_MAX ||
+        !msm5xxx_poc_matrix_wire_register(port)) {
+        error_setg(errp, "matrix-halfword-third-port requires PORT:MASK");
+        return;
+    }
+    s->matrix_input_wire_port[2] = port;
+    s->matrix_input_wire_mask[2] = mask;
+}
+
+static char *msm5xxx_poc_get_matrix_key_irq(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    (void)errp;
+    return s->matrix_key_irq_mask ?
+        g_strdup_printf("%x:%x:%x", s->matrix_key_irq_slot,
+                        s->matrix_key_irq_callback,
+                        (unsigned)s->matrix_key_irq_mask) : g_strdup("");
+}
+
+static void msm5xxx_poc_set_matrix_key_irq(Object *obj, const char *value,
+                                           Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    unsigned slot, callback, mask;
+    int consumed = -1;
+
+    if (s->cpu || s->matrix_key_irq_mask ||
+        sscanf(value, "%x:%x:%x%n", &slot, &callback, &mask, &consumed) != 3 ||
+        consumed < 0 || value[consumed] || !slot || (slot & 3) ||
+        !(callback & 1) || !mask || mask > UINT16_MAX || (mask & (mask - 1))) {
+        error_setg(errp, "matrix-key-irq requires SLOT:CALLBACK:MASK");
+        return;
+    }
+    s->matrix_key_irq_slot = slot;
+    s->matrix_key_irq_callback = callback;
+    s->matrix_key_irq_mask = mask;
+    /* The contact outside the rows wakes the same scanner. */
+    s->matrix_input_sideband_mask = 0x10;
+}
+
 static char *msm5xxx_poc_get_matrix_halfword_wire_registers(Object *obj,
                                                          Error **errp)
 {
@@ -27112,6 +27219,16 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_matrix_halfword_wires);
     object_class_property_set_description(oc, "matrix-halfword-wires",
         "Descriptor-gated halfword matrix with selected GPIO row wires");
+    object_class_property_add_str(oc, "matrix-halfword-third-port",
+        msm5xxx_poc_get_matrix_third_port,
+        msm5xxx_poc_set_matrix_third_port);
+    object_class_property_set_description(oc, "matrix-halfword-third-port",
+        "Highest of three GPIO ports carrying halfword matrix row wires");
+    object_class_property_add_str(oc, "matrix-key-irq",
+        msm5xxx_poc_get_matrix_key_irq,
+        msm5xxx_poc_set_matrix_key_irq);
+    object_class_property_set_description(oc, "matrix-key-irq",
+        "Source-qualified C80 line raised by a closing matrix contact");
     object_class_property_add_str(oc, "matrix-halfword-wire-registers",
         msm5xxx_poc_get_matrix_halfword_wire_registers,
         msm5xxx_poc_set_matrix_halfword_wire_registers);

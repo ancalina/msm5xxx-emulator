@@ -55,6 +55,7 @@ static void msm5xxx_poc_input_stream_write(MSM5xxxPOCMachineState *s)
 { (void)s; input_acks++; }
 static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s, unsigned before, unsigned after)
 { (void)s; (void)before; (void)after; fold_edges++; }
+static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s) { (void)s; }
 ''' + code + r'''
 static void send(MSM5xxxPOCMachineState *s, uint8_t kind, uint8_t value, uint8_t endpoint)
 { uint8_t p[4]={kind,value,endpoint,0}; msm5xxx_poc_host_input_read(s,p,4); assert(!s->matrix_input_buffer_length); }

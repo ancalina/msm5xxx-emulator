@@ -170,8 +170,8 @@ typedef struct {
     uint8_t matrix_input_backing;
     bool matrix_input_wires, matrix_input_encoded, matrix_input_encoded_aliases;
     bool matrix_input_external_wires;
-    uint32_t matrix_input_wire_port[2], matrix_input_wire_control[2], matrix_input_wire_site_count;
-    uint16_t matrix_input_wire_mask[2]; uint32_t matrix_input_wire_sites[8];
+    uint32_t matrix_input_wire_port[3], matrix_input_wire_control[3], matrix_input_wire_site_count;
+    uint16_t matrix_input_wire_mask[3]; uint32_t matrix_input_wire_sites[8];
     uint32_t matrix_input_encoded_row_site, matrix_input_encoded_row_site2;
     uint32_t matrix_input_encoded_col_site, matrix_input_encoded_col_site2;
     uint32_t matrix_input_encoded_idle_site, matrix_input_encoded_aux_site;
