@@ -315,6 +315,7 @@ struct MSM5xxxPOCMachineState {
     bool boot_status_nor;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
+    bool ldr_unaligned;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
     uint8_t boot_legacy_map_data[16][0x8000];
@@ -19148,6 +19149,7 @@ EXTERNAL_BOOL_PROPERTY(serial_rf_synth, serial_rf_synth)
 EXTERNAL_BOOL_PROPERTY(boot_w18, boot_w18)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_clock, boot_legacy_clock)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_map, boot_legacy_map)
+EXTERNAL_BOOL_PROPERTY(ldr_unaligned, ldr_unaligned)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_services, boot_legacy_services)
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor, boot_dual_nor)
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor_wide_lcd, boot_dual_nor_wide_lcd)
@@ -19491,6 +19493,7 @@ static void msm5xxx_poc_init(MachineState *machine)
         return;
     }
     s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
+    s->cpu->legacy_unaligned_ldr = s->ldr_unaligned;
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
     s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
@@ -27169,6 +27172,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
+    object_class_property_add_bool(oc, "ldr-unaligned",
+        msm5xxx_poc_get_ldr_unaligned, msm5xxx_poc_set_ldr_unaligned);
     object_class_property_add_bool(oc, "boot-legacy-services",
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",

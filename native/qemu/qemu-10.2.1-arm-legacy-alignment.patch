@@ -1,17 +1,17 @@
 --- a/target/arm/tcg/hflags.c
 +++ b/target/arm/tcg/hflags.c
-@@ -39,6 +39,11 @@
-     /* Check the alignment enable bit. */
-     if (sctlr & SCTLR_A) {
+@@ -41,6 +41,11 @@
          return true;
-+    }
-+
+     }
+ 
 +    /* Pre-v6 accesses use the legacy unaligned word behavior. */
 +    if (!arm_feature(env, ARM_FEATURE_V6)) {
 +        return false;
-     }
- 
++    }
++
      /*
+      * With PMSA, when the MPU is disabled, all memory types in the
+      * default map are Normal, so don't need aligment enforcing.
 --- a/target/arm/tcg/translate.c
 +++ b/target/arm/tcg/translate.c
 @@ -969,13 +969,37 @@
@@ -19,7 +19,7 @@
                       int index, MemOp opc)
  {
 -    gen_aa32_ld_internal_i32(s, val, a32, index, finalize_memop(s, opc));
-+    if (!ENABLE_ARCH_6 && !s->align_mem &&
++    if (!ENABLE_ARCH_6 && !s->align_mem && !s->unaligned_ldr &&
 +        (opc & MO_SIZE) == MO_32 && !(opc & MO_AMASK)) {
 +        TCGv_i32 addr = tcg_temp_new_i32();
 +        TCGv_i32 shift = tcg_temp_new_i32();
@@ -54,3 +54,34 @@
  }
  
  void gen_aa32_ld_i64(DisasContext *s, TCGv_i64 val, TCGv_i32 a32,
+@@ -6285,6 +6309,7 @@
+     uint32_t condexec, core_mmu_idx;
+ 
+     dc->isar = &cpu->isar;
++    dc->unaligned_ldr = cpu->legacy_unaligned_ldr;
+     dc->condjmp = 0;
+     dc->pc_save = dc->base.pc_first;
+     dc->aarch64 = false;
+--- a/target/arm/tcg/translate.h
++++ b/target/arm/tcg/translate.h
+@@ -146,6 +146,8 @@
+     bool hstr_active;
+     /* True if memory operations require alignment */
+     bool align_mem;
++    /* True if the board reads pre-v6 unaligned words without rotation */
++    bool unaligned_ldr;
+     /* True if PSTATE.IL is set */
+     bool pstate_il;
+     /* True if PSTATE.SM is set. */
+--- a/target/arm/cpu.h
++++ b/target/arm/cpu.h
+@@ -1154,6 +1154,9 @@
+ 
+     /* Generic timer counter frequency, in Hz */
+     uint64_t gt_cntfrq_hz;
++
++    /* Board-owned: pre-v6 LDR reads an unaligned word instead of rotating. */
++    bool legacy_unaligned_ldr;
+ };
+ 
+ typedef struct ARMCPUInfo {
