@@ -265,6 +265,14 @@ direct call chain. The window may replace part of an inferred main-RAM span but
 no other device. New media is erased and the guest formats it. Program and erase
 reach the backend before the array changes; a failed write leaves the array
 unchanged and sets NAND status FAIL. Reset keeps stored contents.
+`companion-link=STATUS:BASE` models the command lane of a companion processor
+that owns the display. The detector takes both addresses from the linked frame
+sender, receiver and pixel writer. STATUS bits 0-5 are the chip's active-low
+ready inputs and bit 6 is its reset line. Each `02`, hex digits, `03` frame on
+BASE+`1c` is answered on BASE+`14`: `06` when the third decoded byte equals the
+frame length, otherwise `15`. Lane writes stay in the display trace, so the host
+decoder sees commands in order with the pixel bytes at BASE+`3a`. The audio and
+bulk receive lanes always report empty.
 
 `serial-rf-synth` models the external GPIO serial synthesizer selected by a
 matched bank-2 pin initializer, slave-4 writer, GPIO port table, and bit-zero

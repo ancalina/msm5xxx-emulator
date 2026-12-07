@@ -88,6 +88,8 @@ PROTECTED_NOR_HEADER="$ROOT/msm5xxx-protected-nor.h"
 BOOT_STATUS_NOR_HEADER="$ROOT/msm5xxx-boot-status-nor.h"
 MDOCPLUS_CORE="$ROOT/msm5xxx-mdocplus.c"
 MDOCPLUS_HEADER="$ROOT/msm5xxx-mdocplus.h"
+COMPANION_LINK_CORE="$ROOT/msm5xxx-companion-link.c"
+COMPANION_LINK_HEADER="$ROOT/msm5xxx-companion-link.h"
 RF_SYNTH_CORE="$ROOT/msm5xxx-rf-synth.c"
 RF_SYNTH_HEADER="$ROOT/msm5xxx-rf-synth.h"
 RF_SYNTH_DEVICE_CORE="$ROOT/msm5xxx-rf-synth-device.c"
@@ -161,6 +163,7 @@ for file in "$ARCHIVE" "$PATCH" "$CFI02_PATCH" "$CFI01_SHARP_PCR_PATCH" "$CFI01_
         "$RF_SYNTH_DEVICE_HEADER" \
         "$BOOT_STATUS_NOR_CORE" "$BOOT_STATUS_NOR_HEADER" \
         "$MDOCPLUS_CORE" "$MDOCPLUS_HEADER" \
+        "$COMPANION_LINK_CORE" "$COMPANION_LINK_HEADER" \
         "$DISPLAY_FAST_CORE" "$DISPLAY_FAST_HEADER" "$DISPLAY_PACKED2_CORE" "$DISPLAY_PACKED2_HEADER" "$DISPLAY_BRIDGE_CORE" "$DISPLAY_BRIDGE_HEADER" \
         "$SEARCH2_CORE" "$SEARCH2_HEADER" "$TONE_CORE" "$TONE_HEADER" "$TRANSPORT"; do
     if [ ! -f "$file" ]; then
@@ -239,6 +242,8 @@ MSM5XXX_PROTECTED_NOR_HEADER_SHA256=$(sha256 "$PROTECTED_NOR_HEADER")
 MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256=$(sha256 "$BOOT_STATUS_NOR_HEADER")
 MSM5XXX_MDOCPLUS_CORE_SHA256=$(sha256 "$MDOCPLUS_CORE")
 MSM5XXX_MDOCPLUS_HEADER_SHA256=$(sha256 "$MDOCPLUS_HEADER")
+MSM5XXX_COMPANION_LINK_CORE_SHA256=$(sha256 "$COMPANION_LINK_CORE")
+MSM5XXX_COMPANION_LINK_HEADER_SHA256=$(sha256 "$COMPANION_LINK_HEADER")
 MSM5XXX_RF_SYNTH_DEVICE_HEADER_SHA256=$(sha256 "$RF_SYNTH_DEVICE_HEADER")
 MSM5XXX_RF_SYNTH_DEVICE_CORE_SHA256=$(sha256 "$RF_SYNTH_DEVICE_CORE")
 MSM5XXX_RF_SYNTH_HEADER_SHA256=$(sha256 "$RF_SYNTH_HEADER")
@@ -334,6 +339,8 @@ check_sha256 "$MSM5XXX_PROTECTED_NOR_HEADER_SHA256" "$PROTECTED_NOR_HEADER"
 check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256" "$BOOT_STATUS_NOR_HEADER"
 check_sha256 "$MSM5XXX_MDOCPLUS_CORE_SHA256" "$MDOCPLUS_CORE"
 check_sha256 "$MSM5XXX_MDOCPLUS_HEADER_SHA256" "$MDOCPLUS_HEADER"
+check_sha256 "$MSM5XXX_COMPANION_LINK_CORE_SHA256" "$COMPANION_LINK_CORE"
+check_sha256 "$MSM5XXX_COMPANION_LINK_HEADER_SHA256" "$COMPANION_LINK_HEADER"
 check_sha256 "$MSM5XXX_RF_SYNTH_CORE_SHA256" "$RF_SYNTH_CORE"
 check_sha256 "$MSM5XXX_RF_SYNTH_HEADER_SHA256" "$RF_SYNTH_HEADER"
 check_sha256 "$MSM5XXX_RF_SYNTH_DEVICE_CORE_SHA256" "$RF_SYNTH_DEVICE_CORE"
@@ -439,6 +446,8 @@ cp "$PROTECTED_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-protected-nor.h"
 cp "$BOOT_STATUS_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 cp "$MDOCPLUS_CORE" "$OUTPUT/hw/arm/msm5xxx-mdocplus.c"
 cp "$MDOCPLUS_HEADER" "$OUTPUT/hw/arm/msm5xxx-mdocplus.h"
+cp "$COMPANION_LINK_CORE" "$OUTPUT/hw/arm/msm5xxx-companion-link.c"
+cp "$COMPANION_LINK_HEADER" "$OUTPUT/hw/arm/msm5xxx-companion-link.h"
 cp "$RF_SYNTH_DEVICE_HEADER" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.h"
 cp "$RF_SYNTH_DEVICE_CORE" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.c"
 cp "$RF_SYNTH_HEADER" "$OUTPUT/hw/arm/msm5xxx-rf-synth.h"
@@ -473,6 +482,9 @@ mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
 printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
 test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
 for file in "$ROOT"/msm5xxx-poc-*.c; do
     [ -f "$file" ] || continue
     printf "arm_common_ss.add(files('%s'))\n" "$(basename "$file")" >> "$OUTPUT/hw/arm/meson.build"
@@ -546,6 +558,8 @@ cmp "$PROTECTED_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-protected-nor.h"
 cmp "$BOOT_STATUS_NOR_HEADER" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 cmp "$MDOCPLUS_CORE" "$OUTPUT/hw/arm/msm5xxx-mdocplus.c"
 cmp "$MDOCPLUS_HEADER" "$OUTPUT/hw/arm/msm5xxx-mdocplus.h"
+cmp "$COMPANION_LINK_CORE" "$OUTPUT/hw/arm/msm5xxx-companion-link.c"
+cmp "$COMPANION_LINK_HEADER" "$OUTPUT/hw/arm/msm5xxx-companion-link.h"
 cmp "$RF_SYNTH_DEVICE_HEADER" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.h"
 cmp "$RF_SYNTH_DEVICE_CORE" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.c"
 cmp "$RF_SYNTH_HEADER" "$OUTPUT/hw/arm/msm5xxx-rf-synth.h"
@@ -623,6 +637,8 @@ check_sha256 "$MSM5XXX_PROTECTED_NOR_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-prot
 check_sha256 "$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-boot-status-nor.h"
 check_sha256 "$MSM5XXX_MDOCPLUS_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-mdocplus.c"
 check_sha256 "$MSM5XXX_MDOCPLUS_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-mdocplus.h"
+check_sha256 "$MSM5XXX_COMPANION_LINK_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-companion-link.c"
+check_sha256 "$MSM5XXX_COMPANION_LINK_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-companion-link.h"
 check_sha256 "$MSM5XXX_RF_SYNTH_DEVICE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.h"
 check_sha256 "$MSM5XXX_RF_SYNTH_DEVICE_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-rf-synth-device.c"
 check_sha256 "$MSM5XXX_RF_SYNTH_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-rf-synth.h"
@@ -717,6 +733,8 @@ MSM5XXX_PROTECTED_NOR_HEADER_SHA256=$MSM5XXX_PROTECTED_NOR_HEADER_SHA256
 MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256=$MSM5XXX_BOOT_STATUS_NOR_HEADER_SHA256
 MSM5XXX_MDOCPLUS_CORE_SHA256=$MSM5XXX_MDOCPLUS_CORE_SHA256
 MSM5XXX_MDOCPLUS_HEADER_SHA256=$MSM5XXX_MDOCPLUS_HEADER_SHA256
+MSM5XXX_COMPANION_LINK_CORE_SHA256=$MSM5XXX_COMPANION_LINK_CORE_SHA256
+MSM5XXX_COMPANION_LINK_HEADER_SHA256=$MSM5XXX_COMPANION_LINK_HEADER_SHA256
 MSM5XXX_RF_SYNTH_CORE_SHA256=$MSM5XXX_RF_SYNTH_CORE_SHA256
 MSM5XXX_RF_SYNTH_HEADER_SHA256=$MSM5XXX_RF_SYNTH_HEADER_SHA256
 MSM5XXX_RF_SYNTH_DEVICE_CORE_SHA256=$MSM5XXX_RF_SYNTH_DEVICE_CORE_SHA256

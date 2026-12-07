@@ -54,6 +54,7 @@
 #include "msm5xxx-ma5-audio.h"
 #include "msm5xxx-small-page-nand.h"
 #include "msm5xxx-mdocplus.h"
+#include "msm5xxx-companion-link.h"
 #include "msm5xxx-boot-nand.h"
 #include "msm5xxx-boot-control.h"
 #include "msm5xxx-boot-lcd-ports.h"
@@ -512,6 +513,11 @@ struct MSM5xxxPOCMachineState {
     BlockBackend *mdocplus_blk;
     uint8_t *mdocplus_raw;
     MemoryRegion mdocplus_io;
+    uint32_t companion_status;
+    uint32_t companion_base;
+    MSM5xxxCompanionLink companion;
+    MemoryRegion companion_status_io;
+    MemoryRegion companion_lane_io;
     MemoryRegion sbi;
     MemoryRegion decoder_output_region, combiner_position_region;
     char *decoder_sync_description;
@@ -14808,6 +14814,156 @@ static void msm5xxx_poc_set_mdocplus(Object *obj, const char *value,
     s->mdocplus_enabled = true;
 }
 
+static uint64_t msm5xxx_poc_companion_status_read(void *opaque, hwaddr offset,
+                                                  unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    return msm5xxx_companion_status(&s->companion);
+}
+
+static void msm5xxx_poc_companion_status_write(void *opaque, hwaddr offset,
+                                               uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    msm5xxx_companion_lines(&s->companion, value);
+}
+
+static const MemoryRegionOps msm5xxx_poc_companion_status_ops = {
+    .read = msm5xxx_poc_companion_status_read,
+    .write = msm5xxx_poc_companion_status_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = {
+        .min_access_size = 1,
+        .max_access_size = 1,
+    },
+};
+
+static uint64_t msm5xxx_poc_companion_lane_read(void *opaque, hwaddr offset,
+                                                unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (offset + MSM5XXX_COMPANION_LANE != MSM5XXX_COMPANION_RECEIVE) {
+        return 0;
+    }
+    return (uint64_t)msm5xxx_companion_receive(&s->companion) << 8;
+}
+
+static void msm5xxx_poc_companion_lane_write(void *opaque, hwaddr offset,
+                                             uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint32_t port = offset + MSM5XXX_COMPANION_LANE;
+
+    if (port == MSM5XXX_COMPANION_TRANSMIT) {
+        msm5xxx_companion_transmit(&s->companion, value >> 8);
+    }
+    /* The panel decoder needs the commands in order with the pixel bytes. */
+    msm5xxx_poc_lcd_trace_write(s, s->companion_base + port, value, size);
+}
+
+static const MemoryRegionOps msm5xxx_poc_companion_lane_ops = {
+    .read = msm5xxx_poc_companion_lane_read,
+    .write = msm5xxx_poc_companion_lane_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 2,
+        .max_access_size = 2,
+    },
+    .impl = {
+        .min_access_size = 2,
+        .max_access_size = 2,
+    },
+};
+
+static void msm5xxx_poc_companion_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    msm5xxx_companion_reset(&s->companion);
+}
+
+static void msm5xxx_poc_companion_init(MachineState *machine,
+                                       MSM5xxxPOCMachineState *s, Error **errp)
+{
+    MemoryRegionSection status;
+    MemoryRegionSection lane;
+    uint32_t lane_base = s->companion_base + MSM5XXX_COMPANION_LANE;
+    bool free = false;
+    unsigned i;
+
+    if (!s->companion_base) {
+        return;
+    }
+    status = memory_region_find(get_system_memory(), s->companion_status, 1);
+    lane = memory_region_find(get_system_memory(), lane_base,
+                              MSM5XXX_COMPANION_LANE_BYTES);
+    /* Pixel bytes outside the lane keep the display window's write trace. */
+    for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
+        free |= status.mr == &s->msm && lane.mr == &s->lcd[i] &&
+                int128_eq(lane.size,
+                          int128_make64(MSM5XXX_COMPANION_LANE_BYTES));
+    }
+    memory_region_unref(status.mr);
+    memory_region_unref(lane.mr);
+    if (!free) {
+        error_setg(errp, "companion-link overlaps an existing route");
+        return;
+    }
+    memory_region_init_io(&s->companion_status_io, OBJECT(machine),
+                          &msm5xxx_poc_companion_status_ops, s,
+                          "msm5xxx-poc.companion-status", 1);
+    memory_region_add_subregion_overlap(get_system_memory(),
+                                        s->companion_status,
+                                        &s->companion_status_io, 1);
+    memory_region_init_io(&s->companion_lane_io, OBJECT(machine),
+                          &msm5xxx_poc_companion_lane_ops, s,
+                          "msm5xxx-poc.companion-lane",
+                          MSM5XXX_COMPANION_LANE_BYTES);
+    memory_region_add_subregion_overlap(get_system_memory(), lane_base,
+                                        &s->companion_lane_io, 1);
+    qemu_register_reset(msm5xxx_poc_companion_reset, s);
+}
+
+static char *msm5xxx_poc_get_companion_link(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (!s->companion_base) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%x:%x", s->companion_status, s->companion_base);
+}
+
+static void msm5xxx_poc_set_companion_link(Object *obj, const char *value,
+                                           Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    const char *end;
+    uint64_t status;
+    uint64_t base;
+
+    if (s->cpu) {
+        error_setg(errp, "companion-link is immutable after initialization");
+        return;
+    }
+    if (!g_ascii_isxdigit(*value) ||
+        qemu_strtou64(value, &end, 16, &status) < 0 || *end != ':' ||
+        !g_ascii_isxdigit(end[1]) ||
+        qemu_strtou64(end + 1, &end, 16, &base) < 0 || *end ||
+        status < MSM5XXX_POC_MSM_BASE || status > MSM5XXX_POC_MSM_BASE + 0xfff ||
+        base < MSM5XXX_POC_LCD_APERTURE_BASE || base >= MSM5XXX_POC_MSM_BASE ||
+        (base & (MSM5XXX_POC_LCD_SIZE - 1))) {
+        error_setg(errp, "companion-link requires hex STATUS:BASE with STATUS "
+                   "in the MSM block and BASE at a display window");
+        return;
+    }
+    s->companion_status = status;
+    s->companion_base = base;
+}
+
 /* Observation only: never advances a clock or completes a transaction. */
 static char *msm5xxx_poc_get_small_nand_state(Object *obj, Error **errp)
 {
@@ -22238,6 +22394,7 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
     }
     msm5xxx_poc_pmic_control_init(machine, s);
+    msm5xxx_poc_companion_init(machine, s, &error_fatal);
     if (s->serial_rf_synth) {
         if (!s->memory_profile_enabled || !s->external_cs09_enabled) {
             error_report("serial-rf-synth requires MSM and external GPIO backing");
@@ -27654,6 +27811,12 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "mdocplus",
         "Detector-provided DiskOnChip Millennium Plus window BASE");
+    object_class_property_add_str(oc, "companion-link",
+                                  msm5xxx_poc_get_companion_link,
+                                  msm5xxx_poc_set_companion_link);
+    object_class_property_set_description(
+        oc, "companion-link",
+        "Detector-provided companion processor command lane STATUS:BASE");
     object_class_property_add_str(oc, "raw-nand-main",
                                   msm5xxx_poc_get_raw_nand_main,
                                   msm5xxx_poc_set_raw_nand_main);

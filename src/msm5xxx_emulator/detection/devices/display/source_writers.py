@@ -20,6 +20,26 @@ from .indexed20_writer import find_indexed20
 from .indexed44_writer import find_indexed44, find_indexed44_boot, find_indexed44_low_boot
 from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
+from .companion_writer import find_companion_panel
+
+
+def _companion(original, loaded, cfg):
+    """Admit the panel that a companion processor drives, with its command lane."""
+    panel = find_companion_panel(original)
+    if (panel is None
+            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
+                   for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = tuple(panel[key] for key in ('width', 'height', 'base', 'command_port', 'data_port'))
+    evidence = Evidence('display-writer', ('companion', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('companion', geometry),),
+        properties=(('companion-link', f"{panel['status']:x}:{panel['base']:x}"),),
+        claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + 2)
+                     for port in (panel['command_port'], panel['data_port'])))
 
 
 def _decision(ctx):
@@ -32,6 +52,9 @@ def _decision(ctx):
                    getattr(cfg, 'entry', None)) == (0, 0, 0)
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
+    companion = _companion(original, loaded, cfg) if layout else None
+    if companion is not None:
+        return companion
     cursor = bool(layout and len(original) >= 0x10000 and len(loaded) >= 0x10000
                   and original[:0x10000] == loaded[:0x10000]
                   and find_source_packed_cursor(original) is not None)
@@ -271,6 +294,9 @@ def machine_properties(plan):
                     port, port + 1) for port in (0x40000000, 0x401e0004))):
             raise ValueError('unsupported byte DCS display contract')
         return ',byte-dcs-lcd=on'
+    if dict(choice.parameters).get('companion') is not None:
+        (name, value), = choice.properties
+        return f',{name}={value}'
     panel = dict(choice.parameters).get('indexed44')
     if panel is None:
         if choice.properties:
