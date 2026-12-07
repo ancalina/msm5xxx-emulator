@@ -12,7 +12,7 @@
 
     <string name="key_menu">Menu</string>
     <string name="key_up">▲</string>
-    <string name="key_cancel">Cancel</string>
+    <string name="key_cancel">Clear</string>
     <string name="key_call">Call</string>
     <string name="key_left">◀</string>
     <string name="key_ok">OK</string>
@@ -283,4 +283,5 @@
     <string name="key_soft_right_compact">Soft R</string>
     <string name="key_shortcut_1_compact">Short 1</string>
     <string name="key_shortcut_2_compact">Short 2</string>
+    <string name="key_shortcut_3_compact">Short 3</string>
 </resources>

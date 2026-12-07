@@ -160,13 +160,10 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                                     }
                                 })
                         }
-                        listOf(R.string.key_shortcut_3, R.string.key_shortcut_4).forEachIndexed { index, label ->
-                            val bit = 27 + index
-                            if (activity.supportsExtraKey(bit)) {
-                                DropdownMenuItem(text = { Text(stringResource(label)) },
-                                    enabled = running && !starting,
-                                    onClick = { if (menu) { menu = false; activity.pressExtraKey(bit) } })
-                            }
+                        if (activity.supportsExtraKey(28)) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.key_shortcut_4)) },
+                                enabled = running && !starting,
+                                onClick = { if (menu) { menu = false; activity.pressExtraKey(28) } })
                         }
                     }
                     DropdownMenu(expanded = timeMenu, onDismissRequest = { timeMenu = false }) {

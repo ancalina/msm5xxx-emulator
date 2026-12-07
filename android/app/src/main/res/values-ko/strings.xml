@@ -283,4 +283,5 @@
     <string name="key_soft_right_compact">기능R</string>
     <string name="key_shortcut_1_compact">단축1</string>
     <string name="key_shortcut_2_compact">단축2</string>
+    <string name="key_shortcut_3_compact">단축3</string>
 </resources>

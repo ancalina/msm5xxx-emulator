@@ -108,30 +108,31 @@ public final class MainActivity extends ComponentActivity {
     private static final long METRIC_UPDATE_INTERVAL_NS = 1_000_000_000L;
     private static final KeySpec[] KEY_LAYOUT = {
             new KeySpec(R.string.key_soft_left_compact, 23, 0, 0),
-            new KeySpec(R.string.key_shortcut_1_compact, 25, 0, 1),
-            new KeySpec(R.string.key_shortcut_2_compact, 26, 0, 2),
             new KeySpec(R.string.key_soft_right_compact, 24, 0, 3),
-            new KeySpec(R.string.key_menu, 0, 0, 0),
-            new KeySpec(R.string.key_up, 1, 0, 1),
-            new KeySpec(R.string.key_cancel, 2, 0, 2),
-            new KeySpec(R.string.key_left, 4, 1, 0),
-            new KeySpec(R.string.key_ok, 5, 1, 1),
-            new KeySpec(R.string.key_right, 6, 1, 2),
-            new KeySpec(R.string.key_call, 3, 2, 0),
-            new KeySpec(R.string.key_down, 9, 2, 1),
-            new KeySpec(R.string.key_end, 7, 2, 2),
-            new KeySpec(R.string.key_1, 11, 3, 0),
-            new KeySpec(R.string.key_2, 12, 3, 1),
-            new KeySpec(R.string.key_3, 13, 3, 2),
-            new KeySpec(R.string.key_4, 14, 4, 0),
-            new KeySpec(R.string.key_5, 15, 4, 1),
-            new KeySpec(R.string.key_6, 16, 4, 2),
-            new KeySpec(R.string.key_7, 17, 5, 0),
-            new KeySpec(R.string.key_8, 18, 5, 1),
-            new KeySpec(R.string.key_9, 19, 5, 2),
-            new KeySpec(R.string.key_star, 20, 6, 0),
-            new KeySpec(R.string.key_0, 21, 6, 1),
-            new KeySpec(R.string.key_hash, 22, 6, 2),
+            new KeySpec(R.string.key_menu, 0, 1, 0),
+            new KeySpec(R.string.key_shortcut_1_compact, 25, 2, 0),
+            new KeySpec(R.string.key_shortcut_2_compact, 26, 1, 5),
+            new KeySpec(R.string.key_shortcut_3_compact, 27, 2, 5),
+            new KeySpec(R.string.key_up, 1, -2, 1),
+            new KeySpec(R.string.key_left, 4, -3, 0),
+            new KeySpec(R.string.key_ok, 5, -3, 1),
+            new KeySpec(R.string.key_right, 6, -3, 2),
+            new KeySpec(R.string.key_down, 9, -4, 1),
+            new KeySpec(R.string.key_call, 3, 3, 0),
+            new KeySpec(R.string.key_cancel, 2, 3, 2),
+            new KeySpec(R.string.key_end, 7, 3, 4),
+            new KeySpec(R.string.key_1, 11, 4, 0),
+            new KeySpec(R.string.key_2, 12, 4, 2),
+            new KeySpec(R.string.key_3, 13, 4, 4),
+            new KeySpec(R.string.key_4, 14, 5, 0),
+            new KeySpec(R.string.key_5, 15, 5, 2),
+            new KeySpec(R.string.key_6, 16, 5, 4),
+            new KeySpec(R.string.key_7, 17, 6, 0),
+            new KeySpec(R.string.key_8, 18, 6, 2),
+            new KeySpec(R.string.key_9, 19, 6, 4),
+            new KeySpec(R.string.key_star, 20, 7, 0),
+            new KeySpec(R.string.key_0, 21, 7, 2),
+            new KeySpec(R.string.key_hash, 22, 7, 4),
             new KeySpec(R.string.key_volume_up, 10, -1, -1),
             new KeySpec(R.string.key_volume_down, 8, -1, -1),
     };
@@ -206,8 +207,8 @@ public final class MainActivity extends ComponentActivity {
             };
     private BackendBridge.Status latestStatus;
     private Button moreButton;
-    private final Button[] keyButtons = new Button[27];
-    private final View[] keyTargets = new View[27];
+    private final Button[] keyButtons = new Button[28];
+    private final View[] keyTargets = new View[28];
     private boolean backendProbeStarted;
     private boolean qemuReady;
     private boolean detectorRuntimeReady;
@@ -379,15 +380,18 @@ public final class MainActivity extends ComponentActivity {
 
     private View buildContent() {
         appRoot = new FrameLayout(this);
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
         LinearLayout content = new LinearLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
-                int rows = 8;
                 if (getChildCount() == 2) {
                     Bitmap image = frameView.bitmap;
                     int imageHeight = image == null ? 0 : Math.round(
                             (float) MeasureSpec.getSize(widthSpec) * image.getHeight() / image.getWidth());
-                    getChildAt(1).getLayoutParams().height = HandsetGeometry.keypadHeight(
-                            MeasureSpec.getSize(heightSpec), imageHeight, rows, dp(32), dp(48));
+                    int height = HandsetGeometry.keypadHeight(
+                            MeasureSpec.getSize(heightSpec), imageHeight, dp(32), dp(48));
+                    getChildAt(1).getLayoutParams().height = height;
+                    side.setPadding(0, HandsetGeometry.rowHeight(height, 0, dp(32)), 0, 0);
                 }
                 super.onMeasure(widthSpec, heightSpec);
             }
@@ -405,13 +409,42 @@ public final class MainActivity extends ComponentActivity {
         displayHost.addView(frameView, new FrameLayout.LayoutParams(-1, -1));
         content.addView(displayHost, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        GridLayout keypad = new GridLayout(this);
-        keypad.setColumnCount(3);
-        keypad.setRowCount(7);
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
+        GridLayout navigation = new GridLayout(this);
+        navigation.setBackground(handsetButtonBackground());
+        navigation.setColumnCount(3);
+        navigation.setRowCount(3);
+        for (int row : new int[]{0, 2}) {
+            for (int column : new int[]{0, 2}) {
+                navigation.addView(new android.widget.Space(this),
+                        gridItem(row, column, 1, 1, 1f));
+            }
+        }
+        GridLayout keypad = new GridLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec);
+                int height = MeasureSpec.getSize(heightSpec);
+                int navigationHeight = 3 * dp(32);
+                for (KeySpec key : KEY_LAYOUT) {
+                    if (key.row < 0) continue;
+                    GridLayout.LayoutParams params =
+                            (GridLayout.LayoutParams) keyTargets[key.bit].getLayoutParams();
+                    int span = key.row == 0 ? 3 : key.row < 3 ? 1 : 2;
+                    params.width = (key.column + span) * width / 6 - key.column * width / 6;
+                    int row = key.row == 0 ? 0 : key.row - 2;
+                    params.height = key.row == 1 ? navigationHeight / 2
+                            : key.row == 2 ? navigationHeight - navigationHeight / 2
+                            : HandsetGeometry.rowHeight(height, row, dp(32));
+                }
+                navigation.getLayoutParams().width = 5 * width / 6 - width / 6;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        keypad.setColumnCount(6);
+        keypad.setRowCount(8);
+        GridLayout.LayoutParams navigationParams = gridItem(1, 1, 2, 4, 0f);
+        navigationParams.columnSpec = GridLayout.spec(1, 4, GridLayout.FILL);
+        navigationParams.height = 3 * dp(32);
+        keypad.addView(navigation, navigationParams);
         for (KeySpec key : KEY_LAYOUT) {
             Button button = new Button(this);
             button.setText(key.labelResource);
@@ -430,8 +463,8 @@ public final class MainActivity extends ComponentActivity {
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             FrameLayout target = handsetTarget(button, key.bit);
             boolean volume = key.bit == 8 || key.bit == 10;
-            if (key.bit >= 23) {
-                topRow.addView(target, new LinearLayout.LayoutParams(0, -1, 1));
+            if (key.row < -1) {
+                navigation.addView(target, gridItem(-key.row - 2, key.column, 1, 1, 1f));
             } else if (volume) {
                 LinearLayout.LayoutParams volumeParams =
                         new LinearLayout.LayoutParams(
@@ -439,7 +472,9 @@ public final class MainActivity extends ComponentActivity {
                 side.addView(target, volumeParams);
             } else {
                 GridLayout.LayoutParams keyParams = gridItem(
-                        key.row, key.column, 1, 1, 1f);
+                        key.row, key.column, 1, key.row == 0 ? 3 : key.row < 3 ? 1 : 2, 0f);
+                keyParams.columnSpec = GridLayout.spec(key.column,
+                        key.row == 0 ? 3 : key.row < 3 ? 1 : 2, GridLayout.FILL);
                 keypad.addView(target, keyParams);
             }
             keyButtons[key.bit] = button;
@@ -506,11 +541,7 @@ public final class MainActivity extends ComponentActivity {
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f));
         controls.addView(keypad, new LinearLayout.LayoutParams(
                 0, LinearLayout.LayoutParams.MATCH_PARENT, 3));
-        LinearLayout keypadBlock = new LinearLayout(this);
-        keypadBlock.setOrientation(LinearLayout.VERTICAL);
-        keypadBlock.addView(topRow, new LinearLayout.LayoutParams(-1, 0, 1));
-        keypadBlock.addView(controls, new LinearLayout.LayoutParams(-1, 0, 7));
-        content.addView(keypadBlock, new LinearLayout.LayoutParams(-1, dp(384)));
+        content.addView(controls, new LinearLayout.LayoutParams(-1, dp(384)));
         buildSecondaryPanel();
         return appRoot;
     }
@@ -2097,6 +2128,7 @@ public final class MainActivity extends ComponentActivity {
             case 24: return getString(R.string.key_soft_right);
             case 25: return getString(R.string.key_shortcut_1);
             case 26: return getString(R.string.key_shortcut_2);
+            case 27: return getString(R.string.key_shortcut_3);
             case 10: return getString(R.string.volume_up_spoken);
             case 8: return getString(R.string.volume_down_spoken);
             case 1: return getString(R.string.key_up_spoken);
