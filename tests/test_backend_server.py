@@ -39,7 +39,12 @@ class BackendServerTests(unittest.TestCase):
 
     def test_layout_covers_every_key_once(self):
         layout = self.run_lines({"id": 1, "method": "ui.layout"})[0]["result"]
-        self.assertEqual(sorted(k["bit"] for k in layout["keys"]), list(range(23)))
+        self.assertEqual(sorted(k["bit"] for k in layout["keys"]), list(range(29)))
+        by_bit = {key["bit"]: key for key in layout["keys"]}
+        self.assertEqual(by_bit[23]["column_span"], 3)
+        self.assertEqual(by_bit[28]["column_span"], 1)  # legacy three-element entry
+        self.assertEqual(by_bit[5]["group"], "navigation")
+        self.assertEqual(layout["navigation"], {"row": 1, "column": 2, "column_span": 4, "row_span": 2})
         self.assertEqual(layout["key_hold_ms"], 150)
         self.assertEqual({m["key"] for m in layout["metrics"]}, {"run", "pc", "lcd", "frame"})
 

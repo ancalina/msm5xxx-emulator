@@ -4,6 +4,7 @@ use std::cell::RefCell;
 struct Cell {
     widget: gtk::Widget,
     column: usize,
+    columns: usize,
     row: i32,
     rows: i32,
 }
@@ -30,26 +31,38 @@ mod pad {
         }
     }
     impl Keypad {
-        pub(super) fn dimensions(&self) -> ([i32; 4], i32, i32) {
-            let mut widths = [0; 4];
-            let (mut height, mut rows) = (0, 0);
-            for cell in self.cells.borrow().iter() {
-                rows = rows.max(cell.row + cell.rows);
-                // Button labels alone determine column widths.
+        pub(super) fn dimensions(&self) -> ([i32; 7], Vec<i32>) {
+            let cells = self.cells.borrow();
+            let count = cells.iter().map(|c| c.row + c.rows).max().unwrap_or(0) as usize;
+            let mut widths = [0; 7];
+            let mut heights = vec![0; count];
+            for cell in cells.iter() {
+                let needed = cell.widget.measure(gtk::Orientation::Horizontal, -1).1
+                    - (cell.columns as i32 - 1) * 4;
+                let width = (needed + cell.columns as i32 - 1) / cell.columns as i32;
+                for value in &mut widths[cell.column..cell.column + cell.columns] {
+                    *value = (*value).max(width);
+                }
                 if cell.rows == 1 {
-                    widths[cell.column] = widths[cell.column]
-                        .max(cell.widget.measure(gtk::Orientation::Horizontal, -1).1);
-                    height = height.max(cell.widget.measure(gtk::Orientation::Vertical, -1).1);
+                    heights[cell.row as usize] = heights[cell.row as usize]
+                        .max(cell.widget.measure(gtk::Orientation::Vertical, -1).1);
                 }
             }
-            for cell in self.cells.borrow().iter().filter(|c| c.rows > 1) {
-                let needed =
-                    cell.widget.measure(gtk::Orientation::Vertical, -1).1 - (cell.rows - 1) * 4;
-                height = height.max((needed + cell.rows - 1) / cell.rows);
+            for cell in cells.iter().filter(|c| c.rows > 1) {
+                let rows = &mut heights[cell.row as usize..(cell.row + cell.rows) as usize];
+                let needed = cell.widget.measure(gtk::Orientation::Vertical, -1).1
+                    - (cell.rows - 1) * 4
+                    - rows.iter().sum::<i32>();
+                if needed > 0 {
+                    let extra = (needed + cell.rows - 1) / cell.rows;
+                    for height in rows {
+                        *height += extra;
+                    }
+                }
             }
             let key_width = *widths[1..].iter().max().unwrap();
             widths[1..].fill(key_width);
-            (widths, height, rows)
+            (widths, heights)
         }
     }
     impl WidgetImpl for Keypad {
@@ -60,26 +73,33 @@ mod pad {
         }
 
         fn measure(&self, orientation: gtk::Orientation, _: i32) -> (i32, i32, i32, i32) {
-            let (widths, height, rows) = self.dimensions();
+            let (widths, heights) = self.dimensions();
             let size = if orientation == gtk::Orientation::Horizontal {
-                widths.iter().sum::<i32>() + 12
+                widths.iter().sum::<i32>() + 24
             } else {
-                rows * height + (rows - 1).max(0) * 4
+                heights.iter().sum::<i32>() + (heights.len() as i32 - 1).max(0) * 4
             };
             (size, size, -1, -1)
         }
         fn size_allocate(&self, width: i32, _: i32, _: i32) {
-            let (natural, height, _) = self.dimensions();
-            let extra = (width - natural.iter().sum::<i32>() - 12).max(0);
-            let key_width = natural[1] + extra / 4;
-            // Put rounding pixels in column zero so columns 1–3 remain exactly equal.
-            let widths = [width - 12 - key_width * 3, key_width, key_width, key_width];
+            let (natural, heights) = self.dimensions();
+            let extra = (width - natural.iter().sum::<i32>() - 24).max(0);
+            let key_width = natural[1] + extra / 6;
+            // Keep the six front columns equal; put rounding pixels in the side column.
+            let mut widths = [key_width; 7];
+            widths[0] = width - 24 - key_width * 6;
             for cell in self.cells.borrow().iter().filter(|c| c.widget.is_visible()) {
                 let x = widths[..cell.column].iter().sum::<i32>() + cell.column as i32 * 4;
-                let y = cell.row * (height + 4);
+                let y = heights[..cell.row as usize].iter().sum::<i32>() + cell.row * 4;
                 cell.widget.allocate(
-                    widths[cell.column],
-                    cell.rows * height + (cell.rows - 1) * 4,
+                    widths[cell.column..cell.column + cell.columns]
+                        .iter()
+                        .sum::<i32>()
+                        + (cell.columns as i32 - 1) * 4,
+                    heights[cell.row as usize..(cell.row + cell.rows) as usize]
+                        .iter()
+                        .sum::<i32>()
+                        + (cell.rows - 1) * 4,
                     -1,
                     Some(
                         gtk::gsk::Transform::new()
@@ -108,17 +128,25 @@ impl Keypad {
         self.queue_resize();
     }
     pub fn content_width(&self) -> i32 {
-        self.imp().dimensions().0.iter().sum::<i32>() + 12
+        self.imp().dimensions().0.iter().sum::<i32>() + 24
     }
     // shortcut: container styling is margin-only; include CSS padding here if container padding is introduced.
     pub fn opening_width(&self) -> i32 {
         self.content_width() + self.margin_start() + self.margin_end()
     }
-    pub fn attach(&self, widget: &impl IsA<gtk::Widget>, column: i32, row: i32, _: i32, rows: i32) {
+    pub fn attach(
+        &self,
+        widget: &impl IsA<gtk::Widget>,
+        column: i32,
+        row: i32,
+        columns: i32,
+        rows: i32,
+    ) {
         widget.set_parent(self);
         self.imp().cells.borrow_mut().push(Cell {
             widget: widget.clone().upcast(),
             column: column as usize,
+            columns: columns as usize,
             row,
             rows,
         });
@@ -208,5 +236,50 @@ impl Counter {
             self.tooltip_text().unwrap_or_default()
         )));
         self.queue_allocate();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spans_allocate_equal_front_columns_and_nested_navigation() {
+        gtk::init().unwrap();
+        let pad = Keypad::new();
+        let side = gtk::Button::with_label("Vol+");
+        let menu = gtk::Button::with_label("Menu");
+        let soft = gtk::Button::with_label("Soft L");
+        let call = gtk::Button::with_label("Call");
+        let clear = gtk::Button::with_label("Clear");
+        let nav = gtk::Grid::builder().row_homogeneous(true).build();
+        for (column, row) in [(1, 0), (0, 1), (1, 1), (2, 1), (1, 2)] {
+            nav.attach(&gtk::Button::with_label("OK"), column, row, 1, 1);
+        }
+        pad.attach(&side, 0, 1, 1, 1);
+        pad.attach(&menu, 1, 1, 1, 1);
+        pad.attach(&soft, 1, 0, 3, 1);
+        pad.attach(&call, 1, 3, 2, 1);
+        pad.attach(&clear, 3, 3, 2, 1);
+        pad.attach(&nav, 2, 1, 4, 2);
+        let width = pad.opening_width();
+        let height = pad.measure(gtk::Orientation::Vertical, -1).1;
+        pad.allocate(width, height, -1, None);
+        let menu_width = menu.compute_bounds(&pad).unwrap().width();
+        assert_eq!(
+            call.compute_bounds(&pad).unwrap().width(),
+            menu_width * 2. + 4.
+        );
+        assert_eq!(
+            soft.compute_bounds(&pad).unwrap().width(),
+            menu_width * 3. + 8.
+        );
+        assert_eq!(nav.width() as f32, menu_width * 4. + 12.);
+        assert!(nav.height() >= nav.measure(gtk::Orientation::Vertical, -1).1);
+        let left = call.compute_bounds(&pad).unwrap();
+        let right = clear.compute_bounds(&pad).unwrap();
+        assert_eq!(right.x(), left.x() + left.width() + 4.);
+        let bounds = nav.compute_bounds(&pad).unwrap();
+        assert!(bounds.y() + bounds.height() + 4. <= left.y());
     }
 }

@@ -120,15 +120,25 @@ class Window(ControlsMixin, DisplayViewMixin):
         controls.pack()
         self.controls = controls
         self.key_buttons: dict[str, ttk.Button] = {}
-        for label, row, column in LAYOUT:
-            button = ttk.Button(controls, text=self._key_text(label),
+        for column in range(1, 7):
+            controls.columnconfigure(column, weight=1, uniform="front")
+        navigation = ttk.Frame(controls, style="Phone.TFrame")
+        row, column, columns, rows = UI_TEXT["ko"]["_navigation_layout"]
+        navigation.grid(row=row, column=column, columnspan=columns, rowspan=rows, sticky="nsew")
+        for index in range(3):
+            navigation.columnconfigure(index, weight=1, uniform="navigation")
+            navigation.rowconfigure(index, weight=1)
+        for label, row, column, *options in LAYOUT:
+            span = options[0] if options else 1
+            parent = navigation if len(options) > 1 and options[1] == "navigation" else controls
+            button = ttk.Button(parent, text=self._key_text(label),
                                 style="Phone.TButton", takefocus=False)
-            button.grid(row=row, column=column, padx=2, pady=1)
+            button.grid(row=row, column=column, columnspan=span,
+                        sticky="ew" if parent is controls and column == 0 else "nsew", padx=2, pady=1)
             self.key_buttons[label] = button
-            if label in UI_TEXT["ko"]["_extra_keys"]:
-                button.grid_remove()
             button.bind("<ButtonPress-1>",
-                        lambda _event, key=label: self._mouse_key_press(key))
+                        lambda _event, key=label: self._mouse_key_press(key)
+                        if not self.key_buttons[key].instate(["disabled"]) else "break")
             button.bind("<ButtonRelease-1>",
                         lambda _event, key=label: self._mouse_key_release(key))
             button.bind("<Button-3>",

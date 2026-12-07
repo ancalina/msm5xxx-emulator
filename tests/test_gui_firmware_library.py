@@ -305,6 +305,23 @@ class LibraryControlsTest(unittest.TestCase):
              patch.object(LiveWindow, '_load_ui_language', return_value='en'):
             view = LiveWindow(root, Path('/tmp/unused'), Path('/tmp/unused'))
         root.update_idletasks()
+        self.assertEqual(len(view.key_buttons), 29)
+        shortcut = view.key_buttons['shortcut-4']
+        self.assertEqual(shortcut.grid_info()['column'], 0)
+        self.assertEqual(shortcut.grid_info()['row'], view.fold_button.grid_info()['row'] + 1)
+        self.assertEqual(shortcut.cget('style'), view.fold_button.cget('style'))
+        soft = view.key_buttons['soft-left']
+        self.assertEqual(soft.grid_info()['columnspan'], 3)
+        self.assertEqual(view.key_buttons['1'].grid_info()['columnspan'], 2)
+        navigation = view.key_buttons['OK'].master
+        self.assertIsNot(navigation, view.controls)
+        self.assertEqual({key: navigation.grid_info()[key] for key in
+                          ('row', 'column', 'rowspan', 'columnspan')},
+                         {'row': 1, 'column': 2, 'rowspan': 2, 'columnspan': 4})
+        soft.configure(state='disabled')
+        with patch.object(view, '_mouse_key_press') as press:
+            soft.event_generate('<ButtonPress-1>')
+            press.assert_not_called()
         volume = view.key_buttons['볼륨-']
         self.assertEqual(view.fold_button.cget('style'), volume.cget('style'))
         self.assertEqual(view.fold_button.winfo_width(), volume.winfo_width())

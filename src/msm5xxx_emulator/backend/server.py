@@ -129,15 +129,15 @@ class Backend:
     # ui.* (shared data the native apps render with their own widgets)
     def ui_layout(self) -> dict:
         language = _language()
-        transport = self.session.transport if self.session is not None else None
-        layout = list(LAYOUT)
-        if transport is not None:
-            layout.extend(item for item in UI_TEXT["ko"]["_extra_layout"]
-                          if transport.can_set_key(KEYS[item[0]]))
+        layout = [*LAYOUT, *UI_TEXT["ko"]["_extra_layout"]]
+        row, column, columns, rows = UI_TEXT["ko"]["_navigation_layout"]
         return {"language": language,
+                "navigation": {"row": row, "column": column, "column_span": columns, "row_span": rows},
                 "keys": [{"label": label, "bit": KEYS[label], "row": row, "column": column,
+                          "column_span": options[0] if options else 1,
+                          **({"group": options[1]} if len(options) > 1 else {}),
                           "text": UI_TEXT["ko"]["_extra_key_text"][language].get(label, KEY_TEXT[language].get(label, label)),
-                          "accessible_name": KEY_TEXT[language].get(label, KEY_TEXT["en"].get(label, label))} for label, row, column in layout],
+                          "accessible_name": KEY_TEXT[language].get(label, KEY_TEXT["en"].get(label, label))} for label, row, column, *options in layout],
                 "metrics": [{"key": key, "title": title, "description": description}
                             for key, (title, description) in METRIC_TEXT[language].items()],
                 "keyboard": {"Up": 1, "Down": 9, "Left": 4, "Right": 6, "Return": 5, "Escape": 7,

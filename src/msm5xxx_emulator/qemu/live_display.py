@@ -19,7 +19,7 @@ from .transport import *  # noqa: F403
 from msm5xxx_emulator.detection.registry import device_domain
 DEFAULT_STATE_ROOT = device_domain('storage.configuration').DEFAULT_STATE_ROOT
 from ..gui.app import Window, choose_firmware
-from ..gui.controls import detect_profile
+from ..gui.controls import KEYS, detect_profile
 from ..gui.locale import UI_TEXT, display_model_name, resolve_ui_language
 from ..gui.firmware_library import FirmwareLibrary
 from ..gui.library_view import choose_from_library
@@ -575,12 +575,9 @@ class LiveWindow(Window):
             self.root.after(100, self._refresh_qemu_metrics)
             return
         emulator = transport.decoder
-        for label, bit in UI_TEXT["ko"]["_extra_keys"].items():
-            button = self.key_buttons[label]
-            if transport.can_set_key(bit):
-                button.grid()
-            else:
-                button.grid_remove()
+        for label, button in self.key_buttons.items():
+            supported = self._key_supported(KEYS[label], self._manual_key_event(KEYS[label]))
+            button.configure(state="normal" if supported or self.editing_input_mapping else "disabled")
         supported = transport.can_set_fold()
         self.fold_button.configure(state="normal" if supported else "disabled")
         if supported:

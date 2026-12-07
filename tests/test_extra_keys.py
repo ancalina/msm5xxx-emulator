@@ -64,16 +64,32 @@ class ExtraKeysTests(unittest.TestCase):
         owner.matrix_input_profile['event_codes'][1] = 0x21
         self.assertEqual(extra_key_events(owner), {})
 
-    def test_slots_fill_only_existing_empty_cells_in_both_languages(self):
+    def test_final_layout_spans_and_navigation_in_both_languages(self):
         from msm5xxx_emulator.gui.locale import UI_TEXT
-        expected = [(1, 1), (1, 3), (0, 2), (3, 1), (3, 3), (4, 2)]
         for language in ('ko', 'en'):
             data = UI_TEXT[language]
-            core = {(row, column) for _, row, column in data['_layout']}
-            extras = [(row, column) for _, row, column in data['_extra_layout']]
-            self.assertEqual(extras, expected)
-            self.assertFalse(core.intersection(extras))
-            self.assertEqual(max(row for row, _ in core | set(extras)), max(row for row, _ in core))
+            self.assertEqual(data['_navigation_layout'], [1, 2, 4, 2])
+            entries = data['_layout'] + data['_extra_layout']
+            self.assertEqual(len({item[0] for item in entries}), 29)
+            by_label = {item[0]: item[1:] for item in entries}
+            self.assertEqual(by_label['soft-left'], [0, 1, 3])
+            self.assertEqual(by_label['soft-right'], [0, 4, 3])
+            for index, label in enumerate(('통화', '취소', '종료')):
+                self.assertEqual(by_label[label], [3, 1 + index * 2, 2])
+            for index, label in enumerate('123456789*0#'):
+                self.assertEqual(by_label[label], [4 + index // 3, 1 + index % 3 * 2, 2])
+            self.assertEqual(by_label['OK'], [1, 1, 1, 'navigation'])
+            self.assertEqual(by_label['shortcut-1'], [2, 1, 1])
+            self.assertEqual(by_label['shortcut-2'], [1, 6, 1])
+            self.assertEqual(by_label['shortcut-3'], [2, 6, 1])
+            self.assertEqual(by_label['shortcut-4'], [4, 0])
+            occupied = {(row, column) for row in (1, 2) for column in range(2, 6)}
+            for _, row, column, *options in entries:
+                if len(options) > 1:  # nested navigation has its own coordinate space
+                    continue
+                for cell in range(column, column + (options[0] if options else 1)):
+                    self.assertNotIn((row, cell), occupied)
+                    occupied.add((row, cell))
 
     def test_backend_layout_and_contact_transport(self):
         from msm5xxx_emulator.backend.server import Backend
@@ -88,12 +104,12 @@ class ExtraKeysTests(unittest.TestCase):
         packets = []
         transport.input_socket = SimpleNamespace(sendall=packets.append)
         backend = Backend(Path('qemu'))
-        self.assertEqual(len(backend.ui_layout()['keys']), 23)
+        self.assertEqual(len(backend.ui_layout()['keys']), 29)
         backend.session = SimpleNamespace(transport=transport)
-        self.assertEqual([key['bit'] for key in backend.ui_layout()['keys'] if key['bit'] >= 23], [23])
+        self.assertEqual([key['bit'] for key in backend.ui_layout()['keys'] if key['bit'] >= 23], list(range(23, 29)))
         keys = backend.ui_layout()['keys']
-        self.assertEqual(len(keys), 24)
-        self.assertEqual([(key['row'], key['column']) for key in keys if key['bit'] == 23], [(1, 1)])
+        self.assertEqual(len(keys), 29)
+        self.assertEqual([(key['row'], key['column']) for key in keys if key['bit'] == 23], [(0, 1)])
         from msm5xxx_emulator.gui.locale import UI_TEXT
         for language in ('ko', 'en'):
             with patch('msm5xxx_emulator.backend.server._language', return_value=language):

@@ -522,6 +522,21 @@ impl Emulator {
                     .collect(),
             );
         }
+        let navigation = gtk::Grid::builder()
+            .column_homogeneous(true)
+            .row_homogeneous(true)
+            .column_spacing(4)
+            .row_spacing(4)
+            .build();
+        if let Some(nav) = layout["navigation"].as_object() {
+            self.keypad.attach(
+                &navigation,
+                nav["column"].as_i64().unwrap() as i32,
+                nav["row"].as_i64().unwrap() as i32,
+                nav["column_span"].as_i64().unwrap() as i32,
+                nav["row_span"].as_i64().unwrap() as i32,
+            );
+        }
         for key in layout["keys"].as_array().unwrap_or(&vec![]) {
             let bit = key["bit"].as_i64().unwrap();
             let label = key["text"].as_str().unwrap_or("");
@@ -592,13 +607,14 @@ impl Emulator {
                     }
                 }
             ));
-            self.keypad.attach(
-                &button,
-                key["column"].as_i64().unwrap() as i32,
-                key["row"].as_i64().unwrap() as i32,
-                1,
-                1,
-            );
+            let column = key["column"].as_i64().unwrap() as i32;
+            let row = key["row"].as_i64().unwrap() as i32;
+            let columns = key["column_span"].as_i64().unwrap_or(1) as i32;
+            if key["group"].as_str() == Some("navigation") {
+                navigation.attach(&button, column, row, columns, 1);
+            } else {
+                self.keypad.attach(&button, column, row, columns, 1);
+            }
             self.buttons.borrow_mut().insert(bit, button);
         }
         self.keypad.attach(&self.fold, 0, 3, 1, 1);
@@ -625,7 +641,7 @@ impl Emulator {
             stats.append(&value);
             self.metrics.borrow_mut().insert(key.into(), value);
         }
-        self.keypad.attach(&stats, 0, 4, 1, 4);
+        self.keypad.attach(&stats, 0, 5, 1, 3);
         self.update_controls();
     }
     pub fn fit(&self) {

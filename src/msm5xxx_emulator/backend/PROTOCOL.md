@@ -31,7 +31,7 @@ one for the library window.
 | Method | Params | Result |
 | --- | --- | --- |
 | `hello` | – | `{protocol, language, state_root}` |
-| `ui.layout` | – | `{language, keys:[{label, bit, row, column, text, accessible_name}], metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
+| `ui.layout` | – | `{language, keys:[{label, bit, row, column, column_span, group?, text, accessible_name}], navigation:{row, column, column_span, row_span}, metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
 | `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language, battery_level}` |
 | `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM` |
 | `library.scan` | – | `{folders:[path], entries:[{path, name, model, chipset, size, available, last_booted, thumbnail, sha256}]}` (hashes and detects new files: slow) |
@@ -54,7 +54,30 @@ one for the library window.
 | `session.key_mapping` | `bit` | `int` or `null` |
 | `session.set_key_mapping` | `bit, value` | saved code or `null`; `value` `""` clears, else decimal, `0x..` or zero-prefixed hex byte |
 
-Call `ui.layout` again after `session.start`: it includes optional bits 23–28 only when the detected table has unused, unique physical contacts. In ascending event-byte order, those contacts fill soft-left (1,1), soft-right (1,3), shortcut 1 (0,2), shortcut 2 (3,1), shortcut 3 (3,3), and shortcut 4 (4,2). These are positional slot names, without a claim about the firmware function. The 23 core keys and keyboard bindings stay unchanged. Optional keys use the same matrix contact press/release path, including source-validated encoded contacts. Android and iOS expose these contacts in their existing More menus because their compact seven-row grids have no empty cells.
+Desktop positions come from `gui/locales/*.json` (`ko` is the shared geometry source).
+Each `_layout` / `_extra_layout` entry is `[label, row, column, column_span?, group?]`;
+three-element entries still mean one cell. `ui.layout` exposes the same coordinates
+and `column_span` (default 1). Missing `group` means the outer keypad. Column 0 is
+reserved for each desktop's existing side controls; columns 1–6 are equal front columns.
+Rows 0–7 contain soft keys, navigation, Call/Clear/End, then the four digit rows.
+Shortcut 4 occupies (row 4, column 0), below the existing left-side keys;
+place side telemetry below it.
+`_navigation_layout` is `[row, column, column_span, row_span]` in that outer grid.
+It is served as `navigation`, the bounds of a nested three-column, three-row grid.
+Keys with `group: "navigation"` use coordinates local to that grid: Up (0,1),
+Left (1,0), OK (1,1), Right (1,2), Down (2,1). All cells use normal platform buttons.
+Consumers accept absent spans as 1 and absent navigation/group as a flat layout,
+so earlier layout responses remain renderable. Spans and the optional group/bounds
+are additive protocol-1 fields; clients must honor them to render this layout.
+
+All 29 key slots are always present, once each, including unsupported bits 23–28.
+Disable and dim unsupported keys using `session.start` / `session.keys`, without
+removing or moving them. Refresh key support after mapping changes. Optional contacts
+still fill bits 23–28 in ascending event-byte order only when the detected table has
+unused, unique physical contacts. These slot names do not assert firmware functions.
+The keyboard bindings and matrix contact press/release path are unchanged, including
+source-validated encoded contacts. Mobile frontends retain their own layouts.
+
 
 Changes to `settings.*` that affect a running machine (`persistent_state`, `virtual_network`,
 `network_host_time`, `network_start_time`, `experimental_rex`) take effect on restart
