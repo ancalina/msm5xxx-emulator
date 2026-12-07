@@ -211,7 +211,7 @@ public sealed class EmulatorWindow : DesktopWindow
         keypad.Children.Clear(); keypad.RowDefinitions.Clear(); keypad.ColumnDefinitions.Clear(); buttons.Clear(); metrics.Clear();
         naturalKeypadColumns = [];
         var columns = Math.Max(4, layout!.Keys.Where(key => key.Group is null).Max(key => key.Column + key.ColumnSpan));
-        var rows = Math.Max(9, layout.Keys.Max(key => key.Row) + 1);
+        var rows = Math.Max(layout.Navigation is null ? 9 : 10, layout.Keys.Max(key => key.Row) + 1);
         for (var c = 0; c < columns; c++) keypad.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 0 });
         for (var r = 0; r < rows; r++) keypad.RowDefinitions.Add(new() { Height = new(32), MinHeight = 32 });
         Grid? navigation = null;
@@ -222,8 +222,6 @@ public sealed class EmulatorWindow : DesktopWindow
             for (var r = 0; r < 3; r++) navigation.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 32 });
             Grid.SetRow(navigation, bounds.Row); Grid.SetColumn(navigation, bounds.Column);
             Grid.SetColumnSpan(navigation, bounds.ColumnSpan); Grid.SetRowSpan(navigation, bounds.RowSpan);
-            for (var r = bounds.Row; r < bounds.Row + bounds.RowSpan; r++)
-                keypad.RowDefinitions[r].Height = new((96 + 2 * keypad.RowSpacing - (bounds.RowSpan - 1) * keypad.RowSpacing) / bounds.RowSpan);
             keypad.Children.Add(navigation);
         }
         foreach (var key in layout.Keys)
@@ -237,8 +235,10 @@ public sealed class EmulatorWindow : DesktopWindow
             };
             if (key.Group == "navigation" || (key.Column > 0 && key.ColumnSpan == 1))
             {
-                button.Padding = new(2, 0, 2, 0);
-                button.Content = new TextBlock { Text = key.Text.Replace(' ', '\n'), TextAlignment = TextAlignment.Center };
+                button.Padding = key.Group == "navigation" ? new(2, 0, 2, 0) : new(1, 0, 1, 0);
+                if (key.Group != "navigation") button.FontSize = 10;
+                button.Content = new TextBlock { Text = key.Text, TextAlignment = TextAlignment.Center,
+                    TextTrimming = TextTrimming.None };
             }
             AutomationProperties.SetName(button, key.AccessibleName);
             AutomationProperties.SetHelpText(button, Text["key_help"]);
@@ -288,14 +288,14 @@ public sealed class EmulatorWindow : DesktopWindow
             group.Children.Add(value.Host); ToolTipService.SetToolTip(group, metric.Description);
             numbers.Children.Add(group); metrics[metric.Key] = value;
         }
-        Grid.SetRow(numbers, layout.Navigation is null ? 4 : 5); Grid.SetRowSpan(numbers, layout.Navigation is null ? 4 : 3); keypad.Children.Add(numbers);
+        Grid.SetRow(numbers, layout.Navigation is null ? 4 : 5); Grid.SetRowSpan(numbers, 4); keypad.Children.Add(numbers);
         done = Button(Text["done_short"], () => Guard(() => SetEditingAsync(false)));
         done.MinWidth = 0; done.MinHeight = 32; done.CornerRadius = new(0); done.BorderThickness = new(0);
         done.HorizontalAlignment = HorizontalAlignment.Stretch;
         done.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(done, Text["done_editing"]);
         ToolTipService.SetToolTip(done, Text["done_editing"]);
-        Grid.SetRow(done, 8); keypad.Children.Add(done);
+        Grid.SetRow(done, layout.Navigation is null ? 8 : 9); keypad.Children.Add(done);
         AutomationProperties.SetHelpText(keypad, Text["key_help"]);
         SetMetrics(); UpdateKeys();
         if (hasFrameGeometry) DispatcherQueue.TryEnqueue(() => Fit(false));
@@ -531,7 +531,24 @@ public sealed class EmulatorWindow : DesktopWindow
             button.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
             naturalColumnWidths[0] = Math.Max(naturalColumnWidths[0], Math.Ceiling(button.DesiredSize.Width));
         }
-        var minima = naturalKeypadColumns = KeypadSizing.NaturalColumns(naturalColumnWidths);
+        if (layout.Navigation is not null)
+        {
+            // The previous normal key is 78 by 32 DIP, plus the existing 4 DIP gaps.
+            naturalColumnWidths = KeypadSizing.StandardColumns(78 + 4);
+            keypad.ColumnSpacing = keypad.RowSpacing = 0;
+            keypad.HorizontalAlignment = HorizontalAlignment.Center;
+            foreach (var row in keypad.RowDefinitions) { row.Height = new(36); row.MinHeight = 36; }
+            keypad.RowDefinitions[9].Height = new(editing ? 36 : 0);
+            keypad.RowDefinitions[9].MinHeight = editing ? 36 : 0;
+            foreach (var button in buttons.Values) button.Margin = new(2);
+            fold.Margin = done.Margin = new(2);
+            if (keypad.Children.OfType<Grid>().FirstOrDefault() is { } navigation)
+            {
+                navigation.ColumnSpacing = navigation.RowSpacing = 0;
+                foreach (var row in navigation.RowDefinitions) row.MinHeight = 0;
+            }
+        }
+        var minima = naturalKeypadColumns = layout.Navigation is null ? KeypadSizing.NaturalColumns(naturalColumnWidths) : naturalColumnWidths;
         for (var c = 0; c < minima.Length; c++)
         {
             var column = keypad.ColumnDefinitions[c];
@@ -560,6 +577,7 @@ public sealed class EmulatorWindow : DesktopWindow
 
     private void ArrangeKeypadColumns()
     {
+        if (layout?.Navigation is not null) return;
         if (naturalKeypadColumns.Length != keypad.ColumnDefinitions.Count || naturalKeypadColumns.Length < 2) return;
         var available = AppWindow.ClientSize.Width / NativeWindow.Scale(this) - keypad.Padding.Left - keypad.Padding.Right -
             keypad.ColumnSpacing * (naturalKeypadColumns.Length - 1);
@@ -608,6 +626,7 @@ public sealed class EmulatorWindow : DesktopWindow
         done!.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
         RefreshTitleBar();
         editToggle!.IsChecked = value; UpdateKeys();
+        if (layout?.Navigation is not null && hasFrameGeometry) Fit(false);
     }
 
     private async Task EditMappingAsync(KeyDefinition key)

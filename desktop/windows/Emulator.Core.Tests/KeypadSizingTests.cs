@@ -6,6 +6,17 @@ namespace Msm5xxx.Desktop.Core.Tests;
 public class KeypadSizingTests
 {
     [Fact]
+    public void StandardCellsKeepThePreviousKeySizeRegardlessOfLabels()
+    {
+        var columns = KeypadSizing.StandardColumns(82);
+        Assert.Equal(328, columns.Sum());
+        Assert.Equal(82, columns[0]);
+        Assert.All(columns.Skip(1), width => Assert.Equal(41, width));
+        Assert.Equal(columns[0] - 4, columns[1] + columns[2] - 4);
+        Assert.Throws<ArgumentOutOfRangeException>(() => KeypadSizing.StandardColumns(double.NaN));
+    }
+
+    [Fact]
     public void NaturalColumnsKeepsFirstIndependentAndEqualizesRemainingColumns()
     {
         Assert.Equal(new[] { 62d, 52d, 52d, 52d }, KeypadSizing.NaturalColumns([62, 44, 52, 38]));

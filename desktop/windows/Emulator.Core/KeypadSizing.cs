@@ -3,6 +3,15 @@ namespace Msm5xxx.Desktop.Core;
 /// <summary>Calculations shared by the emulator keypad layout and its live counters.</summary>
 public static class KeypadSizing
 {
+    /// <summary>One standard side cell and six half-width front cells.</summary>
+    public static double[] StandardColumns(double standardWidth)
+    {
+        if (!double.IsFinite(standardWidth) || standardWidth <= 0)
+            throw new ArgumentOutOfRangeException(nameof(standardWidth));
+        return [standardWidth, standardWidth / 2, standardWidth / 2, standardWidth / 2,
+            standardWidth / 2, standardWidth / 2, standardWidth / 2];
+    }
+
     /// <summary>
     /// Keeps column zero at its own natural width and makes every later keypad column
     /// as wide as the widest of those columns.
