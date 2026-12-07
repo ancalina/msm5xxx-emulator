@@ -60,6 +60,8 @@ struct ContentView: View {
         [("*", 20), ("0", 21), ("#", 22)],
     ]
 
+    private static let topKeys = [("Soft L", 23), ("Short 1", 25), ("Short 2", 26), ("Soft R", 24)]
+
     private static let extraKeys = ["Left function key", "Right function key", "Shortcut 1", "Shortcut 2", "Shortcut 3", "Shortcut 4"]
 
     private static func bypassLibraryOnLaunch() -> Bool {
@@ -333,8 +335,7 @@ struct ContentView: View {
                     }
                 }
                 Button(text("Settings…")) { settingsPresentation = UUID(); showingSettings = true }
-                // shortcut: compact grid has no empty cells; use grid slots when its layout provides them.
-                ForEach(23..<29, id: \.self) { bit in
+                ForEach(27..<29, id: \.self) { bit in
                     if engine.inputBits.contains(bit) {
                         Button(text(Self.extraKeys[bit - 23])) {
                             engine.key(bit, pressed: true)
@@ -356,48 +357,62 @@ struct ContentView: View {
     }
 
     private var emulatorView: some View {
-        VStack(spacing: 2) {
-            ZStack {
-                Color.black
-                if let frame = engine.frame {
-                    Image(decorative: frame, scale: 1).resizable().interpolation(.none)
-                        .aspectRatio(contentMode: .fit)
-                } else {
-                    Text(firmware?.lastPathComponent ?? text("No firmware")).foregroundColor(.gray)
-                }
-            }
-            .frame(maxHeight: .infinity)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(text("Phone screen"))
-
-            GeometryReader { geometry in
-                HStack(spacing: 2) {
-                    VStack(spacing: 2) {
-                        key(text("Vol+"), 10).frame(height: 44)
-                        key(text("Vol-"), 8).frame(height: 44)
-                        Button(text(engine.foldOpen ? "Close fold" : "Open fold")) { engine.toggleFold() }
-                            .buttonStyle(HandsetKeyStyle(dimmed: !engine.running || !engine.foldSupported))
-                            .disabled(!engine.running || !engine.foldSupported)
-                            .frame(height: 44)
-                        statusBlock
-                        moreControl
+        GeometryReader { available in
+            let screenHeight = engine.frame.map {
+                available.size.width * CGFloat($0.height) / CGFloat($0.width)
+            } ?? 0
+            let keypadHeight = CGFloat(HandsetInputState.keypadHeight(
+                availableHeight: Double(available.size.height), screenHeight: Double(screenHeight)))
+            VStack(spacing: 2) {
+                ZStack {
+                    Color.black
+                    if let frame = engine.frame {
+                        Image(decorative: frame, scale: 1).resizable().interpolation(.none)
+                            .aspectRatio(contentMode: .fit)
+                    } else {
+                        Text(firmware?.lastPathComponent ?? text("No firmware")).foregroundColor(.gray)
                     }
-                    .frame(width: geometry.size.width / 3)
-                    VStack(spacing: 2) {
-                        ForEach(0..<Self.keypad.count, id: \.self) { row in
+                }
+                .frame(maxHeight: .infinity)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(text("Phone screen"))
+
+                GeometryReader { geometry in
+                    HStack(spacing: 2) {
+                        VStack(spacing: 2) {
+                            key(text("Vol+"), 10).frame(height: 44)
+                            key(text("Vol-"), 8).frame(height: 44)
+                            Button(text(engine.foldOpen ? "Close fold" : "Open fold")) { engine.toggleFold() }
+                                .buttonStyle(HandsetKeyStyle(dimmed: !engine.running || !engine.foldSupported))
+                                .disabled(!engine.running || !engine.foldSupported)
+                                .frame(height: 44)
+                            statusBlock
+                            moreControl
+                        }
+                        .frame(width: geometry.size.width / 3)
+                        VStack(spacing: 2) {
                             HStack(spacing: 2) {
-                                ForEach(0..<3, id: \.self) { column in
-                                    let (label, bit) = Self.keypad[row][column]
+                                ForEach(Self.topKeys, id: \.1) { item in
+                                    let (label, bit) = item
                                     key(text(label), bit)
+                                }
+                            }
+                            .frame(height: max(32, (keypadHeight - 14) / 7.8 * 0.8))
+                            ForEach(0..<Self.keypad.count, id: \.self) { row in
+                                HStack(spacing: 2) {
+                                    ForEach(0..<3, id: \.self) { column in
+                                        let (label, bit) = Self.keypad[row][column]
+                                        key(text(label), bit)
+                                    }
                                 }
                             }
                         }
                     }
                 }
+                .frame(height: keypadHeight)
+                .padding(.horizontal, 2)
             }
-            .frame(height: 320)
         }
-        .padding(2)
         .environment(\.locale, Locale(identifier: uiLanguage == "auto" ? Locale.current.identifier : uiLanguage))
         .background(Color(white: 0.07).ignoresSafeArea())
         .overlay {
@@ -615,6 +630,7 @@ struct ContentView: View {
 
     private func spokenKey(_ bit: Int, fallback: String) -> String {
         switch bit {
+        case 23...26: return text(Self.extraKeys[bit - 23])
         case 10: return text("Volume up")
         case 8: return text("Volume down")
         case 1: return text("Up")

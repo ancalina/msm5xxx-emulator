@@ -37,6 +37,12 @@ struct HandsetInputState {
         return edges.sorted { $0.bit < $1.bit }
     }
 
+    // 357.2 = seven 44 pt rows + a 35.2 pt top row + seven 2 pt gaps.
+    // 270 = eight 32 pt rows + seven 2 pt gaps; shrink keys before the screen.
+    static func keypadHeight(availableHeight: Double, screenHeight: Double) -> Double {
+        return min(357.2, max(270, availableHeight - screenHeight - 2))
+    }
+
     static func keyboardBit(usage: Int, characters: String) -> Int? {
         // USB HID usages cover arrows and numeric pads independently of layout.
         switch usage {

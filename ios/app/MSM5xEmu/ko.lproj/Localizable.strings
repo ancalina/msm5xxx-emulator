@@ -224,3 +224,7 @@
 "battery_level" = "배터리 잔량";
 "battery_default" = "기본값";
 "battery_live" = "지원하는 휴대폰에는 즉시 적용됩니다.";
+"Soft L" = "기능L";
+"Short 1" = "단축1";
+"Short 2" = "단축2";
+"Soft R" = "기능R";
