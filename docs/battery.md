@@ -145,3 +145,10 @@ firmware that has stopped sampling.
 In the verified cached consumer, restoring Default updates the ADC and cache to
 194 while the empty icon remains latched by the firmware's discharge hysteresis.
 Saturated icon cuts remain pending until their valid ADC range is proven live.
+
+A PMIC ADC reader on the `0x03000dc0` interface selects its input with register
+`0x31`, taking the mux byte from a channel table. When a boot power check
+compares one channel twice, that channel's mux reads `0xff` while the ADC input
+is the untouched default `0xc2`; other muxes keep `0xc2`. Any configured ADC
+value applies to every mux. This is a virtual full battery, not a calibrated
+curve, and the **Battery level** setting does not control it.

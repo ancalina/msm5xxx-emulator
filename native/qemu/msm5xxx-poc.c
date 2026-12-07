@@ -725,6 +725,8 @@ struct MSM5xxxPOCMachineState {
     bool sbi_read_full;
     uint32_t board_adc_value;
     uint32_t dc0_board_adc_value;
+    uint32_t dc0_battery_mux;
+    uint16_t dc0_adc_mux_write;
     unsigned sbi_board_adc_phase;
     uint16_t sbi_board_adc_selector;
     uint64_t sbi_board_adc_responses;
@@ -12496,6 +12498,10 @@ static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
     if (offset == 0) {
         s->dc0_board_adc_phase = value == 0x887e;
     } else if (offset == MSM5XXX_POC_DC0_DATA_OFFSET) {
+        if ((value & 0xff00) == 0x3100 &&
+            msm5xxx_poc_backing_read(s->dc0_backing, 0, 2) == 0x887e) {
+            s->dc0_adc_mux_write = value;
+        }
         s->dc0_board_adc_phase =
             s->dc0_board_adc_phase == 1 && value == 0xb200 ? 2 : 0;
     } else if (offset == MSM5XXX_POC_DC0_START_OFFSET) {
@@ -12509,7 +12515,9 @@ static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
         } else if (s->dc0_board_adc_phase == 3 && value == 1) {
             msm5xxx_poc_backing_write(
                 s->dc0_backing, MSM5XXX_POC_DC0_DATA_OFFSET,
-                0xb200 | s->dc0_board_adc_value, 2
+                0xb200 | (s->dc0_adc_mux_write ==
+                          (0x3100 + s->dc0_battery_mux) ?
+                          UINT8_MAX : s->dc0_board_adc_value), 2
             );
             s->dc0_board_adc_phase = 0;
             s->dc0_board_adc_responses++;
@@ -26223,6 +26231,33 @@ static void msm5xxx_poc_set_dc0_board_adc_value(Object *obj, Visitor *v,
     s->dc0_board_adc_value = value;
 }
 
+static void msm5xxx_poc_get_dc0_battery_mux(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value = s->dc0_battery_mux;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void msm5xxx_poc_set_dc0_battery_mux(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (value > UINT8_MAX) {
+        error_setg(errp, "dc0-battery-mux must be between 0 and 255");
+        return;
+    }
+    s->dc0_battery_mux = value;
+}
+
 static char *msm5xxx_poc_get_memory_profile(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
@@ -27016,6 +27051,7 @@ static void msm5xxx_poc_instance_init(Object *obj)
     s->ram_base = MSM5XXX_POC_RAM_BASE;
     s->board_adc_value = UINT8_MAX + 1;
     s->dc0_board_adc_value = UINT8_MAX + 1;
+    s->dc0_battery_mux = UINT8_MAX + 1;
     s->primary_nor_size = MSM5XXX_POC_NOR_SIZE;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;
@@ -27939,6 +27975,12 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                               msm5xxx_poc_set_board_adc_value, NULL, NULL);
     object_class_property_set_description(
         oc, "board-adc-value", "Detector-provided board ADC byte");
+    object_class_property_add(oc, "dc0-battery-mux", "uint32",
+                              msm5xxx_poc_get_dc0_battery_mux,
+                              msm5xxx_poc_set_dc0_battery_mux,
+                              NULL, NULL);
+    object_class_property_set_description(
+        oc, "dc0-battery-mux", "PMIC ADC mux byte that reads a full battery");
     object_class_property_add(oc, "dc0-board-adc-value", "uint32",
                               msm5xxx_poc_get_dc0_board_adc_value,
                               msm5xxx_poc_set_dc0_board_adc_value,
