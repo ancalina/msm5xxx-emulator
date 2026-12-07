@@ -32,37 +32,29 @@ mod pad {
     }
     impl Keypad {
         pub(super) fn dimensions(&self) -> ([i32; 7], Vec<i32>) {
+            // The previous keypad's key is the standard: the widest multi-column front label sets the old key width, a half
+            // column is half of it, and every row keeps the old key height. Labels ellipsize instead of
+            // stretching; multi-row cells (navigation, telemetry) live inside the rows they span.
             let cells = self.cells.borrow();
             let count = cells.iter().map(|c| c.row + c.rows).max().unwrap_or(0) as usize;
-            let mut widths = [0; 7];
-            let mut heights = vec![0; count];
-            for cell in cells.iter() {
-                let needed = cell.widget.measure(gtk::Orientation::Horizontal, -1).1
-                    - (cell.columns as i32 - 1) * 4;
-                let width = (needed + cell.columns as i32 - 1) / cell.columns as i32;
-                for value in &mut widths[cell.column..cell.column + cell.columns] {
-                    *value = (*value).max(width);
-                }
-                if cell.rows == 1 {
-                    heights[cell.row as usize] = heights[cell.row as usize]
-                        .max(cell.widget.measure(gtk::Orientation::Vertical, -1).1);
-                }
-            }
-            for cell in cells.iter().filter(|c| c.rows > 1) {
-                let rows = &mut heights[cell.row as usize..(cell.row + cell.rows) as usize];
-                let needed = cell.widget.measure(gtk::Orientation::Vertical, -1).1
-                    - (cell.rows - 1) * 4
-                    - rows.iter().sum::<i32>();
-                if needed > 0 {
-                    let extra = (needed + cell.rows - 1) / cell.rows;
-                    for height in rows {
-                        *height += extra;
-                    }
-                }
-            }
-            let key_width = *widths[1..].iter().max().unwrap();
-            widths[1..].fill(key_width);
-            (widths, heights)
+            let natural = |c: &Cell, o| c.widget.measure(o, -1).1;
+            let single = || cells.iter().filter(|c| c.rows == 1);
+            let key = single()
+                .filter(|c| c.column > 0 && c.columns > 1)
+                .map(|c| natural(c, gtk::Orientation::Horizontal))
+                .max()
+                .unwrap_or(0);
+            let side = single()
+                .filter(|c| c.column == 0)
+                .map(|c| natural(c, gtk::Orientation::Horizontal))
+                .fold(key, i32::max);
+            let height = single()
+                .map(|c| natural(c, gtk::Orientation::Vertical))
+                .max()
+                .unwrap_or(0);
+            let mut widths = [(key - 4 + 1) / 2; 7];
+            widths[0] = side;
+            (widths, vec![height; count])
         }
     }
     impl WidgetImpl for Keypad {
@@ -259,9 +251,9 @@ mod tests {
         pad.attach(&side, 0, 1, 1, 1);
         pad.attach(&menu, 1, 1, 1, 1);
         pad.attach(&soft, 1, 0, 3, 1);
-        pad.attach(&call, 1, 3, 2, 1);
-        pad.attach(&clear, 3, 3, 2, 1);
-        pad.attach(&nav, 2, 1, 4, 2);
+        pad.attach(&call, 1, 4, 2, 1);
+        pad.attach(&clear, 3, 4, 2, 1);
+        pad.attach(&nav, 2, 1, 4, 3);
         let width = pad.opening_width();
         let height = pad.measure(gtk::Orientation::Vertical, -1).1;
         pad.allocate(width, height, -1, None);

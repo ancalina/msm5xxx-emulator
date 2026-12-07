@@ -59,8 +59,8 @@ Each `_layout` / `_extra_layout` entry is `[label, row, column, column_span?, gr
 three-element entries still mean one cell. `ui.layout` exposes the same coordinates
 and `column_span` (default 1). Missing `group` means the outer keypad. Column 0 is
 reserved for each desktop's existing side controls; columns 1–6 are equal front columns.
-Rows 0–7 contain soft keys, navigation, Call/Clear/End, then the four digit rows.
-Shortcut 4 occupies (row 4, column 0), below the existing left-side keys;
+Rows 0–8 contain soft keys, the three navigation rows, Call/Clear/End, then the four digit rows.
+Shortcut 4 occupies (row 4, column 0), below the existing left-side keys (Fold is row 3);
 place side telemetry below it.
 `_navigation_layout` is `[row, column, column_span, row_span]` in that outer grid.
 It is served as `navigation`, the bounds of a nested three-column, three-row grid.

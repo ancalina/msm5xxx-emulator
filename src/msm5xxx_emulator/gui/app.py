@@ -106,7 +106,9 @@ class Window(ControlsMixin, DisplayViewMixin):
                         foreground="#e8edf2", font=("TkFixedFont", 8), padding=0)
         style.configure("Phone.TButton", padding=(4, 1), width=6, anchor="center")
         style.configure("Tool.Phone.TButton", padding=(4, 1), width=10)
-        style.configure("Half.Phone.TButton", padding=(1, 1), anchor="center")
+        style.configure("Half.Phone.TButton", padding=(0, 1), anchor="center",
+                        font=("TkDefaultFont", 7))
+        style.configure("Nav.Phone.TButton", padding=(0, 1), anchor="center")
         self.root.configure(background="#1b1b1b")
 
     def _build(self) -> None:
@@ -121,6 +123,12 @@ class Window(ControlsMixin, DisplayViewMixin):
         controls.pack()
         self.controls = controls
         self.key_buttons: dict[str, ttk.Button] = {}
+        # Every cell takes the previous keypad's key size: a span-2 front key and a side key are one
+        # standard key, a half column is half of one; labels never stretch the grid.
+        probe = ttk.Button(controls, text="Cancel", style="Phone.TButton")
+        key_width, key_height = probe.winfo_reqwidth() + 4, probe.winfo_reqheight() + 2
+        probe.destroy()
+        controls.columnconfigure(0, minsize=key_width)
         for column in range(1, 7):
             controls.columnconfigure(column, weight=1, uniform="front")
         navigation = ttk.Frame(controls, style="Phone.TFrame")
@@ -128,17 +136,18 @@ class Window(ControlsMixin, DisplayViewMixin):
         navigation.grid(row=row, column=column, columnspan=columns, rowspan=rows, sticky="nsew")
         for index in range(3):
             navigation.columnconfigure(index, weight=1, uniform="navigation")
-            navigation.rowconfigure(index, weight=1)
+            navigation.rowconfigure(index, weight=1, uniform="navigation")
         for label, row, column, *options in LAYOUT:
             span = options[0] if options else 1
             parent = navigation if len(options) > 1 and options[1] == "navigation" else controls
             button = ttk.Button(parent, text=self._key_text(label),
                                 style="Phone.TButton", takefocus=False)
-            if parent is navigation or (column > 0 and span == 1):
-                # Half-width front keys and pad keys size to their label, not the full key width.
+            if parent is navigation:
+                button.configure(width=0, style="Nav.Phone.TButton")
+            elif column > 0 and span == 1:
+                # Half-width satellites keep the standard key size; a smaller label fits it.
                 button.configure(width=0, style="Half.Phone.TButton")
-            button.grid(row=row, column=column, columnspan=span,
-                        sticky="ew" if parent is controls and column == 0 else "nsew", padx=2, pady=1)
+            button.grid(row=row, column=column, columnspan=span, sticky="nsew", padx=2, pady=1)
             self.key_buttons[label] = button
             button.bind("<ButtonPress-1>",
                         lambda _event, key=label: self._mouse_key_press(key)
@@ -147,6 +156,12 @@ class Window(ControlsMixin, DisplayViewMixin):
                         lambda _event, key=label: self._mouse_key_release(key))
             button.bind("<Button-3>",
                         lambda _event, key=label: self._edit_key_mapping(key))
+        rows = 1 + max(row for _, row, *_ in LAYOUT)
+        for row in range(rows):
+            controls.rowconfigure(row, weight=1, uniform="rows")
+        # Fixed size: grid shrinks label-wide cells back to the standard key size instead of growing.
+        controls.configure(width=key_width * 4, height=key_height * rows)
+        controls.grid_propagate(False)
 
         tools = ttk.Frame(outer, style="Phone.TFrame")
         tools.pack(pady=(2, 4))

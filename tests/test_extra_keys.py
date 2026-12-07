@@ -68,16 +68,16 @@ class ExtraKeysTests(unittest.TestCase):
         from msm5xxx_emulator.gui.locale import UI_TEXT
         for language in ('ko', 'en'):
             data = UI_TEXT[language]
-            self.assertEqual(data['_navigation_layout'], [1, 2, 4, 2])
+            self.assertEqual(data['_navigation_layout'], [1, 2, 4, 3])
             entries = data['_layout'] + data['_extra_layout']
             self.assertEqual(len({item[0] for item in entries}), 29)
             by_label = {item[0]: item[1:] for item in entries}
             self.assertEqual(by_label['soft-left'], [0, 1, 3])
             self.assertEqual(by_label['soft-right'], [0, 4, 3])
             for index, label in enumerate(('통화', '취소', '종료')):
-                self.assertEqual(by_label[label], [3, 1 + index * 2, 2])
+                self.assertEqual(by_label[label], [4, 1 + index * 2, 2])
             for index, label in enumerate('123456789*0#'):
-                self.assertEqual(by_label[label], [4 + index // 3, 1 + index % 3 * 2, 2])
+                self.assertEqual(by_label[label], [5 + index // 3, 1 + index % 3 * 2, 2])
             self.assertEqual(by_label['OK'], [1, 1, 1, 'navigation'])
             self.assertEqual(by_label['shortcut-1'], [2, 1, 1])
             self.assertEqual(by_label['shortcut-2'], [1, 6, 1])

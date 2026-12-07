@@ -613,6 +613,9 @@ impl Emulator {
             let column = key["column"].as_i64().unwrap() as i32;
             let row = key["row"].as_i64().unwrap() as i32;
             let columns = key["column_span"].as_i64().unwrap_or(1) as i32;
+            if column > 0 && columns == 1 && key["group"].is_null() {
+                button.add_css_class("half");
+            }
             if key["group"].as_str() == Some("navigation") {
                 navigation.attach(&button, column, row, columns, 1);
             } else {
@@ -621,7 +624,8 @@ impl Emulator {
             self.buttons.borrow_mut().insert(bit, button);
         }
         self.keypad.attach(&self.fold, 0, 3, 1, 1);
-        self.keypad.attach(&self.done, 0, 8, 1, 1);
+        // Done (edit mode only) takes the empty side cell above the volume keys; telemetry fills rows 5-8.
+        self.keypad.attach(&self.done, 0, 0, 1, 1);
         let stats = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(1)
@@ -644,7 +648,7 @@ impl Emulator {
             stats.append(&value);
             self.metrics.borrow_mut().insert(key.into(), value);
         }
-        self.keypad.attach(&stats, 0, 5, 1, 3);
+        self.keypad.attach(&stats, 0, 5, 1, 4);
         self.update_controls();
     }
     pub fn fit(&self) {

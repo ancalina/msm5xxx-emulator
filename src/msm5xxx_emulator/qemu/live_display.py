@@ -61,7 +61,7 @@ class LiveWindow(Window):
             self.controls, text=self._text("fold_short_open"),
             command=self._toggle_fold, state="disabled", style="Phone.TButton",
         )
-        self.fold_button.grid(row=3, column=0, padx=2, pady=1)
+        self.fold_button.grid(row=3, column=0, sticky="nsew", padx=2, pady=1)
         self._fold_is_open = False
         self._bind_text_tooltip(self.fold_button, lambda: self._text(
             "fold_access_close" if self._fold_is_open else "fold_access_open"))

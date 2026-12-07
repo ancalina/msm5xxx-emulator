@@ -317,7 +317,7 @@ class LibraryControlsTest(unittest.TestCase):
         self.assertIsNot(navigation, view.controls)
         self.assertEqual({key: navigation.grid_info()[key] for key in
                           ('row', 'column', 'rowspan', 'columnspan')},
-                         {'row': 1, 'column': 2, 'rowspan': 2, 'columnspan': 4})
+                         {'row': 1, 'column': 2, 'rowspan': 3, 'columnspan': 4})
         soft.configure(state='disabled')
         with patch.object(view, '_mouse_key_press') as press:
             soft.event_generate('<ButtonPress-1>')

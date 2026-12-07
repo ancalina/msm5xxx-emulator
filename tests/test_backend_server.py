@@ -44,7 +44,7 @@ class BackendServerTests(unittest.TestCase):
         self.assertEqual(by_bit[23]["column_span"], 3)
         self.assertEqual(by_bit[28]["column_span"], 1)  # legacy three-element entry
         self.assertEqual(by_bit[5]["group"], "navigation")
-        self.assertEqual(layout["navigation"], {"row": 1, "column": 2, "column_span": 4, "row_span": 2})
+        self.assertEqual(layout["navigation"], {"row": 1, "column": 2, "column_span": 4, "row_span": 3})
         self.assertEqual(layout["key_hold_ms"], 150)
         self.assertEqual({m["key"] for m in layout["metrics"]}, {"run", "pc", "lcd", "frame"})
 
