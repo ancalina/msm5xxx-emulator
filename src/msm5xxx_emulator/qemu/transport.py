@@ -31,6 +31,7 @@ find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_unaligned_word_reader = device_domain('memory.unaligned_word').find_unaligned_word_reader
+find_sleep_counter_wait = device_domain('rex.sleep_counter').find_sleep_counter_wait
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
 find_boot_keysense_release = device_domain('input.boot_keysense').find_boot_keysense_release
@@ -2318,6 +2319,11 @@ class Transport:
                     device_domain('external_bus.observations.lcd').has_lcd029_output(
                         detector_image, self.config.ram_base, self.config.ram_size)):
                 machine += ',experimental-lcd029=1'
+            if ('rex-static-c80=' in machine and 'board-revision=3000740:' not in machine
+                    and find_sleep_counter_wait(detector_image) is not None):
+                machine += ',sleep-counter=on'
+                self.config.detection_notes.append(
+                    "sleep routine waits for its counter: 0x03000740 reads one")
             self.process = launch_qemu(
                 [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",

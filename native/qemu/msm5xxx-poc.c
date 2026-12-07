@@ -316,6 +316,8 @@ struct MSM5xxxPOCMachineState {
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     bool ldr_unaligned;
+    bool sleep_counter;
+    MemoryRegion sleep_counter_region;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
     uint8_t boot_legacy_map_data[16][0x8000];
@@ -3827,6 +3829,25 @@ static const MemoryRegionOps msm5xxx_poc_pause_timer_ops = {
     .valid.max_access_size = 4,
     .impl.min_access_size = 1,
     .impl.max_access_size = 4,
+};
+
+/* shortcut: the sleep routine only needs a nonzero wake count; the real
+ * rate is unknown, so replace this once elapsed sleep time matters. */
+static uint64_t msm5xxx_poc_sleep_counter_read(void *opaque, hwaddr offset,
+                                               unsigned size)
+{
+    return 1;
+}
+
+static void msm5xxx_poc_sleep_counter_write(void *opaque, hwaddr offset,
+                                            uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps msm5xxx_poc_sleep_counter_ops = {
+    .read = msm5xxx_poc_sleep_counter_read,
+    .write = msm5xxx_poc_sleep_counter_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
 static uint64_t msm5xxx_poc_board_revision_read(void *opaque, hwaddr offset,
@@ -19150,6 +19171,7 @@ EXTERNAL_BOOL_PROPERTY(boot_w18, boot_w18)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_clock, boot_legacy_clock)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_map, boot_legacy_map)
 EXTERNAL_BOOL_PROPERTY(ldr_unaligned, ldr_unaligned)
+EXTERNAL_BOOL_PROPERTY(sleep_counter, sleep_counter)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_services, boot_legacy_services)
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor, boot_dual_nor)
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor_wide_lcd, boot_dual_nor_wide_lcd)
@@ -21039,6 +21061,13 @@ static void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(), 0x0300074c,
                                             &s->ma5_trigger_region, 1);
         warn_report("MA3 GPIO parent IRQ: live callback and relocated descriptor gates");
+    }
+    if (s->sleep_counter) {
+        memory_region_init_io(&s->sleep_counter_region, OBJECT(machine),
+                              &msm5xxx_poc_sleep_counter_ops, s,
+                              "msm5xxx-poc.sleep-counter", 1);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x03000740,
+                                            &s->sleep_counter_region, 2);
     }
     if (s->board_revision_enabled) {
         memory_region_init_io(&s->board_revision, OBJECT(machine),
@@ -27172,6 +27201,8 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
+    object_class_property_add_bool(oc, "sleep-counter",
+        msm5xxx_poc_get_sleep_counter, msm5xxx_poc_set_sleep_counter);
     object_class_property_add_bool(oc, "ldr-unaligned",
         msm5xxx_poc_get_ldr_unaligned, msm5xxx_poc_set_ldr_unaligned);
     object_class_property_add_bool(oc, "boot-legacy-services",
