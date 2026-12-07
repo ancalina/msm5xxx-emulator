@@ -509,6 +509,10 @@ class DisplayControllerMixin:
             physical_viewport=None)
 
     def secondary_display_snapshot(self) -> dict[str, object] | None:
+        page = getattr(self, "_lcd_b0_source_page", None)
+        if hasattr(page, "secondary_snapshot"):
+            with self._display_lock:
+                return page.secondary_snapshot()
         panel = getattr(self, "_lcd_secondary_panel", None)
         if panel is None:
             indexed = getattr(self, "_lcd_indexed_byte_panel", None)

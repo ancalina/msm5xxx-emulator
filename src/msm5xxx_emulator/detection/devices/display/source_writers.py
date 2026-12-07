@@ -11,6 +11,7 @@ from .source_cursor_writer import find_source_packed_cursor
 from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window43_writer import find_window43
+from .mode_window_writer import find_mode_window
 from .dcs_window_writer import find_dcs_window
 from .byte_dcs_writer import find_byte_dcs_writer
 from .indexed28_boot import find_indexed28_boot
@@ -49,7 +50,7 @@ def _decision(ctx):
         elif dcs is not None:
             window51 = dcs
         elif window51 is None:
-            window51 = find_window43(original)
+            window51 = find_window43(original) or find_mode_window(original)
         if window51 is not None:
             spans = [span for item in window51['evidence']
                      for span in (item['span'], *item.get('extra_spans', ()))]
@@ -199,6 +200,8 @@ def _decision(ctx):
         selected.extend(((0x02000000, 2), (0x02000004, 2)))
     if window51 is not None:
         selected.extend(((0x02000000, 2), (0x02000002, 2)))
+        if window51['protocol'] == 'mode-window':
+            selected.append((0x02000004, 2))
     if byte_dcs:
         selected.extend(((0x40000000, 1), (0x401e0004, 1)))
     if packed2:
@@ -232,7 +235,9 @@ def _decision(ctx):
         parameters += (('indexed28', geometry),)
     if indexed1c is not None:
         parameters += (('indexed1c', (indexed1c['width'], indexed1c['height'])),)
-    if window51 is not None:
+    if window51 is not None and window51['protocol'] == 'mode-window':
+        parameters += (('mode_window', (window51['width'], window51['height'], *window51['secondary'])),)
+    elif window51 is not None:
         key = 'dcs_window' if window51['protocol'] == 'dcs' else 'window51'
         parameters += ((key, (window51['width'], window51['height'], window51['x_origin'], window51['y_origin'])),)
     return Capability('source-display-writer', (evidence.name,), (evidence,),
