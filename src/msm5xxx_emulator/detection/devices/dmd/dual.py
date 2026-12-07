@@ -12,6 +12,7 @@ _READ_BASE = 0x03000760
 _COUNT = 0x1000
 # Preserve the source contract that packs this byte into the returned halfword.
 _REVISION_READER = BodySpec.thumb(20, { 0: 0xB508, 4: 0xAB00, 6: 0x7B00, 8: 0x7058, 10: 0x2000, 12: 0x7018, 14: 0xA800, 16: 0x8800, 18: 0xBD08, }, {2: 0})
+_EARLY_REVISION_READER = BodySpec.thumb(20, { 0: 0xB508, 4: 0x7B00, 6: 0xAB00, 8: 0x7058, 10: 0x2000, 12: 0x7018, 14: 0xA800, 16: 0x8800, 18: 0xBD08, }, {2: 0})
 _CALL_LAYOUTS = ((388, (14, 28, 52, 56, 130, 144, 160, 256, 366, 382)), (382, (14, 28, 52, 56, 130, 144, 160, 256, 366, 376)),)
 _LITERAL_ROLES = ((8, 1, 'completion'), (22, 1, 0x03000050), (40, 3, 'descriptor1'), (44, 3, 'descriptor0'), (48, 1, 0x03000040), (68, 0, 0x03000040), (70, 3,
     'descriptor1'), (100, 0, 0x03000040), (102, 3, 'descriptor0'), (134, 1, 0x03000050), (148, 7, _READ_BASE), (172, 3, 'descriptor1'), (208, 3, 'descriptor0'),
@@ -169,5 +170,5 @@ def board_revision_property(image: bytes, flash_size: int, keypad: dict | None, 
         return None
     facts = facts_for(image)
     reader = facts.thumb_call_target(profile['entry'] + 28)
-    body = _REVISION_READER.match(facts, reader) if reader is not None else None
+    body = (_REVISION_READER.match(facts, reader) or _EARLY_REVISION_READER.match(facts, reader)) if reader is not None else None
     return ('board-revision=300075c:60' if body is not None and body.values[2] == 0x03000750 else None)
