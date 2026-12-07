@@ -52,5 +52,45 @@ class HighFsNorTests(unittest.TestCase):
         self.assertIsNone(find(bytes(data[:part + 0x100]), RAM, SIZE))
 
 
+find_intel = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
+
+
+def intel_fixture():
+    data = bytearray(0x2000)
+    opening, probe, part = 0x100, 0x200, 0x400
+
+    def bl(at, target):
+        delta = target - at - 4
+        struct.pack_into('<HH', data, at, 0xF000 | delta >> 12 & 0x7FF,
+                         0xF800 | delta >> 1 & 0x7FF)
+
+    struct.pack_into('<7H', data, opening, 0x2003, 0x05C0, 0x4D00, 0x4C00, 0x2600, 0x6028, 0x6026)
+    bl(opening + 14, 0x300)
+    struct.pack_into('<2H', data, opening + 18, 0x2800, 0xD102)
+    bl(opening + 22, probe)
+    struct.pack_into('<H', data, opening + 26, 0x6020)
+    struct.pack_into('<14H', data, probe, 0x4807, 0x2101, 0x0249, 0x1840, 0x4900, 0xB480,
+                     0x6B00, 0x6809, 0x0040, 0x1840, 0x21FF, 0x8001, 0x2290, 0x8002)
+    struct.pack_into('<I', data, probe + 32, part)
+    struct.pack_into('<2H', data, 0x300 + 8, 0x2341, 0x803B)
+    sectors = (0x2000,) * 8 + (0x10000,) * 127
+    struct.pack_into(f'<I{len(sectors)}I', data, part + 4, len(sectors), *sectors)
+    struct.pack_into('<2H', data, part + 0x224, 0x001C, 0x00B9)
+    struct.pack_into('<I', data, part + 0x230, 0)
+    return data, opening, part
+
+
+class HighIntelFsNorTests(unittest.TestCase):
+    def test_geometry_and_ids_come_from_driver_descriptor(self):
+        data, opening, part = intel_fixture()
+        self.assertEqual(find_intel(bytes(data), RAM, SIZE),
+                         {'base': RAM + SIZE, 'size': 0x800000, 'id0': 0x1C, 'id1': 0xB9})
+        self.assertIsNone(find_intel(bytes(data), RAM, SIZE * 2))
+        for offset in (opening + 12, 0x308, part + 8, part + 0x230):
+            damaged = bytearray(data)
+            damaged[offset] ^= 1
+            self.assertIsNone(find_intel(bytes(damaged), RAM, SIZE), hex(offset))
+
+
 if __name__ == '__main__':
     unittest.main()

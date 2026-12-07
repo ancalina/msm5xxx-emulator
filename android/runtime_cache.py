@@ -22,6 +22,7 @@ def native():
              'qemu-10.2.1-cfi02-write-while-suspended.patch',
              'qemu-10.2.1-cfi01-sharp-pcr.patch',
              'qemu-10.2.1-cfi01-w18.patch',
+             'qemu-10.2.1-cfi01-boot-page.patch',
              'qemu-10.2.1-dsound-playback-only.patch',
              'qemu-10.2.1-arm-legacy-alignment.patch',
              'qemu-10.2.1-arm-nor-instructions.patch',

@@ -195,6 +195,25 @@ class LegacyTimerRegistrationTests(unittest.TestCase):
         self.assertEqual(
             result["controller_write_banks"], (0x03000C94, 0x03000C98)
         )
+        self.assertNotIn("registrar_long_guard", result)
+
+        guarded = bytearray(image)
+        guarded_words = list(words)
+        guarded_words[21:25] = (0, 0, 0, 0)
+        guarded_words[28:32] = (0x201C, 0x4916, 0x4360, 0x1840)
+        guarded_words[35:38] = (0x630F, 0xE000, 0x6147)
+        struct.pack_into("<56H", guarded, registrar, *guarded_words)
+
+        def guarded_literals(_image, position, register):
+            if register == 1 and position == registrar + 58:
+                return base
+            return literals(_image, position, register)
+
+        with (_patch_literal_values(guarded_literals),
+              _patch_call_targets(targets)):
+            long_guard = find_rex_legacy_5ms_irq_route(
+                FullAddressSpaceImage(guarded), bridge)
+        self.assertTrue(long_guard["registrar_long_guard"])
 
         compact = bytearray(image)
         compact_words = list(struct.unpack_from("<56H", compact, registrar))

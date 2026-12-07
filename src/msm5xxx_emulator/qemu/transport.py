@@ -29,6 +29,7 @@ from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
+find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
 find_boot_keysense_release = device_domain('input.boot_keysense').find_boot_keysense_release
@@ -761,6 +762,8 @@ class Transport:
         self.boot_format_nor_profile = find_boot_format_nor(
             detector_image, self.config.ram_base, self.config.ram_size)
         self.high_fs_nor_profile = find_high_fs_nor(
+            detector_image, self.config.ram_base, self.config.ram_size)
+        high_intel_nor = find_high_intel_fs_nor(
             detector_image, self.config.ram_base, self.config.ram_size)
         find_row734_input_profile = device_domain('input.row734').find_row734_input_profile
         find_protected_nor_profile = device_domain('storage.protected_nor').find_protected_nor_profile
@@ -1775,6 +1778,26 @@ class Transport:
                 "direct AMD x16 NOR selected from unique "
                 "probe/caller/ordered-descriptor linkage"
             )
+        if high_intel_nor is not None:
+            if intel_profile is not None or amd_profile is not None:
+                raise ValueError("NOR above RAM conflicts with an existing owner")
+            base, size = high_intel_nor["base"], high_intel_nor["size"]
+            high_state = (state_dir or temporary) / "high-intel-x16.raw"
+            if high_state.exists():
+                if high_state.stat().st_size != size:
+                    raise ValueError("persistent Intel x16 NOR size mismatch")
+            else:
+                # A full dump stores this part after the primary NOR.
+                start = self.config.image_offset + self.config.flash_size
+                seed = bytes(firmware_image[start:start + size])
+                high_state.write_bytes(seed + b"\xff" * (size - len(seed)))
+            machine += (f",intel-x16-nor={base:x}:{size:x}:2000:"
+                        f"{high_intel_nor['id0']:x}:{high_intel_nor['id1']:x}:boot-page")
+            storage_args.extend((
+                "-drive", f"file={high_state},if=pflash,format=raw,unit={pflash_unit}"))
+            pflash_unit += 1
+            self.config.detection_notes.append(
+                f"filesystem driver: missing 0x{base:08x} Intel x16 NOR enabled with page programming")
         fragment, external_nv_args = device_domain('storage.external_intel').prepare(
             self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
         machine += fragment

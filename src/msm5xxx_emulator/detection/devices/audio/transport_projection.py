@@ -354,6 +354,8 @@ def qemu_audio_sites(audio: object) -> str | None:
     opaque = (family == "opaque" and grammar == "command-status-data-v1" and base == 0x02880000 and data_offset == 2 and type(begin) is int and not begin & 1
         and audio.get("end") == begin + 0x36 and opaque_sites == { "read_0":[begin + 0x10], "read_2":[begin + 0x34], "write_0":[begin], "write_2":[begin + 0x24],
         })
+    opaque = opaque or (family == "opaque" and grammar == "turnaround-byte-port-v1" and data_offset == 2
+        and type(base) is int and 0x02880000 <= base <= 0x02ffff00)
     sites = audio.get("sites" if ma2 or opaque or ma3 else "aperture_write_sites")
     if (not ma2 and not ma5 and not opaque and not ma3) or not isinstance(sites, dict):
         return None

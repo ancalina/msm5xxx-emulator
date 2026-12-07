@@ -449,6 +449,8 @@ struct MSM5xxxPOCMachineState {
     uint32_t mapped_primary_x16_nor_sector_size;
     /* The mutually exclusive direct CFI01/CFI02 profiles share geometry. */
     bool intel_x16_nor_enabled;
+    /* Bottom-boot part with 0x41 page programming, mapped right above RAM. */
+    bool intel_x16_boot_page;
     bool intel_adjacent_nv, intel_adjacent_x16;
     bool sharp_primary_nv, sharp_nv_wp_high, sharp_nv_status_mirror;
     uint32_t intel_x16_nor_base;
@@ -19599,7 +19601,8 @@ static void msm5xxx_poc_init(MachineState *machine)
         uint64_t ram_end = s->ram_base + machine->ram_size;
         uint64_t audio_end = s->audio_base + s->audio_data_offset + 1;
 
-        if (base != ram_end || base < MSM5XXX_POC_LCD_APERTURE_BASE ||
+        if (base != ram_end ||
+                (!s->intel_x16_boot_page && base < MSM5XXX_POC_LCD_APERTURE_BASE) ||
                 end > MSM5XXX_POC_LCD_APERTURE_BASE +
                       MSM5XXX_POC_LCD_APERTURE_SIZE ||
                 upper_nor_enabled ||
@@ -20299,8 +20302,12 @@ static void msm5xxx_poc_init(MachineState *machine)
             qdev_prop_set_uint8(dev, "device-width", s->intel_adjacent_nv && !s->intel_adjacent_x16 ? 1 : 2);
             qdev_prop_set_uint8(dev, "max-device-width", s->intel_adjacent_nv && !s->intel_adjacent_x16 ? 1 : 2);
             qdev_prop_set_bit(dev, "big-endian", false);
-            if (s->intel_adjacent_x16 || s->sharp_primary_nv) {
+            if (s->intel_adjacent_x16 || s->sharp_primary_nv || s->intel_x16_boot_page) {
                 qdev_prop_set_bit(dev, "defer-erase-confirm", true);
+            }
+            if (s->intel_x16_boot_page) {
+                qdev_prop_set_bit(dev, "bottom-boot", true);
+                qdev_prop_set_bit(dev, "page-program", true);
             }
             if (s->sharp_primary_nv && !msm5xxx_poc_sharp_boot_block(s)) {
                 qdev_prop_set_bit(dev, "sharp-pcr", true);
@@ -23668,10 +23675,11 @@ static char *msm5xxx_poc_get_intel_x16_nor(Object *obj, Error **errp)
     if (!s->intel_x16_nor_enabled) {
         return g_strdup("");
     }
-    return g_strdup_printf("%x:%x:%x:%x:%x", s->intel_x16_nor_base,
+    return g_strdup_printf("%x:%x:%x:%x:%x%s", s->intel_x16_nor_base,
                            s->intel_x16_nor_size,
                            s->intel_x16_nor_sector_size,
-                           s->intel_x16_nor_id0, s->intel_x16_nor_id1);
+                           s->intel_x16_nor_id0, s->intel_x16_nor_id1,
+                           s->intel_x16_boot_page ? ":boot-page" : "");
 }
 
 static char *msm5xxx_poc_get_amd_x16_nor(Object *obj, Error **errp)
@@ -24009,11 +24017,12 @@ static void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     ma3_valid = ma3 && base >= 0x01400000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 ||
                  (base == 0x02800000 && data_offset == 128));
-    opaque_valid = opaque && base == 0x02880000 && data_offset == 2;
+    opaque_valid = opaque && base >= 0x02880000 && base <= 0x02ffff00 &&
+                   data_offset == 2;
     if (!ma2_valid && !ma3_valid && !ma5_valid && !opaque_valid) {
         error_setg(errp,
                    "audio-aperture must be LCD-BASE:2[:ma2] or "
-                   "02840000:2:ma5 or 02880000:2:opaque");
+                   "02840000:2:ma5 or 02880000..02ffff00:2:opaque");
         return;
     }
     s->audio_base = base;
@@ -25333,11 +25342,15 @@ static void msm5xxx_poc_set_intel_x16_nor(Object *obj, const char *value,
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     unsigned base, size, sector_size, id0, id1;
-    char trailing;
+    int used = 0;
+    bool boot_page;
 
-    if (sscanf(value, "%x:%x:%x:%x:%x%c", &base, &size, &sector_size,
-               &id0, &id1, &trailing) != 5 ||
-            base < MSM5XXX_POC_LCD_APERTURE_BASE ||
+    if (sscanf(value, "%x:%x:%x:%x:%x%n", &base, &size, &sector_size,
+               &id0, &id1, &used) != 5 ||
+            (value[used] && strcmp(value + used, ":boot-page")) ||
+            (value[used] && (sector_size != 0x2000 || size < 0x20000 ||
+                             size % 0x10000)) ||
+            base < (value[used] ? 0x01000000 : MSM5XXX_POC_LCD_APERTURE_BASE) ||
             base >= MSM5XXX_POC_LCD_APERTURE_BASE +
                     MSM5XXX_POC_LCD_APERTURE_SIZE ||
             !size || size > MSM5XXX_POC_LCD_APERTURE_BASE +
@@ -25346,9 +25359,11 @@ static void msm5xxx_poc_set_intel_x16_nor(Object *obj, const char *value,
             base % sector_size || size % sector_size ||
             id0 > UINT16_MAX || id1 > UINT16_MAX) {
         error_setg(errp,
-                   "intel-x16-nor must be BASE:SIZE:SECTOR:ID0:ID1");
+                   "intel-x16-nor must be BASE:SIZE:SECTOR:ID0:ID1[:boot-page]");
         return;
     }
+    boot_page = value[used] != 0;
+    s->intel_x16_boot_page = boot_page;
     s->intel_x16_nor_base = base;
     s->intel_x16_nor_size = size;
     s->intel_x16_nor_sector_size = sector_size;
