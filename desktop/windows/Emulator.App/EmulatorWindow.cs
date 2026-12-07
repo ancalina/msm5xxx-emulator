@@ -235,6 +235,11 @@ public sealed class EmulatorWindow : DesktopWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch,
                 IsEnabled = false, Tag = key.Bit
             };
+            if (key.Group == "navigation" || (key.Column > 0 && key.ColumnSpan == 1))
+            {
+                button.Padding = new(2, 0, 2, 0);
+                button.Content = new TextBlock { Text = key.Text.Replace(' ', '\n'), TextAlignment = TextAlignment.Center };
+            }
             AutomationProperties.SetName(button, key.AccessibleName);
             AutomationProperties.SetHelpText(button, Text["key_help"]);
             var pointerActive = false;
