@@ -47,13 +47,13 @@ class MoreMenuTest(unittest.TestCase):
             with patch.object(tk.Menu, 'tk_popup'):
                 self.view._show_more()
             menu = self.view._more_menu
-            self.assertEqual([menu.entrycget(i, 'label') for i in range(8)],
+            self.assertEqual([menu.entrycget(i, 'label') for i in range(9)],
                 ['Virtual network', 'Boot', 'Power off', 'Reboot',
-                 'Open firmware…', 'Edit key layout', 'Network time', 'Settings…'])
+                 'Open firmware…', 'Edit key layout', 'Input Matrix…', 'Network time', 'Settings…'])
             self.assertEqual(menu.entrycget(1, 'state'), 'disabled' if running else 'normal')
             self.assertEqual(menu.entrycget(2, 'state'), 'normal' if running else 'disabled')
             self.assertEqual(menu.entrycget(3, 'state'), 'normal' if running else 'disabled')
-            sub = self.root.nametowidget(menu.entrycget(6, 'menu'))
+            sub = self.root.nametowidget(menu.entrycget(7, 'menu'))
             self.assertEqual([sub.entrycget(i, 'label') for i in range(2)], ['Use device clock', 'Set manually…'])
 
     def test_edit_mode_and_prompt(self):

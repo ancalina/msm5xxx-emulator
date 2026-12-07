@@ -31,7 +31,7 @@ one for the library window.
 | Method | Params | Result |
 | --- | --- | --- |
 | `hello` | – | `{protocol, language, state_root}` |
-| `ui.layout` | – | `{language, keys:[{label, bit, row, column, column_span, group?, text, accessible_name}], navigation:{row, column, column_span, row_span}, metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
+| `ui.layout` | `all_keys=false` | `{language, keys:[{label, bit, row, column, column_span, group?, text, accessible_name}], navigation:{row, column, column_span, row_span}, metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
 | `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language, battery_level}` |
 | `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM` |
 | `library.scan` | – | `{folders:[path], entries:[{path, name, model, chipset, size, available, last_booted, thumbnail, sha256}]}` (hashes and detects new files: slow) |
@@ -70,6 +70,7 @@ so earlier layout responses remain renderable. Spans and the optional group/boun
 are additive protocol-1 fields; clients must honor them to render this layout.
 
 All 28 other key slots are always present in the grid, once each, including unsupported bits 23–27.
+`ui.layout(all_keys=true)` lists all 29 roles as the role chooser catalogue; bit 28 has `row: null` and `column: null` because it has no grid cell. `all_keys` must be a boolean.
 Disable and dim unsupported keys using `session.start` / `session.keys`, without
 removing or moving them. Show Shortcut 4 only when supported and enable it only while
 running. Protocol-1 clients may still receive a bit-28 layout entry from an older
@@ -97,6 +98,51 @@ stops its sessions and exits. It rejects a .deb/source installation. The Linux
 client uses a separate backend connection for updates, keeping session requests
 responsive. `check_updates_on_start` is a boolean app setting, defaulting to true.
 Windows uses Velopack and macOS uses Sparkle; source-archive replacement is retired.
+
+
+### Input matrix roles
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `session.matrix` | – | `{rows, columns, codes:[[int or null]]}` or `null` without a physical matrix |
+| `session.contact` | `row, column, pressed` | `bool`; hold/release a raw physical contact |
+| `session.matrix_bindings` | – | `[{bit, row, column, source}]`; effective keypad routes into the matrix |
+| `session.set_matrix_binding` | `row, column, bit=null` | Updated effective bindings; assign a keypad role, or reset that cell's user assignment |
+| `session.reset_matrix_bindings` | – | Updated effective bindings; remove all matrix assignments for this firmware |
+
+Rows and columns are zero-based. `codes` preserves ROM values, including zero,
+no-key sentinels and duplicate codes; `null` means no ROM value is available.
+Raw contact release must name the held row and column; a different cell is left held.
+Always display the code alongside any friendly name. A role is a bit from
+`ui.layout(all_keys=true)`, not a ROM event code. `source` is `detected`,
+`user` (matrix assignment), or `key_mapping` (the existing event-byte override).
+Show detected versus user-assigned status, with the key name and coordinates
+in tooltips and accessible labels. Multiple roles can reach one contact.
+
+Assignment requires completed detection and a live physical matrix. Coordinates
+must be JSON integers in the detected bounds; `bit` must be an integer from
+the role catalogue or `null`. Booleans and numeric strings are rejected.
+Invalid values return `invalid_matrix_binding`; unavailable firmware identity
+returns `detection_not_ready`. Failed writes leave existing settings intact.
+One user matrix assignment is kept per bit and per cell: assigning a bit moves
+its previous assignment and replaces any user role on the destination cell.
+Reset removes only matrix assignments; detected routes and existing event-byte
+mappings remain available.
+
+Assignments persist in `last_config.json` under `matrix_keymaps`, keyed by the
+same detected firmware SHA-256 as `manual_keymaps`. Each firmware value is an
+object of bit strings to `[row, column]`; copies with the same identity share
+assignments. Settings writes use the existing shared lock and atomic replacement.
+Invalid saved cells are ignored against the current geometry.
+
+`session.key` gives a user matrix assignment priority over the detected route
+and event-byte override for that bit. It holds the physical contact until
+release, retaining the original pressed contact across mapping edits. The
+existing one-key-at-a-time rule applies; a rejected press does not release
+another key. `session.keys` includes matrix-only roles. Frontends must refresh
+both `session.keys` and `ui.layout` after edits so optional roles become usable,
+and release held input when leaving a window or edit mode. Use an explicit edit
+action and a role chooser; normal matrix gestures keep using `session.contact`.
 
 ### REX task inspection
 

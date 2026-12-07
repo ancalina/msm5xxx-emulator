@@ -153,6 +153,14 @@ it for toolkit-owned system dialogs; app windows and Settings labels update live
   edit mode. **Done** exits editing. `session.keys` refreshes availability after a change.
 - **Input Matrix…** opens a separate window with one button per detected row/column
   contact (`session.matrix`); holding a button closes that contact (`session.contact`).
+  Each cell shows its name, ROM code and detected or user-assigned keypad roles.
+  **Edit Bindings** changes cell activation to a chooser of all keypad keys, including
+  soft keys, shortcuts and side keys. Choose **Reset Cell** to remove that cell's
+  matrix assignment, or **Reset All** to remove every matrix assignment for this
+  firmware. Existing **Edit Key Layout** mappings are kept. **Done** restores contact
+  input. Assignments persist by firmware SHA-256 in the shared backend settings;
+  assigned keys appear on the keypad and hold their selected contact until release,
+  taking priority over the key's previous input path.
 - A qualified secondary LCD opens once automatically per boot at its measured minimum:
   a 1× LCD content area plus native window chrome, widened if needed for header controls.
   Its window remains resizable. GTK letterboxes

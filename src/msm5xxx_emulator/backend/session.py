@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from ..detection import detect
-from .profile import (_clean_saved_model, detect_profile, manual_keymap, merge_settings_overrides,
+from .profile import (KEYS, _clean_saved_model, detect_profile, manual_keymap, merge_settings_overrides,
                       parse_network_start_time)
 from ..gui.settings import parse_settings_values, settings_values, validate_settings_values
 from ..qemu.transport import Transport
@@ -147,14 +147,83 @@ class Session:
         update_settings(change)
 
     def key_available(self, bit: int) -> bool:
-        return self.transport is not None and (self.key_event(bit) is not None or self.transport.can_set_key(bit))
+        return self.transport is not None and (bit in self.matrix_assignments()
+                or self.key_event(bit) is not None or self.transport.can_set_key(bit))
 
     def set_key(self, bit: int, pressed: bool) -> bool:
         transport = self.transport
         if transport is None:
             return False
+        # The transport retains the pressed contact under its bit, including across edits.
+        if not pressed:
+            return transport.set_key(bit, False)
+        cell = self.matrix_assignments().get(bit)
+        if cell is not None:
+            return transport.set_key_contact(bit, *cell, True)
         code = self.key_event(bit)
-        return (not pressed or transport.can_set_key(bit, code)) and transport.set_key(bit, pressed, code)
+        return transport.can_set_key(bit, code) and transport.set_key(bit, True, code)
+
+    def matrix_assignments(self) -> dict[int, tuple[int, int]]:
+        """Validated user roles for the current firmware and detected matrix geometry."""
+        grid = self.matrix_grid()
+        if grid is None:
+            return {}
+        sha = getattr(self.config, "firmware_sha256", None)
+        maps = saved_settings().get("matrix_keymaps")
+        current = maps.get(sha) if isinstance(maps, dict) else None
+        if not isinstance(current, dict):
+            return {}
+        result = {}
+        for bit in KEYS.values():
+            cell = current.get(str(bit))
+            if (isinstance(cell, list) and len(cell) == 2 and all(type(n) is int for n in cell)
+                    and 0 <= cell[0] < grid["rows"] and 0 <= cell[1] < grid["columns"]):
+                result[bit] = tuple(cell)
+        return result
+
+    def matrix_bindings(self) -> list[dict]:
+        if self.transport is None or self.matrix_grid() is None:
+            return []
+        assigned = self.matrix_assignments()
+        result = []
+        for bit in KEYS.values():
+            code = self.key_event(bit)
+            cell = assigned.get(bit)
+            source = "user"
+            if cell is None:
+                cell = self.transport.key_matrix_position(bit, code)
+                source = "key_mapping" if code is not None else "detected"
+            if cell is not None:
+                result.append({"bit": bit, "row": cell[0], "column": cell[1], "source": source})
+        return result
+
+    def save_matrix_binding(self, row: int | None = None, column: int | None = None,
+                            bit: int | None = None, *, reset: bool = False) -> None:
+        sha = getattr(self.config, "firmware_sha256", None)
+        if not sha:
+            raise ValueError("detection_not_ready")
+        grid = self.matrix_grid()
+        if not reset and (grid is None or type(row) is not int or type(column) is not int
+                or not 0 <= row < grid["rows"] or not 0 <= column < grid["columns"]
+                or (bit is not None and (type(bit) is not int or bit not in KEYS.values()))):
+            raise ValueError("invalid_matrix_binding")
+        def change(data):
+            maps = data.get("matrix_keymaps")
+            maps = maps if isinstance(maps, dict) else {}
+            current = maps.get(sha)
+            current = dict(current) if isinstance(current, dict) else {}
+            if reset:
+                current.clear()
+            else:
+                current = {key: cell for key, cell in current.items() if cell != [row, column]}
+                if bit is not None:
+                    current[str(bit)] = [row, column]
+            if current:
+                maps[sha] = current
+            else:
+                maps.pop(sha, None)
+            data["matrix_keymaps"] = maps
+        update_settings(change)
 
     def matrix_grid(self) -> dict | None:
         return self.transport.matrix_grid() if self.transport is not None else None

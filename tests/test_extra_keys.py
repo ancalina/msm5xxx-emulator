@@ -153,9 +153,11 @@ class MatrixContactTests(unittest.TestCase):
         with patch("msm5xxx_emulator.qemu.transport.matrix_senses", return_value=[0xE, 0xD]), \
                 patch("msm5xxx_emulator.qemu.transport.matrix_input_command",
                       side_effect=lambda profile, position, pressed: bytes((0x80, int(pressed), *(position[1:] if position else (0, 0))))):
-            self.assertEqual(t.matrix_grid(), {"rows": 2, "columns": 2, "codes": [[0x31, None], [0x52, 0x50]]})
+            self.assertEqual(t.matrix_grid(), {"rows": 2, "columns": 2, "codes": [[0x31, 0xFF], [0x52, 0x50]]})
             self.assertTrue(t.set_matrix_contact(1, 1, True))
             self.assertFalse(t.set_matrix_contact(0, 0, True))
+            self.assertFalse(t.set_matrix_contact(0, 0, False))
+            self.assertIn(-1, t.matrix_held)
             self.assertTrue(t.set_matrix_contact(1, 1, False))
             self.assertFalse(t.set_matrix_contact(1, 1, False))
             self.assertFalse(t.set_matrix_contact(2, 0, True))

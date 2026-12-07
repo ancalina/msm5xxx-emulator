@@ -3565,9 +3565,24 @@ class Transport:
                  if isinstance(c, dict) and type(c.get("row")) is int and type(c.get("column")) is int}
         def code(row, column):
             value = cells.get((row, column)) if cells else (codes[column * rows + row] if column * rows + row < len(codes) else None)
-            return value if type(value) is int and value not in (0, 0xFF, profile.get("no_key")) else None
+            return value if type(value) is int else None
         return {"rows": rows, "columns": columns,
                 "codes": [[code(r, c) for c in range(columns)] for r in range(rows)]}
+
+    def key_matrix_position(self, bit: int, event_code: int | None = None) -> tuple[int, int] | None:
+        """The effective detected matrix route, excluding keys routed through sideband input."""
+        if self.matrix_grid() is None or self._sideband_input_producer(bit, event_code) is not None:
+            return None
+        position = self._matrix_input_position(bit, event_code)
+        return position[1:] if position is not None else None
+
+    def set_key_contact(self, bit: int, row: int, column: int, pressed: bool) -> bool:
+        """A user-selected cell, held under the keypad bit so releases retain their owner."""
+        grid = self.matrix_grid()
+        if pressed and (grid is None or not (0 <= row < grid["rows"] and 0 <= column < grid["columns"])):
+            return False
+        position = (grid["codes"][row][column] or 0, row, column) if pressed else None
+        return self._set_input_contact(bit, pressed, position, None)
 
     def set_matrix_contact(self, row: int, column: int, pressed: bool) -> bool:
         """Close or open one raw matrix contact; same one-key rule as set_key."""
@@ -3579,7 +3594,7 @@ class Transport:
                 self.decoder.input_error = "direct input supports one key at a time"
                 return False
             position = (grid["codes"][row][column] or 0, row, column)
-        elif -1 not in self.matrix_held:
+        elif self.matrix_held.get(-1, (None, None, None))[1:] != (row, column):
             return False
         try:
             packet = matrix_input_command(self.matrix_input_profile, position if pressed else None, pressed)

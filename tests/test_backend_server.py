@@ -133,7 +133,7 @@ class BackendServerTests(unittest.TestCase):
         backend = server.Backend(Path("/nonexistent/qemu"))
         backend.session = Session(backend.qemu, Path("firmware.bin"))
         backend.session.config = SimpleNamespace(firmware_sha256="a" * 64)
-        backend.session.transport = SimpleNamespace(can_set_key=lambda bit: bit == 1)
+        backend.session.transport = SimpleNamespace(can_set_key=lambda bit: bit == 1, matrix_grid=lambda: None)
         self.assertEqual(backend.session_keys(), [1])
         backend.session_set_key_mapping(2, "0x2A")
         self.assertEqual(backend.session_keys(), [1, 2])

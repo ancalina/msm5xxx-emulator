@@ -404,3 +404,45 @@ msgstr ""
 
 msgid "Hold a cell to close that row and column contact."
 msgstr ""
+
+msgid "Edit Bindings"
+msgstr ""
+
+msgid "Reset All"
+msgstr ""
+
+msgid "Choose a cell to assign a keypad key. Reset removes matrix assignments."
+msgstr ""
+
+msgid "Unknown Code"
+msgstr ""
+
+msgid "Detected"
+msgstr ""
+
+msgid "User Assigned"
+msgstr ""
+
+msgid "Unbound"
+msgstr ""
+
+msgid "The matrix contact could not be closed."
+msgstr ""
+
+msgid "Assign Keypad Key"
+msgstr ""
+
+msgid "Assigning a key moves its user binding to this cell. Reset keeps existing key layout mappings."
+msgstr ""
+
+msgid "Reset Cell"
+msgstr ""
+
+msgid "Keypad Key"
+msgstr ""
+
+msgid "Reset All Bindings?"
+msgstr ""
+
+msgid "Remove all matrix key assignments for this firmware. Existing key layout mappings are kept."
+msgstr ""

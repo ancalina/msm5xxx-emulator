@@ -127,9 +127,13 @@ class Backend:
         return apply_prepared_update(STATE_ROOT)
 
     # ui.* (shared data the native apps render with their own widgets)
-    def ui_layout(self) -> dict:
+    def ui_layout(self, all_keys: bool = False) -> dict:
+        if type(all_keys) is not bool:
+            raise Failure("bad_params", "all_keys must be a boolean")
         language = _language()
         layout = [*LAYOUT, *UI_TEXT["ko"]["_extra_layout"]]
+        if all_keys:
+            layout.append(["shortcut-4", None, None])
         row, column, columns, rows = UI_TEXT["ko"]["_navigation_layout"]
         return {"language": language,
                 "navigation": {"row": row, "column": column, "column_span": columns, "row_span": rows},
@@ -245,6 +249,23 @@ class Backend:
     def session_matrix(self) -> dict | None:
         """Raw input matrix (rows, columns, ROM table code per cell) or None when none was detected."""
         return self._session().matrix_grid()
+
+    def session_matrix_bindings(self) -> list[dict]:
+        return self._session().matrix_bindings()
+
+    def session_set_matrix_binding(self, row: int, column: int, bit: int | None = None) -> list[dict]:
+        try:
+            self._session().save_matrix_binding(row, column, bit)
+        except ValueError as error:
+            raise Failure(str(error)) from None
+        return self.session_matrix_bindings()
+
+    def session_reset_matrix_bindings(self) -> list[dict]:
+        try:
+            self._session().save_matrix_binding(reset=True)
+        except ValueError as error:
+            raise Failure(str(error)) from None
+        return self.session_matrix_bindings()
 
     def session_contact(self, row: int, column: int, pressed: bool) -> bool:
         return self._session().set_matrix_contact(int(row), int(column), bool(pressed))

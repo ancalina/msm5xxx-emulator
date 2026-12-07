@@ -2983,18 +2983,19 @@ class QEMUInputTransportTests(unittest.TestCase):
         window.closing = False
         window.root = mock.Mock()
         window.transport = mock.Mock()
+        window._matrix_session = mock.Mock()
         window.commands = queue.SimpleQueue()
         window.commands.put((15, True))
         window.commands.put((15, False))
 
         window._forward_qemu_keys()
 
-        window.transport.set_key.assert_called_once_with(15, True, None)
+        window._matrix_session.set_key.assert_called_once_with(15, True)
         window.root.after.assert_called_once_with(20, window._forward_qemu_keys)
         window._forward_qemu_keys()
         self.assertEqual(
-            window.transport.set_key.call_args_list,
-            [mock.call(15, True, None), mock.call(15, False, None)],
+            window._matrix_session.set_key.call_args_list,
+            [mock.call(15, True), mock.call(15, False)],
         )
 
     def test_invalid_detector_position_fails_closed(self) -> None:

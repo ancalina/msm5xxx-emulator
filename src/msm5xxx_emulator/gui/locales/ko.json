@@ -11,6 +11,7 @@
   "stop_emulator": "전원 끄기",
   "reboot_emulator": "재부팅",
   "choose_firmware_menu": "펌웨어 열기…",
+  "input_matrix": "입력 매트릭스…",
   "edit_input": "키 배치 편집",
   "time": "통신망 시간",
   "host_time": "기기 시계 따르기",

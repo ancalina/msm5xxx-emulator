@@ -47,6 +47,7 @@ class LiveWindow(Window):
         self.network_start_time = self._load_network_start_time()
         self._active_network_start_time = self.network_start_time
         self.transport: Transport | None = None
+        self._matrix_session = None
         self._shortcut4_supported = False
         self._active_firmware: Path | None = None
         self._active_overrides: dict[str, object] = {}
@@ -146,6 +147,8 @@ class LiveWindow(Window):
         if self._shortcut4_supported:
             menu.add_command(label=UI_TEXT["ko"]["_key_text"][self.ui_language]["shortcut-4"],
                              command=self._press_shortcut4, state="normal" if running else "disabled")
+        menu.add_command(label=self._text("input_matrix"), command=self._show_matrix,
+                         state="normal" if running else "disabled")
         time_menu = tk.Menu(menu, tearoff=False)
         mode = tk.StringVar(master=self.root, value="host" if self.network_host_time_enabled else "fixed")
         self._more_time_var = mode
@@ -167,6 +170,15 @@ class LiveWindow(Window):
             return
         self._key(28, True, "menu:28", self._manual_key_event(28))
         self.root.after(150, lambda: self._key(28, False, "menu:28"))
+    def _show_matrix(self) -> None:
+        from ..backend.server import Backend
+        from ..gui.matrix_view import MatrixWindow
+        self._release_all()
+        for bit in tuple(self.held):
+            self._key(bit, False, f"mouse:{bit}")
+        backend = Backend(self.qemu)
+        backend.session = self._matrix_session
+        self._matrix_window = MatrixWindow(self, backend)
 
     def _refresh_network_time(self) -> None:
         transport = self.transport
@@ -481,6 +493,10 @@ class LiveWindow(Window):
             self, transport: Transport, firmware: Path,
             overrides: dict[str, object]) -> None:
         self.transport = transport
+        from ..backend.session import Session
+        self._matrix_session = Session(self.qemu, firmware)
+        self._matrix_session.transport = transport
+        self._matrix_session.config = transport.config
         self.emulator = transport.decoder
         self._last_detected_config = transport.config
         self.firmware = firmware
@@ -521,6 +537,10 @@ class LiveWindow(Window):
             self._secondary_cache = None
             self._secondary_owner = None
             self.display_menu.entryconfigure(0, state="disabled")
+        if getattr(self, "_matrix_window", None) is not None:
+            if self._matrix_window.window.winfo_exists():
+                self._matrix_window.close()
+            self._matrix_window = None
         transport = self.transport
         worker = self.worker
         if transport is not None and self.emulator is not None and self._active_firmware is not None:
@@ -540,6 +560,7 @@ class LiveWindow(Window):
             except (OSError, ValueError):
                 pass
         self.transport = None
+        self._matrix_session = None
         self.worker = None
         self.emulator = None
         if transport is None:
@@ -552,8 +573,10 @@ class LiveWindow(Window):
 
     def _key_supported(self, bit: int,
                        event_code: int | None = None) -> bool:
+        session = getattr(self, "_matrix_session", None)
         return (self.transport is not None
-                and self.transport.can_set_key(bit, event_code))
+                and ((session is not None and session.key_available(bit))
+                     or self.transport.can_set_key(bit, event_code)))
 
     def _forward_qemu_keys(self) -> None:
         if self.closing:
@@ -570,9 +593,11 @@ class LiveWindow(Window):
                 break
             if len(command) in (2, 3) and isinstance(command[0], int):
                 event_code = int(command[2]) if len(command) == 3 else None
-                transport.set_key(
-                    int(command[0]), bool(command[1]), event_code
-                )
+                session = getattr(self, "_matrix_session", None)
+                if session is None:
+                    transport.set_key(int(command[0]), bool(command[1]), event_code)
+                else:
+                    session.set_key(int(command[0]), bool(command[1]))
                 # Keep a fast click observable across the guest's debounce scan.
                 delay = 20
                 break

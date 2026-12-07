@@ -71,6 +71,22 @@ pub struct Emulator {
     input_error: RefCell<Option<String>>,
 }
 impl Emulator {
+    pub(super) async fn refresh_matrix_keys(self: &Rc<Self>) -> Result<(), String> {
+        let keys = self.backend.call("session.keys", json!({})).await?;
+        let layout = self.backend.call("ui.layout", json!({})).await?;
+        self.available.replace(
+            keys.as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_i64)
+                .collect(),
+        );
+        self.build_keypad(&layout);
+        self.fit();
+        self.update_controls();
+        Ok(())
+    }
+
     #[cfg(debug_assertions)]
     pub fn inspect_layout(&self) -> Value {
         json!({

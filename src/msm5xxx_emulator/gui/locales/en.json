@@ -11,6 +11,7 @@
   "stop_emulator": "Power off",
   "reboot_emulator": "Reboot",
   "choose_firmware_menu": "Open firmware…",
+  "input_matrix": "Input Matrix…",
   "edit_input": "Edit key layout",
   "time": "Network time",
   "host_time": "Use device clock",
