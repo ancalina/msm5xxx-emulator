@@ -9,6 +9,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_success
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _Bits, _clear_outputs, _region_values, _row_outputs, _word
 from .sparse_rows import _electrical_loop, _scan_loop
+from .flip_contacts import end_key_contact
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
 
@@ -428,6 +429,8 @@ def find_byte_row_scanners(image, config):
         if contacts is None and profile['grammar'] == PHASE_GRAMMAR:
             from .byte_phase import phase_status_input
             contacts = phase_status_input(image, _thumb_function_start(image, profile['presence_site']), config)
+        elif contacts is None:
+            contacts = end_key_contact(image, profile)
         if contacts is not None:
             profile.update(contacts)
             contract = contacts.get('status_input_contract', contacts.get('sideband_input_contract'))

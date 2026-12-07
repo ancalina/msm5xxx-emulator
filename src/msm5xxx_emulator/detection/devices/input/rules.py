@@ -11,6 +11,7 @@ from msm5xxx_emulator.detection.devices.input.scanner_direct import direct_scann
 from msm5xxx_emulator.detection.devices.input.sd810 import sd810_gpio_board_status_profile
 from msm5xxx_emulator.detection.devices.input.seven_row import find_seven_row_board_status
 from msm5xxx_emulator.detection.devices.input.scanner_gated import gated_scanner_at
+from msm5xxx_emulator.detection.devices.input.flip_contacts import find_flip_status
 
 LG_INPUT_PATTERN = re.compile(rb"\x00\xb5.{4}.{4}\x08\xbc\x18\x47\x00\x00" rb"\x90\xb5\x07\x1c\x0c\x1c.{4}\x39\x88\x21\x43\x39\x80"
     rb"\x00\x28\x01\xd1.{4}\x90\xbc\x08\xbc\x18\x47" rb"\x90\xb5\x07\x1c\x0c\x1c.{4}\x39\x88\x21\x40\x39\x80" rb"\x00\x28\x01\xd1", re.S,)
@@ -86,6 +87,11 @@ def find_board_status_input(image: bytes, notes: list[str] | None = None, *, sd8
         found.add(seven_row_status)
         if notes is not None:
             notes.append("source-closed seven-row lid GPIO: open/high default")
+    flip = find_flip_status(image)
+    if flip is not None:
+        found.add(flip)
+        if notes is not None:
+            notes.append("polled flip GPIO input: open/high default")
     guard = find_cold_power_guard(image)
     if guard is not None:
         found.add(guard)
