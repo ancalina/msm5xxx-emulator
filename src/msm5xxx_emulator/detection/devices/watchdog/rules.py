@@ -38,6 +38,15 @@ _TASK_REPORT_CALLS = (2, 0x16, 0x1C, 0x24, 0x30, 0x38, 0x60)
 # timer setter; then wait on the saved signal mask. Both calls must resolve.
 _WAIT = {0: 0xB580, 2: 0x1C07, 4: 0x1C08, 6: 0x1C11, 0xC: 0x1C38, 0x12: 0xBC80, 0x14: 0xBC08, 0x16: 0x4718}
 _WAIT_CALLS = (8, 0xE)
+# Third tail: after ten pet periods, count down one report byte per table entry
+# (seven bytes each, right behind "dog.c") and assert on an expired one.
+# The entry count (cmp immediate at 0x84) is read from the code.
+_TASK_TABLE = {off: op for off, op in _TASK.items() if off <= 0x40} | { 0x42: 0x2F0A, 0x44: 0xDBE3, 0x48: 0x2700, 0x4C: 0x22FF, 0x4E: 0x3114, 0x50: 0x5DC8, 0x52:
+    0x3801, 0x54: 0x0600, 0x56: 0x0E00, 0x58: 0x55C8, 0x5A: 0xD110, 0x5C: 0x00F8, 0x5E: 0x1BC0, 0x60: 0x1900, 0x62: 0x7980, 0x64: 0x2800, 0x66: 0xDD09, 0x6C:
+    0x00F8, 0x70: 0x1BC0, 0x72: 0x1901, 0x74: 0x2000, 0x7A: 0xE7C7, 0x7C: 0x55CA, 0x7E: 0x3701, 0x80: 0x043F, 0x82: 0x0C3F, 0x86: 0xD3E3, 0x88: 0xE7C0, }
+_TASK_TABLE_LITERALS = {0x08: 6, 0x14: 1, 0x36: 0, 0x46: 1, 0x4A: 4, 0x6E: 4}
+_TASK_TABLE_CALLS = (2, 0x16, 0x1C, 0x24, 0x30, 0x38, 0x68, 0x76)
+_TASK_TABLE_SPEC = BodySpec.thumb(0x8A, _TASK_TABLE, _TASK_TABLE_LITERALS, _TASK_TABLE_CALLS)
 _SERVICE_SPEC = BodySpec.thumb(0x4E, _SERVICE, _SERVICE_LITERALS, _SERVICE_CALLS)
 _TASK_SPEC = BodySpec.thumb(0x82, _TASK, _TASK_LITERALS, _TASK_CALLS)
 _TASK_REPORT_SPEC = BodySpec.thumb(0x7A, _TASK_REPORT, _TASK_REPORT_LITERALS, _TASK_REPORT_CALLS,)
@@ -95,6 +104,16 @@ def _find_shadow_watchdog_profile(image: bytes) -> tuple[dict[str, object] | Non
                     continue
             elif (calls[0x5C] != calls[0x76] or values[0x48] != values[0x60] or not _ram(values[0x48]) or values[0x56] != values[0x70]):
                 continue
+            candidates.append((task, calls[0x1C]))
+        body = _TASK_TABLE_SPEC.match(facts, task)
+        if body is None:
+            continue
+        values, calls = body.values, body.targets
+        wait = _WAIT_SPEC.match(facts, calls[0x16])
+        table, count = values[0x4A], struct.unpack_from("<H", image, task + 0x84)[0]
+        if (calls[0x1C] in services and wait is not None and wait.targets[8] != wait.targets[0xE] and count >> 8 == 0x2F and count & 0xFF
+            and 6 <= table <= len(image) - (count & 0xFF) * 7 and image[table - 6:table] == b"dog.c\0" and table == values[0x6E]
+            and values[0x14] == values[0x46] and _ram(values[0x14])):
             candidates.append((task, calls[0x1C]))
     if len(candidates) != 1:
         return None, ("watchdog-owner-ambiguous" if candidates else "watchdog-periodic-owner-unclosed")

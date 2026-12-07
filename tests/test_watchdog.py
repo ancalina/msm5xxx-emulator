@@ -98,6 +98,36 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(profile['task_address'], task)
             self.assertEqual(profile['timeout_ms'], 30000)
 
+    def test_report_table_task(self):
+        data, service, task = fixture()
+        table, timer = 0x1006, 0x01005000
+        data[task:task + 0x8A] = bytes(0x8A)
+        for off, op in detector._TASK_TABLE.items():
+            struct.pack_into('<H', data, task + off, op)
+        struct.pack_into('<H', data, task + 0x84, 0x2F00 | 5)
+        values = {0x08: 0x01004000, 0x14: timer, 0x36: 0x01006000,
+                  0x46: timer, 0x4A: table, 0x6E: table}
+        for off, reg in detector._TASK_TABLE_LITERALS.items():
+            at = task + off
+            pool = 0x700 + off * 4
+            struct.pack_into('<H', data, at, 0x4800 | reg << 8 | (pool - ((at + 4) & ~3)) // 4)
+            struct.pack_into('<I', data, pool, values[off])
+        for off in detector._TASK_TABLE_CALLS:
+            target = {0x16: 0xE00, 0x1C: service}.get(off, 0x1120)
+            delta = target - task - off - 4
+            struct.pack_into('<HH', data, task + off, 0xF000 | delta >> 12 & 0x7FF,
+                             0xF800 | delta >> 1 & 0x7FF)
+        profile, reason = detector.find_watchdog_profile(bytes(data))
+        self.assertIsNotNone(profile, reason)
+        self.assertEqual(profile['task_address'], task)
+        for off in (*detector._TASK_TABLE, 0x85):
+            changed = bytearray(data)
+            changed[task + off] ^= 1
+            with self.subTest(offset=off):
+                self.assertIsNone(detector.find_watchdog_profile(bytes(changed))[0])
+        data[0x1000] = ord('x')
+        self.assertIsNone(detector.find_watchdog_profile(bytes(data))[0])
+
     def test_control_flow_and_rmw_mutations_reject(self):
         data, service, task = fixture()
         # Every fixed instruction participates in the admitted ownership graph.
