@@ -4,6 +4,7 @@ from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection.facts import source_prefix
 from .table_rows import table_row_property
+from .three_port_rows import three_port_row_property
 from .sparse_rows import sparse_row_property
 from .encoded_ports import encoded_ports_property
 from .byte_rows import byte_row_property, direct_row_wiring_from_profile
@@ -326,6 +327,13 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
+    if self.matrix_input_profile is None and direct is None and self.rex_c80_profile is not None:
+        property_value, profile = three_port_row_property(detector_image, self.config,
+            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+        if property_value is not None:
+            machine += "," + property_value
+            self.matrix_input_profile = profile
+            self.config.detection_notes.append("Seven-row keypad: three-port row wires, key interrupt and numeric lookup source-closed")
     contact_property, contact_profile = None, None
     if not (isinstance(self.matrix_input_profile, dict)
             and self.matrix_input_profile.get("released_contact")):

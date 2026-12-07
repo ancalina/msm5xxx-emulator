@@ -38,8 +38,8 @@ static bool qemu_in_vcpu_thread(void) { return guest; }
 typedef struct {
     uint8_t *external_cs09;
     void *cpu;
-    uint32_t matrix_input_address, matrix_input_wire_port[2];
-    uint16_t matrix_input_wire_mask[2];
+    uint32_t matrix_input_address, matrix_input_wire_port[3];
+    uint16_t matrix_input_wire_mask[3];
     uint8_t matrix_input_no_key, matrix_input_row, matrix_input_rows;
     uint8_t matrix_input_sense;
     bool matrix_input_pressed, matrix_input_external_active_high;

@@ -40,7 +40,7 @@ class MatrixWireNativeTests(unittest.TestCase):
         fields = sorted(set(re.findall(r"s->(\w+)", sensing + conflicts)) | {"gpio_ready_bit21"})
         declarations = "\n".join(
             ("uint16_t " if field == "matrix_input_wire_mask" else "uint32_t ") +
-            field + ("[2]" if field in ("matrix_input_wire_port",
+            field + ("[3]" if field in ("matrix_input_wire_port",
                                          "matrix_input_wire_mask", "matrix_input_wire_control") else
                      "[8]" if field == "matrix_input_wire_sites" else "") + ";"
             for field in fields)
@@ -51,6 +51,7 @@ class MatrixWireNativeTests(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 #define MSM5XXX_POC_MSM_BASE 0x03000000
+#define MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW UINT8_MAX
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint32_t hwaddr;
 """ + "#define MSM5XXX_POC_EEPROM_GPIO_SIZE " + size + "\n" + \
