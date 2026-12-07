@@ -210,10 +210,22 @@ public sealed class EmulatorWindow : DesktopWindow
     {
         keypad.Children.Clear(); keypad.RowDefinitions.Clear(); keypad.ColumnDefinitions.Clear(); buttons.Clear(); metrics.Clear();
         naturalKeypadColumns = [];
-        var columns = Math.Max(4, layout!.Keys.Max(key => key.Column) + 1);
+        var columns = Math.Max(4, layout!.Keys.Where(key => key.Group is null).Max(key => key.Column + key.ColumnSpan));
         var rows = Math.Max(9, layout.Keys.Max(key => key.Row) + 1);
         for (var c = 0; c < columns; c++) keypad.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star), MinWidth = 0 });
         for (var r = 0; r < rows; r++) keypad.RowDefinitions.Add(new() { Height = new(32), MinHeight = 32 });
+        Grid? navigation = null;
+        if (layout.Navigation is { } bounds)
+        {
+            navigation = new Grid { ColumnSpacing = keypad.ColumnSpacing, RowSpacing = keypad.RowSpacing };
+            for (var c = 0; c < 3; c++) navigation.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            for (var r = 0; r < 3; r++) navigation.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star), MinHeight = 32 });
+            Grid.SetRow(navigation, bounds.Row); Grid.SetColumn(navigation, bounds.Column);
+            Grid.SetColumnSpan(navigation, bounds.ColumnSpan); Grid.SetRowSpan(navigation, bounds.RowSpan);
+            for (var r = bounds.Row; r < bounds.Row + bounds.RowSpan; r++)
+                keypad.RowDefinitions[r].Height = new((96 + 2 * keypad.RowSpacing - (bounds.RowSpan - 1) * keypad.RowSpacing) / bounds.RowSpan);
+            keypad.Children.Add(navigation);
+        }
         foreach (var key in layout.Keys)
         {
             var button = new Button
@@ -255,7 +267,9 @@ public sealed class EmulatorWindow : DesktopWindow
                     await input!.PressAsync(key.Bit, "invoke"); await input.ReleaseAsync(key.Bit, "invoke");
                 });
             };
-            Grid.SetRow(button, key.Row); Grid.SetColumn(button, key.Column); keypad.Children.Add(button); buttons[key.Bit] = button;
+            Grid.SetRow(button, key.Row); Grid.SetColumn(button, key.Column); Grid.SetColumnSpan(button, key.ColumnSpan);
+            (key.Group == "navigation" && navigation is not null ? navigation : keypad).Children.Add(button);
+            buttons[key.Bit] = button;
         }
         fold = Button(Text["fold_short_open"], () => Guard(async () => { if (running) await backend!.CallAsync("session.fold"); }));
         fold.CornerRadius = new(0); fold.BorderThickness = new(0);
@@ -269,7 +283,7 @@ public sealed class EmulatorWindow : DesktopWindow
             group.Children.Add(value.Host); ToolTipService.SetToolTip(group, metric.Description);
             numbers.Children.Add(group); metrics[metric.Key] = value;
         }
-        Grid.SetRow(numbers, 4); Grid.SetRowSpan(numbers, 4); keypad.Children.Add(numbers);
+        Grid.SetRow(numbers, layout.Navigation is null ? 4 : 5); Grid.SetRowSpan(numbers, layout.Navigation is null ? 4 : 3); keypad.Children.Add(numbers);
         done = Button(Text["done_short"], () => Guard(() => SetEditingAsync(false)));
         done.MinWidth = 0; done.MinHeight = 32; done.CornerRadius = new(0); done.BorderThickness = new(0);
         done.HorizontalAlignment = HorizontalAlignment.Stretch;
@@ -491,11 +505,26 @@ public sealed class EmulatorWindow : DesktopWindow
     {
         foreach (var column in keypad.ColumnDefinitions) column.MinWidth = 0;
         var naturalColumnWidths = new double[keypad.ColumnDefinitions.Count];
-        foreach (var button in keypad.Children.OfType<Button>())
+        foreach (var key in layout!.Keys)
+        {
+            var button = buttons[key.Bit];
+            button.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+            var column = key.Column;
+            var span = key.ColumnSpan;
+            var width = button.DesiredSize.Width;
+            if (key.Group == "navigation" && layout.Navigation is { } bounds)
+            {
+                column = bounds.Column; span = bounds.ColumnSpan;
+                width = width * 3 + keypad.ColumnSpacing * 2;
+            }
+            var cellWidth = Math.Ceiling(Math.Max(0, width - keypad.ColumnSpacing * (span - 1)) / span);
+            for (var c = column; c < column + span; c++)
+                naturalColumnWidths[c] = Math.Max(naturalColumnWidths[c], cellWidth);
+        }
+        foreach (var button in keypad.Children.OfType<Button>().Where(button => button.Tag is not int))
         {
             button.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-            var column = Grid.GetColumn(button);
-            naturalColumnWidths[column] = Math.Max(naturalColumnWidths[column], Math.Ceiling(button.DesiredSize.Width));
+            naturalColumnWidths[0] = Math.Max(naturalColumnWidths[0], Math.Ceiling(button.DesiredSize.Width));
         }
         var minima = naturalKeypadColumns = KeypadSizing.NaturalColumns(naturalColumnWidths);
         for (var c = 0; c < minima.Length; c++)
