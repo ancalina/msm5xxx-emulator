@@ -315,6 +315,8 @@ struct MSM5xxxPOCMachineState {
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     uint32_t ldr_unaligned_pc;
+    uint32_t sleep_counter_address;
+    MemoryRegion sleep_counter_region;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
     uint8_t boot_legacy_map_data[16][0x8000];
@@ -3821,6 +3823,25 @@ static const MemoryRegionOps msm5xxx_poc_pause_timer_ops = {
     .valid.max_access_size = 4,
     .impl.min_access_size = 1,
     .impl.max_access_size = 4,
+};
+
+/* shortcut: the sleep routine only needs a nonzero wake count; the real
+ * rate is unknown, so replace this once elapsed sleep time matters. */
+static uint64_t msm5xxx_poc_sleep_counter_read(void *opaque, hwaddr offset,
+                                               unsigned size)
+{
+    return 1;
+}
+
+static void msm5xxx_poc_sleep_counter_write(void *opaque, hwaddr offset,
+                                            uint64_t value, unsigned size)
+{
+}
+
+static const MemoryRegionOps msm5xxx_poc_sleep_counter_ops = {
+    .read = msm5xxx_poc_sleep_counter_read,
+    .write = msm5xxx_poc_sleep_counter_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
 };
 
 static uint64_t msm5xxx_poc_board_revision_read(void *opaque, hwaddr offset,
@@ -20874,6 +20895,14 @@ static void msm5xxx_poc_init(MachineState *machine)
                                             &s->ma5_trigger_region, 1);
         warn_report("MA3 GPIO parent IRQ: live callback and relocated descriptor gates");
     }
+    if (s->sleep_counter_address) {
+        memory_region_init_io(&s->sleep_counter_region, OBJECT(machine),
+                              &msm5xxx_poc_sleep_counter_ops, s,
+                              "msm5xxx-poc.sleep-counter", 1);
+        memory_region_add_subregion_overlap(get_system_memory(),
+                                            s->sleep_counter_address,
+                                            &s->sleep_counter_region, 2);
+    }
     if (s->board_revision_enabled) {
         memory_region_init_io(&s->board_revision, OBJECT(machine),
                               &msm5xxx_poc_board_revision_ops, s,
@@ -26054,6 +26083,34 @@ static void msm5xxx_poc_set_ldr_unaligned_pc(Object *obj, Visitor *v,
     s->ldr_unaligned_pc = value;
 }
 
+static void msm5xxx_poc_get_sleep_counter(Object *obj, Visitor *v,
+                                          const char *name,
+                                          void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value = s->sleep_counter_address;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void msm5xxx_poc_set_sleep_counter(Object *obj, Visitor *v,
+                                          const char *name,
+                                          void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (value < MSM5XXX_POC_MSM_BASE ||
+        value >= MSM5XXX_POC_MSM_BASE + 0x1000) {
+        error_setg(errp, "sleep-counter must be an MSM register byte");
+        return;
+    }
+    s->sleep_counter_address = value;
+}
+
 static char *msm5xxx_poc_get_memory_profile(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
@@ -27032,6 +27089,11 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
+    object_class_property_add(oc, "sleep-counter", "uint32",
+                              msm5xxx_poc_get_sleep_counter,
+                              msm5xxx_poc_set_sleep_counter, NULL, NULL);
+    object_class_property_set_description(
+        oc, "sleep-counter", "Byte that the sleep routine waits on");
     object_class_property_add(oc, "ldr-unaligned-pc", "uint32",
                               msm5xxx_poc_get_ldr_unaligned_pc,
                               msm5xxx_poc_set_ldr_unaligned_pc, NULL, NULL);
