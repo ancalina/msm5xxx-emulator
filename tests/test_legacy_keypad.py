@@ -80,6 +80,45 @@ class LegacyKeypadTests(unittest.TestCase):
                 altered[offset] ^= 1
                 self.assertIsNone(find_legacy_six_row_keypad(altered))
 
+    def test_gated_board_route_with_other_registers(self):
+        image = self.fixture()
+        # Drop the first board route and the sink call at its offset.
+        image[0x4a6:0x500 + _BOARD_SIZE] = bytes(0x500 + _BOARD_SIZE - 0x4a6)
+        image[0x20e:0x212] = bytes(4)
+        branch(image, 0x1a0, 0x940)
+        board = 0x600
+        # GPIO base in r6, scratch r5
+        struct.pack_into('<50H', image, board,
+            0x7b31, 0x2501, 0x2320, 0x4019, 0x1c28, 0x2920, 0xd000, 0x2000,
+            0, 0x7088, 0x7889, 0x2006, 0x2900, 0xd100, 0x2008, 0x0600, 0x0e00, 0, 0, 0x20ff, 0, 0,
+            0, 0x2501, 0x1c41, 0x3104, 0x7809, 0x2901, 0xd105, 0x7931, 0x0949, 0xd202, 0x7b31, 0x0849, 0xd300, 0x2500,
+            0, 0x2171, 0x70c5, 0x78c0, 0x2800, 0xd100, 0x2172, 0x0608, 0x0e00, 0, 0, 0x20ff, 0, 0)
+        for off in (0x22, 0x28, 0x5a, 0x60):
+            branch(image, board + off, 0x940)
+        for i, (off, reg) in enumerate(((0x10, 1), (0x2c, 0), (0x48, 0))):
+            literal(image, board + off, reg, 0x700 + i * 4, 0x1001000)
+        literal(image, board - 0x10, 6, 0x70c, 0x3000660)
+
+        code = bytearray(image[0x100:0x100 + _SCAN_SIZE])
+        for offset, size in ((2, 4), (0x2a, 4), (0x54, 4), (0x6c, 4), (6, 2), (0x22, 2), (0x2e, 2),
+                             (0x3a, 2), (0x58, 2), (0x64, 2)):
+            code[offset:offset + size] = bytes(size)
+        with patch.object(legacy_keypad, '_SCAN_HASH', hashlib.sha256(code).hexdigest()):
+            profile = find_legacy_six_row_keypad(bytes(image))
+            self.assertEqual((profile['board_init'], profile['event_sink']), (board, 0x940))
+            # Fold pin, events, headset pins and branches, calls, state and GPIO literals, scanner link
+            for offset in (0x600, 0x604, 0x60a, 0x616, 0x61c, 0x624, 0x638, 0x63a, 0x63c, 0x63e, 0x640, 0x642,
+                           0x644, 0x64a, 0x64c, 0x654, 0x65c, 0x662, 0x704, 0x70c, 0x1a2):
+                with self.subTest(offset=hex(offset)):
+                    altered = bytearray(image)
+                    altered[offset] ^= 1
+                    self.assertIsNone(find_legacy_six_row_keypad(bytes(altered)))
+            overwritten = bytearray(image)
+            struct.pack_into('<H', overwritten, board - 4, 0x2600)  # movs r6, #0
+            self.assertIsNone(find_legacy_six_row_keypad(bytes(overwritten)))
+            for size in (0x601, 0x663, 0x702, 0x70e):
+                self.assertIsNone(find_legacy_six_row_keypad(bytes(image[:size])))
+
     def test_revision_requires_linked_reader_and_gpio_literal(self):
         from unittest.mock import patch
         from msm5xxx_emulator.qemu.transport import qemu_legacy_board_revision_property
