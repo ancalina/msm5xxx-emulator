@@ -3541,6 +3541,8 @@ class Transport:
 
     def can_set_key(self, bit: int, event_code: int | None = None) -> bool:
         profile = self.matrix_input_profile
+        if bit == 7 and profile is not None and profile.get("end_status_levels"):
+            return event_code in (None, 0x51)
         return (profile is not None and
                 (self._sideband_input_producer(bit, event_code) is not None
                  or self._matrix_input_position(bit, event_code)
@@ -3594,6 +3596,10 @@ class Transport:
 
     def set_key(self, bit: int, pressed: bool,
                 event_code: int | None = None) -> bool:
+        levels = (self.matrix_input_profile or {}).get("end_status_levels")
+        if bit == 7 and levels and event_code in (None, 0x51):
+            # The end key is a status pin, not a matrix contact.
+            return self._set_board_input_level(levels[0 if pressed else 1])
         sideband = self._sideband_input_producer(bit, event_code) if pressed else None
         position = self._matrix_input_position(bit, event_code) if pressed else None
         return self._set_input_contact(bit, pressed, position, sideband)
