@@ -81,18 +81,46 @@ def _error_sink(image, p, bound):
         return False
     return (hashlib.sha256(image[p: p + 156] + struct.pack("<6I", *values)).hexdigest() in _ERROR_HASHES)
 
+def _lock_loop(image: bytes, entry: int) -> tuple[int, int, int] | None:
+    """Start, end and block size of a lock-down loop, whichever registers it uses."""
+    if entry & 1 or not 0 <= entry <= len(image) - 0x14:
+        return None
+    ops = struct.unpack_from('<10H', image, entry)
+    base = ops[1] >> 8 & 7
+    # push {.., lr}; base = 1 << n; three command constants
+    if (ops[0] >> 8 != 0xB5 or ops[1] != 0x2001 | base << 8 or ops[2] & 0xF83F != base * 9
+            or any(op >> 11 != 4 for op in ops[3:6])):
+        return None
+    commands = {op >> 8 & 7: op & 0xFF for op in ops[3:6]}
+    # 60h/2Fh lock-down, 70h, then the status read into r0
+    if (base in commands or any(op & 0xFFF8 != 0x8000 | base << 3 for op in ops[6:9])
+            or [commands.get(op & 7) for op in ops[6:9]] != [0x60, 0x2F, 0x70] or ops[9] != 0x8800 | base << 3):
+        return None
+    start = 1 << (ops[2] >> 6 & 31)
+    # r3 = 1 << block; base += r3; r3 <<= n; cmp base, r3; blo loop; pop
+    for tail in range(entry + 0x14, min(entry + 0x60, len(image) - 14) + 1, 2):
+        one, block, add, limit, compare, branch, leave = struct.unpack_from('<7H', image, tail)
+        if (one == 0x2301 and block & 0xF83F == 0x1B and add == 0x18C0 | base * 9 and limit & 0xF83F == 0x1B
+                and compare == 0x429 << 4 | 8 | base and branch >> 8 == 0xD3 and leave == 0xBD00 | ops[0] & 0xFF):
+            target = tail + 14 + 2 * ((branch & 0xFF) - 0x100)
+            # r0 holds the status, so a 60h constant kept there must be reloaded.
+            if target == entry + (10 if ops[6] & 7 == 0 else 12):
+                size = 1 << (block >> 6 & 31)
+                return start, size << (limit >> 6 & 31), size
+    return None
+
 def legacy_sharp_pcr_profile(image: bytes, flash_size: int) -> dict | None:
     """Recognize the x16 address-programmed PCR and block-lock driver."""
     setup = bytes.fromhex("f0b570240427602290211501084802800780c00204800688330afcd3" "01808689ae42f3d150210180ff210180f0bd0000000c6000")
     p = image.find(setup)
     if p < 0 or image.find(setup, p + 1) >= 0 or flash_size != 0x800000:
         return None
-    roots = [m.start() for m in re.finditer(b"\xb8\xb5", image[:p]) if not m.start() & 1 and facts_for(image).thumb_call_target(m.start() + 2) == p]
+    roots = [at for at in range(0, p, 2) if image[at + 1] == 0xB5 and facts_for(image).thumb_call_target(at + 2) == p]
     if len(roots) != 1:
         return None
     init = roots[0]
     lock = facts_for(image).thumb_call_target(init + 10)
-    if (lock is None or image[lock:lock + 20] != bytes.fromhex("f8b50124a40570262f2560202080258026802088") or image[lock + 0x40:lock + 0x4e] != bytes.fromhex("01231b04e418db019c42ded3f8bd")):
+    if lock is None or _lock_loop(image, lock) != (0x400000, flash_size, 0x10000):
         return None
     geometry = struct.pack('<I39I5I', 32, *([0x10000] * 32 +[0] * 7), 0x00b100b0, 0, 1, 0x300000, 0x100000)
     descriptors = [m.start() - 4 for m in re.finditer(re.escape(geometry), image) if m.start() >= 4 and not m.start() & 3]

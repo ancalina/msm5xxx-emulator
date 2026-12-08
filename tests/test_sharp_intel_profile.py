@@ -63,6 +63,25 @@ class LegacySharpPCRTests(unittest.TestCase):
         altered[0x500:0x500 + 80] = image[0x200:0x200 + 80]
         self.assertIsNone(find_sharp_intel_profile(altered, *args))
 
+    def test_lock_loop_with_other_registers(self):
+        import struct
+        image = self.fixture()
+        args = (0x800000, 0x1000000, 0x800000)
+        # push {r3, r4, r7, lr}; base r7, 60h r4, 2Fh r1, 70h r2
+        image[0x100] = 0x98
+        struct.pack_into('<10H', image, 0x300, 0xb598, 0x2701, 0x05bf, 0x2460, 0x212f, 0x2270,
+                         0x803c, 0x8039, 0x803a, 0x8838)
+        struct.pack_into('<7H', image, 0x340, 0x2301, 0x041b, 0x18ff, 0x01db, 0x429f, 0xd3df, 0xbd98)
+        self.assertIsNotNone(find_sharp_intel_profile(image, *args))
+        # Other saved registers, window start, commands, block size, limit, loop target and return
+        for offset in (0x101, 0x301, 0x304, 0x306, 0x308, 0x30a, 0x30c, 0x312, 0x343, 0x346, 0x34a, 0x34c):
+            with self.subTest(offset=hex(offset)):
+                altered = bytearray(image)
+                altered[offset] ^= 0x40 if offset in (0x304, 0x346) else 1
+                self.assertIsNone(find_sharp_intel_profile(altered, *args))
+        for size in (0x301, 0x313, 0x34d):
+            self.assertIsNone(find_sharp_intel_profile(image[:size], *args))
+
     def test_dmd_driver_must_be_inside_immutable_prefix(self):
         from types import SimpleNamespace
         from unittest.mock import patch
