@@ -471,6 +471,12 @@ def project_five_column_fallback(self, machine, detector_image, *,
     if any(direct.get(old) != profile.get(new) or direct.get(old) is None
            for old, new in matches.items()):
         return machine
+    if profile.get("end_contact") is not None:
+        # Code, not the event table, names this contact.
+        row, column = profile["end_contact"]
+        events = list(profile["event_codes"])
+        events[column * profile["rows"] + row] = 0x51
+        profile = dict(profile, event_codes=events)
     self.matrix_input_profile = profile
     self.config.detection_notes.append(
         "Five-column keypad: static candidate matched to reset-owned electrical row wiring")

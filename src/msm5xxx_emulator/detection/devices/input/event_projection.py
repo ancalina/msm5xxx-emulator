@@ -66,8 +66,11 @@ def _evidenced_matrix_position(self, bit: int, event_code: int | None,) -> tuple
                         and profile.get("keyemu_mappings") == {0: 0x5b, 5: 0x53})
             if semantic and event_code is None:
                 event = profile["keyemu_mappings"].get(bit, event)
+            navigation = profile.get("navigation_events") or {}
+            if event_code is None:
+                event = navigation.get(bit, event)
             events = profile["event_codes"]
-            allowed = b"123456789*0#" + (b"[S" if semantic else b"")
+            allowed = b"123456789*0#" + (b"[S" if semantic else b"") + bytes(navigation.values())
             if (type(event) is not int or events.count(event) != 1
                     or event not in allowed):
                 return None
