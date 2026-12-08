@@ -137,6 +137,13 @@ commit dumps, and never paste their contents into a pull request.
   device profile, and pass it to the native QEMU devices as properties.
 - Prefer modelling a chip or standard part once over fixing a single image.
   A new device goes in its own module, not into the machine core.
+- Work on families, not single dumps. When fixing one firmware, look for other
+  dumps on the user's computer that share its hardware: the same driver code,
+  the same detector match, or the same chipset and manufacturer generation.
+  Compare them and develop the model so that it covers all of them, and report
+  which ones it fixes, leaves unchanged or cannot handle yet. Coding agents ask
+  the user before searching or running those dumps (see "Before opening a pull
+  request").
 - Guest behaviour must stay deterministic and reproducible.
 - A change must not make any previously working firmware worse. Check the
   affected images before and after (see "Before opening a pull request").
