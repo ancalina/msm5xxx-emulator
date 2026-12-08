@@ -1824,10 +1824,10 @@ class QEMUInputTransportTests(unittest.TestCase):
 
         source = read_native_source(NATIVE / "msm5xxx-poc.c")
         self.assertIn("qemu_in_vcpu_thread()", source)
-        self.assertIn("s->dmd_5500_diagnostic ? 0x48 : 0x20", source)
+        self.assertIn("s->dmd_5500_moved ? 0x36 : 0x20", source)
         self.assertIn("old == UINT16_MAX", source)
         self.assertIn("!s->dmd_5500_pending", source)
-        self.assertIn("s->dmd_5500_diagnostic ? 0x5a : 0x32", source)
+        self.assertIn("s->dmd_5500_moved ? 0x48 : 0x32", source)
 
     def test_dmd_5500_diagnostic_reader(self) -> None:
         routine = bytearray.fromhex(
@@ -1850,6 +1850,31 @@ class QEMUInputTransportTests(unittest.TestCase):
         for offset in (0x48, 0x5a, 0x60, 0x70):
             damaged = bytearray(image)
             damaged[0x100 + offset] ^= 1
+            self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(damaged), config),
+                             (None, None))
+
+    def test_dmd_5500_moved_register_reader(self) -> None:
+        routine = bytearray(0x70)
+        for offset, value in {
+            0: "b0b50020", 8: "0023002803d000220021114807e011480188",
+            0x1b: "2909d001880d48", 0x23: "222830",
+            0x2a: "0020b0bc08bc18470b481c1c4383", 0x3c: "094f0a4d02e0381c",
+            0x48: "e88b084b9842f8d1ec830120eae7",
+            0x5c: "00000e0320010f0388130000c0010e03ffff0000",
+        }.items():
+            data = bytes.fromhex(value)
+            routine[offset:offset + len(data)] = data
+        image = bytearray(0x400)
+        image[0x100:0x170] = routine
+        for offset in (4, 0x26, 0x38, 0x44):
+            struct.pack_into("<2H", image, 0x100 + offset, 0xf000, 0xf800)
+        config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
+                                 load_address=0, flash_size=len(image))
+        self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
+                         ("dmd-5500=100:0:2", None))
+        for offset in (4, 0x36, 0x48, 0x60):
+            damaged = bytearray(image)
+            damaged[0x100 + offset + 1] ^= 0x80
             self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(damaged), config),
                              (None, None))
 
