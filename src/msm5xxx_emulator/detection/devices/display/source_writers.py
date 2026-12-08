@@ -20,6 +20,7 @@ from .indexed20_writer import find_indexed20
 from .indexed44_writer import find_indexed44, find_indexed44_boot, find_indexed44_low_boot
 from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
+from .register_window_writer import has_register_window_writer
 
 
 def _decision(ctx):
@@ -65,7 +66,8 @@ def _decision(ctx):
     if layout and len(original) >= 0x80000 and len(loaded) >= 0x80000 and original[:0x80000] == loaded[:0x80000]:
         for name, finder in (('paired', has_paired_page_writer), ('byte-paired', has_byte_paired_page_writer),
                              ('mono', has_separate_mono_page_writer), ('offset-mono', has_offset_mono_page_writer),
-                             ('row565', has_row565_writer), ('binary', has_binary_window_writer)):
+                             ('row565', has_row565_writer), ('binary', has_binary_window_writer),
+                             ('register-window', has_register_window_writer)):
             if finder(original):
                 page = name
                 break
@@ -94,7 +96,7 @@ def _decision(ctx):
         dimensions = {'paired': (128, 128), 'byte-paired': (120, 128), 'mono': (128, 64),
                       'offset-mono': (128, 64), 'row565': (128, 160), 'binary': (120, 143),
                       'reverse565': (120, 133), 'packed12': (128, 128),
-                      'padded-gray': (128, 160)}
+                      'padded-gray': (128, 160), 'register-window': (176, 220)}
         if page and getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default' and (cfg.width, cfg.height) != dimensions[page]:
             page = None
     if layout and len(original) >= 0x14000 and len(loaded) >= 0x14000:
@@ -186,6 +188,7 @@ def _decision(ctx):
         'reverse565': ((0x02000000, 1), (0x02000004, 1)),
         'packed12': ((0x02000040, 1), (0x02000042, 1)),
         'padded-gray': ((0x02800010, 2),),
+        'register-window': ((0x02000000, 2), (0x02000002, 2)),
     }
     selected = list(ports.get(page, ()))
     if indexed28 is not None:
