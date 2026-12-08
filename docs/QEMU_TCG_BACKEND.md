@@ -184,3 +184,11 @@ assigned to the first firmware opened after upgrading.
 3. Verify reset, storage parity/quiescence, input effect, and reject telemetry.
 4. Run the full source tests and native build on the exact staged tree.
 5. Verify Linux, Windows, and Intel macOS 15+ archives without firmware or evidence.
+
+A six-row, five-column scanner may also read its end key, folder switch and
+headset detect from GPIO pins. When the scan loop, the folder and headset
+consumers and the initialised port descriptor all match, the machine holds the
+end key released, the folder open and the headset absent. The host end key
+drives that status pin. Folder closing and headset insertion are not offered.
+Named keys beyond digits, clear, send and end apply only to the one ROM key
+table whose screens were checked.
