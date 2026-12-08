@@ -2026,6 +2026,24 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertEqual(emulator._lcd_frame_protocol, "raw-fifo@0x02000002")
         self.assertEqual(emulator.display_frame[:3], b"\xff\0\xff")
 
+        # An incomplete scanout must not shift the next one.
+        sequence = emulator.frame_sequence
+        for _ in range(100):
+            emulator._lcd_write(None, 0, 0x02000002, 2, 0xF800, None)
+        emulator._lcd_write(None, 0, 0x02000000, 2, 0x0E00, None)
+        for _ in range(120 * 160):
+            emulator._lcd_write(None, 0, 0x02000002, 2, 0x001F, None)
+        self.assertEqual(emulator.frame_sequence, sequence)
+        emulator._lcd_write(None, 0, 0x02000000, 2, 0x1002, None)
+        self.assertEqual(emulator.frame_sequence, sequence + 1)
+        self.assertEqual(emulator.display_frame, b"\0\0\xff" * (120 * 160))
+
+        # Once qualified, a blank scanout clears the panel.
+        for _ in range(120 * 160):
+            emulator._lcd_write(None, 0, 0x02000002, 2, 0, None)
+        emulator._lcd_write(None, 0, 0x02000000, 2, 0x1002, None)
+        self.assertEqual(emulator.display_frame, bytes(3 * 120 * 160))
+
         near_miss = self._routing_emulator(width=176, height=220)
         for _ in range(120 * 160 - 1):
             near_miss._lcd_write(None, 0, 0x02000002, 2, 0xF81F, None)

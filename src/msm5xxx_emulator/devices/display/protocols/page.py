@@ -872,6 +872,10 @@ class PageProtocolMixin:
                 self._lcd_raw_segment_streams[port] = segment
             segment.append(value & 0xFFFF)
             self._lcd_raw_segment_counts[port] += 1
+            if source == "runtime:raw-fifo-120x160":
+                # Commands delimit this scanout. A rolling count would shift
+                # every later frame after one incomplete transfer.
+                return
         count = self._lcd_raw_counts[port]
         packed_source = source == "runtime:packed-fifo-rgb666"
         if packed_source and (port != self._lcd_raw_port
@@ -1190,15 +1194,14 @@ class PageProtocolMixin:
                 self._lcd_protocol = "raw-fifo@0x02000002"
                 self._publish_frame()
         elif (stream is not None and count == 120 * 160
-              and incoming_command == 0x1002
-              and getattr(self.config, "display_geometry_source",
-                          "external-config") in (
-                              "auto-default", "runtime:raw-fifo-120x160")):
+              and (source == "runtime:raw-fifo-120x160"
+                   or source == "auto-default" and incoming_command == 0x1002)):
             # A full-word 0x1002 terminator closes an exact 120x160 RGB565
-            # scanout on this command/data pair.  Ignore a blank clear pass;
-            # a nonzero complete pass proves both the geometry and encoding.
+            # scanout on this command/data pair.  Until qualified, ignore a blank
+            # clear pass; a nonzero complete pass proves the geometry and encoding.
             values = tuple(stream)
-            if len(values) == 120 * 160 and any(values):
+            if (len(values) == 120 * 160
+                    and (any(values) or source != "auto-default")):
                 self._set_display_geometry(
                     120, 160, source="runtime:raw-fifo-120x160"
                 )
