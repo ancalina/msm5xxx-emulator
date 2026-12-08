@@ -118,21 +118,21 @@ public final class MainActivity extends ComponentActivity {
             new KeySpec(R.string.key_ok, 5, -3, 1),
             new KeySpec(R.string.key_right, 6, -3, 2),
             new KeySpec(R.string.key_down, 9, -4, 1),
-            new KeySpec(R.string.key_call, 3, 3, 0),
-            new KeySpec(R.string.key_cancel, 2, 3, 2),
-            new KeySpec(R.string.key_end, 7, 3, 4),
-            new KeySpec(R.string.key_1, 11, 4, 0),
-            new KeySpec(R.string.key_2, 12, 4, 2),
-            new KeySpec(R.string.key_3, 13, 4, 4),
-            new KeySpec(R.string.key_4, 14, 5, 0),
-            new KeySpec(R.string.key_5, 15, 5, 2),
-            new KeySpec(R.string.key_6, 16, 5, 4),
-            new KeySpec(R.string.key_7, 17, 6, 0),
-            new KeySpec(R.string.key_8, 18, 6, 2),
-            new KeySpec(R.string.key_9, 19, 6, 4),
-            new KeySpec(R.string.key_star, 20, 7, 0),
-            new KeySpec(R.string.key_0, 21, 7, 2),
-            new KeySpec(R.string.key_hash, 22, 7, 4),
+            new KeySpec(R.string.key_call, 3, 4, 0),
+            new KeySpec(R.string.key_cancel, 2, 4, 2),
+            new KeySpec(R.string.key_end, 7, 4, 4),
+            new KeySpec(R.string.key_1, 11, 5, 0),
+            new KeySpec(R.string.key_2, 12, 5, 2),
+            new KeySpec(R.string.key_3, 13, 5, 4),
+            new KeySpec(R.string.key_4, 14, 6, 0),
+            new KeySpec(R.string.key_5, 15, 6, 2),
+            new KeySpec(R.string.key_6, 16, 6, 4),
+            new KeySpec(R.string.key_7, 17, 7, 0),
+            new KeySpec(R.string.key_8, 18, 7, 2),
+            new KeySpec(R.string.key_9, 19, 7, 4),
+            new KeySpec(R.string.key_star, 20, 8, 0),
+            new KeySpec(R.string.key_0, 21, 8, 2),
+            new KeySpec(R.string.key_hash, 22, 8, 4),
             new KeySpec(R.string.key_volume_up, 10, -1, -1),
             new KeySpec(R.string.key_volume_down, 8, -1, -1),
     };
@@ -419,32 +419,34 @@ public final class MainActivity extends ComponentActivity {
                         gridItem(row, column, 1, 1, 1f));
             }
         }
+        // The navigation block's third row leaves the outer columns empty; this spacer keeps that row's height.
+        android.widget.Space navigationGap = new android.widget.Space(this);
         GridLayout keypad = new GridLayout(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec);
                 int height = MeasureSpec.getSize(heightSpec);
-                int navigationHeight = 3 * dp(32);
                 for (KeySpec key : KEY_LAYOUT) {
                     if (key.row < 0) continue;
                     GridLayout.LayoutParams params =
                             (GridLayout.LayoutParams) keyTargets[key.bit].getLayoutParams();
                     int span = key.row == 0 ? 3 : key.row < 3 ? 1 : 2;
                     params.width = (key.column + span) * width / 6 - key.column * width / 6;
-                    int row = key.row == 0 ? 0 : key.row - 2;
-                    params.height = key.row == 1 ? navigationHeight / 2
-                            : key.row == 2 ? navigationHeight - navigationHeight / 2
-                            : HandsetGeometry.rowHeight(height, row, dp(32));
+                    params.height = HandsetGeometry.rowHeight(height, key.row, dp(32));
                 }
+                navigationGap.getLayoutParams().height = HandsetGeometry.rowHeight(height, 3, dp(32));
                 navigation.getLayoutParams().width = 5 * width / 6 - width / 6;
+                navigation.getLayoutParams().height = HandsetGeometry.rowHeight(height, 1, dp(32))
+                        + HandsetGeometry.rowHeight(height, 2, dp(32))
+                        + HandsetGeometry.rowHeight(height, 3, dp(32));
                 super.onMeasure(widthSpec, heightSpec);
             }
         };
         keypad.setColumnCount(6);
-        keypad.setRowCount(8);
-        GridLayout.LayoutParams navigationParams = gridItem(1, 1, 2, 4, 0f);
+        keypad.setRowCount(9);
+        GridLayout.LayoutParams navigationParams = gridItem(1, 1, 3, 4, 0f);
         navigationParams.columnSpec = GridLayout.spec(1, 4, GridLayout.FILL);
-        navigationParams.height = 3 * dp(32);
         keypad.addView(navigation, navigationParams);
+        keypad.addView(navigationGap, gridItem(3, 0, 1, 1, 0f));
         for (KeySpec key : KEY_LAYOUT) {
             Button button = new Button(this);
             button.setText(key.labelResource);

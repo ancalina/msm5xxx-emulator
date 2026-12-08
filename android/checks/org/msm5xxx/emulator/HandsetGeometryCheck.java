@@ -2,7 +2,7 @@ package org.msm5xxx.emulator;
 
 public final class HandsetGeometryCheck {
     public static void main(String[] args) {
-        check(1000, 500, 374);
+        check(1000, 500, 422);
         check(831, 514, 317);
         check(700, 500, 288);
         check(600, 500, 288);
@@ -14,8 +14,8 @@ public final class HandsetGeometryCheck {
         if (expected > 288 && HandsetGeometry.rowHeight(expected, 0, 32)
                 >= HandsetGeometry.rowHeight(expected, 1, 32))
             throw new AssertionError("short soft row");
-        int total = 3 * 32;
-        for (int row = 0; row < 6; row++) {
+        int total = 0;
+        for (int row = 0; row < 9; row++) {
             int height = HandsetGeometry.rowHeight(expected, row, 32);
             if (expected >= 288 && height < 32) throw new AssertionError("minimum row");
             total += height;

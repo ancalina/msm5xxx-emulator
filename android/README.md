@@ -101,8 +101,8 @@ The front keypad uses six equal columns: Soft L/R above a central navigation
 block, Menu/Short 1 on its left and Short 2/3 on its right, then Call/Clear/End
 and the four digit rows. Shortcut 4 remains in More. The side column and native
 button style are retained. Unsupported keys use the existing dimmed mapping controls.
-The shorter soft-key row stays at least 32 dp. The navigation block reserves
-three 32 dp rows; the other rows shrink from 48 to 32 dp before the LCD shrinks.
+The navigation block spans three rows. Every row below the shorter soft-key row
+has the same height; rows shrink from 48 to 32 dp before the LCD shrinks.
 In portrait the LCD keeps its full width and is vertically centred; keypad rows
 shrink from 48 to 32 dp before the LCD shrinks. Rotation and the external display
 retain aspect-preserving rendering.
