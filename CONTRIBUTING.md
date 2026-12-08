@@ -20,6 +20,7 @@
 | `ios/` | iOS GLib/QEMU cross-build scripts and the SwiftUI app shell |
 | `tests/` | Unit and native regression tests |
 | `docs/` | Backend and source distribution notes |
+| `dev-tools/` | Contributor tools, e.g. `profile_diff.py` for checking a change against your firmware |
 
 Run the tests from the repository root:
 
@@ -65,6 +66,71 @@ this section before changing code.
 - Quote or reference leaked or proprietary source code.
 - Open pull requests from `dev` to `main`. Work on a topic branch and target
   `dev`.
+- Merge `dev` into your branch. Rebase onto the current `dev` instead.
+- Compare firmware bytes, tables or code against values copied from one image.
+  An equality check against one dump is a hash check in disguise.
+- Change behaviour for the whole CPU or machine (instruction semantics, memory
+  map, timers, interrupt routing) because one signature matched. Limit the
+  change to the code or device that was detected.
+- Put more than one device or behaviour into one pull request.
+
+### Detectors
+
+- Verify the whole code path the device depends on: every call, literal pool
+  and caller chain that the model relies on. One matching instruction is not
+  evidence.
+- Take sizes, addresses and geometry from what the firmware programs, not from
+  published specifications or from the dump you tested.
+- Bounds-check every read. Truncated or unrelated input must return "not
+  found"; a detector must never raise on it.
+- Add negative tests with synthetic data: unrelated code, similar code with
+  other constants, and truncated input.
+- Know every image the detector matches (see below). If it matches images you
+  did not target, show that they use the same hardware, or narrow it.
+
+### Changes to shared code
+
+The CPU model, machine core, `qemu/transport.py`, timers, interrupt routing and
+storage persistence affect every firmware. Open an issue that explains the
+hardware behaviour before changing them, and expect the full regression check
+below to be required.
+
+### Before opening a pull request
+
+Check the change against every firmware dump you have, not only the one you
+fixed. A change must not make any working firmware worse.
+
+1. Run the unit tests.
+2. Find the images the change affects. With a `dev` worktree as the base and a
+   built `qemu-system-arm`:
+
+   ```sh
+   python3 dev-tools/profile_diff.py --base ../dev-tree --candidate . \
+       --qemu path/to/qemu-system-arm --out ~/msm5xxx-profile-diff ~/firmware
+   ```
+
+   It only reads the dumps and builds the QEMU launch without starting it. It
+   lists every image whose detection or QEMU machine changes.
+3. Run each listed image, and the image you targeted, before and after the
+   change: fresh state, no key input, screenshots at 5/15/30/60/120 s. Any image
+   that loses its screen, boots less far or starts failing blocks the pull
+   request unless the description explains it.
+4. For native changes, run the native tests.
+
+Coding agents: firmware collections belong to the user. Ask the user before
+reading a firmware folder or running the emulator on it, and say which folder
+and roughly how long it takes. Work on copies; never modify, move, upload or
+commit dumps, and never paste their contents into a pull request.
+
+### Pull request description
+
+- The hardware behaviour modelled and the code evidence (image hash, offsets,
+  a minimal trace).
+- Scope: how many images were scanned, which ones the detection matches and
+  changes (hash prefix), and a before/after table for them.
+- Known limits, and anything inferred rather than verified.
+- Commit messages: one plain subject line that describes the change. Leave out
+  tool or AI attribution lines; they are removed when merging.
 
 ### Development direction
 
@@ -74,6 +140,6 @@ this section before changing code.
   A new device goes in its own module, not into the machine core.
 - Guest behaviour must stay deterministic and reproducible.
 - A change must not make any previously working firmware worse. Check the
-  affected images before and after (screenshots at 5/15/30/60/120 s).
+  affected images before and after (see "Before opening a pull request").
 - Native C handles timing-critical devices; Python handles detection, the
   backend protocol and the frontends, which all share one backend.
