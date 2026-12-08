@@ -49,6 +49,8 @@ def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
         50335664), ('time_tick_mask', 512), ('group_row_size', 10), ('time_tick_control_address', 0x030006E0), ('handler_validation_size', 0x182),)))
     # A copied two-bank route has no input descriptor that could enable it later.
     automatic_overlay = fields_match(candidate, (('signature', 'static-c80-overlay-controller-callback-v1'), ('controller_class', 'legacy-c80-two-bank-group10-v1')))
+    # No input descriptor is known for the long-guard registrar either.
+    automatic_overlay |= candidate.get('registrar_long_guard') is True
     if not enabled and not automatic and not automatic_fb0 and not automatic_overlay:
         return None
     fb0 = signature == "static-fb0-controller-callback-v1"

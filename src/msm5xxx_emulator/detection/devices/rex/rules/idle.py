@@ -63,6 +63,7 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
         and words[49:52] == (0xBC90, 0xBC08, 0x4718) and all(words[call] & 0xF800 == 0xF000 and words[call + 1] & 0xF800 == 0xF800 and facts_for(image).thumb_call_target(registrar
         + call * 2) is not None for call in (3, 47)))
     global_slot = None
+    long_guard = False
     if b590_registrar:
         descriptor_base = facts_for(image).thumb_literal_value(registrar + 20, 3)
         default_callback = facts_for(image).thumb_literal_value(registrar + 10, 1)
@@ -72,12 +73,14 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
             0x1E else 0x2C), words[13],)):
             return None
         store = 0x630F if index == 0x1E else 0x620F
-        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26),) if words[multiply:multiply +
+        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26), (28, 58, 35),) if words[multiply:multiply +
             4] == (0x201C, words[multiply + 1], 0x4360, 0x1840) and words[stores:stores + 3] == (store, 0xE000, 0x6147)]
         if len(layouts) != 1:
             return None
         descriptor_base = facts_for(image).thumb_literal_value(registrar + layouts[0][1], 1)
         default_callback = facts_for(image).thumb_literal_value(registrar + 14, 6)
+        # The longer range-assert block shifts the descriptor arithmetic.
+        long_guard = layouts[0][0] == 28
     if descriptor_base is None or default_callback is None:
         return None
     seed_prefix = struct.pack("<3I", 0x03000C80, 0x03000C94, 0x200)
@@ -179,7 +182,7 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
         seed[1] + 4) if index == 0x1E else (seed[1], seed[1] + 4, seed[1] + 0x30)), "controller_aperture": (seed[0], seed[1] + (6 if index == 0x1E else 0x3A)),
         "rom_seed": seed_position, "handler_runtime_size": REX_IRQ_HANDLER_RUNTIME_SIZE, "wrapper_runtime_size": REX_IRQ_WRAPPER_RUNTIME_SIZE,
         "handler_validation_size": handler_validation_size, "wrapper_validation_size": wrapper_validation_size, "drain": runtime(drain), "drain_file_offset":
-        drain, "drain_loop": runtime(loop), "drain_loop_file_offset": loop, }
+        drain, "drain_loop": runtime(loop), "drain_loop_file_offset": loop, **({"registrar_long_guard": True} if long_guard else {}), }
 
 def find_rex_static_overlay_controller_callback_candidate(image: bytes, file_to_runtime, runtime_to_file, *, ram_base: int, ram_size: int,) -> dict[str, object] | None:
     """Close a copied C80 callback route without an input descriptor."""

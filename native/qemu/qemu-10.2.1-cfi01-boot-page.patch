@@ -1,0 +1,66 @@
+--- a/hw/block/pflash_cfi01.c
++++ b/hw/block/pflash_cfi01.c
+@@ -92,6 +92,8 @@
+     bool old_multiple_chip_handling;
+     bool sharp_pcr_enabled;
+     bool defer_erase_confirm;
++    bool bottom_boot;
++    bool page_program;
+     bool sharp_locks_enabled, sharp_wp_high;
+     uint8_t sharp_status_mirror;
+     uint8_t sharp_wp_migration_level;
+@@ -222,7 +224,8 @@
+ 
+ static uint64_t pflash_block_length(const PFlashCFI01 *pfl, hwaddr offset)
+ {
+-    return pflash_intel_c3_geometry(pfl) && offset >= 0x10000 ?
++    return (pfl->bottom_boot || pflash_intel_c3_geometry(pfl)) &&
++           offset >= 0x10000 ?
+            0x10000 : pfl->sector_len;
+ }
+ 
+@@ -882,6 +885,12 @@
+         case 0x40: /* Single Byte Program */
+             trace_pflash_write(pfl->name, "single byte program (0)");
+             break;
++        case 0x41: /* Page program: 128 sequential words follow */
++            if (!pfl->page_program || width != 2) {
++                goto mode_read_array;
++            }
++            pfl->counter = 0;
++            break;
+         case 0x20: /* Block erase */
+             if (pflash_sharp_erase_start(pfl, offset, value, width)) {
+                 break;
+@@ -959,6 +968,21 @@
+             pfl->status |= 0x80; /* Ready! */
+             pfl->wcycle = 0;
+         break;
++        case 0x41:
++            if (width != 2 || (offset & 0xff) != pfl->counter * 2 || pfl->ro) {
++                pfl->status |= 0x90; /* Programming error */
++                pfl->wcycle = 0;
++                break;
++            }
++            /* NOR programming only clears bits; 0xffff leaves a word alone. */
++            p = (uint8_t *)pfl->storage + offset;
++            stw_le_p(p, lduw_le_p(p) & value);
++            pflash_update(pfl, offset, width);
++            if (++pfl->counter == 128) {
++                pfl->status |= 0x80;
++                pfl->wcycle = 0;
++            }
++            break;
+         case 0x20: /* Block erase */
+         case 0x28:
+             if (cmd == 0xd0) { /* confirm */
+@@ -1570,6 +1594,9 @@
+ static const Property pflash_cfi01_properties[] = {
+     DEFINE_PROP_DRIVE("drive", PFlashCFI01, blk),
+     DEFINE_PROP_BOOL("defer-erase-confirm", PFlashCFI01, defer_erase_confirm, false),
++    /* Eight 8 KiB blocks below 64 KiB; sector-length is the small size. */
++    DEFINE_PROP_BOOL("bottom-boot", PFlashCFI01, bottom_boot, false),
++    DEFINE_PROP_BOOL("page-program", PFlashCFI01, page_program, false),
+     DEFINE_PROP_BOOL("sharp-pcr", PFlashCFI01, sharp_pcr_enabled, false),
+     DEFINE_PROP_BOOL("sharp-locks", PFlashCFI01, sharp_locks_enabled, false),
+     DEFINE_PROP_BOOL("sharp-wp-high", PFlashCFI01, sharp_wp_high, false),
