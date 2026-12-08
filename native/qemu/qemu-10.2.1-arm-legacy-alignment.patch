@@ -14,13 +14,25 @@
       * default map are Normal, so don't need aligment enforcing.
 --- a/target/arm/tcg/translate.c
 +++ b/target/arm/tcg/translate.c
-@@ -969,13 +969,38 @@
+@@ -969,13 +969,50 @@
++static bool is_unaligned_ldr_pc(const DisasContext *s)
++{
++    int i;
++
++    for (i = 0; i < ARRAY_SIZE(s->unaligned_ldr_pc); i++) {
++        if (s->unaligned_ldr_pc[i] && s->pc_curr == s->unaligned_ldr_pc[i]) {
++            return true;
++        }
++    }
++    return false;
++}
++
  void gen_aa32_ld_i32(DisasContext *s, TCGv_i32 val, TCGv_i32 a32,
                       int index, MemOp opc)
  {
 -    gen_aa32_ld_internal_i32(s, val, a32, index, finalize_memop(s, opc));
 +    if (!ENABLE_ARCH_6 && !s->align_mem &&
-+        !(s->unaligned_ldr_pc && s->pc_curr == s->unaligned_ldr_pc) &&
++        !is_unaligned_ldr_pc(s) &&
 +        (opc & MO_SIZE) == MO_32 && !(opc & MO_AMASK)) {
 +        TCGv_i32 addr = tcg_temp_new_i32();
 +        TCGv_i32 shift = tcg_temp_new_i32();
@@ -55,11 +67,12 @@
  }
  
  void gen_aa32_ld_i64(DisasContext *s, TCGv_i64 val, TCGv_i32 a32,
-@@ -6285,6 +6310,7 @@
+@@ -6285,6 +6322,8 @@
      uint32_t condexec, core_mmu_idx;
  
      dc->isar = &cpu->isar;
-+    dc->unaligned_ldr_pc = cpu->unaligned_ldr_pc;
++    memcpy(dc->unaligned_ldr_pc, cpu->unaligned_ldr_pc,
++           sizeof(dc->unaligned_ldr_pc));
      dc->condjmp = 0;
      dc->pc_save = dc->base.pc_first;
      dc->aarch64 = false;
@@ -69,8 +82,8 @@
      bool hstr_active;
      /* True if memory operations require alignment */
      bool align_mem;
-+    /* PC of the one LDR that reads an unaligned word unrotated, or 0 */
-+    uint32_t unaligned_ldr_pc;
++    /* PCs of the LDRs that read an unaligned word unrotated, or 0 */
++    uint32_t unaligned_ldr_pc[3];
      /* True if PSTATE.IL is set */
      bool pstate_il;
      /* True if PSTATE.SM is set. */
@@ -81,8 +94,8 @@
      /* Generic timer counter frequency, in Hz */
      uint64_t gt_cntfrq_hz;
 +
-+    /* Board-owned: the one pre-v6 LDR that does not rotate, or 0. */
-+    uint32_t unaligned_ldr_pc;
++    /* Board-owned: pre-v6 LDRs that do not rotate, or 0. */
++    uint32_t unaligned_ldr_pc[3];
  };
  
  typedef struct ARMCPUInfo {

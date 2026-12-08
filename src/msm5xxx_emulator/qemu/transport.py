@@ -30,7 +30,8 @@ from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
-find_unaligned_word_load = device_domain('memory.unaligned_word').find_unaligned_word_load
+find_unaligned_word_loads = device_domain('memory.unaligned_word').find_unaligned_word_loads
+unaligned_load_runtime = device_domain('memory.unaligned_word').runtime_address
 find_sleep_counter_wait = device_domain('rex.sleep_counter').find_sleep_counter_wait
 find_mux_battery_selector = device_domain('sbi.mux_battery').find_mux_battery_selector
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
@@ -1801,11 +1802,13 @@ class Transport:
             pflash_unit += 1
             self.config.detection_notes.append(
                 f"filesystem driver: missing 0x{base:08x} Intel x16 NOR enabled with page programming")
-        unaligned_load = find_unaligned_word_load(detector_image)
-        if unaligned_load is not None and unaligned_load < self.config.flash_size:
-            machine += f",ldr-unaligned-pc={self.config.load_address + unaligned_load}"
+        unaligned_loads = find_unaligned_word_loads(detector_image)
+        if unaligned_loads is not None and max(unaligned_loads) < self.config.flash_size:
+            machine += ",ldr-unaligned-pcs=" + ":".join(
+                f"{unaligned_load_runtime(offset, self.config.load_address, self.config.overlays):x}"
+                for offset in unaligned_loads)
             self.config.detection_notes.append(
-                "packed table reader: its one LDR reads unaligned without ARM7 rotation")
+                "packed table and palette readers: their three LDRs do not rotate")
         fragment, external_nv_args = device_domain('storage.external_intel').prepare(
             self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
         machine += fragment

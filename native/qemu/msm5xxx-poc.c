@@ -314,7 +314,7 @@ struct MSM5xxxPOCMachineState {
     bool boot_status_nor;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
-    uint32_t ldr_unaligned_pc;
+    uint32_t ldr_unaligned_pc[3];
     uint32_t sleep_counter_address;
     MemoryRegion sleep_counter_region;
     MemoryRegion boot_legacy_map_region[16];
@@ -19356,7 +19356,8 @@ static void msm5xxx_poc_init(MachineState *machine)
         return;
     }
     s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
-    s->cpu->unaligned_ldr_pc = s->ldr_unaligned_pc;
+    memcpy(s->cpu->unaligned_ldr_pc, s->ldr_unaligned_pc,
+           sizeof(s->ldr_unaligned_pc));
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
     s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
@@ -26064,31 +26065,30 @@ static void msm5xxx_poc_set_dc0_board_adc_value(Object *obj, Visitor *v,
     s->dc0_board_adc_value = value;
 }
 
-static void msm5xxx_poc_get_ldr_unaligned_pc(Object *obj, Visitor *v,
-                                             const char *name,
-                                             void *opaque, Error **errp)
+static char *msm5xxx_poc_get_ldr_unaligned_pcs(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value = s->ldr_unaligned_pc;
 
-    visit_type_uint32(v, name, &value, errp);
+    return s->ldr_unaligned_pc[0] ?
+        g_strdup_printf("%x:%x:%x", s->ldr_unaligned_pc[0],
+                        s->ldr_unaligned_pc[1], s->ldr_unaligned_pc[2]) :
+        g_strdup("");
 }
 
-static void msm5xxx_poc_set_ldr_unaligned_pc(Object *obj, Visitor *v,
-                                             const char *name,
-                                             void *opaque, Error **errp)
+static void msm5xxx_poc_set_ldr_unaligned_pcs(Object *obj, const char *value,
+                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value;
+    unsigned pc[3];
+    int used = 0;
 
-    if (!visit_type_uint32(v, name, &value, errp)) {
+    if (sscanf(value, "%x:%x:%x%n", &pc[0], &pc[1], &pc[2], &used) != 3 ||
+        value[used] || !pc[0] || !pc[1] || !pc[2] ||
+        ((pc[0] | pc[1] | pc[2]) & 1)) {
+        error_setg(errp, "ldr-unaligned-pcs must be three halfword addresses");
         return;
     }
-    if (value & 1) {
-        error_setg(errp, "ldr-unaligned-pc must be a halfword address");
-        return;
-    }
-    s->ldr_unaligned_pc = value;
+    memcpy(s->ldr_unaligned_pc, pc, sizeof(s->ldr_unaligned_pc));
 }
 
 static void msm5xxx_poc_get_sleep_counter(Object *obj, Visitor *v,
@@ -27130,11 +27130,10 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                               msm5xxx_poc_set_sleep_counter, NULL, NULL);
     object_class_property_set_description(
         oc, "sleep-counter", "Byte that the sleep routine waits on");
-    object_class_property_add(oc, "ldr-unaligned-pc", "uint32",
-                              msm5xxx_poc_get_ldr_unaligned_pc,
-                              msm5xxx_poc_set_ldr_unaligned_pc, NULL, NULL);
+    object_class_property_add_str(oc, "ldr-unaligned-pcs",
+        msm5xxx_poc_get_ldr_unaligned_pcs, msm5xxx_poc_set_ldr_unaligned_pcs);
     object_class_property_set_description(
-        oc, "ldr-unaligned-pc", "Thumb LDR that reads an unaligned word");
+        oc, "ldr-unaligned-pcs", "Thumb LDRs that read an unaligned word");
     object_class_property_add_bool(oc, "boot-legacy-services",
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",
