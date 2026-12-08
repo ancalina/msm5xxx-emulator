@@ -15,14 +15,14 @@ class IOSKeypadLayoutTests(unittest.TestCase):
         ).group(1)
         # Evaluate the actual scalar expression, not a duplicate implementation.
         for available, screen, expected in [
-            (900, 400, 367.2), (720, 400, 318),
+            (900, 400, 438.4), (720, 400, 318),
             (708, 400, 306), (600, 400, 306), (350, 200, 306),
         ]:
             height = eval(expression, {"__builtins__": {}, "min": min, "max": max},
                           {"availableHeight": available, "screenHeight": screen})
             self.assertAlmostEqual(height, expected)
-            top = max(32, (height - 114) / 5.8 * 0.8)
-            self.assertGreaterEqual((height - 114 - top) / 5, 32)
+            top = max(32, (height - 16) / 8.8 * 0.8)
+            self.assertGreaterEqual((height - 16 - top) / 8, 32)
 
     def test_final_layout_has_each_front_key_once(self):
         source = (ROOT / "ContentView.swift").read_text()
@@ -39,7 +39,7 @@ class IOSKeypadLayoutTests(unittest.TestCase):
         self.assertIn('ForEach(28..<29', source)
         self.assertNotIn('ForEach(27..<29', source)
         self.assertIn('case 23...27: return text(Self.extraKeys[bit - 23])', source)
-        self.assertIn('.frame(height: 100)', source)
+        self.assertIn('.frame(height: rowHeight * 3 + 4)', source)
         for language, labels in [('en', ['Soft L', 'Soft R', 'Short 1', 'Short 2', 'Short 3', 'Clear']),
                                  ('ko', ['기능L', '기능R', '단축1', '단축2', '단축3', '취소'])]:
             strings = (ROOT / f'{language}.lproj/Localizable.strings').read_text()

@@ -363,6 +363,7 @@ struct ContentView: View {
                 VStack(spacing: 2) {
                     key(text("Menu"), 0)
                     key(text("Short 1"), 25)
+                    Color.clear
                 }
                 .frame(width: columnWidth)
                 VStack(spacing: 2) {
@@ -378,6 +379,7 @@ struct ContentView: View {
                 VStack(spacing: 2) {
                     key(text("Short 2"), 26)
                     key(text("Short 3"), 27)
+                    Color.clear
                 }
                 .frame(width: columnWidth)
             }
@@ -391,9 +393,9 @@ struct ContentView: View {
             } ?? 0
             let keypadHeight = CGFloat(HandsetInputState.keypadHeight(
                 availableHeight: Double(available.size.height), screenHeight: Double(screenHeight)))
-            // The navigation pad needs three 32 pt rows and two 2 pt gaps.
-            let topHeight = max(32, (keypadHeight - 114) / 5.8 * 0.8)
-            let rowHeight = (keypadHeight - 114 - topHeight) / 5
+            // Soft row is 0.8 of a row; the pad takes three of the eight equal rows; eight 2 pt gaps.
+            let topHeight = max(32, (keypadHeight - 16) / 8.8 * 0.8)
+            let rowHeight = (keypadHeight - 16 - topHeight) / 8
             VStack(spacing: 2) {
                 ZStack {
                     Color.black
@@ -430,7 +432,7 @@ struct ContentView: View {
                             }
                             .frame(height: topHeight)
                             navigationKeys
-                                .frame(height: 100)
+                                .frame(height: rowHeight * 3 + 4)
                             ForEach(0..<Self.keypad.count, id: \.self) { row in
                                 HStack(spacing: 2) {
                                     ForEach(0..<3, id: \.self) { column in

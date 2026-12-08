@@ -41,7 +41,7 @@ struct HandsetInputState {
     // 306 = five 32 pt rows + 32 pt top + 100 pt navigation + 14 pt gaps.
     // Navigation keeps three 32 pt button rows; shrink keys before the screen.
     static func keypadHeight(availableHeight: Double, screenHeight: Double) -> Double {
-        return min(367.2, max(306, availableHeight - screenHeight - 2))
+        return min(438.4, max(306, availableHeight - screenHeight - 2))
     }
 
     static func keyboardBit(usage: Int, characters: String) -> Int? {
