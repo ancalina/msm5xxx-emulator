@@ -72,7 +72,6 @@ this section before changing code.
 - Change behaviour for the whole CPU or machine (instruction semantics, memory
   map, timers, interrupt routing) because one signature matched. Limit the
   change to the code or device that was detected.
-- Put more than one device or behaviour into one pull request.
 
 ### Detectors
 
