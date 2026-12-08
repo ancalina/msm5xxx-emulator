@@ -129,6 +129,9 @@ static void erase_block(MSM5xxxMDocPlus *d)
 
 static void flash_command(MSM5xxxMDocPlus *d, uint8_t command)
 {
+    /* Erase confirm only acts right after an addressed erase setup; a stray 0xd0 is ignored. */
+    bool erase_ready = d->command == 0x60 && d->address_cycles > 0;
+
     d->command = command;
     d->address_cycles = 0;
     switch (command) {
@@ -156,7 +159,9 @@ static void flash_command(MSM5xxxMDocPlus *d, uint8_t command)
         d->failed = false;
         break;
     case 0xd0:
-        erase_block(d);
+        if (erase_ready) {
+            erase_block(d);
+        }
         break;
     case 0x70:
         d->output = OUT_STATUS;

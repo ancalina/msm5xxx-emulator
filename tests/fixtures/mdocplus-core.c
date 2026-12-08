@@ -114,6 +114,13 @@ int main(void)
     CHECK(raw[page7 + 1] == 0xff);
     CHECK(status() == 0xc0);
 
+    /* A confirm without an addressed setup, or after another command, erases nothing. */
+    command(0xd0);
+    CHECK(!msm5xxx_mdocplus_pending(&d, &offset, &length));
+    command(0x60);
+    command(0xd0);
+    CHECK(!msm5xxx_mdocplus_pending(&d, &offset, &length));
+
     /* Out-of-range program fails without staging a mutation. */
     command(0x80);
     address(0);
