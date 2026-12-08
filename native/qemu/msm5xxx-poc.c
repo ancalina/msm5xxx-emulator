@@ -7629,7 +7629,9 @@ static MemTxResult msm5xxx_poc_audio_opaque_read(
     }
     cc = CPU_GET_CLASS(cpu);
     pc = cc->get_pc(cpu) & ~1U;
-    if ((s->ma5_byte_ns || s->audio_ma3) && !msm5xxx_poc_mmio_access_pc(s, &pc)) {
+    /* Opaque ports are site-owned too, so they need the precise access PC. */
+    if ((s->ma5_byte_ns || s->audio_ma3 || (!s->audio_ma5 && !s->audio_ma2)) &&
+        !msm5xxx_poc_mmio_access_pc(s, &pc)) {
         if (!s->audio_readback_rejection_reported) {
             warn_report("experimental MA5 precise access PC unavailable");
             s->audio_readback_rejection_reported = true;
@@ -7748,7 +7750,9 @@ static MemTxResult msm5xxx_poc_audio_opaque_write(
     }
     cc = CPU_GET_CLASS(cpu);
     pc = cc->get_pc(cpu) & ~1U;
-    if ((s->ma5_byte_ns || s->audio_ma3) && !msm5xxx_poc_mmio_access_pc(s, &pc)) {
+    /* Opaque ports are site-owned too, so they need the precise access PC. */
+    if ((s->ma5_byte_ns || s->audio_ma3 || (!s->audio_ma5 && !s->audio_ma2)) &&
+        !msm5xxx_poc_mmio_access_pc(s, &pc)) {
         if (!s->audio_readback_rejection_reported) {
             warn_report("experimental MA5 precise access PC unavailable");
             s->audio_readback_rejection_reported = true;
