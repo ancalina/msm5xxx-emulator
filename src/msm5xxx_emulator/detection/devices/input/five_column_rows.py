@@ -7,12 +7,16 @@ from capstone import arm as a
 
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
-from .mapped_seven_rows_flow import _callee_preserves_register, _event_handoff
+from .descriptor import _descriptor_mmio_provenance
+from .mapped_seven_rows_flow import _event_handoff
 from .row_execution import _Bits, _region_values, _row_outputs, _word
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
+from .descriptor_contacts import end_contact, navigation_events, released_inputs
+from .five_column_loops import (_descending_footer, _footer, _no_intervening_write,
+    _path_exists, _writes)
 from .five_column_flow import (event_map, no_thumb_it, preserves_register,
-    saved_frame_calls, unconditional, _row_wires, _ROW_PORTS)
+    saved_frame_calls, _row_wires, _ROW_PORTS)
 
 GRAMMAR = "halfword-five-column-rows-v1"
 _COLUMN_SENSE = (0x1e, 0x1d, 0x1b, 0x17, 0x0f)
@@ -66,6 +70,30 @@ def _sample(image, pc):
             or _word(image, pc + 4) != 0x0800 | 27 << 6 | (register - a.ARM_REG_R0) << 3 | (register - a.ARM_REG_R0)):
         return None
     return register
+
+
+def _scheduled_sample(image, pc):
+    """Accept the same low-five test with unrelated instructions in between."""
+    facts = facts_for(image)
+    load = facts.decode(CodeAddress(pc))
+    if (load is None or load.id != a.ARM_INS_LDRH or not load.operands
+            or not a.ARM_REG_R0 <= load.operands[0].reg <= a.ARM_REG_R7):
+        return False
+    register = load.operands[0].reg
+    number = register - a.ARM_REG_R0
+    expected = [27 << 6 | number * 9, 0x0800 | 27 << 6 | number * 9, 0x281f | number << 8]
+    for at in range(pc + 2, min(pc + 14, len(image) - 1), 2):
+        if _word(image, at) == expected[0]:
+            expected.pop(0)
+            if not expected:
+                return True
+            continue
+        ins = facts.decode(CodeAddress(at))
+        if (ins is None or ins.size != 2 or ins.id in (a.ARM_INS_B, a.ARM_INS_BX)
+                or _writes(facts, CodeAddress(at), register)
+                or _writes(facts, CodeAddress(at), a.ARM_REG_PC)):
+            return False
+    return False
 
 
 def _sample_sites(image):
@@ -128,218 +156,23 @@ def _descriptor_reads(image, function_start, function_end, config, function):
     return tuple(sorted({item[0] for item in reads if item[1] == descriptor})), descriptor
 
 
-def _path_exists(function, start, target, *, blocked=()):
-    edges = {}
-    for source, destination in function.control_edges:
-        edges.setdefault(source.address, set()).add(destination.address)
-    pending, seen = [start], set()
-    blocked = set(blocked)
-    while pending:
-        pc = pending.pop()
-        if pc == target:
-            return True
-        if pc in seen or pc in blocked:
-            continue
-        seen.add(pc)
-        pending.extend(edges.get(pc, ()))
-    return False
-
-
-def _writes(facts, site, register):
-    ins = facts.decode(site)
-    if ins is None:
-        return True
-    try:
-        _, written = ins.regs_access()
-    except Exception:
-        return True
-    return register in written
-
-
-def _counter_normalizer(image, facts, register, start, end):
-    """Accept no-op or a source-visible byte zero-extension after increment."""
-    sequence = []
-    pc = start
-    while pc < end:
-        ins = facts.decode(CodeAddress(pc))
-        if ins is None or ins.size != 2:
-            return False
-        operands = ins.operands
-        if (not unconditional(ins) or ins.id not in (a.ARM_INS_LSL, a.ARM_INS_LSR)
-                or len(operands) != 3
-                or operands[0].type != a.ARM_OP_REG or operands[0].reg != register
-                or operands[1].type != a.ARM_OP_REG or operands[1].reg != register
-                or operands[2].type != a.ARM_OP_IMM or operands[2].imm != 24):
-            return False
-        sequence.append(ins.id)
-        pc += ins.size
-    return not sequence or sequence == [a.ARM_INS_LSL, a.ARM_INS_LSR]
-
-
-def _no_intervening_write(image, function, facts, register, start, target,
-                          *, require_path=True, callee_prover=None):
-    """Paths reaching target preserve a definition, including proved callees."""
-    edges = {}
-    reverse = {}
-    for source, destination in function.control_edges:
-        edges.setdefault(source.address, set()).add(destination.address)
-        reverse.setdefault(destination.address, set()).add(source.address)
-    can_reach, pending = {target}, [target]
-    while pending:
-        pc = pending.pop()
-        for predecessor in reverse.get(pc, ()):
-            if predecessor not in can_reach:
-                can_reach.add(predecessor)
-                pending.append(predecessor)
-    if start not in can_reach:
-        return not require_path
-    pending, seen = [start], set()
-    while pending:
-        pc = pending.pop()
-        if pc == target:
-            continue
-        if pc in seen:
-            continue
-        seen.add(pc)
-        if pc not in can_reach:
-            continue
-        ins = facts.decode(CodeAddress(pc))
-        if ins is None or _writes(facts, CodeAddress(pc), register):
-            return False
-        if ins.id == a.ARM_INS_BLX:
-            return False
-        if ins.id == a.ARM_INS_BL:
-            callee = facts.thumb_call_target(pc)
-            prover = callee_prover or _callee_preserves_register
-            if (callee is None or callee & 1 or callee >= len(image)
-                    or not prover(image, callee, register)):
-                return False
-        successors = edges.get(pc, set())
-        pending.extend(successor for successor in successors
-                        if successor in can_reach)
-    return True
-
-
-def _loop_header(image, function, entry, sample, counter, count):
-    """Find the source row-bound check at the loop entry, before its switch."""
-    facts = facts_for(image)
-    sites = {site.address: site for site in function.instructions}
-    for pc in range(entry, min(entry + 12, sample), 2):
-        if pc not in sites or pc + 2 not in sites:
-            continue
-        compare = facts.decode(sites[pc])
-        branch_site = sites[pc + 2]
-        branch = facts.decode(branch_site)
-        if (compare is None or compare.id != a.ARM_INS_CMP or not unconditional(compare)
-                or len(compare.operands) != 2
-                or compare.operands[0].type != a.ARM_OP_REG
-                or compare.operands[0].reg != counter
-                or compare.operands[1].type != a.ARM_OP_IMM
-                or compare.operands[1].imm not in (count - 2, count - 1, count)
-                or branch is None or branch.id != a.ARM_INS_B
-                or branch.cc not in (a.ARM_CC_GE, a.ARM_CC_HS)
-                or not branch.operands or branch.operands[0].type != a.ARM_OP_IMM):
-            continue
-        target = branch.operands[0].imm
-        if (entry <= target <= sample
-                and _path_exists(function, target, sample)):
-            return pc, branch_site.address
-    return None
-
-
-def _footer(image, function, sample_pc, entry):
-    """Close a zero-based bounded loop's counter definition, update, and CFG edge."""
-    facts = facts_for(image)
-    sites = {site.address: site for site in function.instructions}
-    if (not function.complete or function.unresolved or function.truncated
-            or not no_thumb_it(facts, function)
-            or entry not in sites or sample_pc not in sites
-            or not function.dominates(CodeAddress(entry), CodeAddress(sample_pc))):
+def _descriptor_copy(image, config, descriptor):
+    """Return the descriptor's ROM address, copy evidence and reset linkage."""
+    flash_end = min(len(image), config.flash_size)
+    copy = reset_linked_input_copy(image, ((descriptor, 0x38),),
+        ram_base=config.ram_base, ram_size=config.ram_size,
+        flash_size=config.flash_size)
+    if copy is not None:
+        source, evidence = copy.source_address(descriptor, 0x38), tuple(copy.evidence)
+    else:
+        # A copy/BSS row that also supplies every expected GPIO role.
+        row = _descriptor_mmio_provenance(image[:flash_end], descriptor)
+        if row is None or row["kind"] != "validated-scatter":
+            return None
+        source, evidence = row["source"], ((row["scatter"], 20),)
+    if source is None or not 0 <= source <= flash_end - 0x38:
         return None
-    matches = []
-    for pc in range(sample_pc + 2, min(sample_pc + 0x180, len(image) - 10), 2):
-        if pc not in sites:
-            continue
-        increment_site = sites[pc]
-        inc = facts.decode(increment_site)
-        if (inc is None or inc.id != a.ARM_INS_ADD or not unconditional(inc)
-                or len(inc.operands) not in (2, 3)
-                or inc.operands[0].type != a.ARM_OP_REG):
-            continue
-        counter = inc.operands[0].reg
-        if (inc.operands[-1].type != a.ARM_OP_IMM or inc.operands[-1].imm != 1
-                or len(inc.operands) == 3
-                and (inc.operands[1].type != a.ARM_OP_REG
-                     or inc.operands[1].reg != counter)):
-            continue
-        for cmp_pc in range(pc + inc.size, min(pc + 20, len(image) - 4), 2):
-            if cmp_pc not in sites or cmp_pc + 2 not in sites:
-                continue
-            compare_site = sites[cmp_pc]
-            branch_site = sites[cmp_pc + 2]
-            compare = facts.decode(compare_site)
-            branch = facts.decode(branch_site)
-            if (compare is None or compare.id != a.ARM_INS_CMP or not unconditional(compare)
-                    or len(compare.operands) != 2
-                    or compare.operands[0].type != a.ARM_OP_REG
-                    or compare.operands[0].reg != counter
-                    or compare.operands[1].type != a.ARM_OP_IMM
-                    or compare.operands[1].imm not in (5, 6)
-                    or branch is None or branch.id != a.ARM_INS_B or not branch.operands
-                    or branch.operands[0].type != a.ARM_OP_IMM):
-                continue
-            target = branch.operands[0].imm
-            if branch.cc in (a.ARM_CC_LO, a.ARM_CC_LT):
-                backedge, backedge_site = target, branch_site.address
-                count = compare.operands[1].imm
-            elif branch.cc in (a.ARM_CC_GE, a.ARM_CC_HS):
-                backedge = backedge_site = None
-                fallthrough = branch_site.address + branch.size
-                op_site = sites.get(fallthrough)
-                op = facts.decode(op_site) if op_site is not None else None
-                if (op is not None and op.id == a.ARM_INS_B
-                        and op.cc in (a.ARM_CC_AL, a.ARM_CC_INVALID)
-                        and op.operands and op.operands[0].type == a.ARM_OP_IMM
-                        and (branch_site, op_site) in function.control_edges):
-                    backedge = op.operands[0].imm
-                    backedge_site = op_site.address
-                count = compare.operands[1].imm
-            else:
-                continue
-            init_sites = []
-            for init_address, init_site in sites.items():
-                if not function.dominates(init_site, CodeAddress(entry)):
-                    continue
-                init = facts.decode(init_site)
-                if (init is not None and init.id in (a.ARM_INS_MOV, a.ARM_INS_MOVS)
-                        and unconditional(init)
-                        and len(init.operands) == 2
-                        and init.operands[0].type == a.ARM_OP_REG
-                        and init.operands[0].reg == counter
-                        and init.operands[1].type == a.ARM_OP_IMM
-                        and init.operands[1].imm == 0
-                        and _no_intervening_write(image, function, facts, counter,
-                            init_address + init.size, entry)):
-                    init_sites.append(init_site)
-            if (backedge == entry and backedge_site in sites
-                    and (CodeAddress(backedge_site), CodeAddress(entry)) in function.control_edges
-                    and (backedge_site, entry) in function.back_edges
-                    and count in (5, 6) and len(init_sites) == 1
-                    and _loop_header(image, function, entry, sample_pc,
-                                     counter, count) is not None
-                    and function.dominates(CodeAddress(entry), increment_site)
-                    and function.dominates(CodeAddress(entry), CodeAddress(sample_pc))
-                    and function.dominates(CodeAddress(sample_pc), increment_site)
-                    and function.dominates(increment_site, compare_site)
-                    and function.dominates(compare_site, branch_site)
-                    and function.dominates(branch_site, sites[backedge_site])
-                    and function.dominates(CodeAddress(sample_pc), sites[backedge_site])
-                    and not _writes(facts, branch_site, counter)
-                    and _counter_normalizer(image, facts, counter,
-                        increment_site.address + inc.size, compare_site.address)):
-                matches.append((counter, count, increment_site.address, cmp_pc,
-                                branch_site.address, backedge_site, init_sites[0].address))
-    return matches[0] if len(matches) == 1 else None
+    return source, evidence, copy is not None
 
 
 def _scan(image, config, *, wiring_only=False):
@@ -362,14 +195,10 @@ def _scan(image, config, *, wiring_only=False):
                                                config, function)
         if descriptor is None:
             continue
-        copy = reset_linked_input_copy(image, ((descriptor, 0x38),),
-            ram_base=config.ram_base, ram_size=config.ram_size,
-            flash_size=config.flash_size)
+        copy = _descriptor_copy(image, config, descriptor)
         if copy is None:
             continue
-        descriptor_source = copy.source_address(descriptor, 0x38)
-        if descriptor_source is None or not 0 <= descriptor_source <= min(len(image), config.flash_size) - 0x38:
-            continue
+        descriptor_source, copy_evidence, reset_linked = copy
         words = {offset: struct.unpack_from("<I", image, descriptor_source + offset)[0]
                  for offset in (0x00, 0x10, 0x20, 0x34)}
         if (words[0x00] not in _ROW_PORTS or words[0x34] != 0x0300072c
@@ -390,7 +219,11 @@ def _scan(image, config, *, wiring_only=False):
                     and sample_pc - 0x400 <= ins.operands[0].imm < sample_pc):
                 candidates.add(ins.operands[0].imm)
         for entry in sorted(candidates):
-            footer = _footer(image, function, sample_pc, entry)
+            footer, first_row = _footer(image, function, sample_pc, entry), 0
+            if footer is not None and not reset_linked:
+                continue
+            if footer is None:
+                footer, first_row = _descending_footer(image, function, sample_pc, entry), 5
             if footer is None:
                 continue
             (row_register, row_count, increment, compare, loop_branch,
@@ -400,7 +233,7 @@ def _scan(image, config, *, wiring_only=False):
                     or not loop_branch_ins.operands
                     or loop_branch_ins.operands[0].type != a.ARM_OP_IMM):
                 continue
-            if loop_branch_ins.cc in (a.ARM_CC_GE, a.ARM_CC_HS):
+            if loop_branch_ins.cc in (a.ARM_CC_GE, a.ARM_CC_HS, a.ARM_CC_EQ):
                 loop_exit = loop_branch_ins.operands[0].imm
             elif loop_branch_ins.cc in (a.ARM_CC_LT, a.ARM_CC_LO):
                 loop_exit = loop_branch + loop_branch_ins.size
@@ -412,11 +245,11 @@ def _scan(image, config, *, wiring_only=False):
             if row_count not in (5, 6):
                 continue
             entry_values = _values(image, function_start, entry, function)
-            if entry_values is None or entry_values.get(row_register, _Bits()).value() not in (None, 0):
+            if entry_values is None or entry_values.get(row_register, _Bits()).value() not in (None, first_row):
                 continue
-            # _footer proves the unique zero initializer and every backedge.
+            # The footer proves the unique initializer and every backedge.
             # Whole-function flow merges later row values at this loop header.
-            entry_values[row_register] = _Bits.constant(0)
+            entry_values[row_register] = _Bits.constant(first_row)
             descriptor_registers = [register for register, value in entry_values.items()
                                     if value.value() == descriptor]
             if not descriptor_registers:
@@ -446,7 +279,8 @@ def _scan(image, config, *, wiring_only=False):
                 continue
             # A prior low-five read through the same descriptor is the
             # presence site; other D+0x34 reads remain explicit evidence.
-            prior = [site for site in reads if site < entry and _sample(image, site) is not None]
+            prior = [site for site in reads if site < entry and (_sample(image, site) is not None
+                         or first_row and _scheduled_sample(image, site))]
             if not prior:
                 continue
             presence_site = max(prior)
@@ -454,7 +288,7 @@ def _scan(image, config, *, wiring_only=False):
                 all_reads = tuple(reads)
                 if len(all_reads) > 8:
                     continue
-                dependencies = set(code_dependencies) | set(copy.evidence) | {(descriptor_source, 0x38)}
+                dependencies = set(code_dependencies) | set(copy_evidence) | {(descriptor_source, 0x38)}
                 dependencies.update((site.address, facts.decode(site).size) for site in function.instructions)
                 dependencies.update((literal.pool, 4) for literal in function.literals)
                 found.append({"grammar": GRAMMAR, "function": function_start,
@@ -495,6 +329,12 @@ def _scan(image, config, *, wiring_only=False):
                 proven_calls = saved_frame_calls(image, function, load_pc,
                     min(len(image), load_pc + 0x180), event_register,
                     events, descriptor, descriptor_source)
+                if first_row:
+                    # The row release helper saves other registers only.
+                    proven_calls.update({target.address: ()
+                        for site, target in function.calls
+                        if load_pc < site.address < load_pc + 0x180
+                        and preserves_register(image, target.address, event_register)})
                 sink = _event_handoff(image, load_pc, event_register, 0x180,
                     proven_calls=proven_calls, proof_sites=proof_sites)
                 if sink is None:
@@ -522,7 +362,7 @@ def _scan(image, config, *, wiring_only=False):
             if len(all_reads) > 8:
                 continue
             dependencies = set(code_dependencies) | set(lookup_dependencies) | set(sink_dependencies)
-            dependencies.update(copy.evidence)
+            dependencies.update(copy_evidence)
             dependencies.update(((descriptor_source, 0x38), (table, 5 * row_count),
                                  (function_start, sink + 2 - function_start),
                                  (presence_site, 10), (sample_pc, 8),
@@ -530,7 +370,17 @@ def _scan(image, config, *, wiring_only=False):
                                  (compare, 2), (loop_branch, 2),
                                  (backedge_site, 2), (initializer, 2)))
             dependencies.update((max(function_start, site - 4), 6) for site in all_reads)
-            found.append({"grammar": GRAMMAR, "rows": row_count, "columns": 5,
+            contacts = {}
+            if first_row:
+                # shortcut: the fold stays open, make it switchable once its GPIO0 edge route is modeled.
+                contacts["released_inputs"] = released_inputs(image, function_start, descriptor,
+                    descriptor_source, facts.thumb_call_target(sink + 2))
+                ends = {cell for site in all_reads if sample_pc < site < event_load
+                        and (cell := end_contact(image, site, row_register, event_register))}
+                contacts["end_contact"] = next(iter(ends), None)
+                if contacts["end_contact"] is not None:
+                    contacts["navigation_events"] = navigation_events(events)
+            found.append({"grammar": GRAMMAR, "rows": row_count, "columns": 5, **contacts,
                 "descriptor": descriptor, "descriptor_source": descriptor_source,
                 "presence_site": presence_site, "sense_site": sample_pc,
                 "read_sites": list(all_reads), "row_counter_register": row_register - a.ARM_REG_R0,
@@ -573,11 +423,8 @@ def _property(image, config, profiles):
     if any(not 0 <= start <= min(len(image), config.flash_size) - size
            for start, size in profile["dependencies"]):
         return None, None
-    copy = reset_linked_input_copy(image, ((profile["descriptor"], 0x38),),
-        ram_base=config.ram_base, ram_size=config.ram_size,
-        flash_size=config.flash_size)
-    if (copy is None or copy.source_address(profile["descriptor"], 0x38)
-            != profile["descriptor_source"]):
+    copy = _descriptor_copy(image, config, profile["descriptor"])
+    if copy is None or copy[0] != profile["descriptor_source"]:
         return None, None
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [profile["sense_address"], *profile["row_ports"]]:
@@ -590,4 +437,8 @@ def _property(image, config, profiles):
                   if site not in (profile["presence_site"], profile["sense_site"]))
     profile["source_sites"] = [{key: profile[key] for key in
         ("presence_site", "sense_site", "event_load_site", "event_sink_site", "read_sites") if key in profile}]
-    return "matrix-halfword-five-wires=" + ":".join(f"{value:x}" for value in fields), profile
+    value = "matrix-halfword-five-wires=" + ":".join(f"{field:x}" for field in fields)
+    for name, pin in zip(("board-status-input", "board-status-input-peer"),
+                         profile.get("released_inputs", ())):
+        value += f",{name}=" + ":".join(f"{field:x}" for field in pin)
+    return value, profile
