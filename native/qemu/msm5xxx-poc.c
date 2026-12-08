@@ -314,6 +314,7 @@ struct MSM5xxxPOCMachineState {
     bool boot_status_nor;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
+    uint32_t ldr_unaligned_pc;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
     uint8_t boot_legacy_map_data[16][0x8000];
@@ -19326,6 +19327,7 @@ static void msm5xxx_poc_init(MachineState *machine)
         return;
     }
     s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
+    s->cpu->unaligned_ldr_pc = s->ldr_unaligned_pc;
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
     s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
@@ -26025,6 +26027,33 @@ static void msm5xxx_poc_set_dc0_board_adc_value(Object *obj, Visitor *v,
     s->dc0_board_adc_value = value;
 }
 
+static void msm5xxx_poc_get_ldr_unaligned_pc(Object *obj, Visitor *v,
+                                             const char *name,
+                                             void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value = s->ldr_unaligned_pc;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+
+static void msm5xxx_poc_set_ldr_unaligned_pc(Object *obj, Visitor *v,
+                                             const char *name,
+                                             void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value;
+
+    if (!visit_type_uint32(v, name, &value, errp)) {
+        return;
+    }
+    if (value & 1) {
+        error_setg(errp, "ldr-unaligned-pc must be a halfword address");
+        return;
+    }
+    s->ldr_unaligned_pc = value;
+}
+
 static char *msm5xxx_poc_get_memory_profile(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
@@ -27003,6 +27032,11 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
+    object_class_property_add(oc, "ldr-unaligned-pc", "uint32",
+                              msm5xxx_poc_get_ldr_unaligned_pc,
+                              msm5xxx_poc_set_ldr_unaligned_pc, NULL, NULL);
+    object_class_property_set_description(
+        oc, "ldr-unaligned-pc", "Thumb LDR that reads an unaligned word");
     object_class_property_add_bool(oc, "boot-legacy-services",
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",

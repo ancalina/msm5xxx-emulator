@@ -30,6 +30,7 @@ from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
+find_unaligned_word_load = device_domain('memory.unaligned_word').find_unaligned_word_load
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
 find_boot_keysense_release = device_domain('input.boot_keysense').find_boot_keysense_release
@@ -1798,6 +1799,11 @@ class Transport:
             pflash_unit += 1
             self.config.detection_notes.append(
                 f"filesystem driver: missing 0x{base:08x} Intel x16 NOR enabled with page programming")
+        unaligned_load = find_unaligned_word_load(detector_image)
+        if unaligned_load is not None and unaligned_load < self.config.flash_size:
+            machine += f",ldr-unaligned-pc={self.config.load_address + unaligned_load}"
+            self.config.detection_notes.append(
+                "packed table reader: its one LDR reads unaligned without ARM7 rotation")
         fragment, external_nv_args = device_domain('storage.external_intel').prepare(
             self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
         machine += fragment
