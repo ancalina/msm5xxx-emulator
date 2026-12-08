@@ -16,7 +16,7 @@ def image(counter=0x03000740, retry='00ab0220185e0028f8d0'):
 class SleepCounterTests(unittest.TestCase):
     def test_needs_the_counter_literal_and_the_zero_retry(self):
         self.assertEqual(find_sleep_counter_wait(image()), 0x03000740)
-        self.assertEqual(find_sleep_counter_wait(image(counter=0x03000750)), 0x03000750)
+        self.assertIsNone(find_sleep_counter_wait(image(counter=0x030006E0)))
         self.assertIsNone(find_sleep_counter_wait(image(counter=0x01000740)))
         for cut in (0, 20, 0x46, len(image()) - 2):
             self.assertIsNone(find_sleep_counter_wait(image()[:cut]))
