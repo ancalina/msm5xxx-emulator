@@ -1,0 +1,140 @@
+"""Synthetic byte-window source evidence and RGB565 pixels."""
+import struct
+import unittest
+from types import SimpleNamespace
+
+from msm5xxx_emulator.detection.capabilities import ResourceClaim
+from msm5xxx_emulator.detection.devices.display.byte_window43 import (
+    find_byte_window43, find_selector_window43,
+)
+from msm5xxx_emulator.detection.devices.display.source_writers import machine_properties
+from msm5xxx_emulator.devices.display.window51 import Window51
+
+
+def called(image):
+    image = bytearray(image)
+    image.extend(bytes(0x108 - len(image)))
+    delta = -0x104
+    struct.pack_into('<2H', image, 0x100, 0xf000 | ((delta >> 12) & 0x7ff),
+                     0xf800 | ((delta >> 1) & 0x7ff))
+    return bytes(image)
+
+
+class ByteWindow43Tests(unittest.TestCase):
+    def test_controller_initialization_variant(self):
+        words = [0xb590, 0x2407, 0x06a4]
+        for value in (0x34, 0xc5, 0x2a, 0xcb, 0x2b, 0x20):
+            words.extend((0x2000 | value, 0x7020))
+        words.extend((0x2043, 0x7020, 0x2002, 0x7020, 0x2061, 0x7020,
+                      0x2042, 0x7020, 0x2000, 0x7020, 0x204f, 0x7020,
+                      0x2100, 0x4a05, 0x231f, 0x2000,
+                      0x8013, 0x3001, 0x2860, 0xdbfb,
+                      0x3101, 0x2950, 0xdbf7, 0xbd90, 0x46c0))
+        image = called(struct.pack('<%dH' % len(words), *words) + struct.pack('<I', 0x1c002000))
+        self.assertIsNotNone(find_byte_window43(image))
+        words[3 + 3 * 2] = 0x20ce
+        image = called(struct.pack('<%dH' % len(words), *words) + struct.pack('<I', 0x1c002000))
+        self.assertIsNone(find_byte_window43(image))
+
+    def test_native_trace_contract_rejects_other_ports(self):
+        def claim(start, end):
+            return ResourceClaim('address', 'source-display-writer', start, end)
+        choice = SimpleNamespace(name='source-display-writer',
+            parameters=(('packed2', False), ('window51', (96, 80, 2, 0, 'byte-pixels'))),
+            properties=(('external-lcd-1c-trace-addresses', True),),
+            claims=(claim(0x1c000000, 0x1c000001), claim(0x1c000004, 0x1c000005)))
+        plan = SimpleNamespace(capabilities=(choice,))
+        self.assertEqual(machine_properties(plan), ',external-lcd-1c-trace-addresses=on')
+        choice.claims = (claim(0x1c000000, 0x1c000001), claim(0x1c000002, 0x1c000003))
+        with self.assertRaises(ValueError):
+            machine_properties(plan)
+        choice.parameters = (('packed2', False), ('packed_pair', (96, 80)))
+        self.assertEqual(machine_properties(plan), ',external-lcd-1c-trace-addresses=on')
+        choice.parameters = (('packed2', False), ('packed_pair', (95, 80)))
+        with self.assertRaises(ValueError):
+            machine_properties(plan)
+
+    def test_byte_pixel_stream_waits_for_full_primary(self):
+        words = [0xb590, 0x2407, 0x06a4,
+                 0x2043, 0x7020, 0x2000, 0x7020, 0x205f, 0x7020,
+                 0x2042, 0x7020, 0x2000, 0x7020, 0x204f, 0x7020,
+                 0x2100, 0x4a06, 0x231f, 0x2000,
+                 0x7013, 0x7013, 0x3001, 0x2860, 0xdbfa,
+                 0x3101, 0x2950, 0xdbf6, 0xbd90, 0x46c0, 0x46c0]
+        image = called(struct.pack('<%dH' % len(words), *words) + struct.pack('<I', 0x1c000004))
+        profile = find_byte_window43(image)
+        self.assertEqual(profile['protocol'], 'byte-window43-byte-pixels')
+        panel = Window51(2, 2, 0, 0, 'byte-pixels')
+        for value in (0x43, 0, 1, 0x42, 0, 0):
+            panel.write(0x1c000000, 1, value)
+        for value in (0xf8, 0, 7, 0xe0):
+            _, frame = panel.write(0x1c000004, 1, value)
+        self.assertIsNone(frame)
+        self.assertFalse(panel.owns_primary)
+        for value in (0x42, 1, 1):
+            panel.write(0x1c000000, 1, value)
+        for value in (0, 0x1f, 0xff, 0xff):
+            _, frame = panel.write(0x1c000004, 1, value)
+        self.assertEqual(frame, bytes.fromhex('ff000000ff000000ffffffff'))
+        self.assertTrue(panel.owns_primary)
+
+    def test_full_programmed_window_updates_controller_origin(self):
+        panel = Window51(2, 2, 2, 1, 'byte-pixels')
+        for value in (0x43, 0, 1, 0x42, 0, 1):
+            panel.write(0x1c000000, 1, value)
+        self.assertEqual((panel.x_origin, panel.y_origin, panel.window),
+                         (0, 0, (0, 1, 0, 1)))
+
+    def test_selector_source_and_transport(self):
+        words = [0xb590, 0x2407, 0x06a4]
+        for value in (0x42, 0, 79, 0x43, 2, 97):
+            words.extend((0x2000, 0x8020, 0x2000 | value, 0x8060,
+                          0x2001, 0x8020))
+        words.append(0x2700)
+        row = len(words)
+        words.append(0x2000)
+        col = len(words)
+        words.extend((0x2101, 0x8021, 0x211f, 0x8061, 0x3001, 0x2860))
+        words.append(0xdb00 | ((col - len(words) - 2) & 0xff))
+        words.extend((0x3701, 0x2f50))
+        words.append(0xdb00 | ((row - len(words) - 2) & 0xff))
+        words.append(0xbd90)
+        image = called(struct.pack('<%dH' % len(words), *words))
+        profile = find_selector_window43(image)
+        self.assertEqual((profile['width'], profile['height'], profile['x_origin']),
+                         (96, 80, 2))
+        panel = Window51(2, 2, 2, 0, 'selector')
+        for value in (0x43, 2, 3, 0x42, 0, 1):
+            panel.write(0x1c000000, 2, 0)
+            panel.write(0x1c000002, 2, value)
+        panel.write(0x1c000000, 2, 1)
+        result = None
+        for value in (0xf800, 0x07e0, 0x001f, 0xffff):
+            _, result = panel.write(0x1c000002, 2, value)
+        self.assertEqual(result, bytes.fromhex('ff000000ff000000ffffffff'))
+
+    def test_source_and_transport(self):
+        words = [0xb590, 0x2407, 0x06a4,
+                 0x2043, 0x7020, 0x2002, 0x7020, 0x2061, 0x7020,
+                 0x2042, 0x7020, 0x2000, 0x7020, 0x204f, 0x7020,
+                 0x2100, 0x4a05, 0x231f, 0x2000,
+                 0x8013, 0x3001, 0x2860, 0xdbfb,
+                 0x3101, 0x2950, 0xdbf7, 0xbd90, 0x46c0]
+        image = called(struct.pack('<%dH' % len(words), *words) + struct.pack('<I', 0x1c002000))
+        profile = find_byte_window43(image)
+        self.assertEqual((profile['width'], profile['height'], profile['x_origin']),
+                         (96, 80, 2))
+        broken = bytearray(image)
+        broken[21 * 2] ^= 1
+        self.assertIsNone(find_byte_window43(bytes(broken)))
+        panel = Window51(2, 2, 2, 0, True)
+        for value in (0x43, 2, 3, 0x42, 0, 1):
+            panel.write(0x1c000000, 1, value)
+        result = None
+        for value in (0xf800, 0x07e0, 0x001f, 0xffff):
+            _, result = panel.write(0x1c000002, 2, value)
+        self.assertEqual(result, bytes.fromhex('ff000000ff000000ffffffff'))
+
+
+if __name__ == '__main__':
+    unittest.main()

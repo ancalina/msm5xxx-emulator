@@ -2,13 +2,15 @@
 
 
 class PaddedGray:
-    width = 128
-    height = 160
     geometry_source = 'runtime:source-padded-gray'
     protocol = 'source-padded-gray'
     disable_fast = True
 
-    def __init__(self):
+    def __init__(self, width, height):
+        if (type(width) is not int or type(height) is not int
+                or not 1 < width <= 320 or not 1 < height <= 320):
+            raise ValueError('invalid padded panel dimensions')
+        self.width, self.height = width, height
         self.words = []
         self.qualified = False
 
@@ -20,14 +22,16 @@ class PaddedGray:
             self.words.clear()
             return False, None
         self.words.append(value)
-        if len(self.words) < 4 + self.height * self.width:
+        stride = self.width + 8
+        if len(self.words) < 4 + self.height * stride:
             return True, None
         words, self.words = self.words, []
         if (any(words[:4]) or
-                any(words[4 + row * self.width + col]
-                    for row in range(self.height) for col in range(120, 128))):
+                any(words[4 + row * stride + col]
+                    for row in range(self.height) for col in range(self.width, stride))):
             return True, None
-        pixels = words[:self.height * self.width]
+        pixels = [pixel for row in range(self.height)
+                  for pixel in words[4 + row * stride:4 + row * stride + self.width]]
         # shortcut: grayscale only; upgrade when colored pixel encoding is proven.
         # Only publish a transfer when all observed pixels encode equal
         # red and blue, with the corresponding six-bit green component.

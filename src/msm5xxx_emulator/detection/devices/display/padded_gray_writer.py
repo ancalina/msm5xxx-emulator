@@ -81,7 +81,10 @@ def find_padded_gray_writer(image, overlays):
                         for call in range(0, min(source, len(image)-4), 2):
                             if (image[call+1] & 0xf8 == 0xf0 and
                                     facts.thumb_call_target(call) == thunk):
-                                matches.append((table, source, size, pos, thunk, call))
+                                # Each inner iteration loads five words and
+                                # emits both halfwords from each word.
+                                matches.append((table, source, size, pos, thunk, call,
+                                                literals[2] * 10, literals[1]))
                                 break
             pos = image.find(marker, pos+4, source+size)
     return matches[0] if len(matches) == 1 else None

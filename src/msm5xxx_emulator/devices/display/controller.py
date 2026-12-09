@@ -817,7 +817,10 @@ class DisplayControllerMixin:
             for start, end in (self._lcd_x, self._lcd_y)
         )
         gram_cursor_stream = (
-            self._lcd_protocol == "parallel-2"
+            (self._lcd_protocol == "parallel-2"
+             or (self._lcd_protocol == "selector-4"
+                 and getattr(self.config, "display_geometry_source", "")
+                 == "source-selector-register-window"))
             and self._lcd_command == 0x22
             and self._lcd_gram_addressed
             and (self._lcd_packed_21_state != 0
@@ -937,7 +940,11 @@ class DisplayControllerMixin:
             # reprogrammed; only the pixel direction depends on that mode.
             self._capture_raw_lcd_stream(address, size, value)
             return
-        if (self._lcd_protocol == "parallel-2" and self._lcd_command == 0x22
+        selector_gram = (self._lcd_protocol == "selector-4"
+                         and source == "source-selector-register-window"
+                         and address == 0x02000004 and size == 2)
+        if ((self._lcd_protocol == "parallel-2" or selector_gram)
+                and self._lcd_command == 0x22
                 and self._lcd_gram_addressed):
             self._lcd_write_gram_pixel(value)
             return
@@ -956,20 +963,24 @@ class DisplayControllerMixin:
                     self._lcd_020_rgb444 = self._lcd_args[1:] == [0, 2]
         # Temporary evidence-gated class: exact ordered compact window writes
         # on the observed +2 halfword transport.  Near misses stay raw.
-        compact_port = (self._lcd_protocol == "parallel-2"
-                        and address == 0x02000002 and size == 2)
+        compact_port = ((self._lcd_protocol == "parallel-2"
+                         and address == 0x02000002 and size == 2)
+                        or selector_gram)
+        compact_width, compact_height = ((self.config.width, self.config.height)
+                                         if selector_gram else (128, 160))
         if self._lcd_command == 0x44:
             self._lcd_020_compact_44 = (
-                value if compact_port and value == 0x7F00 else None
+                value if compact_port and value == (compact_width - 1) << 8 else None
             )
             if self._lcd_020_compact_44 is not None:
                 return
         elif self._lcd_command == 0x45:
             x_value = self._lcd_020_compact_44
             self._lcd_020_compact_44 = None
-            if compact_port and x_value == 0x7F00 and value == 0x9F00:
-                self._lcd_x[:] = [0, 0x7F]
-                self._lcd_y[:] = [0, 0x9F]
+            if (compact_port and x_value == (compact_width - 1) << 8
+                    and value == (compact_height - 1) << 8):
+                self._lcd_x[:] = [0, compact_width - 1]
+                self._lcd_y[:] = [0, compact_height - 1]
                 self._lcd_window_axis_mask = 0xF
                 return
         if self._lcd_set_axis(self._lcd_command, value):
@@ -1214,7 +1225,7 @@ class DisplayControllerMixin:
                         self._lcd_secondary_reason = "complete-copied-gpio-raster"
                 return
         observer = self._lcd_packed_window2
-        if observer:
+        if observer and not getattr(self._lcd_b0_source_page, 'owns_primary', False):
             completed = observer.write(address, size, value)
             if completed is not None:
                 width, height, frame = completed
@@ -1232,6 +1243,11 @@ class DisplayControllerMixin:
         if page:
             consumed, frame = page.write(address, size, value)
             if frame is not None:
+                if (observer and getattr(page, 'owns_primary', False)
+                        and getattr(self.config, 'display_geometry_source', '') == 'runtime:packed-window2'
+                        and frame == frame[:3] * (page.width * page.height)):
+                    page.owns_primary = False
+                    return
                 self._set_display_geometry(page.width, page.height,
                                            source=getattr(page, "geometry_source", "runtime:source-b0-page"),
                                            force=True)

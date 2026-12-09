@@ -19,6 +19,69 @@ from msm5xxx_emulator.devices.display.protocols.direct import _028_SPLIT16_PREFI
 
 
 class LCDGeometryTests(unittest.TestCase):
+    def test_external_packed_pairs_publish_main_frame(self):
+        from msm5xxx_emulator.devices.display.packed_pair import PackedPair
+        emulator = self._routing_emulator(width=2, height=2)
+        emulator.config.display_geometry_source = 'source-packed-pair'
+        emulator._lcd_b0_source_page = PackedPair(2, 2)
+        for command, arguments in ((0x75, (0, 1)), (0x15, (0, 0)), (0x5c, ())):
+            emulator._lcd_write(None, 0, 0x1c000000, 1, command, None)
+            for value in arguments:
+                emulator._lcd_write(None, 0, 0x1c000002, 1, value, None)
+        for value in (0xf0, 0, 0x0f, 0xf0, 0, 0x0f):
+            emulator._lcd_write(None, 0, 0x1c000002, 1, value, None)
+        self.assertEqual(emulator.display_frame, bytes.fromhex('ff00000000ffff00000000ff'))
+
+    def test_secondary_observer_yields_only_after_primary_coverage(self):
+        from msm5xxx_emulator.devices.display.window51 import Window51
+        class Observer:
+            window = None
+            calls = 0
+            def write(self, address, size, value):
+                self.calls += 1
+                return None
+        emulator = self._routing_emulator()
+        emulator._lcd_b0_source_page = Window51(2, 2, 0, 0, 'byte-pixels')
+        observer = emulator._lcd_packed_window2 = Observer()
+        emulator._lcd_write(None, 0, 0x1c000000, 1, 0x42, None)
+        self.assertEqual(observer.calls, 1)
+        emulator._lcd_b0_source_page.owns_primary = True
+        emulator._lcd_write(None, 0, 0x1c000000, 1, 0x43, None)
+        self.assertEqual(observer.calls, 1)
+
+    def test_uniform_main_does_not_erase_visible_secondary(self):
+        from msm5xxx_emulator.devices.display.window51 import Window51
+        class Observer:
+            window = None
+            def write(self, address, size, value):
+                return None
+        emulator = self._routing_emulator(width=96, height=104)
+        emulator.config.display_geometry_source = 'runtime:packed-window2'
+        emulator._lcd_packed_window2 = Observer()
+        page = emulator._lcd_b0_source_page = Window51(2, 2, 0, 0, 'byte-pixels')
+        for value in (0x43, 0, 1, 0x42, 0, 1):
+            emulator._lcd_write(None, 0, 0x1c000000, 1, value, None)
+        for _ in range(8):
+            emulator._lcd_write(None, 0, 0x1c000004, 1, 0, None)
+        self.assertFalse(page.owns_primary)
+        self.assertEqual(emulator.config.display_geometry_source, 'runtime:packed-window2')
+
+    def test_source_selector_register_window_routes_addressed_pixels(self):
+        emulator = self._routing_emulator(width=96, height=104)
+        emulator.config.display_geometry_source = "source-selector-register-window"
+        def register(command, value):
+            for address, word in ((0x02000000, 0), (0x02000004, command),
+                                  (0x02000000, 1), (0x02000004, value)):
+                emulator._lcd_write(None, 0, address, 2, word, None)
+        register(0x44, 0x5f00)
+        register(0x45, 0x6700)
+        register(0x21, 0x0200)
+        register(0x22, 0xf800)
+        self.assertEqual(emulator.framebuffer[2 * 96 * 3:2 * 96 * 3 + 3],
+                         b'\xff\x00\x00')
+        self.assertEqual(emulator.config.display_geometry_source,
+                         "source-selector-register-window")
+
     def test_packed_selector_static_writer_requires_linked_records(self):
         import struct
         from msm5xxx_emulator.detection.registry import device_domain

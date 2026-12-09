@@ -358,6 +358,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion boot_upload_region;
     MSM5xxxBootUpload boot_upload;
     bool external_lcd_18, external_lcd_1a, external_lcd_1c;
+    bool external_lcd_1c_trace_addresses;
     bool external_lcd_18_window;
     bool external_lcd_18_dcs;
     uint32_t external_lcd_18_data_offset;
@@ -17252,6 +17253,12 @@ static void msm5xxx_poc_external_lcd_write(void *opaque, hwaddr offset,
         msm5xxx_poc_lcd_trace_write(s, 0x18000000 + offset, value, size);
         return;
     }
+    if (lcd->index == 1 && lcd->machine->external_lcd_1c_trace_addresses &&
+        offset <= 4 && size <= 2) {
+        msm5xxx_poc_lcd_trace_write(lcd->machine, 0x1c000000 + offset,
+                                    value, size);
+        return;
+    }
     if (lcd->index == 1 &&
         lcd->machine->experimental_contract_lcd_1c_selector) {
         uint64_t selector;
@@ -19238,6 +19245,8 @@ EXTERNAL_BOOL_PROPERTY(external_lcd_18_window, external_lcd_18_window)
 EXTERNAL_BOOL_PROPERTY(external_lcd_18_dcs, external_lcd_18_dcs)
 EXTERNAL_BOOL_PROPERTY(external_lcd_1a, external_lcd_1a)
 EXTERNAL_BOOL_PROPERTY(external_lcd_1c, external_lcd_1c)
+EXTERNAL_BOOL_PROPERTY(external_lcd_1c_trace_addresses,
+                       external_lcd_1c_trace_addresses)
 EXTERNAL_BOOL_PROPERTY(experimental_contract_lcd_1c_selector,
                        experimental_contract_lcd_1c_selector)
 EXTERNAL_BOOL_PROPERTY(gpio_ready_bit21, gpio_ready_bit21)
@@ -27437,6 +27446,11 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_external_lcd_1c, msm5xxx_poc_set_external_lcd_1c);
     object_class_property_set_description(oc, "external-lcd-1c",
         "Experimental contract: route the 0x1c000000 panel bus into the existing LCD trace stream");
+    object_class_property_add_bool(oc, "external-lcd-1c-trace-addresses",
+        msm5xxx_poc_get_external_lcd_1c_trace_addresses,
+        msm5xxx_poc_set_external_lcd_1c_trace_addresses);
+    object_class_property_set_description(oc, "external-lcd-1c-trace-addresses",
+        "Preserve external LCD addresses in the observer stream");
     object_class_property_add_bool(oc, "experimental-contract-lcd-1c-selector",
         msm5xxx_poc_get_experimental_contract_lcd_1c_selector,
         msm5xxx_poc_set_experimental_contract_lcd_1c_selector);

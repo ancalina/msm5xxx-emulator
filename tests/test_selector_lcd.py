@@ -22,6 +22,51 @@ def selector_image(width=64, height=80):
 
 
 class SelectorLCDTests(unittest.TestCase):
+    def test_register_window_and_nested_clear(self):
+        words = [0xb590, 0x2407, 0x06a4,
+                 0x2000, 0x8020, 0x2044, 0x8060, 0x2001, 0x8020,
+                 0x205f, 0x0200, 0x8060, 0x2000, 0x8020,
+                 0x2045, 0x8060, 0x2001, 0x8020, 0x204f, 0x0200, 0x8060,
+                 0x2700]
+        row = len(words)
+        words.append(0x2000)
+        col = len(words)
+        words.extend((0x2101, 0x8021, 0x21ff, 0x0209, 0x31ff,
+                      0x8061, 0x3001, 0x2860))
+        words.append(0xdb00 | ((col - len(words) - 2) & 0xff))
+        words.extend((0x3701, 0x2f50))
+        words.append(0xdb00 | ((row - len(words) - 2) & 0xff))
+        words.append(0xbd90)
+        image = bytearray(struct.pack('<%dH' % len(words), *words))
+        image.extend(bytes(0x200 - len(image)))
+        delta = -0x104
+        struct.pack_into('<2H', image, 0x100, 0xf000 | ((delta >> 12) & 0x7ff),
+                         0xf800 | ((delta >> 1) & 0x7ff))
+        delta = 0x180 - 0x104 - 4
+        struct.pack_into('<2H', image, 0x104, 0xf000 | ((delta >> 12) & 0x7ff),
+                         0xf800 | ((delta >> 1) & 0x7ff))
+        init = [0xb510, 0x2407, 0x06a4]
+        for register, value in ((8, 0x808), (0x61, 0x1a), (0x70, 3)):
+            init.extend((0x2000, 0x8020, 0x2000 | register, 0x8060,
+                         0x2001, 0x8020))
+            if value == 0x808:
+                init.extend((0x2008, 0x0200, 0x3008))
+            else:
+                init.append(0x2000 | value)
+            init.append(0x8060)
+        init.append(0xbd10)
+        struct.pack_into('<%dH' % len(init), image, 0x180, *init)
+        profile, reason = find_selector_lcd_profile(bytes(image))
+        self.assertEqual(reason, 'accepted')
+        self.assertEqual((profile['width'], profile['height']), (96, 80))
+        other_init = bytearray(image)
+        at = init.index(0x201a)
+        struct.pack_into('<H', other_init, 0x180 + at * 2, 0x201b)
+        self.assertIsNone(find_selector_lcd_profile(bytes(other_init))[0])
+        words[col + 7] ^= 1
+        struct.pack_into('<H', image, (col + 7) * 2, words[col + 7])
+        self.assertIsNone(find_selector_lcd_profile(bytes(image))[0])
+
     def test_geometry_requires_matching_window_and_clear(self):
         profile, reason = find_selector_lcd_profile(selector_image())
         self.assertEqual(reason, 'accepted')

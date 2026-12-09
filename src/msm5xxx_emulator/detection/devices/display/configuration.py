@@ -8,6 +8,14 @@ def configuration_fields(layout, drivers, storage):
 
 from .selector_lcd import find_selector_lcd_profile
 from .window_fifo import find_window_fifo_geometry
+from .selector_window import find_selector_window_geometry
+from .byte_window43 import find_byte_window43, find_selector_window43
+from .padded_gray_writer import find_padded_gray_writer
+from .panel_descriptor import find_main_panel_descriptor
+from .byte_register import find_byte_register_panel
+from .cursor_raster import find_cursor_raster
+from .packed_window2_writer import has_packed_window2_writer
+from .packed_pair import find_packed_pair
 
 def bind_geometry(config, image):
     if config.load_address == 0 and config.image_kind == "firmware":
@@ -21,6 +29,38 @@ def bind_geometry(config, image):
             if geometry is not None:
                 config.width, config.height = geometry
                 config.display_geometry_source = "source-window-fifo-clear"
+        if config.display_geometry_source == "auto-default":
+            geometry = find_selector_window_geometry(image)
+            if geometry is not None:
+                config.width, config.height = geometry
+                config.display_geometry_source = "source-selector-register-window"
+        if config.display_geometry_source == "auto-default":
+            panel = find_byte_window43(image) or find_selector_window43(image)
+            if panel is None:
+                panel = find_byte_register_panel(image)
+            if panel is not None and not has_packed_window2_writer(image):
+                config.width, config.height = panel['width'], panel['height']
+                config.display_geometry_source = "source-byte-window-clear"
+        if config.display_geometry_source == "auto-default":
+            pair = find_packed_pair(image)
+            if pair is not None:
+                config.width, config.height = pair['width'], pair['height']
+                config.display_geometry_source = "source-packed-pair"
+        if config.display_geometry_source == "auto-default":
+            raster = find_cursor_raster(image)
+            if raster is not None:
+                config.width, config.height = raster['width'], raster['height']
+                config.display_geometry_source = "source-cursor-raster"
+        if config.display_geometry_source == "auto-default":
+            padded = find_padded_gray_writer(image, getattr(config, 'overlays', ()))
+            if padded is not None:
+                config.width, config.height = padded[-2:]
+                config.display_geometry_source = "source-padded-gray-writer"
+        if config.display_geometry_source == "auto-default":
+            geometry = find_main_panel_descriptor(image)
+            if geometry is not None:
+                config.width, config.height = geometry
+                config.display_geometry_source = "source-main-panel-descriptor"
 
 def apply_overrides(config, overrides):
     if (getattr(overrides, "width", None) is not None or getattr(overrides, "height", None) is not None):

@@ -16,6 +16,9 @@ from .indexed1c import Indexed1C
 from .padded_gray import PaddedGray
 from .register_window import RegisterWindow
 from .companion_indexed import CompanionIndexed
+from .byte_register import ByteRegisterPanel
+from .cursor_raster import CursorRaster
+from .packed_pair import PackedPair
 
 
 def apply_source_plan(decoder, plan):
@@ -26,7 +29,8 @@ def apply_source_plan(decoder, plan):
     factories = {'paired': PairedPage, 'byte-paired': lambda: PairedPage(width=120, access_width=1),
                  'mono': MonoPage, 'offset-mono': OffsetMonoPage, 'row565': Row565,
                  'binary': BinaryWindow, 'reverse565': Reverse565, 'packed12': SourcePacked12,
-                 'padded-gray': PaddedGray, 'register-window': lambda: RegisterWindow(*choices['register_window'])}
+                 'padded-gray': lambda: PaddedGray(*choices['padded_gray']),
+                 'register-window': lambda: RegisterWindow(*choices['register_window'])}
     decoder._lcd_packed_window2 = PackedWindow2() if choices.get('packed2') else False
     decoder._lcd_source_packed_cursor = SourcePackedCursor() if choices.get('cursor') else False
     factory = factories.get(choices.get('page'))
@@ -53,3 +57,9 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = ByteDcsWindow(*choices['byte_dcs'])
     elif choices.get('companion'):
         decoder._lcd_b0_source_page = CompanionIndexed(*choices['companion'])
+    elif choices.get('byte_register'):
+        decoder._lcd_b0_source_page = ByteRegisterPanel(*choices['byte_register'])
+    elif choices.get('cursor_raster'):
+        decoder._lcd_b0_source_page = CursorRaster(*choices['cursor_raster'])
+    elif choices.get('packed_pair'):
+        decoder._lcd_b0_source_page = PackedPair(*choices['packed_pair'])

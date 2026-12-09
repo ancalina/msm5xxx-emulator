@@ -12,6 +12,10 @@ from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
+from .byte_window43 import find_byte_window43, find_selector_window43
+from .byte_register import find_byte_register_panel
+from .cursor_raster import find_cursor_raster
+from .packed_pair import find_packed_pair
 from .dcs_window_writer import find_dcs_window
 from .byte_dcs_writer import find_byte_dcs_writer
 from .indexed28_boot import find_indexed28_boot
@@ -61,6 +65,7 @@ def _decision(ctx):
                   and find_source_packed_cursor(original) is not None)
     page = None
     register_geometry = None
+    padded_dimensions = None
     evidence_end = min(len(original), 0x80000)
     window51 = None
     indexed28 = None
@@ -76,6 +81,10 @@ def _decision(ctx):
             window51 = dcs
         elif window51 is None:
             window51 = find_window43(original) or find_mode_window(original)
+        if window51 is None:
+            window51 = find_byte_window43(original) or find_selector_window43(original)
+        if window51 is None:
+            window51 = find_byte_register_panel(original)
         if window51 is not None:
             spans = [span for item in window51['evidence']
                      for span in (item['span'], *item.get('extra_spans', ()))]
@@ -116,15 +125,16 @@ def _decision(ctx):
             if page is None:
                 padded = find_padded_gray_writer(original, getattr(cfg, 'overlays', ()))
                 if padded is not None:
-                    table, source, length, writer, thunk, call = padded
+                    table, source, length, writer, thunk, call, _, _ = padded
                     end = max(table + 12, source + length, writer + 0xa4, thunk + 16, call + 4)
                     if original[:end] == loaded[:end]:
                         page = 'padded-gray'
+                        padded_dimensions = padded[-2:]
                         evidence_end = end
         dimensions = {'paired': (128, 128), 'byte-paired': (120, 128), 'mono': (128, 64),
                       'offset-mono': (128, 64), 'row565': (128, 160), 'binary': (120, 143),
                       'reverse565': (120, 133), 'packed12': (128, 128),
-                      'padded-gray': (128, 160), 'register-window': register_geometry}
+                      'padded-gray': padded_dimensions, 'register-window': register_geometry}
         if page and getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default' and (cfg.width, cfg.height) != dimensions[page]:
             page = None
     if layout and len(original) >= 0x14000 and len(loaded) >= 0x14000:
@@ -176,16 +186,42 @@ def _decision(ctx):
                 indexed44 = None
         if indexed44 is not None:
             indexed28, indexed1c, page, window51, packed2, cursor = None, None, None, None, False, False
+    if window51 is not None and window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
+        page, cursor = None, False
     if page:
         window51 = None
-    byte_dcs = find_byte_dcs_writer(original) if layout else ()
+    pair = None
+    if layout and not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c):
+        pair = find_packed_pair(original)
+        if pair is not None:
+            spans = [span for item in pair['evidence']
+                     for span in (item['span'], *item.get('extra_spans', ()))]
+            if (any(not 0 <= start < start + length <= min(len(original), len(loaded))
+                    or original[start:start + length] != loaded[start:start + length]
+                    for start, length in spans)
+                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+                    and (cfg.width, cfg.height) != (pair['width'], pair['height'])):
+                pair = None
+    raster = None
+    if layout and not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or pair):
+        raster = find_cursor_raster(original)
+        if raster is not None:
+            spans = [span for item in raster['evidence']
+                     for span in (item['span'], *item.get('extra_spans', ()))]
+            if (any(not 0 <= start < start + length <= min(len(original), len(loaded))
+                    or original[start:start + length] != loaded[start:start + length]
+                    for start, length in spans)
+                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+                    and (cfg.width, cfg.height) != (raster['width'], raster['height'])):
+                raster = None
+    byte_dcs = find_byte_dcs_writer(original) if layout and raster is None and pair is None else ()
     if (byte_dcs and (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c
             or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
                    for start, length in byte_dcs)
             or (getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
-    if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs):
+    if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
         return None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
@@ -197,6 +233,10 @@ def _decision(ctx):
                       indexed44['x_origin'], indexed44['y_origin']),)
     if indexed1c is not None:
         selected += (('indexed1c', indexed1c['width'], indexed1c['height']),)
+    if raster is not None:
+        selected += (('cursor-raster', raster['width'], raster['height']),)
+    if pair is not None:
+        selected += (('packed-pair', pair['width'], pair['height']),)
     locations = (tuple(sorted({span[0] for item in indexed44['evidence']
                   for span in (item['span'], *item.get('extra_spans', ()))}))
                  if indexed44 is not None else
@@ -230,15 +270,23 @@ def _decision(ctx):
         # the canonical observer aperture consumed by the runtime model.
         selected.extend(((0x02000000, 2), (0x02000004, 2)))
     if window51 is not None:
-        selected.extend(((0x02000000, 2), (0x02000002, 2)))
-        if window51['protocol'] == 'mode-window':
-            selected.append((0x02000004, 2))
+        if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
+            pixel = (0x1c000004, 1) if window51['protocol'] == 'byte-window43-byte-pixels' else (0x1c000002, 2)
+            selected.extend(((0x1c000000, 2 if window51['protocol'] == 'selector-window43' else 1), pixel))
+        else:
+            selected.extend(((0x02000000, 2), (0x02000002, 2)))
+            if window51['protocol'] == 'mode-window':
+                selected.append((0x02000004, 2))
     if byte_dcs:
         selected.extend(((0x40000000, 1), (0x401e0004, 1)))
     if packed2:
         selected.extend(((0x02000000, 1), (0x02000004, 1)))
     if cursor:
         selected.extend(((0x02000000, 2), (0x02000002, 2)))
+    if raster is not None:
+        selected.extend(((0x02000000, 2), (0x02000002, 2)))
+    if pair is not None:
+        selected.extend(((0x1c000000, 1), (0x1c000002, 1)))
     ranges = []
     for address, width in sorted(selected):
         end = address + width
@@ -249,7 +297,14 @@ def _decision(ctx):
     parameters = (('packed2', packed2), ('cursor', cursor), ('page', page))
     if page == 'register-window':
         parameters += (('register_window', register_geometry),)
+    if raster is not None:
+        parameters += (('cursor_raster', (raster['width'], raster['height'])),)
+    if page == 'padded-gray':
+        parameters += (('padded_gray', padded_dimensions),)
     properties = (('byte-dcs-lcd', True),) if byte_dcs else ()
+    if pair is not None:
+        parameters += (('packed_pair', (pair['width'], pair['height'])),)
+        properties = (('external-lcd-1c-trace-addresses', True),)
     if byte_dcs:
         parameters += (('byte_dcs', (128, 128)),)
     if indexed44 is not None:
@@ -271,8 +326,18 @@ def _decision(ctx):
     if window51 is not None and window51['protocol'] == 'mode-window':
         parameters += (('mode_window', (window51['width'], window51['height'], *window51['secondary'])),)
     elif window51 is not None:
-        key = 'dcs_window' if window51['protocol'] == 'dcs' else 'window51'
-        parameters += ((key, (window51['width'], window51['height'], window51['x_origin'], window51['y_origin'])),)
+        key = ('dcs_window' if window51['protocol'] == 'dcs' else
+               'byte_register' if window51['protocol'] == 'byte-register' else 'window51')
+        geometry = (window51['width'], window51['height'])
+        if key != 'byte_register':
+            geometry += (window51['x_origin'], window51['y_origin'])
+        if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels'):
+            mode = ('selector' if window51['protocol'] == 'selector-window43' else
+                    'byte-pixels' if window51['protocol'] == 'byte-window43-byte-pixels' else True)
+            geometry += (mode,)
+        if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
+            properties = (('external-lcd-1c-trace-addresses', True),)
+        parameters += ((key, geometry),)
     return Capability('source-display-writer', (evidence.name,), (evidence,),
         parameters=parameters, properties=properties,
         claims=tuple(ResourceClaim('address', 'source-display-writer', start, end,
@@ -309,6 +374,45 @@ def machine_properties(plan):
         return f',{name}={value}'
     panel = dict(choice.parameters).get('indexed44')
     if panel is None:
+        packed_ranges = (((0x02000000, 0x02000001), (0x02000004, 0x02000005))
+                         if dict(choice.parameters).get('packed2') else ())
+        pair = dict(choice.parameters).get('packed_pair')
+        if pair is not None:
+            if (len(pair) != 2 or any(type(v) is not int for v in pair)
+                    or not 1 < pair[0] <= 320 or pair[0] % 2 or not 1 < pair[1] <= 255
+                    or choice.properties != (('external-lcd-1c-trace-addresses', True),)
+                    or choice.claims != tuple(ResourceClaim('address', 'source-display-writer', start, end)
+                                              for start, end in ((0x1c000000, 0x1c000001),
+                                                                 (0x1c000002, 0x1c000003)))):
+                raise ValueError('unsupported packed pair display contract')
+            return ',external-lcd-1c-trace-addresses=on'
+        byte_register = dict(choice.parameters).get('byte_register')
+        if byte_register is not None:
+            if (len(byte_register) != 2 or any(type(v) is not int or not 1 < v <= 255 for v in byte_register)
+                    or choice.properties != (('external-lcd-1c-trace-addresses', True),)
+                    or choice.claims != tuple(ResourceClaim('address', 'source-display-writer', start, end)
+                                              for start, end in packed_ranges + ((0x1c000000, 0x1c000001),
+                                                                                (0x1c000002, 0x1c000004)))):
+                raise ValueError('unsupported byte register display contract')
+            return ',external-lcd-1c-trace-addresses=on'
+        window = dict(choice.parameters).get('window51')
+        if window is not None and len(window) == 5:
+            if (not (window[4] is True or window[4] in ('selector', 'byte-pixels'))
+                    or any(type(v) is not int for v in window[:4])
+                    or not 1 < window[0] <= 255 or not 1 < window[1] <= 255
+                    or not 0 <= window[2] <= 256 - window[0]
+                    or not 0 <= window[3] <= 256 - window[1]
+                    or choice.properties != (('external-lcd-1c-trace-addresses', True),)
+                    or choice.claims != tuple(ResourceClaim('address', 'source-display-writer', start, end)
+                                              for start, end in packed_ranges + (((0x1c000000, 0x1c000004),)
+                                                                 if window[4] == 'selector' else
+                                                                 ((0x1c000000, 0x1c000001),
+                                                                  (0x1c000004, 0x1c000005))
+                                                                 if window[4] == 'byte-pixels' else
+                                                                 ((0x1c000000, 0x1c000001),
+                                                                  (0x1c000002, 0x1c000004))))):
+                raise ValueError('unsupported byte window display contract')
+            return ',external-lcd-1c-trace-addresses=on'
         if choice.properties:
             raise ValueError('unsupported source display properties')
         return ''

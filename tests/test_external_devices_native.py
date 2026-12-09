@@ -47,6 +47,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion external_cs09;
     bool gpio_ready_bit21;
     bool experimental_contract_lcd_1c_selector;
+    bool external_lcd_1c_trace_addresses;
     bool external_lcd_18, external_lcd_18_window, external_lcd_18_dcs;
     uint32_t external_lcd_18_data_offset;
     uint32_t external_lcd_18_register_offset;
@@ -332,6 +333,14 @@ int main(void) {
     msm5xxx_poc_external_lcd_write(&s.external_lcd_context[1], 2, 0xffff, 2);
     msm5xxx_poc_external_lcd_write(&s.external_lcd_context[1], 6, 1, 2);
     assert(lcd_writes == selector_trace_start + 2);
+    s.external_lcd_1c_trace_addresses = true;
+    msm5xxx_poc_external_lcd_write(&s.external_lcd_context[1], 0, 0x43, 1);
+    assert(lcd_address == 0x1c000000 && lcd_value == 0x43 && lcd_size == 1);
+    msm5xxx_poc_external_lcd_write(&s.external_lcd_context[1], 2, 0x1234, 2);
+    assert(lcd_address == 0x1c000002 && lcd_value == 0x1234 && lcd_size == 2);
+    msm5xxx_poc_external_lcd_write(&s.external_lcd_context[1], 4, 0x56, 1);
+    assert(lcd_address == 0x1c000004 && lcd_value == 0x56 && lcd_size == 1);
+    s.external_lcd_1c_trace_addresses = false;
 
     s.external_lcd_context[0].machine = &s;
     s.external_lcd_context[0].index = 0;
