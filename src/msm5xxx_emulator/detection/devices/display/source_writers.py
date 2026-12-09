@@ -20,7 +20,7 @@ from .indexed20_writer import find_indexed20
 from .indexed44_writer import find_indexed44, find_indexed44_boot, find_indexed44_low_boot
 from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
-from .register_window_writer import has_register_window_writer
+from .register_window_writer import has_register_window_writer, register_window_geometry
 from .companion_writer import find_companion_panel
 
 
@@ -60,6 +60,7 @@ def _decision(ctx):
                   and original[:0x10000] == loaded[:0x10000]
                   and find_source_packed_cursor(original) is not None)
     page = None
+    register_geometry = None
     evidence_end = min(len(original), 0x80000)
     window51 = None
     indexed28 = None
@@ -92,6 +93,10 @@ def _decision(ctx):
                              ('row565', has_row565_writer), ('binary', has_binary_window_writer),
                              ('register-window', has_register_window_writer)):
             if finder(original):
+                if name == 'register-window':
+                    register_geometry = register_window_geometry(original)
+                    if register_geometry is None or register_geometry != register_window_geometry(loaded):
+                        continue
                 page = name
                 break
         if page is None:
@@ -119,7 +124,7 @@ def _decision(ctx):
         dimensions = {'paired': (128, 128), 'byte-paired': (120, 128), 'mono': (128, 64),
                       'offset-mono': (128, 64), 'row565': (128, 160), 'binary': (120, 143),
                       'reverse565': (120, 133), 'packed12': (128, 128),
-                      'padded-gray': (128, 160), 'register-window': (176, 220)}
+                      'padded-gray': (128, 160), 'register-window': register_geometry}
         if page and getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default' and (cfg.width, cfg.height) != dimensions[page]:
             page = None
     if layout and len(original) >= 0x14000 and len(loaded) >= 0x14000:
@@ -242,6 +247,8 @@ def _decision(ctx):
         else:
             ranges.append((address, end))
     parameters = (('packed2', packed2), ('cursor', cursor), ('page', page))
+    if page == 'register-window':
+        parameters += (('register_window', register_geometry),)
     properties = (('byte-dcs-lcd', True),) if byte_dcs else ()
     if byte_dcs:
         parameters += (('byte_dcs', (128, 128)),)

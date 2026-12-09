@@ -1801,8 +1801,10 @@ class Transport:
             pflash_unit += 1
             self.config.detection_notes.append(
                 f"filesystem driver: missing 0x{base:08x} Intel x16 NOR enabled with page programming")
-        if find_unaligned_word_reader(detector_image) is not None:
-            machine += ",ldr-unaligned=on"
+        unaligned_reader = find_unaligned_word_reader(detector_image)
+        if unaligned_reader is not None:
+            start, end = unaligned_reader
+            machine += f",ldr-unaligned-range={start:x}:{end:x}"
             self.config.detection_notes.append(
                 "packed table reader: unaligned LDR without ARM7 rotation")
         fragment, external_nv_args = device_domain('storage.external_intel').prepare(

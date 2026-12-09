@@ -19,7 +19,15 @@
             0x10000 : pfl->sector_len;
  }
  
-@@ -882,6 +885,12 @@
+@@ -626,6 +629,7 @@
+     case 0x20: /* Block erase */
+     case 0x28: /* Block erase */
+     case 0x40: /* single byte program */
++    case 0x41: /* Page program */
+     case 0x50: /* Clear status register */
+     case 0x60: /* Block /un)lock */
+     case 0x70: /* Status Register */
+@@ -882,6 +886,12 @@
          case 0x40: /* Single Byte Program */
              trace_pflash_write(pfl->name, "single byte program (0)");
              break;
@@ -27,17 +35,17 @@
 +            if (!pfl->page_program || width != 2) {
 +                goto mode_read_array;
 +            }
-+            pfl->counter = 0;
++            pfl->counter = offset & ~0xffULL;
 +            break;
          case 0x20: /* Block erase */
              if (pflash_sharp_erase_start(pfl, offset, value, width)) {
                  break;
-@@ -959,6 +968,21 @@
+@@ -959,6 +969,22 @@
              pfl->status |= 0x80; /* Ready! */
              pfl->wcycle = 0;
          break;
 +        case 0x41:
-+            if (width != 2 || (offset & 0xff) != pfl->counter * 2 || pfl->ro) {
++            if (width != 2 || offset != pfl->counter || pfl->ro) {
 +                pfl->status |= 0x90; /* Programming error */
 +                pfl->wcycle = 0;
 +                break;
@@ -46,7 +54,8 @@
 +            p = (uint8_t *)pfl->storage + offset;
 +            stw_le_p(p, lduw_le_p(p) & value);
 +            pflash_update(pfl, offset, width);
-+            if (++pfl->counter == 128) {
++            pfl->counter += 2;
++            if ((pfl->counter & 0xff) == 0) {
 +                pfl->status |= 0x80;
 +                pfl->wcycle = 0;
 +            }
@@ -54,7 +63,7 @@
          case 0x20: /* Block erase */
          case 0x28:
              if (cmd == 0xd0) { /* confirm */
-@@ -1570,6 +1594,9 @@
+@@ -1570,6 +1596,9 @@
  static const Property pflash_cfi01_properties[] = {
      DEFINE_PROP_DRIVE("drive", PFlashCFI01, blk),
      DEFINE_PROP_BOOL("defer-erase-confirm", PFlashCFI01, defer_erase_confirm, false),

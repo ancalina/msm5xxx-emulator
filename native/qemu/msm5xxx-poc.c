@@ -315,7 +315,7 @@ struct MSM5xxxPOCMachineState {
     bool boot_status_nor;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
-    bool ldr_unaligned;
+    uint32_t ldr_unaligned_start, ldr_unaligned_end;
     bool sleep_counter;
     MemoryRegion sleep_counter_region;
     MemoryRegion boot_legacy_map_region[16];
@@ -19178,7 +19178,37 @@ EXTERNAL_BOOL_PROPERTY(serial_rf_synth, serial_rf_synth)
 EXTERNAL_BOOL_PROPERTY(boot_w18, boot_w18)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_clock, boot_legacy_clock)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_map, boot_legacy_map)
-EXTERNAL_BOOL_PROPERTY(ldr_unaligned, ldr_unaligned)
+static char *msm5xxx_poc_get_ldr_unaligned_range(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->ldr_unaligned_start == s->ldr_unaligned_end) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%x:%x", s->ldr_unaligned_start,
+                           s->ldr_unaligned_end);
+}
+
+static void msm5xxx_poc_set_ldr_unaligned_range(Object *obj, const char *value,
+                                                  Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    const char *end;
+    uint64_t start, limit;
+
+    if (s->msm.name || !value || !g_ascii_isxdigit(*value) ||
+        qemu_strtou64(value, &end, 16, &start) || *end != ':' ||
+        !g_ascii_isxdigit(end[1]) ||
+        qemu_strtou64(end + 1, &end, 16, &limit) || *end ||
+        start > UINT32_MAX || limit > UINT32_MAX ||
+        ((start | limit) & 1) || start >= limit || limit - start > 0x400) {
+        error_setg(errp, "ldr-unaligned-range must be an aligned increasing "
+                         "START:END range of at most 0x400 bytes");
+        return;
+    }
+    s->ldr_unaligned_start = start;
+    s->ldr_unaligned_end = limit;
+}
 EXTERNAL_BOOL_PROPERTY(sleep_counter, sleep_counter)
 EXTERNAL_BOOL_PROPERTY(boot_legacy_services, boot_legacy_services)
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor, boot_dual_nor)
@@ -19523,7 +19553,8 @@ static void msm5xxx_poc_init(MachineState *machine)
         return;
     }
     s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
-    s->cpu->legacy_unaligned_ldr = s->ldr_unaligned;
+    s->cpu->legacy_unaligned_ldr_start = s->ldr_unaligned_start;
+    s->cpu->legacy_unaligned_ldr_end = s->ldr_unaligned_end;
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
     s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
@@ -27239,8 +27270,9 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
     object_class_property_add_bool(oc, "sleep-counter",
         msm5xxx_poc_get_sleep_counter, msm5xxx_poc_set_sleep_counter);
-    object_class_property_add_bool(oc, "ldr-unaligned",
-        msm5xxx_poc_get_ldr_unaligned, msm5xxx_poc_set_ldr_unaligned);
+    object_class_property_add_str(oc, "ldr-unaligned-range",
+        msm5xxx_poc_get_ldr_unaligned_range,
+        msm5xxx_poc_set_ldr_unaligned_range);
     object_class_property_add_bool(oc, "boot-legacy-services",
         msm5xxx_poc_get_boot_legacy_services, msm5xxx_poc_set_boot_legacy_services);
     object_class_property_add_bool(oc, "boot-legacy-clock",

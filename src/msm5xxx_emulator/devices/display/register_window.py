@@ -3,13 +3,11 @@ from __future__ import annotations
 
 
 class RegisterWindow:
-    width, height = 176, 220
-    # The firmware blits 240 GRAM rows; the glass shows the first 220.
-    rows = 240
     geometry_source = 'runtime:register-window'
     protocol = 'register-window-rgb565'
 
-    def __init__(self):
+    def __init__(self, width, height):
+        self.width, self.height, self.rows = width, height, height
         self.rgb = bytearray(self.width * self.height * 3)
         # 5: window enable (0x10), 6/7: cursor x/y, 8..B: x0, x1, y0, y1
         self.registers = {5: 0, 6: 0, 7: 0, 8: 0, 9: self.width - 1, 10: 0, 11: self.rows - 1}

@@ -4,6 +4,9 @@ from __future__ import annotations
 import re
 import struct
 
+from .descriptor import _descriptor_mmio_provenance
+from ...startup_word_copy import thumb_word_copy_rows
+
 # ldr r4, =descriptor; test port[0x14] bit 7 for the end key (0x51); presence read of port[0x34]
 _PRESCAN = re.compile(rb'(.)\x4c\x00\x27\x60\x69\x00\x88\x00\x0a\x01\xd2\x51\x27.\xe0.{4}\x61\x6b\x20\x1c\x09\x88', re.S)
 # drive bit row+2 of port[0] low among 0xfc, then read port[0x34]
@@ -16,14 +19,69 @@ _FOLD = (re.compile(rb'.\x49\x01\x20\x49\x69\x09\x88\x49\x09\x00\xd2', re.S), b'
 # port[4] bit 9 clear posts 0x7e, set 0x7f (headset in, out)
 _HEADSET = (re.compile(rb'.\x49\x01\x26\x48\x68\x00\x88\x80\x0a\x00\xd3\x00\x26', re.S), b'\x7e\x20\x00\x2f\x00\xd1\x7f\x20')
 
-# Only this ROM table layout was checked against the screens it opens.
-_KNOWN_TABLE = bytes.fromhex('9b503134372a9d52323538309a003336392355099c8586540a87888c8a89')
-_KNOWN_KEYS = {0: 0x09, 1: 0x54, 4: 0x86, 5: 0x9c, 6: 0x85, 9: 0x55}
+# Event-to-keycode converter: capture the compared event bytes, rather than
+# copying the scanner's initialized key table into the detector.
+_KEY_DISPATCH = re.compile(
+    rb'\x01\x1c(?P<ok>.)\x29.\x48.\xd1.\xe0.\xdc\x37\x29.\xd0.\xdc\x31\x29'
+    rb'.{4}\x23\x29.\xd1.\xe0.\xdc(?P<menu>.)\x29.\xd1.\xe0.\x29.\xd0.\xe0'
+    rb'.{42}(?P<up>.)\x29.\xd0.\xdc\x50\x29.\xd1.\xe0.\xdc\x38\x29.\xd0\x39\x29.\xd0.\xe0'
+    rb'.{20}(?P<left>.)\x29.\xd0.\xdc(?P<down>.)\x29.\xd0(?P<right>.)\x29.\xd0.\xe0', re.S)
 
 
-def _literal(image: bytes, at: int) -> int:
+def _branch_target(image: bytes, at: int) -> int | None:
+    if not 0 <= at <= len(image) - 2:
+        return None
+    op = int.from_bytes(image[at:at + 2], 'little')
+    if op & 0xf000 == 0xd000 and (op >> 8 & 15) < 14:
+        delta, sign = (op & 0xff) << 1, 0x100
+    elif op & 0xf800 == 0xe000:
+        delta, sign = (op & 0x7ff) << 1, 0x800
+    else:
+        return None
+    return at + 4 + (delta - 2 * sign if delta & sign else delta)
+
+
+def _dispatcher(image: bytes):
+    match = _only(_KEY_DISPATCH, image)
+    if match is None:
+        return None
+    at = match.start()
+    # Opposite directions share a conversion block, retaining the event byte.
+    targets = ((6, 0x0a), (8, 0xd0), (0x0a, 0xa4), (0x0e, 0x6e),
+               (0x10, 0x56), (0x1a, 0x1e), (0x1c, 0xe2), (0x1e, 0x2e),
+               (0x22, 0x26), (0x24, 0xee), (0x28, 0x2c), (0x2a, 0xd4),
+               (0x58, 0xd6), (0x5a, 0x82), (0x5e, 0x62), (0x60, 0xfa),
+               (0x62, 0x74), (0x66, 0x6e), (0x6a, 0x6e), (0x6c, 0xd4),
+               (0x84, 0x92), (0x86, 0x98), (0x8a, 0xd6), (0x8e, 0x92),
+               (0x90, 0xd4))
+    if any(_branch_target(image, at + source) != at + target
+           or at + target >= len(image) for source, target in targets):
+        return None
+    for off in (0xd0, 0xee):
+        body = image[at + off:at + off + 6]
+        if (len(body) != 6 or body[1] != 0x48 or body[3] != 0x30
+                or body[4:] != b'\x70\x47'):
+            return None
+    for off in (0x92, 0xd6):
+        body = image[at + off:at + off + 6]
+        if (len(body) != 6 or body[1] != 0x48 or body[3] != 0x38
+                or _branch_target(image, at + off + 4) != at + 0x116):
+            return None
+    if image[at + 0x116:at + 0x11e] != bytes.fromhex('08180004000c7047'):
+        return None
+    bases = [_literal(image, at + off) for off in (0x92, 0xd0, 0xd6, 0xee)]
+    if bases[0] is None or any(base != bases[0] for base in bases):
+        return None
+    return match
+
+
+def _literal(image: bytes, at: int) -> int | None:
+    if not 0 <= at < len(image):
+        return None
     pool = ((at + 4) & ~3) + 4 * image[at]
-    return int.from_bytes(image[pool:pool + 4], 'little')
+    if pool > len(image) - 4:
+        return None
+    return struct.unpack_from('<I', image, pool)[0]
 
 
 def _only(pattern: re.Pattern, image: bytes) -> re.Match | None:
@@ -38,15 +96,49 @@ def status_port_row_property(image: bytes):
             _only(code, image) is None or events not in image for code, events in (_FOLD, _HEADSET)):
         return None, None
     descriptor = _literal(image, prescan.start())
-    keys_at = _literal(image, table.start()) - 0x1e
-    keys = image[keys_at:keys_at + 30] if 0 <= keys_at <= len(image) - 30 else b''
-    # The port descriptor is initialised data: row, input and status port pointers.
-    ports = re.escape(struct.pack('<3I', 0x03000720, 0x03000720, 0x0300072c))
-    copies = [match.start() for match in re.finditer(ports, image)]
-    if (len(keys) != 30 or len(copies) != 1 or descriptor & 3
-            or struct.unpack_from('<2I', image, copies[0] + 0x10) != (0x03000724, 0x03000724)
-            or struct.unpack_from('<I', image, copies[0] + 0x34) != (0x0300072c,)):
+    table_end = _literal(image, table.start())
+    if descriptor is None or table_end is None:
         return None, None
+    keys_at = table_end - 0x1e
+    keys = image[keys_at:keys_at + 30] if 0 <= keys_at <= len(image) - 30 else b''
+    # The startup scatter record links this RAM descriptor to its ROM initializer.
+    provenance = _descriptor_mmio_provenance(image, descriptor)
+    if (len(keys) != 30 or descriptor & 3
+            or _literal(image, rows.start()) != descriptor
+            or provenance is None):
+        return None, None
+    if provenance['kind'] == 'validated-scatter':
+        scatter = provenance['scatter']
+        if not 0 <= scatter <= len(image) - 12:
+            return None, None
+        copies = [(target, size) for row, _, target, size in thumb_word_copy_rows(image)
+                  if row == scatter and target <= descriptor
+                  and descriptor - target <= size - 0x38]
+        if len(copies) != 1:
+            return None, None
+    dispatch = _dispatcher(image)
+    events = {} if dispatch is None else {
+        bit: dispatch.group(name)[0] for bit, name in
+        ((0, 'menu'), (1, 'up'), (4, 'left'), (5, 'ok'), (6, 'right'), (9, 'down'))
+    }
+    if dispatch is not None:
+        at = dispatch.start()
+        base = _literal(image, at + 0xd0)
+        normalized = [(base - image[at + 0xd8] + events[bit]) & 0xffff
+                      for bit in (1, 9)]
+        normalized += [(base - image[at + 0x94] + events[bit]) & 0xffff
+                       for bit in (6, 4)]
+        normalized.append((base + image[at + 0xd2]) & 0xffff)
+        menu = (base + image[at + 0xf0]) & 0xffff
+        if normalized != list(range(normalized[0], normalized[0] + 5)) or menu in normalized:
+            events = {}
+    if (events and not (0 < events[0] < 0x23 and 0x50 < events[1] < events[9]
+                        < events[6] < events[4] < events[5]
+                        and events[9] == events[1] + 1 and events[4] == events[6] + 1)
+            or any(event in (0, 0xff, 31) or keys.count(event) != 1
+                   for event in events.values())
+            or len(set(events.values())) != len(events)):
+        events = {}
     presence, sense = prescan.end() - 2, rows.end() - 2
     value = (f'matrix-halfword-five-wires={descriptor:x}:{presence:x}:{sense:x}:3000720:fc:0:0,'
              # end key released and folder open; no headset
@@ -54,5 +146,5 @@ def status_port_row_property(image: bytes):
     profile = {'grammar': 'halfword-five-column-rows-v1', 'rows': 6, 'columns': 5,
                'senses': (30, 29, 27, 23, 15), 'no_key': 31, 'row_wire_order': list(range(6)),
                'event_codes': list(keys), 'end_status_levels': (0x10, 0x90),
-               'handset_key_events': dict(_KNOWN_KEYS) if keys == _KNOWN_TABLE else {}}
+               'handset_key_events': events}
     return value, profile
