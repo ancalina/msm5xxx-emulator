@@ -22,6 +22,18 @@ _SHIFTED_ORIENTATION_PREFIX = tuple(
 
 
 class PageProtocolMixin:
+    def _lcd_shifted_set_direction(self, state: dict, natural: bool) -> None:
+        if (state["natural_columns"] != natural and state["qualified"]
+                and getattr(self.config, "display_geometry_source", None)
+                == "runtime:shifted-pair-fifo-rgb565"):
+            stride = self.config.width * 3
+            for start in range(0, self.config.height * stride, stride):
+                row = self.framebuffer[start:start + stride]
+                self.framebuffer[start:start + stride] = b''.join(
+                    row[offset:offset + 3] for offset in range(stride - 3, -1, -3))
+            self._publish_frame()
+        state["natural_columns"] = natural
+
     def _lcd_odd_page_clear_proof(self) -> None:
         self._lcd_page_qualified = self._lcd_page_dirty = False
         self._lcd_page_source_profile = self._lcd_page_port = None
@@ -184,8 +196,8 @@ class PageProtocolMixin:
 
     def _lcd_observe_shifted_orientation(self, address: int, size: int,
                                          value: int) -> None:
-        # shortcut: exact captured scanout grammar until independent
-        # direction-register proof; no general register bit interpretation.
+        # shortcut: the shifted-pair grammar is specific to this controller;
+        # extend admission when another bus encoding is verified.
         owner = self._lcd_raw_streams
         state = getattr(self, "_lcd_shifted_orientation", None)
         if state is None or state["owner"] is not owner:
@@ -194,6 +206,7 @@ class PageProtocolMixin:
                 "qualified": False, "command_zero": False, "mode": None,
                 "ever_qualified": False,
                 "natural_columns": False,
+                "scan_zero": False, "scan_args": None, "scan_value": None,
                 "window_x": (0, 175), "window_y": (0, 219),
                 "partial": None, "partial_done": False, "cursor": (0, 0),
             }
@@ -202,7 +215,29 @@ class PageProtocolMixin:
             state["prefix"] = 0
             state["mode"] = None
             state["command_zero"] = False
+            state["scan_zero"] = False
+            state["scan_args"] = state["scan_value"] = None
             return
+        # R01 is sent as a doubled index and two shifted eight-bit halves;
+        # its SS bit controls the source-driver scan direction.
+        if address == 0x02000000 and size == 2:
+            if value == 0:
+                state["scan_zero"], state["scan_args"] = True, None
+            else:
+                state["scan_args"] = [] if state["scan_zero"] and value == 2 else None
+                state["scan_zero"] = False
+        elif state["scan_args"] is not None:
+            if address != 0x02000002 or size != 2 or not 0 <= value <= 0x1FE or value & 1:
+                state["scan_args"] = None
+            else:
+                state["scan_args"].append(value >> 1)
+                if len(state["scan_args"]) == 2:
+                    high, low = state["scan_args"]
+                    state["scan_value"] = high << 8 | low
+                    state["scan_args"] = None
+                    self._lcd_shifted_set_direction(state, bool(high & 1))
+        else:
+            state["scan_zero"] = False
         if address != 0x02000000 and state["command_zero"]:
             state["command_zero"] = False
         event = (address, size, value)
@@ -215,10 +250,14 @@ class PageProtocolMixin:
             state["prefix"] = position
             if position == len(_SHIFTED_ORIENTATION_PREFIX):
                 state["eligible"] = True
-                from msm5xxx_emulator.detection.registry import device_domain
-                image = getattr(self, 'image', b'')
-                state['natural_columns'] = device_domain('display.page_binding').natural_columns(
-                    image, getattr(self, '_lcd_page_loaded_image', image))
+                if state["scan_value"] is not None:
+                    self._lcd_shifted_set_direction(state, bool(state["scan_value"] & 0x100))
+                else:
+                    # shortcut: retain the pre-init fallback until reset scanout is proven.
+                    from msm5xxx_emulator.detection.registry import device_domain
+                    image = getattr(self, 'image', b'')
+                    state['natural_columns'] = device_domain('display.page_binding').natural_columns(
+                        image, getattr(self, '_lcd_page_loaded_image', image))
         pending = state["mode"]
         if pending is not None:
             expected, values = pending

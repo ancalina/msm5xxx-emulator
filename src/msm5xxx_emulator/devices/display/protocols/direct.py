@@ -693,6 +693,13 @@ class DirectProtocolMixin:
             if (self._lcd_command == 0x5C and size == 1
                     and address == 0x02000002):
                 self._lcd_028_rgb332_pixel(index, value)
+            elif (self._lcd_command == 0x5C and size == 2
+                  and address == 0x02000002
+                  and getattr(self, "_lcd_020_rgb444", False)):
+                offset = index * 3
+                self.framebuffer[offset] = (value >> 12 & 0xF) * 17
+                self.framebuffer[offset + 1] = (value >> 8 & 0xF) * 17
+                self.framebuffer[offset + 2] = (value >> 4 & 0xF) * 17
             else:
                 packed = value
                 shift = self._lcd_direct_rgb444_shift

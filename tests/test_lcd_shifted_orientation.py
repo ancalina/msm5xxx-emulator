@@ -95,6 +95,52 @@ class ShiftedOrientationTests(unittest.TestCase):
                     self.feed(d, _SHIFTED_ORIENTATION_PREFIX)
                 self.publish(d)
                 self.assertEqual(d.pixels[0], expected)
+
+    def test_driver_output_direction_before_and_after_scanout(self):
+        d = Decoder()
+        d.config.display_geometry_source = 'runtime:shifted-pair-fifo-rgb565'
+        width, height = d.config.width, d.config.height
+        d.framebuffer = bytearray(width * height * 3)
+        published = []
+        d._publish_frame = lambda: published.append(bytes(d.framebuffer))
+
+        def direction(high):
+            self.feed(d, ((0x02000000, 2, 0), (0x02000000, 2, 2),
+                          (0x02000002, 2, high), (0x02000002, 2, 0)))
+
+        direction(2)  # Driver-output SS=1, programmed before the first frame.
+        self.feed(d, _SHIFTED_ORIENTATION_PREFIX)
+        self.publish(d)
+        self.assertEqual(d.pixels[0], 0)
+        d.framebuffer[:3] = b'\xff\0\0'
+        d.framebuffer[(width - 1) * 3:width * 3] = b'\0\0\xff'
+        direction(0)
+        self.assertEqual(d.framebuffer[:3], b'\0\0\xff')
+        self.assertEqual(len(published), 1)
+        self.publish(d)
+        self.assertEqual(d.pixels[0], width - 1)
+        direction(2)
+        self.assertEqual(d.framebuffer[:3], b'\xff\0\0')
+        self.assertEqual(len(published), 2)
+        self.feed(d, ((0x02000000, 2, 0), (0x02000000, 2, 2),
+                      (0x02000002, 2, 1), (0x02000002, 2, 0)))
+        self.assertTrue(d._lcd_shifted_orientation['natural_columns'])
+        self.assertEqual(len(published), 2)
+        d._lcd_raw_streams = {}
+        self.feed(d, ((0x02000002, 2, 0),))
+        self.assertIsNone(d._lcd_shifted_orientation['scan_value'])
+
+        late = Decoder()
+        late.image = late._lcd_page_loaded_image = b'AB'
+        with patch('msm5xxx_emulator.detection.devices.input.table7.find_table7_matrix',
+                   return_value={'dependencies': [(0, 2)]}):
+            self.feed(late, _SHIFTED_ORIENTATION_PREFIX)
+        self.publish(late)
+        self.feed(late, ((0x02000000, 2, 0), (0x02000000, 2, 2),
+                         (0x02000002, 2, 2), (0x02000002, 2, 0)))
+        self.publish(late)
+        self.assertEqual(late.pixels[0], 0)
+
     def test_changed_dimensions_and_foreign_pending_transaction(self):
         for command, values in ((0x88, (0x15D, 0)), (0x8A, (0x1B5, 0)),
                                 (0x88, ()), (0x8A, ())):

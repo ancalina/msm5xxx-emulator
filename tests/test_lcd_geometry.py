@@ -1344,6 +1344,40 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertTrue(emulator._lcd_028_rgb444_qualified)
         self.assertEqual(emulator._lcd_028_direct_probe, [])
 
+    def test_byte_command_datctl_selects_halfword_rgb444(self) -> None:
+        for setup, expected in (([0x0D, 0x20, 0x0C, 0], True),
+                                ([0x0D, 0x20, 0x0C, 1], False),
+                                ([0x0D, 0x20, 0x0C, 0, 0], False)):
+            emulator = self._routing_emulator(width=3, height=1)
+
+            def write(command: bool, value: int, size: int = 1) -> None:
+                address = 0x02000000 if command else 0x02000002
+                emulator._lcd_write(None, 0, address, size, value, None)
+
+            write(True, 0xCA)
+            for value in setup:
+                write(False, value)
+            write(True, 0xBC)
+            for value in (1, 0, 2):
+                write(False, value)
+            self.assertEqual(getattr(emulator, "_lcd_020_rgb444", False), expected)
+            for command, values in ((0x15, (0, 2)), (0x75, (0, 0)), (0x5C, ())):
+                write(True, command)
+                for value in values:
+                    write(False, value)
+            write(False, 0xF000, 2)
+            write(False, 0x00F0, 2)
+            write(False, 0x01A0, 2)
+            if expected:
+                self.assertEqual(emulator.display_frame[:9],
+                                 bytes((255, 0, 0, 0, 0, 255, 0, 17, 170)))
+                write(True, 0xCA)
+                write(True, 0xBC)
+                self.assertTrue(emulator._lcd_020_rgb444)
+                for value in (1, 0, 0):
+                    write(False, value)
+                self.assertFalse(emulator._lcd_020_rgb444)
+
     def test_028_bc_selects_rgb444_nibble_and_column_major(self) -> None:
         emulator = self._routing_emulator(width=120, height=160)
         emulator.config.display_geometry_source = "runtime:direct-window"

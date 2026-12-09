@@ -736,6 +736,8 @@ class DeviceStateMixin:
         # RGB444 in the high 12 bits; P3=4 uses the low 12 bits.
         self._lcd_direct_column_major = False
         self._lcd_direct_rgb444_shift: int | None = None
+        self._lcd_020_datctl_qualified = False
+        self._lcd_020_rgb444 = False
         self._lcd_028_window_fifo_qualified = False
         # Some byte-wide controllers send complete 128-pixel RGB565 rows as
         # 0/base-command/+2-high/+2-low packets.  Hold only this exact

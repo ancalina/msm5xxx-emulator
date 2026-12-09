@@ -782,6 +782,11 @@ class DisplayControllerMixin:
 
     def _lcd_begin_command(self, value: int) -> None:
         """Start a controller command on any observed command/data transport."""
+        # shortcut: one byte-bus display-control setup, extend after another is verified.
+        if value == 0xBC and self._lcd_command == 0xCA and self._lcd_args:
+            self._lcd_020_datctl_qualified = self._lcd_args == [0x0D, 0x20, 0x0C, 0]
+            if not self._lcd_020_datctl_qualified:
+                self._lcd_020_rgb444 = False
         self._lcd_finish_direct_args()
         self._lcd_finish_direct_frame()
         # Raw FIFOs are only promoted after a sustained, command-delimited
@@ -939,6 +944,16 @@ class DisplayControllerMixin:
         if self._lcd_command in LCD_MEMORY_WRITE_COMMANDS:
             self._lcd_direct_data(value, size, address)
             return
+        if address == 0x02000002 and size == 1:
+            if self._lcd_command == 0xCA:
+                if len(self._lcd_args) < 5:
+                    self._lcd_args.append(value & 0xFF)
+            elif (self._lcd_command == 0xBC
+                    and getattr(self, "_lcd_020_datctl_qualified", False)
+                    and len(self._lcd_args) < 3):
+                self._lcd_args.append(value & 0xFF)
+                if len(self._lcd_args) == 3:
+                    self._lcd_020_rgb444 = self._lcd_args[1:] == [0, 2]
         # Temporary evidence-gated class: exact ordered compact window writes
         # on the observed +2 halfword transport.  Near misses stay raw.
         compact_port = (self._lcd_protocol == "parallel-2"
