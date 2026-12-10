@@ -4,6 +4,7 @@ import AppKit
 /// One backend/session per firmware value. SwiftUI scenes own the actual windows.
 @MainActor final class EmulatorSceneModel: ObservableObject {
     let session: SessionModel
+    lazy var matrix = MatrixWindow(session: session)
     unowned let library: LibraryModel
     weak var window: NSWindow?
     weak var secondaryWindow: NSWindow?
@@ -21,7 +22,7 @@ import AppKit
         self.library = library; session = SessionModel(firmware: firmware)
         session.onGeometry = { [weak self] in self?.fitLCD() }
         session.onSecondary = { [weak self] in self?.showSecondary() }
-        session.onStopped = { [weak self] in self?.hideSecondary() }
+        session.onStopped = { [weak self] in self?.hideSecondary(); self?.matrix.close() }
         fitLCD()
     }
     func attachMain(_ window: NSWindow) {
@@ -90,7 +91,7 @@ import AppKit
     }
     func mainClosed() {
         guard !closing else { return }; closing = true
-        session.releaseAll(); hideSecondary()
+        session.releaseAll(); matrix.close(); hideSecondary()
         mainGeometry?.invalidate(); mainGeometry = nil
         library.didClose(self)
     }

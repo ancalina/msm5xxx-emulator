@@ -208,3 +208,23 @@
 "battery_level" = "Battery level";
 "battery_default" = "Default";
 "battery_live" = "Changes apply immediately on supported phones.";
+
+"matrix_title" = "Input Matrix";
+"matrix_edit" = "Edit Bindings";
+"matrix_done" = "Done";
+"matrix_reset_all" = "Reset All";
+"matrix_reset_title" = "Reset All Bindings?";
+"matrix_reset_message" = "Remove all user matrix assignments for this firmware? Existing key mappings are kept.";
+"matrix_unavailable" = "No input matrix was detected for this firmware.";
+"matrix_row" = "Row";
+"matrix_column" = "Column";
+"matrix_unknown" = "Unknown code";
+"matrix_unbound" = "Unbound";
+"matrix_source_detected" = "Detected";
+"matrix_source_user" = "User assigned";
+"matrix_source_key_mapping" = "Key mapping";
+"matrix_rejected" = "The matrix contact was rejected.";
+"matrix_choose" = "Assign Keypad Key";
+"matrix_role" = "Keypad Key";
+"matrix_reset_cell" = "Reset Cell";
+"matrix_apply" = "Apply";

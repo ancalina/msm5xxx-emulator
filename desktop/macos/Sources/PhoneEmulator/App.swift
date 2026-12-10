@@ -175,6 +175,7 @@ struct EmulatorCommandItems: View {
             Button(L("reboot_emulator")) { Task { await session.reboot() } }.keyboardShortcut("r").disabled(!session.running || session.busy)
             Button(L("capture")) { session.capture() }.keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!session.running)
             Button(L("additional_display")) { model.showSecondary() }.disabled(session.secondary.frame == nil)
+            Button(L("matrix_title")) { model.matrix.show() }.disabled(!session.running)
             Button(L("library_info")) { session.sheet = .info }.keyboardShortcut("i")
             Divider()
             Toggle(L("virtual_network_menu"), isOn: Binding(get: { library.settings["virtual_network"]?.bool ?? false }, set: { _ in model.toggleVirtualNetwork() })).disabled(session.busy)
