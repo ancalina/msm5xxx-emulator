@@ -464,7 +464,7 @@ class DeviceStateMixin:
                             and config.chipset == "MSM5100"
                             and config.board_status_input.mask == 1):
                         continue
-                    # SCH-E470 partial dumps reference code in the upper half
+                    # Partial dumps of one board family reference code in the upper half
                     # of a 16 MiB NOR while also decoding the board-revision
                     # latch at 0x00DFFFDC.  The physical board uses that small
                     # MMIO aperture as a hole in the NOR window.  Accept the
@@ -601,7 +601,7 @@ class DeviceStateMixin:
         self._lcd_split_port_variant = 0
         self._lcd_split_port_payload = bytearray()
         self._lcd_split_port_qualified = False
-        # LG-LX5350 uses a byte-wide four-register window followed by
+        # One controller uses a byte-wide four-register window followed by
         # big-endian RGB565 bytes through +0x10/+0x11.  Keep it separate from
         # command/data transports until header and whole rectangle agree.
         self._lcd_window_rgb565_header: list[int] = []

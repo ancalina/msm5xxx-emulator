@@ -301,7 +301,7 @@ def _find_ma3_readback_candidate(image: bytes) -> dict[str, object]:
     if kp6200["static_status"] == "accepted":
         return kp6200
     rejected = {"family": "ma3", "grammar": "ma3-readback-v1", "static_status": "rejected", "reject_reason": "verifier-none"}
-    # SCH-E140's independently confirmed window. Other bus encodings need their
+    # The one independently confirmed window. Other bus encodings need their
     # own verifier/helper linkage before this profile can admit them.
     base, stride = 0x02840000, 2
     accesses = [a for a in _synthesized_base_accesses(image) if a["base"] == base]
