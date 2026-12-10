@@ -550,4 +550,21 @@
   <data name="battery_level" xml:space="preserve"><value>Battery level</value></data>
   <data name="battery_default" xml:space="preserve"><value>Default</value></data>
   <data name="battery_live" xml:space="preserve"><value>Changes apply immediately on supported phones.</value></data>
+  <data name="matrix_title" xml:space="preserve"><value>Input Matrix</value></data>
+  <data name="matrix_unavailable" xml:space="preserve"><value>No input matrix was detected for this firmware.</value></data>
+  <data name="matrix_edit" xml:space="preserve"><value>Edit bindings</value></data>
+  <data name="matrix_done" xml:space="preserve"><value>Done</value></data>
+  <data name="matrix_reset_all" xml:space="preserve"><value>Reset All</value></data>
+  <data name="matrix_reset_cell" xml:space="preserve"><value>Reset Cell</value></data>
+  <data name="matrix_confirm" xml:space="preserve"><value>Remove all matrix assignments for this firmware?</value></data>
+  <data name="matrix_normal_help" xml:space="preserve"><value>Press and hold a cell to send its contact.</value></data>
+  <data name="matrix_edit_help" xml:space="preserve"><value>Choose a cell to assign a keypad role.</value></data>
+  <data name="matrix_choose" xml:space="preserve"><value>Choose a keypad role</value></data>
+  <data name="matrix_assign" xml:space="preserve"><value>Assign</value></data>
+  <data name="matrix_row" xml:space="preserve"><value>Row</value></data>
+  <data name="matrix_column" xml:space="preserve"><value>Column</value></data>
+  <data name="matrix_rejected" xml:space="preserve"><value>The matrix contact could not be closed.</value></data>
+  <data name="matrix_detected" xml:space="preserve"><value>detected</value></data>
+  <data name="matrix_user" xml:space="preserve"><value>user</value></data>
+  <data name="matrix_key_mapping" xml:space="preserve"><value>key mapping</value></data>
 </root>

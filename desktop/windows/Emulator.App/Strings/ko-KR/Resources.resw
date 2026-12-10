@@ -550,4 +550,21 @@
   <data name="battery_level" xml:space="preserve"><value>배터리 잔량</value></data>
   <data name="battery_default" xml:space="preserve"><value>기본값</value></data>
   <data name="battery_live" xml:space="preserve"><value>지원하는 휴대폰에는 즉시 적용됩니다.</value></data>
+  <data name="matrix_title" xml:space="preserve"><value>입력 매트릭스</value></data>
+  <data name="matrix_unavailable" xml:space="preserve"><value>이 펌웨어에서 입력 매트릭스를 찾지 못했습니다.</value></data>
+  <data name="matrix_edit" xml:space="preserve"><value>연결 편집</value></data>
+  <data name="matrix_done" xml:space="preserve"><value>완료</value></data>
+  <data name="matrix_reset_all" xml:space="preserve"><value>모두 초기화</value></data>
+  <data name="matrix_reset_cell" xml:space="preserve"><value>셀 초기화</value></data>
+  <data name="matrix_confirm" xml:space="preserve"><value>이 펌웨어의 매트릭스 사용자 지정을 모두 삭제하시겠습니까?</value></data>
+  <data name="matrix_normal_help" xml:space="preserve"><value>셀을 길게 눌러 접점을 입력합니다.</value></data>
+  <data name="matrix_edit_help" xml:space="preserve"><value>키 역할을 지정할 셀을 선택하세요.</value></data>
+  <data name="matrix_choose" xml:space="preserve"><value>키 역할 선택</value></data>
+  <data name="matrix_assign" xml:space="preserve"><value>지정</value></data>
+  <data name="matrix_row" xml:space="preserve"><value>행</value></data>
+  <data name="matrix_column" xml:space="preserve"><value>열</value></data>
+  <data name="matrix_rejected" xml:space="preserve"><value>매트릭스 접점을 누를 수 없습니다.</value></data>
+  <data name="matrix_detected" xml:space="preserve"><value>감지됨</value></data>
+  <data name="matrix_user" xml:space="preserve"><value>사용자</value></data>
+  <data name="matrix_key_mapping" xml:space="preserve"><value>키 매핑</value></data>
 </root>

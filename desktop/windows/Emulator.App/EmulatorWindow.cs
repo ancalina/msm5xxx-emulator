@@ -38,12 +38,14 @@ public sealed class EmulatorWindow : DesktopWindow
     private ToggleMenuFlyoutItem? networkToggle, editToggle;
     private MenuFlyoutItem? secondaryItem;
     private SecondaryWindow? secondary;
+    private MatrixWindow? matrixWindow;
     private bool secondarySeen;
     private bool running;
     private bool busy;
     private bool editing;
     private bool mappingOpening;
-    private MenuFlyoutItem? captureItem;
+    private MenuFlyoutItem? captureItem, shortcut4Item;
+    private MatrixRole? shortcut4;
     private (int Width, int Height) lcd = (128, 128);
     private bool hasFrameGeometry;
     private long frameSequence = -1, secondarySequence = -1;
@@ -136,8 +138,46 @@ public sealed class EmulatorWindow : DesktopWindow
         menu.Items.Add(new MenuFlyoutSeparator());
         editToggle = new ToggleMenuFlyoutItem { Text = Text["edit_input"], IsChecked = editing };
         editToggle.Click += async (_, _) => await Guard(() => SetEditingAsync(editToggle.IsChecked)); menu.Items.Add(editToggle);
+        shortcut4Item = null;
+        if (shortcut4 is not null)
+        {
+            shortcut4Item = MenuItem(shortcut4.AccessibleName, async () =>
+            {
+                if (!running || busy || input is null) return;
+                await input.PressAsync(28, "menu");
+                await input.ReleaseAsync(28, "menu");
+            });
+            menu.Items.Add(shortcut4Item);
+        }
+        menu.Items.Add(MenuItem(Text["matrix_title"], OpenMatrixAsync));
         menu.Items.Add(MenuItem(Text["settings"], SettingsAsync));
         Commands.IsEnabled = backend is not null && !busy;
+    }
+
+    private Task OpenMatrixAsync()
+    {
+        if (matrixWindow is null)
+        {
+            var window = new MatrixWindow(backend!, Text, RefreshMatrixKeysAsync);
+            matrixWindow = window;
+            window.Closed += (_, _) => { if (ReferenceEquals(matrixWindow, window)) matrixWindow = null; };
+        }
+        matrixWindow.Activate();
+        return Task.CompletedTask;
+    }
+
+    private async Task RefreshMatrixKeysAsync()
+    {
+        var keys = (await backend!.CallAsync("session.keys")).As<int[]>();
+        await ReloadLayoutAsync();
+        firmwareKeys = keys.ToHashSet();
+        mappings.Clear();
+        foreach (var key in layout!.Keys)
+        {
+            var mapping = await backend.CallAsync("session.key_mapping", new { bit = key.Bit });
+            mappings[key.Bit] = mapping.ValueKind == JsonValueKind.Null ? null : mapping.GetInt32();
+        }
+        UpdateKeys();
     }
 
     private Task InitializeAsync() => WithTaskbarProgressAsync(InitializeCoreAsync);
@@ -169,6 +209,7 @@ public sealed class EmulatorWindow : DesktopWindow
     {
         await ReleaseAllAsync();
         layout = (await backend!.CallAsync("ui.layout")).As<KeypadLayout>();
+        shortcut4 = (await backend.CallAsync("ui.layout", new { all_keys = true })).As<MatrixCatalogue>().Keys.FirstOrDefault(key => key.Bit == 28);
         Text = new(layout.Language);
         input = new(async (bit, pressed) =>
         {
@@ -312,6 +353,12 @@ public sealed class EmulatorWindow : DesktopWindow
             AutomationProperties.SetName(power, label);
             ToolTipService.SetToolTip(power, label);
         }
+        if (shortcut4Item is not null)
+        {
+            var available = KeypadMapping.IsAvailable(28, firmwareKeys, mappings);
+            shortcut4Item.Visibility = available ? Visibility.Visible : Visibility.Collapsed;
+            shortcut4Item.IsEnabled = running && !busy && available;
+        }
         foreach (var (bit, button) in buttons)
         {
             var available = KeypadMapping.IsAvailable(bit, firmwareKeys, mappings);
@@ -356,7 +403,7 @@ public sealed class EmulatorWindow : DesktopWindow
         var result = (await backend.CallAsync("session.start")).As<SessionStarted>();
         if (IsClosing) return;
         await ReloadLayoutAsync();
-        chipset = result.Chipset; firmwareKeys = (result.NativeKeys ?? []).ToHashSet();
+        chipset = result.Chipset; firmwareKeys = result.Keys.ToHashSet();
         mappings.Clear();
         foreach (var key in layout!.Keys)
         {
@@ -375,6 +422,7 @@ public sealed class EmulatorWindow : DesktopWindow
 
     private async Task StopSessionAsync()
     {
+        if (matrixWindow is not null) await matrixWindow.ShutdownAndCloseAsync();
         await StopPollingAsync();
         await ReleaseAllAsync();
         running = false;
@@ -652,7 +700,9 @@ public sealed class EmulatorWindow : DesktopWindow
             try
             {
                 var result = await backend.CallAsync("session.set_key_mapping", new { bit = key.Bit, value = entry.Text });
-                mappings[key.Bit] = result.ValueKind == JsonValueKind.Null ? null : result.GetInt32(); UpdateKeys();
+                mappings[key.Bit] = result.ValueKind == JsonValueKind.Null ? null : result.GetInt32();
+                firmwareKeys = (await backend.CallAsync("session.keys")).As<int[]>().ToHashSet();
+                UpdateKeys();
             }
             catch (Exception failure) { args.Cancel = true; error.Message = failure.Message; error.IsOpen = true; }
             finally { deferral.Complete(); }
@@ -729,6 +779,7 @@ public sealed class EmulatorWindow : DesktopWindow
     protected override async Task ShutdownAsync()
     {
         await initialize;
+        if (matrixWindow is not null) await matrixWindow.ShutdownAndCloseAsync();
         await mutation.WaitAsync();
         try
         {
