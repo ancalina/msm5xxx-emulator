@@ -25,7 +25,7 @@ class LocalizationResourcesTest(unittest.TestCase):
         self.assertEqual(names(res / 'values/strings.xml'), names(res / 'values-ko/strings.xml'))
         source = (ROOT / 'android/app/src/main/java/org/msm5xxx/emulator/MainActivity.java').read_text()
         key_names = re.findall(r'new KeySpec\(R\.string\.(key_\w+)', source)
-        self.assertEqual(len(key_names), 23)
+        self.assertEqual(len(key_names), 28)
         resources = names(res / 'values/strings.xml')
         for name in key_names:
             self.assertIn(('string', name), resources)

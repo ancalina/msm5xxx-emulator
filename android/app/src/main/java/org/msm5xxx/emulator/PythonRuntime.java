@@ -330,5 +330,7 @@ final class PythonRuntime {
     private static native String nativeBackgroundPause(String request);
     private static native String nativeCanKey(String request);
     private static native String nativeKey(String request);
+    static String matrix(String request) { return nativeMatrix(request); }
+    private static native String nativeMatrix(String request);
     private static native String nativeStop();
 }

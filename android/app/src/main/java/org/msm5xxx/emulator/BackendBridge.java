@@ -258,6 +258,7 @@ final class BackendBridge {
         Status status() throws IOException;
         String identity();
         boolean supportsKey(int bit);
+        JSONObject matrix(JSONObject request) throws IOException;
         boolean canSetKey(int bit, Integer eventCode) throws IOException;
         void setKey(int bit, Integer eventCode, boolean pressed) throws IOException;
         @Override
@@ -370,6 +371,23 @@ final class BackendBridge {
         @Override
         public boolean supportsKey(int bit) {
             return bit >= 0 && bit < inputBits.length && inputBits[bit];
+        }
+
+        @Override
+        public JSONObject matrix(JSONObject request) throws IOException {
+            synchronized (keyLifecycle) {
+                requireOpen();
+                try {
+                    JSONObject result = new JSONObject(PythonRuntime.matrix(request.toString()));
+                    if (result.has("keys")) {
+                        boolean[] updated = parseInputBits(result.getJSONArray("keys"));
+                        System.arraycopy(updated, 0, inputBits, 0, inputBits.length);
+                    }
+                    return result;
+                } catch (JSONException | RuntimeException | LinkageError error) {
+                    throw new IOException("Matrix operation failed: " + error.getMessage(), error);
+                }
+            }
         }
 
         @Override

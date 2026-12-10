@@ -284,4 +284,21 @@
     <string name="key_shortcut_1_compact">Short 1</string>
     <string name="key_shortcut_2_compact">Short 2</string>
     <string name="key_shortcut_3_compact">Short 3</string>
+    <string name="matrix_title">Input Matrix</string>
+    <string name="matrix_edit">Edit</string>
+    <string name="matrix_press_hint">Press and hold a cell to send its contact.</string>
+    <string name="matrix_edit_hint">Choose a cell to assign a role.</string>
+    <string name="matrix_reset_all">Reset All</string>
+    <string name="matrix_reset_cell">Reset Cell</string>
+    <string name="matrix_reset_confirm">Remove all user matrix assignments?</string>
+    <string name="matrix_unavailable">No input matrix was detected.</string>
+    <string name="matrix_cell_description">Row %1$d, column %2$d: %3$s</string>
+    <string name="matrix_choose">Row %1$d, column %2$d</string>
+    <string name="matrix_source_detected">detected</string>
+    <string name="matrix_source_user">user</string>
+    <string name="matrix_source_mapping">key mapping</string>
+    <string name="matrix_error">Matrix operation failed</string>
+    <string name="matrix_rejected">The matrix contact was rejected.</string>
+    <string name="matrix_close">Close</string>
+    <string name="matrix_done">Done</string>
 </resources>

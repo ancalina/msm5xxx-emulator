@@ -12,6 +12,7 @@ from pathlib import Path
 
 
 _session = None
+_matrix_session = None
 _session_stop = None
 _session_thread = None
 _session_error = None
@@ -195,7 +196,7 @@ def _replay(transport, stop):
 
 
 def start_session(request_json):
-    global _session, _session_stop, _session_thread, _session_error
+    global _session, _session_stop, _session_thread, _session_error, _matrix_session
     global _scanout_sent, _session_log, _original_stderr, _log_offset, _log_next
     from msm5xxx_emulator.backend.profile import KEYS
     from msm5xxx_emulator.detection import detect
@@ -258,7 +259,12 @@ def start_session(request_json):
                               name="msm5xxx-qemu-replay", daemon=True)
     # Continuous LCD replay must not starve short JNI input transitions.
     sys.setswitchinterval(0.001)
+    from msm5xxx_emulator.backend.session import Session
+    _matrix_session = Session(qemu, firmware)
+    _matrix_session.config = config
+    _matrix_session.transport = transport
     _session = transport
+    input_bits = [bit for bit in KEYS.values() if _matrix_session.key_available(bit)]
     _session_stop = stop
     _session_thread = thread
     _session_error = None
@@ -475,10 +481,13 @@ def set_session_key(request_json):
     event_code = request["event_code"]
     if event_code is not None:
         event_code = int(event_code)
-    if not _session.can_set_key(bit, event_code):
-        raise ValueError("input is not detector-admitted")
+    assigned = _matrix_session.matrix_assignments().get(bit) if _matrix_session is not None else None
+    if pressed := request["pressed"]:
+        if assigned is None and not _session.can_set_key(bit, event_code):
+            raise ValueError("input is not detector-admitted")
     previous_send = getattr(_session, "input_send_completed_ns", 0)
-    if not _session.set_key(bit, bool(request["pressed"]), event_code):
+    if not (_session.set_key_contact(bit, *assigned, True) if pressed and assigned is not None
+            else _session.set_key(bit, bool(pressed), event_code)):
         raise RuntimeError("input transport rejected transition")
     completed = getattr(_session, "input_send_completed_ns", 0)
     sent = completed != previous_send
@@ -489,6 +498,35 @@ def set_session_key(request_json):
         "send_duration_ns": getattr(_session, "input_send_duration_ns", 0) if sent else 0,
     })
 
+
+
+def matrix_request(request_json):
+    from msm5xxx_emulator.backend.profile import KEYS
+    from msm5xxx_emulator.backend.server import Backend, KEY_TEXT
+    _require_session()
+    request = json.loads(request_json)
+    op = request.get("op")
+    if "manual" in request:
+        manual = {int(bit): code for bit, code in request["manual"].items()}
+        _matrix_session.key_event = lambda bit: manual.get(bit)
+    if op == "snapshot":
+        roles = Backend(Path(".")).ui_layout(all_keys=True)["keys"]
+        language = "ko" if request.get("language") == "ko" else "en"
+        for role in roles:
+            role["accessible_name"] = KEY_TEXT[language].get(role["label"], role["accessible_name"])
+        return _json({"matrix": _matrix_session.matrix_grid(),
+                      "bindings": _matrix_session.matrix_bindings(),
+                      "keys": [bit for bit in KEYS.values() if _matrix_session.key_available(bit)],
+                      "roles": roles})
+    if op == "contact":
+        return _json({"accepted": _matrix_session.set_matrix_contact(request["row"], request["column"], request["pressed"])})
+    if op == "bind":
+        _matrix_session.save_matrix_binding(request["row"], request["column"], request["bit"])
+    elif op == "reset":
+        _matrix_session.save_matrix_binding(reset=True)
+    else:
+        raise ValueError("invalid matrix request")
+    return matrix_request(_json({"op": "snapshot", "language": request.get("language")}))
 
 def _background_pause(request_json):
     global _background_paused
@@ -502,7 +540,7 @@ def _background_pause(request_json):
 
 
 def stop_session():
-    global _session, _session_stop, _session_thread, _session_error
+    global _session, _session_stop, _session_thread, _session_error, _matrix_session
     global _scanout_sent, _session_socket, _session_log, _original_stderr, _background_paused
     transport = _session
     stop = _session_stop
@@ -521,6 +559,7 @@ def stop_session():
         transport.close()
     finally:
         _session = None
+        _matrix_session = None
         _session_stop = None
         _session_thread = None
         _session_error = None

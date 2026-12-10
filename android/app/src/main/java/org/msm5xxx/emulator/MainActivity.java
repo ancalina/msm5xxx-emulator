@@ -359,6 +359,7 @@ public final class MainActivity extends ComponentActivity {
         handler.removeCallbacks(refreshWhileCopying);
         releaseHeldKey(false);
         releaseKeyboardKeys();
+        if (composeContent != null) composeContent.releaseMatrix();
         updateSessionKeepScreenOn(false, sessionGeneration);
         // Focus loss must not destroy guest RAM/state. Explicit stop/destroy owns it.
         super.onPause();
@@ -1449,6 +1450,7 @@ public final class MainActivity extends ComponentActivity {
         if (!hasFocus) {
             releaseHeldKey(false);
             releaseKeyboardKeys();
+            if (composeContent != null) composeContent.releaseMatrix();
         }
     }
 
@@ -1864,6 +1866,31 @@ public final class MainActivity extends ComponentActivity {
         if (editingInputMapping) setInputMappingEditing(false);
         else composeContent.showActions();
     }
+
+    void matrixRequest(org.json.JSONObject request, java.util.function.Consumer<org.json.JSONObject> success,
+                       java.util.function.Consumer<String> failure) {
+        BackendBridge.Session target = session;
+        if (target == null) { failure.accept(getString(R.string.matrix_error)); return; }
+        try {
+            org.json.JSONObject manual = new org.json.JSONObject();
+            for (int bit = 0; bit < 29; bit++) {
+                Integer code = manualKeyEvent(target.identity(), bit);
+                if (code != null) manual.put(Integer.toString(bit), code);
+            }
+            request.put("manual", manual);
+            request.put("language", getResources().getConfiguration().getLocales().get(0).getLanguage());
+        } catch (JSONException error) { failure.accept(error.getMessage()); return; }
+        inputExecutor.execute(() -> {
+            try {
+                org.json.JSONObject result = target.matrix(request);
+                handler.post(() -> { if (target == session) { updateKeypad(target); success.accept(result); } });
+            } catch (Exception error) {
+                handler.post(() -> failure.accept(getString(R.string.matrix_error) + ": " + error.getMessage()));
+            }
+        });
+    }
+
+    void releaseForMatrix() { releaseHeldKey(false); releaseKeyboardKeys(); }
 
     CaptureJob captureJob() { return captures; }
     boolean hasFrame() { return frameView.bitmap != null && captures != null && captures.canCapture(); }

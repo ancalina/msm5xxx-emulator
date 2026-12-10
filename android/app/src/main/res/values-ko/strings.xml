@@ -284,4 +284,21 @@
     <string name="key_shortcut_1_compact">단축1</string>
     <string name="key_shortcut_2_compact">단축2</string>
     <string name="key_shortcut_3_compact">단축3</string>
+    <string name="matrix_title">입력 매트릭스</string>
+    <string name="matrix_edit">편집</string>
+    <string name="matrix_press_hint">셀을 길게 눌러 접점을 입력합니다.</string>
+    <string name="matrix_edit_hint">역할을 지정할 셀을 선택하세요.</string>
+    <string name="matrix_reset_all">모두 초기화</string>
+    <string name="matrix_reset_cell">셀 초기화</string>
+    <string name="matrix_reset_confirm">사용자 매트릭스 지정을 모두 삭제할까요?</string>
+    <string name="matrix_unavailable">입력 매트릭스를 찾을 수 없습니다.</string>
+    <string name="matrix_cell_description">행 %1$d, 열 %2$d: %3$s</string>
+    <string name="matrix_choose">행 %1$d, 열 %2$d</string>
+    <string name="matrix_source_detected">감지됨</string>
+    <string name="matrix_source_user">사용자</string>
+    <string name="matrix_source_mapping">키 매핑</string>
+    <string name="matrix_error">매트릭스 작업 실패</string>
+    <string name="matrix_rejected">매트릭스 접점 입력이 거부되었습니다.</string>
+    <string name="matrix_close">닫기</string>
+    <string name="matrix_done">완료</string>
 </resources>

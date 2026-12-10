@@ -68,7 +68,7 @@ class AndroidFrameTransportTests(unittest.TestCase):
         profile = {'test': 'cadence'}
         config = SimpleNamespace(diagnostic_config=lambda: profile, width=128,
                                  height=128, model=None, firmware_sha256='test')
-        transport = SimpleNamespace(can_set_key=lambda bit: False,
+        transport = SimpleNamespace(can_set_key=lambda bit: False, matrix_grid=lambda: None,
                                     process=SimpleNamespace(poll=lambda: None),
                                     replay=lambda stop: stop.wait(),
                                     interrupt=lambda: None, close=lambda: None)
@@ -98,7 +98,7 @@ class AndroidFrameTransportTests(unittest.TestCase):
         profile = {'test': 'virtual-network'}
         config = SimpleNamespace(diagnostic_config=lambda: profile, width=128,
                                  height=128, model='test', firmware_sha256='test')
-        transport = SimpleNamespace(can_set_key=lambda bit: False,
+        transport = SimpleNamespace(can_set_key=lambda bit: False, matrix_grid=lambda: None,
                                     process=SimpleNamespace(poll=lambda: None),
                                     replay=lambda stop: stop.wait(),
                                     interrupt=lambda: None, close=lambda: None,
@@ -234,8 +234,8 @@ class AndroidFrameTransportTests(unittest.TestCase):
         self.assertNotIn("nextFrameUpdate", source)
         self.assertIn("closeAfterKeys(opened);", source)
         self.assertIn("inputExecutor.awaitTermination(30, TimeUnit.SECONDS)", source)
-        # Only edges, close fences, and shutdown use the FIFO.
-        self.assertEqual(source.count("inputExecutor.execute("), 4)
+        # Edges, matrix operations, close fences, and shutdown use the FIFO.
+        self.assertEqual(source.count("inputExecutor.execute("), 5)
 
 
 if __name__ == "__main__":

@@ -352,6 +352,19 @@ Java_org_msm5xxx_emulator_PythonRuntime_nativeKey(
 }
 
 JNIEXPORT jstring JNICALL
+Java_org_msm5xxx_emulator_PythonRuntime_nativeMatrix(
+        JNIEnv *env, jclass type, jstring request_value) {
+    (void)type;
+    const char *request = (*env)->GetStringUTFChars(env, request_value, NULL);
+    if (request == NULL) {
+        return NULL;
+    }
+    jstring result = call_python(env, "matrix_request", request);
+    (*env)->ReleaseStringUTFChars(env, request_value, request);
+    return result;
+}
+
+JNIEXPORT jstring JNICALL
 Java_org_msm5xxx_emulator_PythonRuntime_nativeStop(
         JNIEnv *env, jclass type) {
     (void)type;

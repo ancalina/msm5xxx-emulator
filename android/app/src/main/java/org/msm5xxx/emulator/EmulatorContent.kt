@@ -40,10 +40,13 @@ internal class EmulatorContent private constructor(private val activity: MainAct
     private var timeMenu by mutableStateOf(false)
     private var virtualNetwork by mutableStateOf(false)
     private var settings by mutableStateOf(false)
+    private var matrix by mutableStateOf(false)
+    private var matrixRelease: (() -> Unit)? = null
+    fun releaseMatrix() { matrixRelease?.invoke() }
     private var modal by mutableStateOf<Modal?>(null)
     private var notice by mutableStateOf<String?>(null)
     private val snackbar = SnackbarHostState()
-    val hasModal: Boolean get() = menu || timeMenu || settings || modal != null
+    val hasModal: Boolean get() = menu || timeMenu || settings || matrix || modal != null
 
     fun restore(state: android.os.Bundle?) {
         settings = state?.getBoolean("settings_open", false) ?: false
@@ -93,6 +96,10 @@ internal class EmulatorContent private constructor(private val activity: MainAct
 
     @Composable
     private fun Screen() {
+        if (matrix) {
+            MatrixScreen(activity, onClose = { releaseMatrix(); matrix = false }, setRelease = { matrixRelease = it })
+            return
+        }
         val captureJob = activity.captureJob()
         val capture = captureJob.state
         LaunchedEffect(capture, hasModal) {
@@ -141,6 +148,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                             Triple(101, R.string.virtual_network_menu, true),
                             Triple(108, R.string.network_time, true),
                             Triple(107, R.string.edit_key_input, running && !starting),
+                            Triple(116, R.string.matrix_title, running && !starting),
                             Triple(111, R.string.settings_title, true),
                             Triple(105, R.string.back_to_library, true),
                         )
@@ -156,7 +164,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                                 onClick = {
                                     if (menu) {
                                         menu = false
-                                        if (id == 108) timeMenu = true else activity.performAction(id)
+                                        if (id == 108) timeMenu = true else if (id == 116) { activity.releaseForMatrix(); matrix = true } else activity.performAction(id)
                                     }
                                 })
                         }
