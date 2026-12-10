@@ -40,6 +40,7 @@ pub struct Emulator {
     secondary_heading: adw::WindowTitle,
     secondary_state: Cell<(Option<bool>, bool)>,
     menu: gtk::MenuButton,
+    menu_shortcut4: Cell<bool>,
     secondary_header: adw::HeaderBar,
     pub buttons: RefCell<HashMap<i64, gtk::Button>>,
     metrics: RefCell<HashMap<String, crate::keypad::Counter>>,
@@ -203,6 +204,7 @@ impl Emulator {
             secondary_heading,
             secondary_state: Cell::new((None, false)),
             menu,
+            menu_shortcut4: Cell::new(false),
             secondary_header,
             buttons: RefCell::new(HashMap::new()),
             metrics: RefCell::new(HashMap::new()),
@@ -375,7 +377,7 @@ impl Emulator {
             .await?;
         self.start().await
     }
-    fn menu_model(text: &Text) -> gio::Menu {
+    fn menu_model(text: &Text, shortcut4: bool) -> gio::Menu {
         let model = gio::Menu::new();
         let session = gio::Menu::new();
         for (label, key) in [
@@ -402,6 +404,9 @@ impl Emulator {
         model.append_section(None, &network);
         let tools = gio::Menu::new();
         tools.append(Some(&text.tr("Edit Key Layout")), Some("win.edit-keys"));
+        if shortcut4 {
+            tools.append(Some(&text.tr("Shortcut 4")), Some("win.shortcut-4"));
+        }
         tools.append(Some(&text.tr("Input Matrix…")), Some("win.matrix"));
         tools.append(Some(&text.tr("Settings…")), Some("win.settings"));
         model.append_section(None, &tools);
@@ -410,7 +415,12 @@ impl Emulator {
     fn build_menu(self: &Rc<Self>) {
         let text = self.text.borrow().clone();
         self.done.set_label(&text.tr("Done"));
-        self.menu.set_menu_model(Some(&Self::menu_model(&text)));
+        self.menu.set_menu_model(Some(&Self::menu_model(&text, false)));
+        widgets::action(&self.window, "shortcut-4", glib::clone!(
+            #[weak(rename_to=this)]
+            self,
+            move || { this.press(28); this.release(28); }
+        ));
         widgets::action(
             &self.window,
             "reboot",
@@ -539,6 +549,9 @@ impl Emulator {
         }
         for key in layout["keys"].as_array().unwrap_or(&vec![]) {
             let bit = key["bit"].as_i64().unwrap();
+            if bit == 28 {
+                continue;
+            }
             let label = key["text"].as_str().unwrap_or("");
             let button = gtk::Button::builder().label(label).hexpand(true).build();
             if let Some(text) = button.child().and_downcast::<gtk::Label>() {
@@ -765,7 +778,7 @@ impl Emulator {
         self.release_all();
         self.text.borrow().set_language(&text.language());
         let text = self.text.borrow().clone();
-        self.menu.set_menu_model(Some(&Self::menu_model(&text)));
+        self.menu.set_menu_model(Some(&Self::menu_model(&text, self.menu_shortcut4.get())));
         let label = text.tr("Main Menu");
         self.menu.set_tooltip_text(Some(&label));
         widgets::name(&self.menu, &label);
@@ -940,6 +953,10 @@ impl Emulator {
     pub fn update_controls(&self) {
         let text = self.text.borrow();
         let enabled = !self.busy.get() && !self.closing.get();
+        let shortcut4 = self.available.borrow().contains(&28);
+        if self.menu_shortcut4.replace(shortcut4) != shortcut4 {
+            self.menu.set_menu_model(Some(&Self::menu_model(&text, shortcut4)));
+        }
         self.power.set_sensitive(enabled);
         let label = text.tr(if self.running.get() {
             "Power off"
@@ -957,6 +974,7 @@ impl Emulator {
             ("virtual-network", true),
             ("network-time", true),
             ("edit-keys", self.ready.get()),
+            ("shortcut-4", self.running.get() && self.available.borrow().contains(&28)),
         ] {
             if let Some(action) = self
                 .window
@@ -1215,11 +1233,11 @@ impl Emulator {
         if self.busy.get()
             || !self.running.get()
             || self.editing.get()
-            || !self
-                .buttons
-                .borrow()
-                .get(&bit)
-                .is_some_and(|b| b.is_sensitive())
+            || !(if bit == 28 {
+                self.available.borrow().contains(&bit)
+            } else {
+                self.buttons.borrow().get(&bit).is_some_and(|b| b.is_sensitive())
+            })
         {
             return;
         }

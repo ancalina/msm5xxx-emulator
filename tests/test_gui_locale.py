@@ -29,6 +29,14 @@ from msm5xxx_emulator.gui.settings import (parse_settings_values, settings_value
 
 
 class GuiLocaleTests(unittest.TestCase):
+    def test_side_keys_start_at_first_main_grid_row(self) -> None:
+        from msm5xxx_emulator.gui.controls import LAYOUT
+
+        side = {item[0]: item[1] for item in LAYOUT
+                if item[2] == 0 and not (len(item) > 4 and item[4] == "navigation")}
+        self.assertEqual(side, {"볼륨+": 0, "볼륨-": 1})
+        self.assertEqual(side["볼륨+"], next(item[1] for item in LAYOUT if item[0] == "soft-left"))
+
     def test_startup_firmware_chooser_selects_or_cancels(self) -> None:
         root = mock.Mock()
         with mock.patch("msm5xxx_emulator.gui.app.tk.Tk",

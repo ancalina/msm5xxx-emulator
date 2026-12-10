@@ -47,6 +47,7 @@ class LiveWindow(Window):
         self.network_start_time = self._load_network_start_time()
         self._active_network_start_time = self.network_start_time
         self.transport: Transport | None = None
+        self._shortcut4_supported = False
         self._active_firmware: Path | None = None
         self._active_overrides: dict[str, object] = {}
         super().__init__(root, firmware)
@@ -61,7 +62,7 @@ class LiveWindow(Window):
             self.controls, text=self._text("fold_short_open"),
             command=self._toggle_fold, state="disabled", style="Phone.TButton",
         )
-        self.fold_button.grid(row=3, column=0, sticky="nsew", padx=2, pady=1)
+        self.fold_button.grid(row=2, column=0, sticky="nsew", padx=2, pady=1)
         self._fold_is_open = False
         self._bind_text_tooltip(self.fold_button, lambda: self._text(
             "fold_access_close" if self._fold_is_open else "fold_access_open"))
@@ -129,6 +130,8 @@ class LiveWindow(Window):
             self._set_editing_input(False)
             return
         running = self.transport is not None
+        if running:
+            self._shortcut4_supported = self._key_supported(28, self._manual_key_event(28))
         if hasattr(self, "_more_menu"):
             self._more_menu.destroy()
         menu = tk.Menu(self.root, tearoff=False)
@@ -140,6 +143,9 @@ class LiveWindow(Window):
         menu.add_command(label=self._text("choose_firmware_menu"), command=self._choose_firmware_from_menu)
         menu.add_command(label=self._text("edit_input"), command=lambda: self._set_editing_input(True),
                          state="normal" if running else "disabled")
+        if self._shortcut4_supported:
+            menu.add_command(label=UI_TEXT["ko"]["_key_text"][self.ui_language]["shortcut-4"],
+                             command=self._press_shortcut4, state="normal" if running else "disabled")
         time_menu = tk.Menu(menu, tearoff=False)
         mode = tk.StringVar(master=self.root, value="host" if self.network_host_time_enabled else "fixed")
         self._more_time_var = mode
@@ -155,6 +161,12 @@ class LiveWindow(Window):
                           self.settings_button.winfo_rooty() + self.settings_button.winfo_height())
         finally:
             menu.grab_release()
+
+    def _press_shortcut4(self) -> None:
+        if not self._key_supported(28, self._manual_key_event(28)):
+            return
+        self._key(28, True, "menu:28", self._manual_key_event(28))
+        self.root.after(150, lambda: self._key(28, False, "menu:28"))
 
     def _refresh_network_time(self) -> None:
         transport = self.transport
@@ -502,6 +514,8 @@ class LiveWindow(Window):
         self.worker.start()
 
     def _stop_transport(self) -> None:
+        if self.transport is not None:
+            self._shortcut4_supported = self._key_supported(28, self._manual_key_event(28))
         if hasattr(self, "secondary_window"):
             self.secondary_window.withdraw()
             self._secondary_cache = None

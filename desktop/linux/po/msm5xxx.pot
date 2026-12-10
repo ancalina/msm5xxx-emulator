@@ -384,6 +384,9 @@ msgstr ""
 msgid "An Update Is Already Being Installed"
 msgstr ""
 
+msgid "Shortcut 4"
+msgstr ""
+
 msgid "Input Matrix…"
 msgstr ""
 

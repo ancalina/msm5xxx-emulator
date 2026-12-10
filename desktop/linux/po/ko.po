@@ -384,6 +384,9 @@ msgstr "백그라운드에서 다운로드를 계속합니다. 준비되면 앱�
 msgid "An Update Is Already Being Installed"
 msgstr "이미 업데이트를 설치하고 있습니다"
 
+msgid "Shortcut 4"
+msgstr "바로가기 4"
+
 msgid "Input Matrix…"
 msgstr "입력 매트릭스…"
 

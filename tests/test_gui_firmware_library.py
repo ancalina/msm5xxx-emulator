@@ -292,6 +292,39 @@ class MobileLibraryBridgeTest(unittest.TestCase):
 
 @unittest.skipUnless(__import__('os').environ.get('DISPLAY'), 'Tk display unavailable')
 class LibraryControlsTest(unittest.TestCase):
+    def test_shortcut4_menu_support_and_press(self):
+        import tkinter as tk
+        from unittest.mock import Mock
+        from msm5xxx_emulator.qemu.live_display import LiveWindow
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        with patch.object(LiveWindow, '_restart'), \
+             patch.object(LiveWindow, '_load_persistent_state', return_value=True), \
+             patch.object(LiveWindow, '_load_virtual_network', return_value=False), \
+             patch.object(LiveWindow, '_load_network_start_time', return_value=''), \
+             patch.object(LiveWindow, '_load_config', return_value={}), \
+             patch.object(LiveWindow, '_load_ui_language', return_value='en'):
+            view = LiveWindow(root, Path('/tmp/unused'), Path('/tmp/unused'))
+        transport = Mock()
+        view.transport = transport
+        with patch.object(tk.Menu, 'tk_popup'), patch.object(tk.Menu, 'grab_release'):
+            transport.can_set_key.return_value = False
+            view._show_more()
+            self.assertNotIn('Shortcut 4', [view._more_menu.entrycget(i, 'label')
+                             for i in range(view._more_menu.index('end') + 1)])
+            transport.can_set_key.return_value = True
+            view._show_more()
+            index = view._more_menu.index('Shortcut 4')
+            self.assertEqual(view._more_menu.entrycget(index, 'state'), 'normal')
+            with patch.object(root, 'after') as after:
+                view._more_menu.invoke(index)
+                self.assertEqual(view.commands.get_nowait(), (28, True))
+                after.call_args.args[1]()
+                self.assertEqual(view.commands.get_nowait(), (28, False))
+            view.transport = None
+            view._show_more()
+            self.assertEqual(view._more_menu.entrycget('Shortcut 4', 'state'), 'disabled')
+
     def test_key_geometry_and_tool_labels(self):
         import tkinter as tk
         from msm5xxx_emulator.qemu.live_display import LiveWindow
@@ -305,11 +338,8 @@ class LibraryControlsTest(unittest.TestCase):
              patch.object(LiveWindow, '_load_ui_language', return_value='en'):
             view = LiveWindow(root, Path('/tmp/unused'), Path('/tmp/unused'))
         root.update_idletasks()
-        self.assertEqual(len(view.key_buttons), 29)
-        shortcut = view.key_buttons['shortcut-4']
-        self.assertEqual(shortcut.grid_info()['column'], 0)
-        self.assertEqual(shortcut.grid_info()['row'], view.fold_button.grid_info()['row'] + 1)
-        self.assertEqual(shortcut.cget('style'), view.fold_button.cget('style'))
+        self.assertEqual(len(view.key_buttons), 28)
+        self.assertNotIn('shortcut-4', view.key_buttons)
         soft = view.key_buttons['soft-left']
         self.assertEqual(soft.grid_info()['columnspan'], 3)
         self.assertEqual(view.key_buttons['1'].grid_info()['columnspan'], 2)

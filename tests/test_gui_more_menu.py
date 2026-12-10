@@ -29,6 +29,9 @@ class MoreMenuTest(unittest.TestCase):
         v.virtual_network_enabled = False
         v._active_virtual_network = False
         v.transport = None
+        v._shortcut4_supported = False
+        v._manual_key_event = Mock(return_value=None)
+        v._key_supported = Mock(return_value=False)
         v.held = {}
         v.pending_key_releases = {}
         v.keyboard_sources = set()

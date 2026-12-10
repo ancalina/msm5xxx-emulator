@@ -70,7 +70,7 @@ class ExtraKeysTests(unittest.TestCase):
             data = UI_TEXT[language]
             self.assertEqual(data['_navigation_layout'], [1, 2, 4, 3])
             entries = data['_layout'] + data['_extra_layout']
-            self.assertEqual(len({item[0] for item in entries}), 29)
+            self.assertEqual(len({item[0] for item in entries}), 28)
             by_label = {item[0]: item[1:] for item in entries}
             self.assertEqual(by_label['soft-left'], [0, 1, 3])
             self.assertEqual(by_label['soft-right'], [0, 4, 3])
@@ -82,7 +82,7 @@ class ExtraKeysTests(unittest.TestCase):
             self.assertEqual(by_label['shortcut-1'], [2, 1, 1])
             self.assertEqual(by_label['shortcut-2'], [1, 6, 1])
             self.assertEqual(by_label['shortcut-3'], [2, 6, 1])
-            self.assertEqual(by_label['shortcut-4'], [4, 0])
+            self.assertNotIn('shortcut-4', by_label)
             occupied = {(row, column) for row in (1, 2) for column in range(2, 6)}
             for _, row, column, *options in entries:
                 if len(options) > 1:  # nested navigation has its own coordinate space
@@ -104,11 +104,11 @@ class ExtraKeysTests(unittest.TestCase):
         packets = []
         transport.input_socket = SimpleNamespace(sendall=packets.append)
         backend = Backend(Path('qemu'))
-        self.assertEqual(len(backend.ui_layout()['keys']), 29)
+        self.assertEqual(len(backend.ui_layout()['keys']), 28)
         backend.session = SimpleNamespace(transport=transport)
-        self.assertEqual([key['bit'] for key in backend.ui_layout()['keys'] if key['bit'] >= 23], list(range(23, 29)))
+        self.assertEqual([key['bit'] for key in backend.ui_layout()['keys'] if key['bit'] >= 23], list(range(23, 28)))
         keys = backend.ui_layout()['keys']
-        self.assertEqual(len(keys), 29)
+        self.assertEqual(len(keys), 28)
         self.assertEqual([(key['row'], key['column']) for key in keys if key['bit'] == 23], [(0, 1)])
         from msm5xxx_emulator.gui.locale import UI_TEXT
         for language in ('ko', 'en'):

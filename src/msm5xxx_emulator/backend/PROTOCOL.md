@@ -60,8 +60,7 @@ three-element entries still mean one cell. `ui.layout` exposes the same coordina
 and `column_span` (default 1). Missing `group` means the outer keypad. Column 0 is
 reserved for each desktop's existing side controls; columns 1–6 are equal front columns.
 Rows 0–8 contain soft keys, the three navigation rows, Call/Clear/End, then the four digit rows.
-Shortcut 4 occupies (row 4, column 0), below the existing left-side keys (Fold is row 3);
-place side telemetry below it.
+Shortcut 4 (bit 28) is a desktop More menu action, not a grid cell.
 `_navigation_layout` is `[row, column, column_span, row_span]` in that outer grid.
 It is served as `navigation`, the bounds of a nested three-column, three-row grid.
 Keys with `group: "navigation"` use coordinates local to that grid: Up (0,1),
@@ -70,9 +69,11 @@ Consumers accept absent spans as 1 and absent navigation/group as a flat layout,
 so earlier layout responses remain renderable. Spans and the optional group/bounds
 are additive protocol-1 fields; clients must honor them to render this layout.
 
-All 29 key slots are always present, once each, including unsupported bits 23–28.
+All 28 other key slots are always present in the grid, once each, including unsupported bits 23–27.
 Disable and dim unsupported keys using `session.start` / `session.keys`, without
-removing or moving them. Refresh key support after mapping changes. Optional contacts
+removing or moving them. Show Shortcut 4 only when supported and enable it only while
+running. Protocol-1 clients may still receive a bit-28 layout entry from an older
+backend; an absent entry means no grid cell is shown. Refresh key support after mapping changes. Optional contacts
 still fill bits 23–28 in ascending event-byte order only when the detected table has
 unused, unique physical contacts. These slot names do not assert firmware functions.
 The keyboard bindings and matrix contact press/release path are unchanged, including
