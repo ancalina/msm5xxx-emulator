@@ -304,6 +304,32 @@ final class QEMUEngine: ObservableObject {
         completion(true)
     }
 
+    func matrixRequest(_ method: String, parameters: [String: Any] = [:],
+                       completion: @escaping (Result<Any, Error>) -> Void) {
+        var request = parameters
+        request["method"] = method
+        var mappings: [String: Int] = [:]
+        for bit in 0..<29 {
+            if let value = UserDefaults.standard.object(forKey: "keymap.\(identity).\(bit)") as? Int {
+                mappings[String(bit)] = value
+            }
+        }
+        request["mappings"] = mappings
+        let language = UserDefaults.standard.string(forKey: "ui_language") ?? "auto"
+        request["language"] = language == "auto" ? (Locale.preferredLanguages.first?.hasPrefix("ko") == true ? "ko" : "en") : language
+        queue.async {
+            do {
+                let data = try JSONSerialization.data(withJSONObject: request)
+                let reply = try PythonBridge.call("matrix_request", argument: String(decoding: data, as: UTF8.self))
+                let value = try JSONSerialization.jsonObject(with: Data(reply.utf8), options: .fragmentsAllowed)
+                DispatchQueue.main.async {
+                    if method == "keys", let bits = value as? [Int] { self.inputBits = Set(bits) }
+                    completion(.success(value))
+                }
+            } catch { DispatchQueue.main.async { completion(.failure(error)) } }
+        }
+    }
+
     func toggleFold() {
         guard running && foldSupported else { return }
         let open = !foldOpen

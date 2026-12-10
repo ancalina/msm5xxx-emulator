@@ -38,6 +38,7 @@ struct ContentView: View {
     @State private var mappingBit = 0
     @State private var mappingValue = ""
     @State private var showingMapping = false
+    @State private var showingMatrix = false
     @State private var firmwareIdentity = ""
     @State private var detailedValues: [String: String] = [:]
     private static let detailBounds = [0, 5, 13, 16, 20, 28, 33, 41]
@@ -90,7 +91,7 @@ struct ContentView: View {
 
     private var keyboardEnabled: Bool {
         engine.running && !engine.starting && !engine.paused && scenePhase == .active && !showingLibrary
-            && !editingMapping && !showingSettings && !showingMapping && !showingTime && !showingCapture
+            && !editingMapping && !showingSettings && !showingMapping && !showingTime && !showingCapture && !showingMatrix
     }
 
     private var canPresentCaptureFailure: Bool {
@@ -316,6 +317,7 @@ struct ContentView: View {
                     captureDidDismiss = false
                     showingCapture = true
                 }.disabled(engine.frame == nil || showingCapture || !captureDidDismiss)
+                Button(text("Input Matrix")) { showingMatrix = true }.disabled(!engine.running || engine.starting)
                 Button(text("Edit key input")) { editingMapping = true }.disabled(!engine.running)
                 Menu(text("Time")) {
                     Button {
@@ -460,6 +462,9 @@ struct ContentView: View {
                 }
             }
             if preparingFirmware { ProgressView(text("Library loading")) }
+        }
+        .fullScreenCover(isPresented: $showingMatrix) {
+            MatrixView(engine: engine, text: text, close: { showingMatrix = false })
         }
         .sheet(isPresented: $showingTime) {
             NavigationView {
@@ -1100,5 +1105,208 @@ struct AppIconPicker: View {
         .alert(text("App icon"), isPresented: $failure) {
             Button(text("OK"), role: .cancel) { }
         } message: { Text(text("Could not change the app icon.")) }
+    }
+}
+
+private struct MatrixView: View {
+    @ObservedObject var engine: QEMUEngine
+    let text: (String) -> String
+    let close: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var grid: [[Int?]]?
+    @State private var roles: [[String: Any]] = []
+    @State private var bindings: [[String: Any]] = []
+    @State private var editing = false
+    @State private var selected: MatrixCell?
+    @State private var held: MatrixCell?
+    @State private var loaded = false
+    @State private var error = ""
+    @State private var confirmReset = false
+
+    private struct MatrixCell: Identifiable, Equatable {
+        let row: Int
+        let column: Int
+        var id: String { "\(row)-\(column)" }
+    }
+
+    private func request(_ method: String, _ parameters: [String: Any] = [:],
+                         done: @escaping (Any) -> Void = { _ in }) {
+        engine.matrixRequest(method, parameters: parameters) { result in
+            switch result {
+            case .success(let value): done(value)
+            case .failure(let failure): error = failure.localizedDescription
+            }
+        }
+    }
+
+    private func refresh() {
+        request("matrix") { value in
+            loaded = true
+            guard let matrix = value as? [String: Any], let rows = matrix["rows"] as? Int,
+                  let columns = matrix["columns"] as? Int, let codes = matrix["codes"] as? [[Any]],
+                  rows >= 0, columns >= 0, codes.count == rows,
+                  codes.allSatisfy({ $0.count == columns }) else { grid = nil; return }
+            grid = codes.map { $0.map { $0 as? Int } }
+        }
+        request("bindings") { bindings = $0 as? [[String: Any]] ?? [] }
+        request("layout", ["all_keys": true]) { value in
+            roles = (value as? [String: Any])?["keys"] as? [[String: Any]] ?? []
+        }
+        request("keys")
+    }
+
+    private func release() {
+        guard let cell = held else { return }
+        held = nil
+        contact(cell, false)
+    }
+
+    private func contact(_ cell: MatrixCell, _ pressed: Bool) {
+        request("contact", ["row": cell.row, "column": cell.column, "pressed": pressed]) { value in
+            if value as? Bool != true { error = text("Matrix contact rejected") }
+        }
+    }
+
+    private func description(_ cell: MatrixCell, code: Int?) -> String {
+        let value = code.map { String(format: "0x%02X", $0) } ?? "–"
+        let name: String
+        if let code = code, (0x30...0x39).contains(code), let scalar = UnicodeScalar(code) {
+            name = String(Character(scalar))
+        } else {
+            name = [0x2a: "*", 0x23: "#", 0x50: "SEND", 0x51: "END", 0x52: "CLR"][code ?? -1] ?? "–"
+        }
+        let routes = bindings.filter { ($0["row"] as? Int) == cell.row && ($0["column"] as? Int) == cell.column }
+            .map { binding -> String in
+                let bit = binding["bit"] as? Int ?? -1
+                let role = roles.first { ($0["bit"] as? Int) == bit }
+                return "\(role?["accessible_name"] as? String ?? String(bit)) (\(text(binding["source"] as? String ?? "")))"
+            }.joined(separator: ", ")
+        return "\(value)\n\(name)" + (routes.isEmpty ? "" : "\n\(routes)")
+    }
+
+    var body: some View {
+        NavigationView {
+            ScrollView([.horizontal, .vertical]) {
+                if let grid = grid {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(grid.indices, id: \.self) { row in
+                            HStack(spacing: 8) {
+                                ForEach(grid[row].indices, id: \.self) { column in
+                                    let cell = MatrixCell(row: row, column: column)
+                                    let label = description(cell, code: grid[row][column])
+                                    MatrixContactButton(label: label,
+                                        accessibility: "\(text("Row")) \(row), \(text("Column")) \(column): \(label)",
+                                        down: {
+                                            if editing { selected = cell }
+                                            else if held == nil { held = cell; contact(cell, true) }
+                                        }, up: { if held == cell { release() } })
+                                        .frame(width: 130, height: 90)
+                                }
+                            }
+                        }
+                    }.padding()
+                } else if loaded { Text(text("No input matrix detected")).padding() }
+                else { ProgressView().padding() }
+            }
+            .navigationTitle(text("Input Matrix"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(text("Close")) { release(); close() } }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(text(editing ? "Done" : "Edit")) { release(); editing.toggle() }
+                        .disabled(grid == nil)
+                }
+                ToolbarItem(placement: .bottomBar) {
+                    if editing { Button(text("Reset All"), role: .destructive) { confirmReset = true } }
+                }
+            }
+            .confirmationDialog(text("Reset all matrix assignments?"), isPresented: $confirmReset) {
+                Button(text("Reset All"), role: .destructive) { request("reset") { _ in refresh() } }
+                Button(text("Cancel"), role: .cancel) { }
+            } message: { Text(text("Only user matrix assignments are removed.")) }
+            .sheet(item: $selected) { cell in
+                NavigationView {
+                    List {
+                        Button(text("Reset cell")) {
+                            selected = nil
+                            request("set", ["row": cell.row, "column": cell.column, "bit": NSNull()]) { _ in refresh() }
+                        }
+                        ForEach(roles.indices, id: \.self) { index in
+                            if let bit = roles[index]["bit"] as? Int {
+                                Button(roles[index]["accessible_name"] as? String ?? String(bit)) {
+                                    selected = nil
+                                    request("set", ["row": cell.row, "column": cell.column, "bit": bit]) { _ in refresh() }
+                                }
+                            }
+                        }
+                    }.navigationTitle(text("Choose role"))
+                        .toolbar { Button(text("Cancel")) { selected = nil } }
+                }
+            }
+            .alert(text("Input Matrix"), isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
+                Button(text("OK")) { error = "" }
+            } message: { Text(error) }
+            .onAppear { refresh() }
+            .onDisappear { release() }
+            .onChange(of: scenePhase) { if $0 != .active { release() } }
+        }
+    }
+}
+
+private struct MatrixContactButton: UIViewRepresentable {
+    let label: String
+    let accessibility: String
+    let down: () -> Void
+    let up: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> UIButton {
+        let button = AccessibleMatrixButton(type: .system)
+        button.coordinator = context.coordinator
+        button.titleLabel?.numberOfLines = 0
+        button.titleLabel?.textAlignment = .center
+        button.backgroundColor = .secondarySystemBackground
+        button.layer.cornerRadius = 8
+        button.addTarget(context.coordinator, action: #selector(Coordinator.down), for: .touchDown)
+        button.addTarget(context.coordinator, action: #selector(Coordinator.up), for: [.touchUpInside, .touchUpOutside, .touchCancel])
+        return button
+    }
+    func updateUIView(_ button: UIButton, context: Context) {
+        button.setTitle(label, for: .normal)
+        button.accessibilityLabel = accessibility
+        context.coordinator.onDown = down
+        context.coordinator.onUp = up
+    }
+    static func dismantleUIView(_ button: UIButton, coordinator: Coordinator) { coordinator.onUp?() }
+    final class AccessibleMatrixButton: UIButton {
+        weak var coordinator: Coordinator?
+        private var keyboardHeld = false
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if presses.contains(where: { [40, 44].contains(Int($0.key?.keyCode.rawValue ?? 0)) }) {
+                if !keyboardHeld { keyboardHeld = true; coordinator?.down() }
+            } else { super.pressesBegan(presses, with: event) }
+        }
+        override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if keyboardHeld { keyboardHeld = false; coordinator?.up() }
+            else { super.pressesEnded(presses, with: event) }
+        }
+        override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            if keyboardHeld { keyboardHeld = false; coordinator?.up() }
+            else { super.pressesCancelled(presses, with: event) }
+        }
+        override func resignFirstResponder() -> Bool {
+            if keyboardHeld { keyboardHeld = false; coordinator?.up() }
+            return super.resignFirstResponder()
+        }
+        override func accessibilityActivate() -> Bool {
+            coordinator?.down()
+            coordinator?.up()
+            return true
+        }
+    }
+    final class Coordinator: NSObject {
+        var onDown: (() -> Void)?
+        var onUp: (() -> Void)?
+        @objc func down() { onDown?() }
+        @objc func up() { onUp?() }
     }
 }

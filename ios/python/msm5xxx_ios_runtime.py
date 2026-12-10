@@ -15,7 +15,7 @@ from pathlib import Path
 import msm5xxx_android_runtime as shared
 from msm5xxx_android_runtime import (  # noqa: F401: exported native bridge API
     detect_cached, detect_profile, library_describe, session_frame, session_secondary_frame, session_fold,
-    session_status, can_session_key, set_session_key,
+    session_status, can_session_key,
 )
 
 _PCM_PACKET = struct.Struct("<4sIQQQ")
@@ -196,12 +196,68 @@ def start_session(request_json):
     shared._session_error = None
     shared._scanout_sent.clear()
     thread.start()
+    from msm5xxx_emulator.backend.session import Session
+    matrix_session = Session(Path(request["qemu"]), firmware)
+    matrix_session.transport, matrix_session.config = transport, config
+    assigned_bits = matrix_session.matrix_assignments()
     return shared._json({"schema": 1, "width": int(config.width),
                          "height": int(config.height),
                          "input_bits": [bit for bit in KEYS.values()
-                                        if transport.can_set_key(bit)],
+                                        if transport.can_set_key(bit) or bit in assigned_bits],
                          "process_running": transport.process.poll() is None,
                          "audio_admitted": _audio_admitted(transport)})
+
+
+def matrix_request(request_json):
+    """Expose the shared matrix backend to the embedded iOS session."""
+    from msm5xxx_emulator.backend.server import Backend
+    from msm5xxx_emulator.backend.session import Session
+    if shared._session is None or _session_spec is None:
+        raise RuntimeError("session is not running")
+    request = json.loads(request_json)
+    method = request.pop("method")
+    mappings = request.pop("mappings", {})
+    language = request.pop("language", "en")
+    backend = Backend(Path("qemu-system-arm"))
+    session = Session(backend.qemu, Path(_session_spec["firmware"]))
+    session.transport = shared._session
+    session.config = shared._session.config
+    session.key_event = lambda bit: mappings.get(str(bit))
+    backend.session = session
+    methods = {"matrix": backend.session_matrix, "bindings": backend.session_matrix_bindings,
+               "layout": backend.ui_layout, "keys": backend.session_keys,
+               "contact": backend.session_contact, "set": backend.session_set_matrix_binding,
+               "reset": backend.session_reset_matrix_bindings}
+    if method not in methods:
+        raise ValueError("invalid matrix request")
+    result = methods[method](**request)
+    if method == "layout" and language in ("en", "ko"):
+        from msm5xxx_emulator.gui.locale import UI_TEXT
+        names = UI_TEXT["ko"]["_key_text"][language]
+        for role in result["keys"]:
+            role["accessible_name"] = names.get(role["label"], role["accessible_name"])
+    return shared._json(result)
+
+
+def set_session_key(request_json):
+    request = json.loads(request_json)
+    if shared._session is None or _session_spec is None:
+        raise RuntimeError("session is not running")
+    from msm5xxx_emulator.backend.session import Session
+    session = Session(Path("qemu-system-arm"), Path(_session_spec["firmware"]))
+    session.transport = shared._session
+    session.config = shared._session.config
+    bit = request["bit"]
+    cell = session.matrix_assignments().get(bit)
+    if not request["pressed"]:
+        accepted = shared._session.set_key(bit, False)
+    elif cell is not None:
+        accepted = shared._session.set_key_contact(bit, *cell, True)
+    else:
+        return shared.set_session_key(request_json)
+    if not accepted:
+        raise RuntimeError("input transport rejected transition")
+    return shared._json({"schema": 1, "accepted": True})
 
 
 def session_audio():

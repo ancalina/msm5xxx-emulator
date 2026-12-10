@@ -111,6 +111,7 @@ class IOSRuntimeTests(unittest.TestCase):
             audio_native=False, audio_native_ma5_pcm=False,
             audio_stream_status="pending", audio_stream_enabled=True,
             take_native_audio=lambda timeout: b"", can_set_key=lambda bit: bit == 28,
+            matrix_grid=lambda: None,
             process=SimpleNamespace(poll=lambda: None))
         request = {"firmware": "synthetic", "profile": profile, "qemu": "q",
                    "state": None, "experimental_rex": False, "virtual_network": True,
