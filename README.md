@@ -1,4 +1,4 @@
-# MSM5xxx QEMU Emulator 0.2.0
+# MSM5xxx QEMU Emulator 0.3.0
 
 [한국어](README.ko.md)
 

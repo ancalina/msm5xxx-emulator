@@ -1,4 +1,4 @@
-# MSM5xxx QEMU 에뮬레이터 0.2.0
+# MSM5xxx QEMU 에뮬레이터 0.3.0
 
 [English](README.md)
 
