@@ -40,7 +40,7 @@ struct ContentView: View {
     @State private var mappingOriginal: Int?
     @State private var mappingHasOverride = false
     @State private var showingMapping = false
-    @State private var showingMatrix = false
+    @State private var keypadPage = 0
     @State private var firmwareIdentity = ""
     @State private var detailedValues: [String: String] = [:]
     private static let detailBounds = [0, 5, 13, 16, 20, 28, 33, 41]
@@ -93,7 +93,7 @@ struct ContentView: View {
 
     private var keyboardEnabled: Bool {
         engine.running && !engine.starting && !engine.paused && scenePhase == .active && !showingLibrary
-            && !editingMapping && !showingSettings && !showingMapping && !showingTime && !showingCapture && !showingMatrix
+            && !editingMapping && !showingSettings && !showingMapping && !showingTime && !showingCapture
     }
 
     private var canPresentCaptureFailure: Bool {
@@ -319,7 +319,17 @@ struct ContentView: View {
                     captureDidDismiss = false
                     showingCapture = true
                 }.disabled(engine.frame == nil || showingCapture || !captureDidDismiss)
-                Button(text("Input Matrix")) { showingMatrix = true }.disabled(!engine.running || engine.starting)
+                Menu {
+                    ForEach([-1, 100, 75, 50, 25, 10, 5, 0], id: \.self) { level in
+                        Button { batteryLevel = level } label: {
+                            let title = level == -1 ? text("battery_default") : "\(level)%"
+                            if batteryLevel == level { Label(title, systemImage: "checkmark") }
+                            else { Text(title) }
+                        }
+                    }
+                } label: {
+                    Text(text("battery_level") + ": " + (batteryLevel == -1 ? text("battery_default") : "\(batteryLevel)%"))
+                }
                 Button(text("Edit key input")) { editingMapping = true }.disabled(!engine.running)
                 Menu(text("Time")) {
                     Button {
@@ -356,6 +366,21 @@ struct ContentView: View {
             .frame(height: 44)
             .accessibilityLabel(text("More actions"))
             .accessibilityHint(text("Menu hint"))
+        }
+    }
+
+    private var pageIndicator: some View {
+        HStack(spacing: 5) {
+            ForEach(0..<2) { page in
+                Circle().fill(page == keypadPage ? Color.white : Color.gray).frame(width: 6, height: 6)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 12)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(text(keypadPage == 0 ? "Keypad page" : "Matrix page"))
+        .accessibilityAdjustableAction { direction in
+            if direction == .increment { keypadPage = 1 }
+            else if direction == .decrement { keypadPage = 0 }
         }
     }
 
@@ -415,6 +440,7 @@ struct ContentView: View {
                 .accessibilityLabel(text("Phone screen"))
 
                 GeometryReader { geometry in
+                    TabView(selection: $keypadPage) {
                     HStack(spacing: 2) {
                         VStack(spacing: 2) {
                             key(text("Vol+"), 10).frame(height: 44)
@@ -424,6 +450,7 @@ struct ContentView: View {
                                 .disabled(!engine.running || !engine.foldSupported)
                                 .frame(height: 44)
                             statusBlock
+                            pageIndicator
                             moreControl
                         }
                         .frame(width: geometry.size.width / 3)
@@ -447,7 +474,11 @@ struct ContentView: View {
                                 .frame(height: rowHeight)
                             }
                         }
+                    }.tag(0)
+                    MatrixPage(engine: engine, text: text, active: keypadPage == 1,
+                               rowHeight: rowHeight, indicator: AnyView(pageIndicator)).tag(1)
                     }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
                 }
                 .frame(height: keypadHeight)
                 .padding(.horizontal, 2)
@@ -464,9 +495,6 @@ struct ContentView: View {
                 }
             }
             if preparingFirmware { ProgressView(text("Library loading")) }
-        }
-        .fullScreenCover(isPresented: $showingMatrix) {
-            MatrixView(engine: engine, text: text, close: { showingMatrix = false })
         }
         .sheet(isPresented: $showingTime) {
             NavigationView {
@@ -1124,10 +1152,12 @@ struct AppIconPicker: View {
     }
 }
 
-private struct MatrixView: View {
+private struct MatrixPage: View {
     @ObservedObject var engine: QEMUEngine
     let text: (String) -> String
-    let close: () -> Void
+    let active: Bool
+    let rowHeight: CGFloat
+    let indicator: AnyView
     @Environment(\.scenePhase) private var scenePhase
     @State private var grid: [[Int?]]?
     @State private var roles: [[String: Any]] = []
@@ -1201,40 +1231,43 @@ private struct MatrixView: View {
     }
 
     var body: some View {
-        NavigationView {
-            ScrollView([.horizontal, .vertical]) {
-                if let grid = grid {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(grid.indices, id: \.self) { row in
-                            HStack(spacing: 8) {
-                                ForEach(grid[row].indices, id: \.self) { column in
-                                    let cell = MatrixCell(row: row, column: column)
-                                    let label = description(cell, code: grid[row][column])
-                                    MatrixContactButton(label: label,
-                                        accessibility: "\(text("Row")) \(row), \(text("Column")) \(column): \(label)",
-                                        down: {
-                                            if editing { selected = cell }
-                                            else if held == nil { held = cell; contact(cell, true) }
-                                        }, up: { if held == cell { release() } })
-                                        .frame(width: 130, height: 90)
+        GeometryReader { geometry in
+            HStack(spacing: 2) {
+                VStack(spacing: 2) {
+                    Button(text(editing ? "Done" : "Edit")) { release(); editing.toggle() }
+                        .buttonStyle(HandsetKeyStyle(dimmed: grid == nil)).disabled(grid == nil)
+                        .frame(height: 44)
+                    if editing {
+                        Button(text("Reset All")) { confirmReset = true }
+                            .buttonStyle(HandsetKeyStyle(dimmed: false)).frame(height: 44)
+                    }
+                    Spacer()
+                    indicator
+                }.frame(width: geometry.size.width / 3)
+                ScrollView([.horizontal, .vertical]) {
+                    if let grid = grid {
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(grid.indices, id: \.self) { row in
+                                HStack(spacing: 2) {
+                                    ForEach(grid[row].indices, id: \.self) { column in
+                                        let cell = MatrixCell(row: row, column: column)
+                                        let label = description(cell, code: grid[row][column])
+                                        MatrixContactButton(label: label,
+                                            accessibility: "\(text("Row")) \(row), \(text("Column")) \(column): \(label)",
+                                            down: {
+                                                if editing { selected = cell }
+                                                else if active && held == nil { held = cell; contact(cell, true) }
+                                            }, up: { if held == cell { release() } })
+                                            .frame(width: (geometry.size.width * 2 / 3 - 6) / 3, height: rowHeight)
+                                    }
                                 }
                             }
                         }
-                    }.padding()
-                } else if loaded { Text(text("No input matrix detected")).padding() }
-                else { ProgressView().padding() }
-            }
-            .navigationTitle(text("Input Matrix"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(text("Close")) { release(); close() } }
-                ToolbarItem(placement: .primaryAction) {
-                    Button(text(editing ? "Done" : "Edit")) { release(); editing.toggle() }
-                        .disabled(grid == nil)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    if editing { Button(text("Reset All"), role: .destructive) { confirmReset = true } }
+                    } else if loaded { Text(text("No input matrix detected")).foregroundColor(.white) }
+                    else { ProgressView() }
                 }
             }
+        }
             .confirmationDialog(text("Reset all matrix assignments?"), isPresented: $confirmReset) {
                 Button(text("Reset All"), role: .destructive) { request("reset") { _ in refresh() } }
                 Button(text("Cancel"), role: .cancel) { }
@@ -1261,10 +1294,13 @@ private struct MatrixView: View {
             .alert(text("Input Matrix"), isPresented: Binding(get: { !error.isEmpty }, set: { if !$0 { error = "" } })) {
                 Button(text("OK")) { error = "" }
             } message: { Text(error) }
-            .onAppear { refresh() }
+            .onAppear { if active { refresh() } }
+            .onChange(of: active) { active in if active { refresh() } else { release() } }
+            .onChange(of: engine.running) { running in
+                if running && active { refresh() } else if !running { release() }
+            }
             .onDisappear { release() }
             .onChange(of: scenePhase) { if $0 != .active { release() } }
-        }
     }
 }
 
@@ -1280,8 +1316,11 @@ private struct MatrixContactButton: UIViewRepresentable {
         button.coordinator = context.coordinator
         button.titleLabel?.numberOfLines = 0
         button.titleLabel?.textAlignment = .center
-        button.backgroundColor = .secondarySystemBackground
-        button.layer.cornerRadius = 8
+        button.backgroundColor = UIColor(white: 0.18, alpha: 1)
+        button.setTitleColor(.white, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 13)
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.7
         button.addTarget(context.coordinator, action: #selector(Coordinator.down), for: .touchDown)
         button.addTarget(context.coordinator, action: #selector(Coordinator.up), for: [.touchUpInside, .touchUpOutside, .touchCancel])
         return button
@@ -1295,6 +1334,9 @@ private struct MatrixContactButton: UIViewRepresentable {
     static func dismantleUIView(_ button: UIButton, coordinator: Coordinator) { coordinator.onUp?() }
     final class AccessibleMatrixButton: UIButton {
         weak var coordinator: Coordinator?
+        override var isHighlighted: Bool {
+            didSet { backgroundColor = UIColor(white: isHighlighted ? 0.44 : 0.18, alpha: 1) }
+        }
         private var keyboardHeld = false
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
             if presses.contains(where: { [40, 44].contains(Int($0.key?.keyCode.rawValue ?? 0)) }) {
@@ -1322,7 +1364,15 @@ private struct MatrixContactButton: UIViewRepresentable {
     final class Coordinator: NSObject {
         var onDown: (() -> Void)?
         var onUp: (() -> Void)?
-        @objc func down() { onDown?() }
-        @objc func up() { onUp?() }
+        private var downAt = Date.distantPast
+        private var sequence = 0
+        @objc func down() { sequence += 1; downAt = Date(); onDown?() }
+        @objc func up() {
+            let current = sequence
+            let delay = max(0, 0.15 - Date().timeIntervalSince(downAt))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                if current == self.sequence { self.onUp?() }
+            }
+        }
     }
 }

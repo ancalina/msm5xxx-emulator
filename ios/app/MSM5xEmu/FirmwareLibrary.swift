@@ -527,6 +527,7 @@ struct FirmwareLibraryView: View {
     let preparing: Bool
     let close: () -> Void
     let boot: (LibraryEntry) -> Void
+    @State private var search = ""
     @State private var folderPicker = false
     @State private var filePicker = false
     @State private var infoEntry: LibraryEntry?
@@ -595,6 +596,7 @@ struct FirmwareLibraryView: View {
         var result: [LibraryGroup] = []
         var positions: [String: Int] = [:]
         for entry in store.entries {
+            guard search.isEmpty || [entry.displayName, entry.model ?? "", entry.name].contains(where: { $0.localizedCaseInsensitiveContains(search) }) else { continue }
             let model = entry.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let key = model.isEmpty ? "file:" + entry.id : "model:" + model.lowercased()
             if let position = positions[key] {
@@ -715,6 +717,7 @@ struct FirmwareLibraryView: View {
                 .listStyle(.plain)
             }
             .background(Color(uiColor: .systemBackground))
+            .searchable(text: $search, prompt: text("Search firmware"))
             .navigationTitle(text("Library title"))
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
