@@ -303,4 +303,9 @@
     <string name="matrix_done">완료</string>
     <string name="library_search">펌웨어 검색</string>
     <string name="keypad_page">키패드 페이지</string>
+    <string name="keypad_swipe_to_matrix">입력 매트릭스를 보려면 왼쪽으로 스와이프하세요</string>
+    <string name="matrix_swipe_to_keypad">키패드를 보려면 오른쪽으로 스와이프하세요</string>
+    <string name="original_value">원래 값: %1$s</string>
+    <string name="original_none">없음</string>
+    <string name="restore_original">원래 값 복원</string>
 </resources>

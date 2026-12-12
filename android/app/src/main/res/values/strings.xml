@@ -303,4 +303,9 @@
     <string name="matrix_done">Done</string>
     <string name="library_search">Search firmware</string>
     <string name="keypad_page">Keypad page</string>
+    <string name="keypad_swipe_to_matrix">Swipe left for input matrix</string>
+    <string name="matrix_swipe_to_keypad">Swipe right for keypad</string>
+    <string name="original_value">Original value: %1$s</string>
+    <string name="original_none">none</string>
+    <string name="restore_original">Restore original</string>
 </resources>

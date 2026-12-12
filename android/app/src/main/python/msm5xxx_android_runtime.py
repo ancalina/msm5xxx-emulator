@@ -509,6 +509,17 @@ def matrix_request(request_json):
     if "manual" in request:
         manual = {int(bit): code for bit, code in request["manual"].items()}
         _matrix_session.key_event = lambda bit: manual.get(bit)
+    if op == "key_default":
+        return _json({"value": _matrix_session.key_default(request["bit"])})
+    if op == "set_key_mapping":
+        # Android owns persistence in SharedPreferences; use backend validation and
+        # clear-if-default semantics before returning the value to that owner.
+        from types import SimpleNamespace
+        backend = Backend(Path("."))
+        backend.session = SimpleNamespace(key_default=_matrix_session.key_default,
+                                          save_key_event=lambda bit, value: None)
+        value = backend.session_set_key_mapping(request["bit"], request["value"], request["clear_if_default"])
+        return _json({"value": value})
     if op == "snapshot":
         roles = Backend(Path(".")).ui_layout(all_keys=True)["keys"]
         language = "ko" if request.get("language") == "ko" else "en"

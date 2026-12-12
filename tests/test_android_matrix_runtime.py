@@ -11,6 +11,22 @@ from msm5xxx_emulator.backend import session
 
 
 class AndroidMatrixRuntimeTest(unittest.TestCase):
+    def test_key_mapping_default_and_clear(self):
+        path = Path(__file__).parents[1] / 'android/app/src/main/python/msm5xxx_android_runtime.py'
+        spec = importlib.util.spec_from_file_location('android_key_runtime', path)
+        runtime = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(runtime)
+        runtime._session = SimpleNamespace(process=SimpleNamespace(poll=lambda: None))
+        runtime._matrix_session = SimpleNamespace(key_default=lambda bit: 0x53 if bit == 1 else None)
+        def call(**request):
+            return json.loads(runtime.matrix_request(json.dumps(request)))["value"]
+        self.assertEqual(call(op='key_default', bit=1), 0x53)
+        self.assertIsNone(call(op='key_default', bit=2))
+        self.assertIsNone(call(op='set_key_mapping', bit=1, value='0x53', clear_if_default=True))
+        self.assertEqual(call(op='set_key_mapping', bit=1, value='0x54', clear_if_default=True), 0x54)
+        self.assertEqual(call(op='set_key_mapping', bit=1, value='0x53', clear_if_default=False), 0x53)
+        self.assertIsNone(call(op='set_key_mapping', bit=1, value='', clear_if_default=True))
+
     def test_assignment_refresh_and_contact(self):
         path = Path(__file__).parents[1] / 'android/app/src/main/python/msm5xxx_android_runtime.py'
         spec = importlib.util.spec_from_file_location('android_matrix_runtime', path)

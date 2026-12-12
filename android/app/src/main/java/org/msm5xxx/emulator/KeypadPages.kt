@@ -13,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -30,15 +30,12 @@ internal object KeypadPages {
                 LaunchedEffect(pager.currentPage) {
                     if (pager.currentPage == 0) release[0]?.invoke() else activity.releaseForMatrix()
                 }
-                Column(Modifier.fillMaxSize().background(Color.Black)) {
-                    HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
-                        if (page == 0) AndroidView(factory = { keypad }, modifier = Modifier.fillMaxSize())
-                        else if (pager.currentPage == 1 && activity.matrixSessionAvailable()) MatrixPage(activity) { release[0] = it }
-                        else Text(stringResource(R.string.matrix_unavailable), color = Color.White)
-                    }
-                    val description = stringResource(if (pager.currentPage == 0) R.string.keypad_page else R.string.matrix_title)
-                    Text(if (pager.currentPage == 0) "● ○" else "○ ●", color = Color.White,
-                        modifier = Modifier.align(Alignment.CenterHorizontally).semantics { contentDescription = description })
+                val hint = stringResource(if (pager.currentPage == 0) R.string.keypad_swipe_to_matrix else R.string.matrix_swipe_to_keypad)
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize().background(Color.Black)
+                    .semantics { stateDescription = hint }) { page ->
+                    if (page == 0) AndroidView(factory = { keypad }, modifier = Modifier.fillMaxSize())
+                    else if (pager.currentPage == 1 && activity.matrixSessionAvailable()) MatrixPage(activity) { release[0] = it }
+                    else Text(stringResource(R.string.matrix_unavailable), color = Color.White)
                 }
             } }
         }

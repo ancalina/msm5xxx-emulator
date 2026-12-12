@@ -69,7 +69,6 @@ internal fun MatrixPage(activity: MainActivity, setRelease: (() -> Unit) -> Unit
     LaunchedEffect(Unit) { request(JSONObject().put("op", "snapshot")) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
     val keyWidth = maxWidth / 3
-    val keyHeight = maxHeight * 5 / 44
     Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 if (edit) TextButton(onClick = { reset = true }, enabled = snapshot?.isNull("matrix") == false, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.matrix_reset_all)) }
@@ -85,7 +84,9 @@ internal fun MatrixPage(activity: MainActivity, setRelease: (() -> Unit) -> Unit
                 val grid = data.getJSONObject("matrix")
                 val roles = data.getJSONArray("roles")
                 val bindings = data.getJSONArray("bindings")
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val keyHeight = (maxHeight / grid.getInt("rows").coerceAtLeast(1)).coerceAtLeast(32.dp)
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
                     for (row in 0 until grid.getInt("rows")) {
                         Row {
                             for (column in 0 until grid.getInt("columns")) {
@@ -129,6 +130,7 @@ internal fun MatrixPage(activity: MainActivity, setRelease: (() -> Unit) -> Unit
                             }
                         }
                     }
+                }
                 }
             }
         }

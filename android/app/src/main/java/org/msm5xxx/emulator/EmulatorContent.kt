@@ -56,7 +56,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
         settings = state?.getBoolean("settings_open", false) ?: false
         if (state == null) return
         when (state.getString("editor_kind")) {
-            "mapping" -> activity.restoreKeyMapping(state.getString("editor_identity"), state.getInt("editor_bit", -1))
+            "mapping" -> activity.deferKeyMapping(state.getString("editor_identity"), state.getInt("editor_bit", -1))
             "network-time" -> activity.restoreNetworkTime(state.getString("editor_initial", ""))
         }
     }
@@ -93,9 +93,9 @@ internal class EmulatorContent private constructor(private val activity: MainAct
     fun choose(title: String, labels: Array<String>, selected: Int, action: IntConsumer, onDismiss: Runnable = Runnable {}) {
         modal = Modal.Choice(title, labels.toList(), selected, action, onDismiss)
     }
-    fun input(identity: String, bit: Int, title: String, label: String, initial: String,
+    fun input(identity: String, bit: Int, title: String, label: String, initial: String, original: String, hasOverride: Boolean,
               validate: java.util.function.Function<String, String?>, action: Consumer<String>) {
-        modal = Modal.Input(identity, bit, title, label, initial, validate, action)
+        modal = Modal.Input(identity, bit, title, label, initial, original, hasOverride, validate, action)
     }
 
     @Composable
@@ -262,6 +262,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
         AlertDialog(onDismissRequest = { modal = null }, title = { Text(value.title) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.original_value, value.original))
                     Text(value.label)
                     OutlinedTextField(value = text, onValueChange = { text = it; validation = null },
                         label = { Text(value.title) }, singleLine = true, isError = validation != null,
@@ -272,7 +273,12 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                 validation = value.validate.apply(text)
                 if (validation == null) { modal = null; value.action.accept(text) }
             }) { Text(stringResource(R.string.save)) } },
-            dismissButton = { TextButton(onClick = { modal = null }) { Text(stringResource(R.string.cancel)) } })
+            dismissButton = { Row {
+                TextButton(enabled = value.hasOverride, onClick = { modal = null; value.action.accept("") }) {
+                    Text(stringResource(R.string.restore_original))
+                }
+                TextButton(onClick = { modal = null }) { Text(stringResource(R.string.cancel)) }
+            } })
     }
 
     private sealed interface Modal {
@@ -280,7 +286,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
         data class Message(val title: String, val body: String) : Modal
         data class Confirm(val title: String, val body: String, val positive: String, val action: Runnable) : Modal
         data class Choice(val title: String, val labels: List<String>, val selected: Int, val action: IntConsumer, val onDismiss: Runnable) : Modal
-        data class Input(val identity: String, val bit: Int, val title: String, val label: String, val initial: String,
+        data class Input(val identity: String, val bit: Int, val title: String, val label: String, val initial: String, val original: String, val hasOverride: Boolean,
             val validate: java.util.function.Function<String, String?>, val action: Consumer<String>) : Modal
     }
 

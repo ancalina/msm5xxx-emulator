@@ -222,6 +222,8 @@ public final class MainActivity extends ComponentActivity {
     private int heldKeyBit = -1;
     private Integer heldEventCode;
     private int mappingTapBit = -1;
+    private String pendingMappingIdentity;
+    private int pendingMappingBit = -1;
     private File autorunDirectory;
     private long nextEvidenceNanos;
     private String autoStartToken;
@@ -1129,6 +1131,13 @@ public final class MainActivity extends ComponentActivity {
                             preferences().getString(KEY_COPY, null), preferences().getString(KEY_NAME, null));
                     updateKeypad(active);
                     updateSessionControls(false);
+                    if (pendingMappingIdentity != null) {
+                        String identity = pendingMappingIdentity;
+                        int bit = pendingMappingBit;
+                        pendingMappingIdentity = null;
+                        pendingMappingBit = -1;
+                        restoreKeyMapping(identity, bit);
+                    }
                 }
             });
             long nextMetricUpdate = 0;
@@ -1589,28 +1598,51 @@ public final class MainActivity extends ComponentActivity {
         restoreKeyMapping(current.identity(), bit);
     }
 
+    void deferKeyMapping(String identity, int bit) {
+        pendingMappingIdentity = identity;
+        pendingMappingBit = bit;
+    }
+
     void restoreKeyMapping(String identity, int bit) {
         if (identity == null || !identity.equals(settingsIdentity())
                 || bit < 0 || bit >= keyButtons.length || keyButtons[bit] == null) {
             showError(getString(R.string.mapping_context_changed));
             return;
         }
-        Integer saved = manualKeyEvent(identity, bit);
-        composeContent.input(identity, bit, getString(R.string.mapping_title, keyButtons[bit].getText()),
-                getString(R.string.mapping_prompt), saved == null ? "" : getString(R.string.mapping_value, saved),
-                requested -> {
-                    if (requested.trim().isEmpty()) return null;
-                    try { parseManualKeyEvent(requested); return null; }
-                    catch (IllegalArgumentException error) { return getString(R.string.mapping_invalid); }
-                }, requested -> {
-                    if (!identity.equals(settingsIdentity())) {
-                        showError(getString(R.string.mapping_context_changed));
-                        return;
-                    }
-                    saveManualKeyEvent(identity, bit, requested.trim().isEmpty() ? null : parseManualKeyEvent(requested));
-                    BackendBridge.Session active = session;
-                    if (active != null && identity.equals(active.identity())) updateKeypad(active);
-                });
+        BackendBridge.Session target = session;
+        if (target == null || !identity.equals(target.identity())) {
+            showError(getString(R.string.mapping_context_changed));
+            return;
+        }
+        try {
+            matrixRequest(new org.json.JSONObject().put("op", "key_default").put("bit", bit), result -> {
+                if (session != target || !identity.equals(settingsIdentity())) return;
+                Integer original = result.isNull("value") ? null : result.optInt("value");
+                Integer saved = manualKeyEvent(identity, bit);
+                Integer initial = saved != null ? saved : original;
+                composeContent.input(identity, bit, getString(R.string.mapping_title, keyButtons[bit].getText()),
+                        getString(R.string.mapping_prompt), initial == null ? "" : getString(R.string.mapping_value, initial),
+                        original == null ? getString(R.string.original_none) : getString(R.string.mapping_value, original), saved != null,
+                        requested -> {
+                            if (requested.trim().isEmpty()) return null;
+                            try { parseManualKeyEvent(requested); return null; }
+                            catch (IllegalArgumentException error) { return getString(R.string.mapping_invalid); }
+                        }, requested -> {
+                            if (session != target || !identity.equals(settingsIdentity())) {
+                                showError(getString(R.string.mapping_context_changed));
+                                return;
+                            }
+                            try {
+                                matrixRequest(new org.json.JSONObject().put("op", "set_key_mapping").put("bit", bit)
+                                        .put("value", requested.trim()).put("clear_if_default", true), response -> {
+                                    if (session != target || !identity.equals(settingsIdentity())) return;
+                                    saveManualKeyEvent(identity, bit, response.isNull("value") ? null : response.optInt("value"));
+                                    updateKeypad(target);
+                                }, this::showError);
+                            } catch (JSONException error) { showError(error.getMessage()); }
+                        });
+            }, this::showError);
+        } catch (JSONException error) { showError(error.getMessage()); }
     }
 
     private Integer manualKeyEvent(String identity, int bit) {
