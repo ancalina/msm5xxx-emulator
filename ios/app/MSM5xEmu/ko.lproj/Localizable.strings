@@ -245,9 +245,9 @@
 "key_mapping" = "키 매핑";
 "Close" = "닫기";
 "Edit" = "편집";
+"Search firmware" = "펌웨어 검색";
 "Original value" = "원래 값";
 "none" = "없음";
 "Restore original" = "원래 값 복원";
-"Keypad page" = "키패드 페이지";
-"Matrix page" = "매트릭스 페이지";
-"Search firmware" = "펌웨어 검색";
+"Swipe for matrix" = "왼쪽으로 쓸어 매트릭스 페이지로 이동합니다.";
+"Swipe for keypad" = "오른쪽으로 쓸어 키패드 페이지로 이동합니다.";

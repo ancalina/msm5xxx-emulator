@@ -245,9 +245,9 @@
 "key_mapping" = "key mapping";
 "Close" = "Close";
 "Edit" = "Edit";
+"Search firmware" = "Search firmware";
 "Original value" = "Original value";
 "none" = "none";
 "Restore original" = "Restore original";
-"Keypad page" = "Keypad page";
-"Matrix page" = "Matrix page";
-"Search firmware" = "Search firmware";
+"Swipe for matrix" = "Swipe left for the matrix page.";
+"Swipe for keypad" = "Swipe right for the keypad page.";

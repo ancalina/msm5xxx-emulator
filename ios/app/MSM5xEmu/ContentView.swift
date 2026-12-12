@@ -365,22 +365,7 @@ struct ContentView: View {
             }
             .frame(height: 44)
             .accessibilityLabel(text("More actions"))
-            .accessibilityHint(text("Menu hint"))
-        }
-    }
-
-    private var pageIndicator: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<2) { page in
-                Circle().fill(page == keypadPage ? Color.white : Color.gray).frame(width: 6, height: 6)
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: 12)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text(keypadPage == 0 ? "Keypad page" : "Matrix page"))
-        .accessibilityAdjustableAction { direction in
-            if direction == .increment { keypadPage = 1 }
-            else if direction == .decrement { keypadPage = 0 }
+            .accessibilityHint(text("Menu hint") + " " + text("Swipe for matrix"))
         }
     }
 
@@ -450,7 +435,6 @@ struct ContentView: View {
                                 .disabled(!engine.running || !engine.foldSupported)
                                 .frame(height: 44)
                             statusBlock
-                            pageIndicator
                             moreControl
                         }
                         .frame(width: geometry.size.width / 3)
@@ -476,7 +460,7 @@ struct ContentView: View {
                         }
                     }.tag(0)
                     MatrixPage(engine: engine, text: text, active: keypadPage == 1,
-                               rowHeight: rowHeight, indicator: AnyView(pageIndicator)).tag(1)
+                               rowHeight: rowHeight).tag(1)
                     }
                     .tabViewStyle(.page(indexDisplayMode: .never))
                 }
@@ -1157,7 +1141,6 @@ private struct MatrixPage: View {
     let text: (String) -> String
     let active: Bool
     let rowHeight: CGFloat
-    let indicator: AnyView
     @Environment(\.scenePhase) private var scenePhase
     @State private var grid: [[Int?]]?
     @State private var roles: [[String: Any]] = []
@@ -1237,15 +1220,16 @@ private struct MatrixPage: View {
                     Button(text(editing ? "Done" : "Edit")) { release(); editing.toggle() }
                         .buttonStyle(HandsetKeyStyle(dimmed: grid == nil)).disabled(grid == nil)
                         .frame(height: 44)
+                        .accessibilityHint(text("Swipe for keypad"))
                     if editing {
                         Button(text("Reset All")) { confirmReset = true }
                             .buttonStyle(HandsetKeyStyle(dimmed: false)).frame(height: 44)
                     }
                     Spacer()
-                    indicator
                 }.frame(width: geometry.size.width / 3)
                 ScrollView([.horizontal, .vertical]) {
-                    if let grid = grid {
+                    if let grid = grid, !grid.isEmpty {
+                        let cellHeight = max(rowHeight, (geometry.size.height - CGFloat(grid.count - 1) * 2) / CGFloat(grid.count))
                         VStack(alignment: .leading, spacing: 2) {
                             ForEach(grid.indices, id: \.self) { row in
                                 HStack(spacing: 2) {
@@ -1258,7 +1242,7 @@ private struct MatrixPage: View {
                                                 if editing { selected = cell }
                                                 else if active && held == nil { held = cell; contact(cell, true) }
                                             }, up: { if held == cell { release() } })
-                                            .frame(width: (geometry.size.width * 2 / 3 - 6) / 3, height: rowHeight)
+                                            .frame(width: (geometry.size.width * 2 / 3 - 6) / 3, height: cellHeight)
                                     }
                                 }
                             }

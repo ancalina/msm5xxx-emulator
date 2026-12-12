@@ -24,6 +24,16 @@ class IOSKeypadLayoutTests(unittest.TestCase):
             top = max(32, (height - 16) / 8.8 * 0.8)
             self.assertGreaterEqual((height - 16 - top) / 8, 32)
 
+    def test_matrix_rows_fill_keypad_without_shrinking_keys(self):
+        source = (ROOT / "ContentView.swift").read_text()
+        expression = re.search(r"let cellHeight = ([^\n]+)", source).group(1)
+        expression = expression.replace("geometry.size.height", "height").replace("grid.count", "rows").replace("CGFloat", "float")
+        for rows in (1, 4, 8, 12):
+            cell = eval(expression, {"__builtins__": {}, "max": max, "float": float},
+                        {"height": 400, "rowHeight": 44, "rows": rows})
+            self.assertGreaterEqual(cell, 44)
+            self.assertGreaterEqual(cell * rows + 2 * (rows - 1), 400)
+
     def test_final_layout_has_each_front_key_once(self):
         source = (ROOT / "ContentView.swift").read_text()
         rows = source.split('private static let keypad:', 1)[1].split('private static let extraKeys', 1)[0]
