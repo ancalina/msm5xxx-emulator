@@ -51,8 +51,9 @@ one for the library window.
 | `session.network_time` | – | `null`; re-sends network time after a time setting change |
 | `session.settings` | – | `{sections:[{title, fields:[{name, label, value, choices}]}]}`; `choices` is `null` for free text |
 | `session.apply_settings` | `values:{name: text}` | `null`; validated; used by the next `session.start` (restart to apply) |
-| `session.key_mapping` | `bit` | `int` or `null` |
-| `session.set_key_mapping` | `bit, value` | saved code or `null`; `value` `""` clears, else decimal, `0x..` or zero-prefixed hex byte |
+| `session.key_mapping` | `bit` | manual override `int` or `null` |
+| `session.key_default` | `bit` | detected firmware event byte `int` or `null`, independent of overrides |
+| `session.set_key_mapping` | `bit, value, clear_if_default?` | saved code or `null`; `value` `""` clears, else decimal, `0x..` or zero-prefixed hex byte; `clear_if_default` clears a value equal to the detected default |
 
 Desktop positions come from `gui/locales/*.json` (`ko` is the shared geometry source).
 Each `_layout` / `_extra_layout` entry is `[label, row, column, column_span?, group?]`;

@@ -225,7 +225,7 @@ def matrix_request(request_json):
     session.key_event = lambda bit: mappings.get(str(bit))
     backend.session = session
     methods = {"matrix": backend.session_matrix, "bindings": backend.session_matrix_bindings,
-               "layout": backend.ui_layout, "keys": backend.session_keys,
+               "layout": backend.ui_layout, "keys": backend.session_keys, "key_default": backend.session_key_default,
                "contact": backend.session_contact, "set": backend.session_set_matrix_binding,
                "reset": backend.session_reset_matrix_bindings}
     if method not in methods:

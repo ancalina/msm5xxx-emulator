@@ -469,3 +469,13 @@ msgstr "모든 키 할당을 초기화할까요?"
 
 msgid "Remove all matrix key assignments for this firmware. Existing key layout mappings are kept."
 msgstr "이 펌웨어의 매트릭스 키 할당을 모두 삭제합니다. 기존 키 배치 매핑은 유지됩니다."
+
+
+msgid "Original value"
+msgstr "원래 값"
+
+msgid "none"
+msgstr "없음"
+
+msgid "Restore original"
+msgstr "원래 값 복원"

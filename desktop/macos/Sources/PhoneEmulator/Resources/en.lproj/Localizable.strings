@@ -228,3 +228,7 @@
 "matrix_role" = "Keypad Key";
 "matrix_reset_cell" = "Reset Cell";
 "matrix_apply" = "Apply";
+
+"original_value" = "Original value";
+"none" = "none";
+"restore_original" = "Restore original";

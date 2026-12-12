@@ -567,4 +567,7 @@
   <data name="matrix_detected" xml:space="preserve"><value>감지됨</value></data>
   <data name="matrix_user" xml:space="preserve"><value>사용자</value></data>
   <data name="matrix_key_mapping" xml:space="preserve"><value>키 매핑</value></data>
+  <data name="original_value" xml:space="preserve"><value>원래 값</value></data>
+  <data name="none" xml:space="preserve"><value>없음</value></data>
+  <data name="restore_original" xml:space="preserve"><value>원래 값 복원</value></data>
 </root>

@@ -245,3 +245,6 @@
 "key_mapping" = "key mapping";
 "Close" = "Close";
 "Edit" = "Edit";
+"Original value" = "Original value";
+"none" = "none";
+"Restore original" = "Restore original";

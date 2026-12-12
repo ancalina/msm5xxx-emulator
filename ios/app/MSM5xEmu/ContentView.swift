@@ -37,6 +37,8 @@ struct ContentView: View {
     @State private var editingMapping = false
     @State private var mappingBit = 0
     @State private var mappingValue = ""
+    @State private var mappingOriginal: Int?
+    @State private var mappingHasOverride = false
     @State private var showingMapping = false
     @State private var showingMatrix = false
     @State private var firmwareIdentity = ""
@@ -491,14 +493,21 @@ struct ContentView: View {
         .sheet(isPresented: $showingMapping) {
             NavigationView {
                 Form {
+                    Text(text("Original value") + ": " + (mappingOriginal.map { String(format: "0x%02X", $0) } ?? text("none")))
                     TextField(text("Event code"), text: $mappingValue).autocapitalization(.none)
+                    Button(text("Restore original")) {
+                        engine.setMapping(mappingBit, value: nil) { accepted in
+                            if accepted { showingMapping = false }
+                            else { message = text("Input mapping rejected") }
+                        }
+                    }.disabled(!mappingHasOverride)
                     Button(text("Save")) {
                         let raw = mappingValue.trimmingCharacters(in: .whitespacesAndNewlines)
                         let number = Self.parseEventCode(raw)
                         guard raw.isEmpty || number != nil else {
                             message = text("Invalid event code"); return
                         }
-                        engine.setMapping(mappingBit, value: number) { accepted in
+                        engine.setMapping(mappingBit, value: number == mappingOriginal ? nil : number) { accepted in
                             if accepted { showingMapping = false }
                             else { message = text("Input mapping rejected") }
                         }
@@ -656,10 +665,17 @@ struct ContentView: View {
             Button(label) {
                 mappingBit = bit
                 let key = "keymap.\(engine.identity).\(bit)"
-                if let saved = UserDefaults.standard.object(forKey: key) as? Int {
-                    mappingValue = String(format: "0x%02X", saved)
-                } else { mappingValue = "" }
-                showingMapping = true
+                let saved = UserDefaults.standard.object(forKey: key) as? Int
+                mappingHasOverride = saved != nil
+                engine.matrixRequest("key_default", parameters: ["bit": bit]) { result in
+                    switch result {
+                    case .success(let detected):
+                        mappingOriginal = detected as? Int
+                        mappingValue = (saved ?? mappingOriginal).map { String(format: "0x%02X", $0) } ?? ""
+                        showingMapping = true
+                    case .failure(let error): message = error.localizedDescription
+                    }
+                }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 .accessibilityLabel(spokenKey(bit, fallback: label))
                 .accessibilityHint(text("Reassign hint"))

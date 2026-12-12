@@ -215,10 +215,13 @@ struct MappingView: View {
     @State private var value = ""
     @State private var error = ""
     @State private var busy = true
+    @State private var original: Int?
+    @State private var hasOverride = false
     @FocusState private var focused: Bool
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(L("edit_input") + " · " + title).font(.title2)
+            Text(L("original_value") + ": " + (original.map { String(format: "0x%02X", $0) } ?? L("none")))
             TextField(L("key_value"), text: $value).focused($focused)
                 .disabled(busy || session.settingsWritePending)
                 .accessibilityLabel(Text(L("key_value")))
@@ -232,6 +235,7 @@ struct MappingView: View {
                 Text(session.settingsStatus).foregroundStyle(.secondary)
             }
             HStack {
+                Button(L("restore_original")) { value = ""; save() }.disabled(busy || session.settingsWritePending || !hasOverride)
                 Spacer()
                 Button(L(session.settingsWritePending ? "close" : "cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(L("apply")) { save() }.keyboardShortcut(.defaultAction).disabled(busy || session.settingsWritePending)
@@ -240,7 +244,10 @@ struct MappingView: View {
             .task {
                 do {
                     let existing = try await session.backend.call("session.key_mapping", ["bit": .integer(bit)])
-                    value = existing.isNull ? "" : String(format: "0x%02X", existing.int)
+                    let detected = try await session.backend.call("session.key_default", ["bit": .integer(bit)])
+                    original = detected.isNull ? nil : detected.int
+                    hasOverride = !existing.isNull
+                    value = (hasOverride ? existing.int : original).map { String(format: "0x%02X", $0) } ?? ""
                 } catch { self.error = error.localizedDescription }
                 busy = false; focused = true
             }
@@ -254,7 +261,7 @@ struct MappingView: View {
         Task {
             defer { busy = false; session.settingsWritePending = false }
             do {
-                let result = try await session.backend.call("session.set_key_mapping", ["bit": .integer(bit), "value": .string(submittedValue)])
+                let result = try await session.backend.call("session.set_key_mapping", ["bit": .integer(bit), "value": .string(submittedValue), "clear_if_default": .bool(true)])
                 if result.isNull { session.mapped.remove(bit) } else { session.mapped.insert(bit) }
                 session.settingsStatus = L("edit_input") + " · " + title + ": " + L("saved")
                 if session.sheetGeneration == presentation { session.sheet = nil }

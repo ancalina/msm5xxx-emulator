@@ -317,10 +317,28 @@ class GuiLocaleTests(unittest.TestCase):
         with (mock.patch.object(Window, "_manual_key_event", return_value=None),
               mock.patch.object(Window, "_key_supported", return_value=True),
               mock.patch.object(Window, "_save_manual_key_event") as save,
-              mock.patch("msm5xxx_emulator.gui.controls.simpledialog.askstring",
-                         return_value="053")):
+              mock.patch("msm5xxx_emulator.gui.controls.KeyMappingDialog",
+                         return_value=SimpleNamespace(result="053"))):
             self.assertEqual(Window._edit_key_mapping(window, "OK"), "break")
         save.assert_called_once_with(5, 0x53)
+
+    def test_editor_prefills_and_clears_unchanged_default(self) -> None:
+        window = Window.__new__(Window)
+        window.emulator = SimpleNamespace(
+            config=SimpleNamespace(firmware_sha256="a" * 64), matrix_input_profile={},
+            _sideband_input_producer=lambda bit, code: None,
+            _matrix_input_position=lambda bit, code: (0x31, 0, 0))
+        window.held = {}
+        window.root = None
+        window.ui_language = "en"
+        with (mock.patch.object(Window, "_manual_key_event", return_value=None),
+              mock.patch.object(Window, "_save_manual_key_event") as save,
+              mock.patch("msm5xxx_emulator.gui.controls.KeyMappingDialog",
+                         return_value=SimpleNamespace(result="49")) as dialog):
+            window._edit_key_mapping("OK")
+        self.assertEqual(dialog.call_args.kwargs["initialvalue"], "0x31")
+        self.assertFalse(dialog.call_args.kwargs["can_restore"])
+        save.assert_called_once_with(5, None)
 
     def test_manual_editor_accepts_detected_sideband_end(self) -> None:
         window = Window.__new__(Window)
@@ -334,8 +352,8 @@ class GuiLocaleTests(unittest.TestCase):
         with (mock.patch.object(Window, "_manual_key_event",
                                 return_value=None),
               mock.patch.object(Window, "_save_manual_key_event") as save,
-              mock.patch("msm5xxx_emulator.gui.controls.simpledialog.askstring",
-                         return_value="051"),
+              mock.patch("msm5xxx_emulator.gui.controls.KeyMappingDialog",
+                         return_value=SimpleNamespace(result="051")),
               mock.patch(
                   "msm5xxx_emulator.gui.controls.messagebox.showerror"
               ) as error):
@@ -357,8 +375,8 @@ class GuiLocaleTests(unittest.TestCase):
               mock.patch.object(Window, "_key_text", return_value="OK"),
               mock.patch.object(Window, "_text", return_value="Input error"),
               mock.patch(
-                  "msm5xxx_emulator.gui.controls.simpledialog.askstring",
-                  return_value="not-a-byte",
+                  "msm5xxx_emulator.gui.controls.KeyMappingDialog",
+                  return_value=SimpleNamespace(result="not-a-byte"),
               ),
               mock.patch(
                   "msm5xxx_emulator.gui.controls.messagebox.showerror"
@@ -394,8 +412,8 @@ class GuiLocaleTests(unittest.TestCase):
               mock.patch.object(Window, "_save_manual_key_event",
                                 side_effect=error),
               mock.patch(
-                  "msm5xxx_emulator.gui.controls.simpledialog.askstring",
-                  return_value="0x53",
+                  "msm5xxx_emulator.gui.controls.KeyMappingDialog",
+                  return_value=SimpleNamespace(result="0x53"),
               ),
               mock.patch(
                   "msm5xxx_emulator.gui.controls.messagebox.showerror"

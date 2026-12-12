@@ -567,4 +567,7 @@
   <data name="matrix_detected" xml:space="preserve"><value>detected</value></data>
   <data name="matrix_user" xml:space="preserve"><value>user</value></data>
   <data name="matrix_key_mapping" xml:space="preserve"><value>key mapping</value></data>
+  <data name="original_value" xml:space="preserve"><value>Original value</value></data>
+  <data name="none" xml:space="preserve"><value>none</value></data>
+  <data name="restore_original" xml:space="preserve"><value>Restore original</value></data>
 </root>

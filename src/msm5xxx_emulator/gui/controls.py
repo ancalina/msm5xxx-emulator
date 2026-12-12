@@ -32,6 +32,28 @@ KEYS = {**UI_TEXT["ko"]["_keys"], **UI_TEXT["ko"]["_extra_keys"]}
 
 
 
+class KeyMappingDialog(simpledialog._QueryString):
+    def __init__(self, title, prompt, *, parent, initialvalue, restore_label, cancel_label, can_restore):
+        self.restore_label = restore_label
+        self.cancel_label = cancel_label
+        self.can_restore = can_restore
+        super().__init__(title, prompt, parent=parent, initialvalue=initialvalue)
+
+    def buttonbox(self):
+        box = ttk.Frame(self)
+        ttk.Button(box, text=self.restore_label, command=self.restore,
+                   state="normal" if self.can_restore else "disabled").pack(side="left", padx=5, pady=5)
+        ttk.Button(box, text="OK", command=self.ok, default="active").pack(side="left", padx=5, pady=5)
+        ttk.Button(box, text=self.cancel_label, command=self.cancel).pack(side="left", padx=5, pady=5)
+        self.bind("<Return>", self.ok)
+        self.bind("<Escape>", self.cancel)
+        box.pack()
+
+    def restore(self):
+        self.entry.delete(0, tk.END)
+        self.ok()
+
+
 def _log_manual_key_mapping(
         firmware_sha256: str | None, bit: int, event_code: int | None, *,
         accepted: bool, reason: str, mapping_rule: str,
@@ -306,11 +328,17 @@ class ControlsMixin:
         if bit in self.held:
             return "break"
         current = self._manual_key_event(bit)
-        prompt = self._text("key_prompt")
-        value = simpledialog.askstring(
+        from ..backend.session import detected_key_default
+        original = detected_key_default(self.emulator, bit) if hasattr(self.emulator, "matrix_input_profile") else None
+        initial = current if current is not None else original
+        prompt = (self._text("key_prompt") + "\n" + self._text("original_value") + ": "
+                  + (f"0x{original:02X}" if original is not None else self._text("none")))
+        value = KeyMappingDialog(
             self._key_text(label), prompt, parent=self.root,
-            initialvalue=(f"0x{current:02X}" if current is not None else ""),
-        )
+            initialvalue=(f"0x{initial:02X}" if initial is not None else ""),
+            restore_label=self._text("restore_original"), cancel_label=self._text("cancel"),
+            can_restore=current is not None,
+        ).result
         if value is None:
             return "break"
         event_code: int | None = None
@@ -319,6 +347,8 @@ class ControlsMixin:
                 event_code = parse_manual_key_event(value) if value.strip() else None
             except ValueError:
                 raise ValueError(self._text("mapping_invalid")) from None
+            if event_code is not None and event_code == original:
+                event_code = None
             self._save_manual_key_event(bit, event_code)
         except (OSError, ValueError) as error:
             reason = (

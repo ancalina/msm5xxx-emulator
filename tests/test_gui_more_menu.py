@@ -71,10 +71,10 @@ class MoreMenuTest(unittest.TestCase):
         v._manual_key_event = Mock(return_value=None)
         v._key = Mock()
         v._set_editing_input(True)
-        with patch('msm5xxx_emulator.gui.controls.simpledialog.askstring', return_value=None) as prompt:
+        with patch('msm5xxx_emulator.gui.controls.KeyMappingDialog', return_value=SimpleNamespace(result=None)) as prompt:
             v._mouse_key_press('1')
             v._mouse_key_release('1')
-        self.assertEqual(prompt.call_args.args[1], 'Enter a key value (leave blank for the default).')
+        self.assertEqual(prompt.call_args.args[1], 'Enter a key value (leave blank for the default).\nOriginal value: none')
         v._key.assert_not_called()
 
     def test_time_validation_and_restart(self):

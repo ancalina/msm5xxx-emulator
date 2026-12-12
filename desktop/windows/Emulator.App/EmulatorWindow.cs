@@ -689,17 +689,31 @@ public sealed class EmulatorWindow : DesktopWindow
     {
         if (backend is null || busy || DialogOpen) return;
         var saved = await backend.CallAsync("session.key_mapping", new { bit = key.Bit });
-        var entry = new TextBox { Header = Text["mapping_hint"], Text = saved.ValueKind == JsonValueKind.Null ? "" : $"0x{saved.GetInt32():X2}" };
+        var original = await backend.CallAsync("session.key_default", new { bit = key.Bit });
+        var initial = saved.ValueKind == JsonValueKind.Null ? original : saved;
+        var entry = new TextBox { Header = Text["mapping_hint"], Text = initial.ValueKind == JsonValueKind.Null ? "" : $"0x{initial.GetInt32():X2}" };
         AutomationProperties.SetName(entry, key.AccessibleName + " · " + Text["edit_input"]);
         var content = new StackPanel { Spacing = 12 }; var error = new InfoBar { Severity = InfoBarSeverity.Error };
+        content.Children.Add(new TextBlock { Text = Text["original_value"] + ": " + (original.ValueKind == JsonValueKind.Null ? Text["none"] : $"0x{original.GetInt32():X2}") });
         content.Children.Add(entry); content.Children.Add(error);
-        var dialog = new ContentDialog { Title = key.AccessibleName, Content = content, PrimaryButtonText = Text["save"], CloseButtonText = Text["cancel"], DefaultButton = ContentDialogButton.Primary };
+        var dialog = new ContentDialog { Title = key.AccessibleName, Content = content, PrimaryButtonText = Text["save"], CloseButtonText = Text["cancel"], SecondaryButtonText = Text["restore_original"], IsSecondaryButtonEnabled = saved.ValueKind != JsonValueKind.Null, DefaultButton = ContentDialogButton.Primary };
+        dialog.SecondaryButtonClick += async (_, args) =>
+        {
+            var deferral = args.GetDeferral();
+            try {
+                await backend.CallAsync("session.set_key_mapping", new { bit = key.Bit, value = "" });
+                mappings[key.Bit] = null;
+                firmwareKeys = (await backend.CallAsync("session.keys")).As<int[]>().ToHashSet();
+                UpdateKeys();
+            } catch (Exception failure) { args.Cancel = true; error.Message = failure.Message; error.IsOpen = true; }
+            finally { deferral.Complete(); }
+        };
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             var deferral = args.GetDeferral();
             try
             {
-                var result = await backend.CallAsync("session.set_key_mapping", new { bit = key.Bit, value = entry.Text });
+                var result = await backend.CallAsync("session.set_key_mapping", new { bit = key.Bit, value = entry.Text, clear_if_default = true });
                 mappings[key.Bit] = result.ValueKind == JsonValueKind.Null ? null : result.GetInt32();
                 firmwareKeys = (await backend.CallAsync("session.keys")).As<int[]>().ToHashSet();
                 UpdateKeys();
@@ -708,6 +722,7 @@ public sealed class EmulatorWindow : DesktopWindow
             finally { deferral.Complete(); }
         };
         await ShowDialogAsync(dialog);
+
     }
 
     private async Task CaptureAsync()

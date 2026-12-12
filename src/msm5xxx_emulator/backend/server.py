@@ -322,13 +322,18 @@ class Backend:
     def session_key_mapping(self, bit: int) -> int | None:
         return self._session().key_event(int(bit))
 
-    def session_set_key_mapping(self, bit: int, value: str) -> int | None:
+    def session_key_default(self, bit: int) -> int | None:
+        return self._session().key_default(int(bit))
+
+    def session_set_key_mapping(self, bit: int, value: str, clear_if_default: bool = False) -> int | None:
         """value: '' clears; decimal, 0x.. or zero-prefixed hex byte. Kept as entered (no detection check)."""
         try:
             code = parse_manual_key_event(value) if value.strip() else None
         except ValueError:
             raise Failure("mapping_invalid", UI_TEXT[_language()]["mapping_invalid"]) from None
         try:
+            if clear_if_default and code is not None and code == self._session().key_default(int(bit)):
+                code = None
             self._session().save_key_event(int(bit), code)
         except ValueError:
             raise Failure("detection_not_ready", UI_TEXT[_language()]["detection_not_ready"]) from None

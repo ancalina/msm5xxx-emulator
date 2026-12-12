@@ -1398,6 +1398,10 @@ impl Emulator {
                         return;
                     }
                 };
+                let original = match this.backend.call("session.key_default", json!({"bit":bit})).await {
+                    Ok(v) => v,
+                    Err(e) => { this.error(&e); return; }
+                };
                 if this.closing.get() {
                     return;
                 }
@@ -1411,7 +1415,7 @@ impl Emulator {
                 let dialog = adw::AlertDialog::builder()
                     .heading(title)
                     .body(
-                        text.tr("Enter the firmware event byte. Leave empty to clear the mapping."),
+                        format!("{}\n{}: {}", text.tr("Enter the firmware event byte. Leave empty to clear the mapping."), text.tr("Original value"), original.as_i64().map(|n| format!("0x{n:02X}")).unwrap_or_else(|| text.tr("none"))),
                     )
                     .build();
                 let entry = adw::EntryRow::builder()
@@ -1419,7 +1423,7 @@ impl Emulator {
                     .activates_default(true)
                     .text(
                         current
-                            .as_i64()
+                            .as_i64().or_else(|| original.as_i64())
                             .map(|n| format!("0x{n:02X}"))
                             .unwrap_or_default(),
                     )
@@ -1436,6 +1440,8 @@ impl Emulator {
                 box_.append(&error);
                 dialog.set_extra_child(Some(&box_));
                 dialog.add_response("cancel", &text.tr("Cancel"));
+                dialog.add_response("restore", &text.tr("Restore original"));
+                dialog.set_response_enabled("restore", !current.is_null());
                 dialog.add_response("apply", &text.tr("Apply"));
                 dialog.set_close_response("cancel");
                 dialog.set_response_appearance("apply", adw::ResponseAppearance::Suggested);
@@ -1446,14 +1452,15 @@ impl Emulator {
                     }
                     dialog.set_focus(Some(&entry));
                     let response = dialog.clone().choose_future(Some(&this.window)).await;
-                    if this.closing.get() || response != "apply" {
+                    if this.closing.get() || (response != "apply" && response != "restore") {
                         break;
                     }
+                    let entered = entry.text();
                     let result = this
                         .backend
                         .call(
                             "session.set_key_mapping",
-                            json!({"bit":bit,"value":entry.text().trim()}),
+                            json!({"bit":bit,"value":if response == "restore" { "" } else { entered.trim() }, "clear_if_default":true}),
                         )
                         .await;
                     if this.closing.get() {

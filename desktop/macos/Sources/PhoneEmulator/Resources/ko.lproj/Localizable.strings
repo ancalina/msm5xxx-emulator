@@ -228,3 +228,7 @@
 "matrix_role" = "키패드 키";
 "matrix_reset_cell" = "셀 재설정";
 "matrix_apply" = "적용";
+
+"original_value" = "원래 값";
+"none" = "없음";
+"restore_original" = "원래 값 복원";

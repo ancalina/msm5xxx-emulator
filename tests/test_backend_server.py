@@ -117,6 +117,36 @@ class BackendServerTests(unittest.TestCase):
         self.assertNotIn(0, result["native_keys"])
         self.assertTrue(native.issubset(result["native_keys"]))
 
+    def test_key_default_ignores_override(self):
+        from types import SimpleNamespace
+        from msm5xxx_emulator.backend.server import Backend
+        from msm5xxx_emulator.backend.session import Session
+        from msm5xxx_emulator.detection.devices.input.event_projection import _matrix_input_position
+
+        profile = dict(grammar="pair-row-halfword-seven-v1", rows=7, columns=4,
+                       no_key=15, event_codes=[0x31] + [0] * 27,
+                       row_wire_order=[6, 0, 3, 1, 5, 2, 4],
+                       single_key_column_sense=[11, 7, 14, 13])
+        transport = SimpleNamespace(matrix_input_profile=profile)
+        transport._matrix_input_position = lambda bit, code: _matrix_input_position(transport, bit, code)
+        transport._sideband_input_producer = lambda bit, code: {"event": 0x51} if bit == 7 else None
+        backend = Backend(Path("qemu"))
+        backend.session = Session(backend.qemu, Path("synthetic.bin"))
+        backend.session.config = SimpleNamespace(firmware_sha256="a" * 64)
+        backend.session.transport = transport
+        self.assertEqual(backend.session_key_default(11), 0x31)
+        self.assertEqual(backend.session_key_default(7), 0x51)
+        profile["end_status_levels"] = [0, 1]
+        self.assertEqual(backend.session_key_default(7), 0x51)
+        self.assertIsNone(backend.session_key_default(0))
+        backend.session_set_key_mapping(11, "0x42")
+        self.assertEqual(backend.session_key_mapping(11), 0x42)
+        self.assertEqual(backend.session_key_default(11), 0x31)
+        backend.session_set_key_mapping(11, "049", clear_if_default=True)
+        self.assertEqual(backend.session_key_mapping(11), 0x49)
+        backend.session_set_key_mapping(11, "49", clear_if_default=True)
+        self.assertIsNone(backend.session_key_mapping(11))
+
     def test_backend_imports_no_ui_toolkit(self):
         import subprocess
         import sys

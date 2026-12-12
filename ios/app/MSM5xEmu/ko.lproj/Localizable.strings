@@ -245,3 +245,6 @@
 "key_mapping" = "키 매핑";
 "Close" = "닫기";
 "Edit" = "편집";
+"Original value" = "원래 값";
+"none" = "없음";
+"Restore original" = "원래 값 복원";

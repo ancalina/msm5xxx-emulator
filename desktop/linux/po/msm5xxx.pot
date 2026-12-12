@@ -446,3 +446,13 @@ msgstr ""
 
 msgid "Remove all matrix key assignments for this firmware. Existing key layout mappings are kept."
 msgstr ""
+
+
+msgid "Original value"
+msgstr ""
+
+msgid "none"
+msgstr ""
+
+msgid "Restore original"
+msgstr ""

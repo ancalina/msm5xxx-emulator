@@ -61,6 +61,19 @@ def save_setting(key: str, value) -> None:
     update_settings(lambda data: data.__setitem__(key, value))
 
 
+def detected_key_default(transport, bit: int) -> int | None:
+    if transport is None:
+        return None
+    profile = transport.matrix_input_profile
+    if bit == 7 and profile and profile.get("end_status_levels"):
+        return 0x51
+    sideband = transport._sideband_input_producer(bit, None)
+    if sideband is not None:
+        return sideband.get("event")
+    position = transport._matrix_input_position(bit, None)
+    return position[0] if position is not None else None
+
+
 class Session:
     def __init__(self, qemu: Path, firmware: Path) -> None:
         self.qemu, self.firmware = qemu, firmware.resolve()
@@ -127,6 +140,9 @@ class Session:
     def key_event(self, bit: int) -> int | None:
         sha = getattr(self.config, "firmware_sha256", None)
         return manual_keymap(saved_settings(), sha).get(bit) if sha else None
+
+    def key_default(self, bit: int) -> int | None:
+        return detected_key_default(self.transport, bit)
 
     def save_key_event(self, bit: int, event_code: int | None) -> None:
         sha = getattr(self.config, "firmware_sha256", None)
