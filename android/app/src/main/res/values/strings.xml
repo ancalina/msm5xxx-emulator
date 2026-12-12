@@ -301,4 +301,6 @@
     <string name="matrix_rejected">The matrix contact was rejected.</string>
     <string name="matrix_close">Close</string>
     <string name="matrix_done">Done</string>
+    <string name="library_search">Search firmware</string>
+    <string name="keypad_page">Keypad page</string>
 </resources>

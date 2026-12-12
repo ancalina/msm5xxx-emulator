@@ -538,12 +538,19 @@ public final class MainActivity extends ComponentActivity {
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48)));
 
 
-        LinearLayout controls = new LinearLayout(this);
+        LinearLayout controls = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int width = MeasureSpec.getSize(widthSpec);
+                getChildAt(0).getLayoutParams().width = width / 3;
+                getChildAt(1).getLayoutParams().width = width - width / 3;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.addView(side, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 1.5f));
-        controls.addView(keypad, new LinearLayout.LayoutParams(
-                0, LinearLayout.LayoutParams.MATCH_PARENT, 3));
+                0, LinearLayout.LayoutParams.MATCH_PARENT));
+        controls.addView(KeypadPages.create(this, keypad, release -> composeContent.setMatrixRelease(release)), new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.MATCH_PARENT));
         content.addView(controls, new LinearLayout.LayoutParams(-1, dp(384)));
         buildSecondaryPanel();
         return appRoot;
@@ -1891,6 +1898,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     void releaseForMatrix() { releaseHeldKey(false); releaseKeyboardKeys(); }
+    boolean matrixSessionAvailable() { return composeContent != null && composeContent.matrixAvailable(); }
 
     CaptureJob captureJob() { return captures; }
     boolean hasFrame() { return frameView.bitmap != null && captures != null && captures.canCapture(); }

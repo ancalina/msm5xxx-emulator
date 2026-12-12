@@ -6,6 +6,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -24,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.launch
 import java.util.function.Consumer
 import java.util.function.IntConsumer
 
@@ -38,15 +40,17 @@ internal class EmulatorContent private constructor(private val activity: MainAct
     private var editing by mutableStateOf(false)
     private var menu by mutableStateOf(false)
     private var timeMenu by mutableStateOf(false)
+    private var batteryDialog by mutableStateOf(false)
     private var virtualNetwork by mutableStateOf(false)
     private var settings by mutableStateOf(false)
-    private var matrix by mutableStateOf(false)
     private var matrixRelease: (() -> Unit)? = null
     fun releaseMatrix() { matrixRelease?.invoke() }
+    fun matrixAvailable(): Boolean = running
+    fun setMatrixRelease(release: () -> Unit) { matrixRelease = release }
     private var modal by mutableStateOf<Modal?>(null)
     private var notice by mutableStateOf<String?>(null)
     private val snackbar = SnackbarHostState()
-    val hasModal: Boolean get() = menu || timeMenu || settings || matrix || modal != null
+    val hasModal: Boolean get() = menu || timeMenu || batteryDialog || settings || modal != null
 
     fun restore(state: android.os.Bundle?) {
         settings = state?.getBoolean("settings_open", false) ?: false
@@ -96,10 +100,6 @@ internal class EmulatorContent private constructor(private val activity: MainAct
 
     @Composable
     private fun Screen() {
-        if (matrix) {
-            MatrixScreen(activity, onClose = { releaseMatrix(); matrix = false }, setRelease = { matrixRelease = it })
-            return
-        }
         val captureJob = activity.captureJob()
         val capture = captureJob.state
         LaunchedEffect(capture, hasModal) {
@@ -148,12 +148,17 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                             Triple(101, R.string.virtual_network_menu, true),
                             Triple(108, R.string.network_time, true),
                             Triple(107, R.string.edit_key_input, running && !starting),
-                            Triple(116, R.string.matrix_title, running && !starting),
+                            Triple(116, R.string.battery_level, running && !starting),
                             Triple(111, R.string.settings_title, true),
                             Triple(105, R.string.back_to_library, true),
                         )
                         actions.forEach { (id, label, enabled) ->
-                            DropdownMenuItem(text = { Text(stringResource(label)) }, enabled = enabled,
+                            DropdownMenuItem(text = {
+                                if (id == 116) {
+                                    val level = activity.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE).getInt("battery_level", -1)
+                                    Text(stringResource(label) + " · " + if (level < 0) stringResource(R.string.battery_default) else "$level%")
+                                } else Text(stringResource(label))
+                            }, enabled = enabled,
                                 modifier = if (id == 101) Modifier.semantics {
                                     role = Role.Checkbox
                                     toggleableState = if (virtualNetwork) ToggleableState.On else ToggleableState.Off
@@ -164,7 +169,7 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                                 onClick = {
                                     if (menu) {
                                         menu = false
-                                        if (id == 108) timeMenu = true else if (id == 116) { activity.releaseForMatrix(); matrix = true } else activity.performAction(id)
+                                        if (id == 108) timeMenu = true else if (id == 116) batteryDialog = true else activity.performAction(id)
                                     }
                                 })
                         }
@@ -192,6 +197,31 @@ internal class EmulatorContent private constructor(private val activity: MainAct
                     }
                 }
             }
+        }
+        if (batteryDialog) {
+            val prefs = activity.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE)
+            val current = prefs.getInt("battery_level", -1)
+            val values = listOf(-1, 100, 75, 50, 25, 10, 5, 0)
+            var saving by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            AlertDialog(onDismissRequest = { if (!saving) batteryDialog = false },
+                title = { Text(stringResource(R.string.battery_level)) },
+                text = { Column(Modifier.verticalScroll(rememberScrollState())) { values.forEach { level ->
+                    ListItem(headlineContent = { Text(if (level < 0) stringResource(R.string.battery_default) else "$level%") },
+                        trailingContent = { RadioButton(selected = current == level, onClick = null) },
+                        modifier = Modifier.selectable(selected = current == level, enabled = !saving, role = Role.RadioButton) {
+                            saving = true
+                            scope.launch {
+                                try {
+                                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { PythonRuntime.setBatteryLevel(level) }
+                                    prefs.edit().putInt("battery_level", level).apply()
+                                    batteryDialog = false
+                                } catch (e: Exception) { showError(e.message ?: activity.getString(R.string.matrix_error)) }
+                                finally { saving = false }
+                            }
+                        })
+                } } },
+                confirmButton = { TextButton(onClick = { batteryDialog = false }, enabled = !saving) { Text(stringResource(R.string.cancel)) } })
         }
         if (settings) Dialog(onDismissRequest = { settings = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             AppTheme { EmulatorSettings(activity) { settings = false } }

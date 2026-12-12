@@ -1,6 +1,10 @@
 package org.msm5xxx.emulator
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
@@ -16,21 +20,27 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
-internal fun MatrixScreen(activity: MainActivity, onClose: () -> Unit, setRelease: (() -> Unit) -> Unit) {
+internal fun MatrixPage(activity: MainActivity, setRelease: (() -> Unit) -> Unit) {
     var snapshot by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var edit by remember { mutableStateOf(false) }
     var choice by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var reset by remember { mutableStateOf(false) }
     var held by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    val scope = rememberCoroutineScope()
+    val duration = remember { KeyPressDuration() }
+    var generation by remember { mutableIntStateOf(0) }
     fun request(value: JSONObject, update: Boolean = true) {
         activity.matrixRequest(value, { if (update) snapshot = it }, { error = it })
     }
     fun release() {
         held?.let { (row, column) ->
             held = null
+            generation++
             activity.matrixRequest(JSONObject().put("op", "contact").put("row", row).put("column", column).put("pressed", false),
                 { if (!it.optBoolean("accepted")) error = activity.getString(R.string.matrix_rejected) }, { error = it })
         }
@@ -38,35 +48,44 @@ internal fun MatrixScreen(activity: MainActivity, onClose: () -> Unit, setReleas
     fun press(row: Int, column: Int) {
         if (held != null) return
         held = row to column
+        generation++
+        duration.pressed(activity, row * 256 + column, System.nanoTime())
+        val pressGeneration = generation
         activity.matrixRequest(JSONObject().put("op", "contact").put("row", row).put("column", column).put("pressed", true),
-            { if (!it.optBoolean("accepted")) { held = null; error = activity.getString(R.string.matrix_rejected) } },
-            { held = null; error = it })
+            { if (!it.optBoolean("accepted")) { if (generation == pressGeneration) { held = null; generation++ }; error = activity.getString(R.string.matrix_rejected) } },
+            { if (generation == pressGeneration) { held = null; generation++ }; error = it })
+    }
+    fun releaseAfterTap() {
+        val contact = held ?: return
+        val current = generation
+        val wait = duration.releaseDelayMillis(activity, contact.first * 256 + contact.second, System.nanoTime())
+        scope.launch {
+            delay(wait)
+            if (generation == current) release()
+        }
     }
     SideEffect { setRelease { release() } }
     DisposableEffect(Unit) { onDispose { release() } }
     LaunchedEffect(Unit) { request(JSONObject().put("op", "snapshot")) }
-    BackHandler { onClose() }
-    Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(12.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val keyWidth = maxWidth / 3
+    val keyHeight = maxHeight * 5 / 44
+    Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = onClose) { Text(stringResource(R.string.matrix_close)) }
-                Text(stringResource(R.string.matrix_title), style = MaterialTheme.typography.titleLarge)
-                TextButton(onClick = { release(); activity.releaseForMatrix(); edit = !edit }) {
+                if (edit) TextButton(onClick = { reset = true }, enabled = snapshot?.isNull("matrix") == false, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) { Text(stringResource(R.string.matrix_reset_all)) }
+                TextButton(onClick = { release(); activity.releaseForMatrix(); edit = !edit }, colors = ButtonDefaults.textButtonColors(contentColor = Color.White)) {
                     Text(stringResource(if (edit) R.string.matrix_done else R.string.matrix_edit))
                 }
             }
-            Text(stringResource(if (edit) R.string.matrix_edit_hint else R.string.matrix_press_hint))
-            if (edit) TextButton(onClick = { reset = true }, enabled = snapshot?.isNull("matrix") == false) {
-                Text(stringResource(R.string.matrix_reset_all))
-            }
+
             val data = snapshot
-            if (data != null && data.isNull("matrix")) Text(stringResource(R.string.matrix_unavailable))
+            if (data != null && data.isNull("matrix")) Text(stringResource(R.string.matrix_unavailable), color = Color.White)
             else if (data == null) CircularProgressIndicator()
             else {
                 val grid = data.getJSONObject("matrix")
                 val roles = data.getJSONArray("roles")
                 val bindings = data.getJSONArray("bindings")
-                Column(Modifier.verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
                     for (row in 0 until grid.getInt("rows")) {
                         Row {
                             for (column in 0 until grid.getInt("columns")) {
@@ -82,35 +101,30 @@ internal fun MatrixScreen(activity: MainActivity, onClose: () -> Unit, setReleas
                                     .map { binding ->
                                         val role = (0 until roles.length()).map { roles.getJSONObject(it) }
                                             .firstOrNull { it.getInt("bit") == binding.getInt("bit") }
-                                        val source = when (binding.getString("source")) {
-                                            "user" -> R.string.matrix_source_user
-                                            "key_mapping" -> R.string.matrix_source_mapping
-                                            else -> R.string.matrix_source_detected
-                                        }
-                                        "${role?.optString("accessible_name") ?: binding.getInt("bit")} (${activity.getString(source)})"
+                                        role?.optString("accessible_name") ?: binding.getInt("bit").toString()
                                     }
-                                val text = listOf(code?.let { "0x%02X".format(it) } ?: "–", name, *routes.toTypedArray()).joinToString("\n")
+                                val text = listOf(code?.let { "0x%02X".format(it) } ?: "–", if (routes.isEmpty()) name else routes.joinToString(", ")).joinToString("\n")
                                 val description = stringResource(R.string.matrix_cell_description, row, column, text)
-                                Surface(Modifier.padding(2.dp).width(130.dp).heightIn(min = 72.dp)
+                                Surface(Modifier.width(keyWidth).height(keyHeight).border(0.5.dp, Color(0xff121212))
                                     .semantics(mergeDescendants = true) {
                                         contentDescription = description
                                         role = Role.Button
-                                        onClick { if (edit) choice = row to column else { press(row, column); release() }; true }
+                                        onClick { if (edit) choice = row to column else { press(row, column); releaseAfterTap() }; true }
                                     }.onKeyEvent { event ->
                                         if (event.key != Key.Enter && event.key != Key.Spacebar && event.key != Key.NumPadEnter) false
                                         else {
                                             if (event.type == KeyEventType.KeyDown) { if (!edit) press(row, column) }
-                                            else if (event.type == KeyEventType.KeyUp) { if (edit) choice = row to column else release() }
+                                            else if (event.type == KeyEventType.KeyUp) { if (edit) choice = row to column else releaseAfterTap() }
                                             true
                                         }
                                     }.focusable().pointerInput(edit, row, column) {
                                         detectTapGestures(onPress = {
                                             if (!edit) press(row, column)
                                             val completed = tryAwaitRelease()
-                                            if (edit && completed) choice = row to column else release()
+                                            if (edit && completed) choice = row to column else if (completed) releaseAfterTap() else release()
                                         })
-                                    }, tonalElevation = 3.dp, shape = MaterialTheme.shapes.small) {
-                                    Text(text, Modifier.padding(8.dp), style = MaterialTheme.typography.bodyMedium)
+                                    }, color = if (held == (row to column)) Color(0xff707074) else Color(0xff2e2e30), shape = androidx.compose.foundation.shape.RoundedCornerShape(1.dp)) {
+                                    Text(text, Modifier.padding(1.dp), color = Color.White, fontSize = 9.sp, lineHeight = 10.sp, textAlign = TextAlign.Center, maxLines = 3)
                                 }
                             }
                         }

@@ -301,4 +301,6 @@
     <string name="matrix_rejected">매트릭스 접점 입력이 거부되었습니다.</string>
     <string name="matrix_close">닫기</string>
     <string name="matrix_done">완료</string>
+    <string name="library_search">펌웨어 검색</string>
+    <string name="keypad_page">키패드 페이지</string>
 </resources>

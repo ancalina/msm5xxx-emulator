@@ -31,6 +31,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextField
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -134,8 +136,10 @@ class LibraryContent private constructor(
 private fun LibraryScreen(state: LibraryContent) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val rows = state.rows()
-    val grouped = remember(rows) {
-        rows.groupBy { row ->
+    var query by rememberSaveable { mutableStateOf("") }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    val grouped = remember(rows, query) {
+        rows.filter { row -> listOf("display", "model", "name").any { row.optString(it).contains(query, ignoreCase = true) } }.groupBy { row ->
             row.optString("model").trim().takeIf(String::isNotEmpty)?.lowercase(Locale.ROOT)
                 ?: "file:${row.optString("uri")}"
         }.values.sortedWith(
@@ -148,8 +152,11 @@ private fun LibraryScreen(state: LibraryContent) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.library_title), maxLines = 1) },
+                title = { if (searching) TextField(value = query, onValueChange = { query = it }, singleLine = true, placeholder = { Text(stringResource(R.string.library_search)) }, modifier = Modifier.fillMaxWidth()) else Text(stringResource(R.string.library_title), maxLines = 1) },
                 actions = {
+                    IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
+                        Icon(painterResource(R.drawable.ic_search), context.getString(R.string.library_search))
+                    }
                     IconButton(onClick = { menuExpanded = true }) {
                         Icon(painterResource(R.drawable.ic_add), context.getString(R.string.library_add))
                     }
