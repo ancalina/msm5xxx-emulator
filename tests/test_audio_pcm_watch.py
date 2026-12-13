@@ -245,6 +245,8 @@ typedef gboolean (*FEWatchFunc)(void *, GIOCondition, void *);
 typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
 ''' + constants + r'''
 typedef struct {
+    void *sio_dte_source;
+    bool sio_dte_source_ref;
     MSM5xxxMAHwBridge *ma_hw;
     bool ma_hw_output_started, ma_hw_stream_source;
     uint64_t ma_hw_epoch, ma_hw_sequence, ma_hw_frame, ma_hw_source_epoch;
@@ -452,6 +454,7 @@ static void msm5xxx_poc_external_lcd_18_window_reset(void *opaque) { assert(fals
 static void msm5xxx_poc_external_lcd_register_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_indexed_18_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_reset(void *opaque) { (void)opaque; assert(false); }
+static void memory_region_unref(void *region) { (void)region; }
 static void qemu_unregister_reset(void (*reset)(void *), void *opaque) {
     assert(reset == msm5xxx_poc_reset && opaque == &s);
 }

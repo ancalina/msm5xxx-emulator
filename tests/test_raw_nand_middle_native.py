@@ -61,6 +61,8 @@ static void error_setg(Error **error, const char *format, ...) {
 }
 static void *memory_region_get_ram_ptr(MemoryRegion *region) { return region->bytes; }
 ''' + constants + '\n' + enum + '\ntypedef struct {\n' + fields + r'''
+    uint32_t sio_dte_address;
+    uint8_t sio_dte_mask, sio_dte_level;
     bool gpio_ready_bit21;
     bool experimental_contract_gpio_bit9_low;
     bool board_status_input_enabled, eeprom_gpio_enabled;

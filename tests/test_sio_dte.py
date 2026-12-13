@@ -1,0 +1,60 @@
+import struct
+import unittest
+
+from msm5xxx_emulator.core.config import BoardStatusInput
+from msm5xxx_emulator.detection.devices.input.sio_dte import find_sio_dte_input
+
+
+def fixture():
+    image = bytearray(0x600)
+    def h(at, *ops):
+        struct.pack_into('<' + 'H' * len(ops), image, at, *ops)
+    def call(at, target):
+        disp = target - at - 4
+        h(at, 0xf000 | ((disp >> 12) & 0x7ff), 0xf800 | ((disp >> 1) & 0x7ff))
+    # Synthetic jump table, case, wrapper and ioctl caller.
+    entry, table, case, read, wrapper = 0x100, 0x118, 0x280, 0x28e, 0x400
+    h(entry, 0xb5f0, 0x1c16, 0x1c1f, 0x2200, 0x008d, 0x2e12,
+      0x4c00, 0xd200, 0xa301, 0x5d9b, 0x005b, 0x449f)
+    image[table + 10] = 0x7f
+    # Table entries are halfword branches relative to the PC of ADD PC.
+    jump = entry + 26 + image[table + 10] * 2
+    h(jump, 0xe000 | (((case - jump - 4) // 2) & 0x7ff))
+    h(case, 0x2900, 0xd004, 0x2901, 0xd000, 0x4900, 0x4800, 0xe000)
+    literal = 0x2e0
+    h(read, 0x4800 | ((literal - ((read + 4) & ~3)) // 4),
+      0x7a00, 0x2304, 0x4018, 0x2804, 0xd103,
+      0x6839, 0x2001, 0x7008, 0xe001, 0x6838, 0x7002,
+      0x6839, 0x2001, 0x780a, 0x2a00, 0xd000, 0x2000, 0x7008)
+    struct.pack_into('<I', image, literal, 0x03000620)
+    h(wrapper, 0xb5f0, 0x1c14, 0x1c0d, 0x1c07)
+    h(wrapper + 12, 0x1c2a, 0x1c23)
+    call(wrapper + 16, entry)
+    h(0x500, 0x210a)
+    call(0x502, wrapper)
+    return image
+
+
+class SioDteTest(unittest.TestCase):
+    def test_complete_path_and_rejections(self):
+        image = fixture()
+        self.assertEqual(find_sio_dte_input(bytes(image)),
+                         BoardStatusInput(0x03000628, 4, 4))
+        alternate = image.copy()
+        struct.pack_into('<H', alternate, 0x502, 0x5ec0)
+        disp = 0x400 - 0x504 - 4
+        struct.pack_into('<HH', alternate, 0x504,
+                         0xf000 | ((disp >> 12) & 0x7ff),
+                         0xf800 | ((disp >> 1) & 0x7ff))
+        self.assertEqual(find_sio_dte_input(bytes(alternate)),
+                         BoardStatusInput(0x03000628, 4, 4))
+        for offset in (0x10f, 0x112, 0x122, 0x280, 0x296, 0x40c, 0x500):
+            broken = image.copy()
+            broken[offset] ^= 1
+            self.assertIsNone(find_sio_dte_input(bytes(broken)), hex(offset))
+        for size in (0, 0x118, 0x290, 0x405, 0x504):
+            self.assertIsNone(find_sio_dte_input(bytes(image[:size])))
+
+
+if __name__ == '__main__':
+    unittest.main()

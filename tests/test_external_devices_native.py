@@ -45,6 +45,8 @@ struct MSM5xxxPOCMachineState {
     bool external_uart, external_uart_tx_log, uart_console_enabled;
     bool external_cs09_enabled;
     MemoryRegion external_cs09;
+    uint32_t sio_dte_address;
+    uint8_t sio_dte_mask, sio_dte_level;
     bool gpio_ready_bit21;
     bool experimental_contract_lcd_1c_selector;
     bool external_lcd_1c_trace_addresses;
@@ -252,6 +254,17 @@ int main(void) {
     msm5xxx_poc_external_uart_write(&s, 8, 0x1b, 1);
     assert(strstr(log_text, "\\x1b") != NULL);
 
+    s.sio_dte_address = MSM5XXX_POC_MSM_BASE + 0x721;
+    s.sio_dte_mask = 2;
+    s.sio_dte_level = 2;
+    assert(msm5xxx_poc_gpio_input_merge(&s, MSM5XXX_POC_MSM_BASE + 0x720,
+                                        0x123400a5, 4) == 0x123402a5);
+    assert(msm5xxx_poc_gpio_input_merge(&s, MSM5XXX_POC_MSM_BASE + 0x721,
+                                        0xa1, 1) == 0xa3);
+    s.sio_dte_level = 0;
+    assert(msm5xxx_poc_gpio_input_merge(&s, MSM5XXX_POC_MSM_BASE + 0x721,
+                                        0xa3, 1) == 0xa1);
+    s.sio_dte_address = 0;
     s.experimental_contract_gpio_bit9_low = true;
     s.msm.bytes[0x721] = 0x02;
     assert(msm5xxx_poc_gpio_bank_read(&s, 0, 4) == 0);

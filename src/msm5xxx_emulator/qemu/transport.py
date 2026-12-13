@@ -2334,6 +2334,11 @@ class Transport:
                     machine += f',dc0-battery-mux={battery_mux}'
                     self.config.detection_notes.append(
                         f"PMIC ADC mux 0x{battery_mux:02x} is the battery: reads full")
+            dte = device_domain("input.sio_dte").find_sio_dte_input(detector_image)
+            status = getattr(self.config, "board_status_input", None)
+            if (dte is not None and not (status is not None and
+                    status.address == dte.address and status.mask & dte.mask)):
+                machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
             self.process = launch_qemu(
                 [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",

@@ -39,6 +39,9 @@ def capture_status(layout):
         if board_status_input.mask == 0x04:
             layout.detection_notes.append("experimental offset-byte status profile: asserted default; "
                 "physical fold polarity and runtime switch response unverified")
+    from .sio_dte import find_sio_dte_input
+    if find_sio_dte_input(layout.primary_image) is not None:
+        layout.detection_notes.append("SIO ioctl DTE-ready GPIO: disconnected idle")
     return guest_owned_status_72c, sd810_profile, board_status_input
 
 from .boot_rules import detect_guest_owned_status_72c

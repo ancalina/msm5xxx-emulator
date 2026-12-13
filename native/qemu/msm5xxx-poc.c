@@ -679,6 +679,12 @@ struct MSM5xxxPOCMachineState {
     MSM5xxxPOCDMD5100Port dmd5100_port[5];
     MemoryRegion dmd_5500_start;
     MemoryRegion dmd_5500_completion;
+    MemoryRegion sio_dte_region;
+    MemoryRegion *sio_dte_source;
+    bool sio_dte_source_ref;
+    hwaddr sio_dte_source_offset;
+    uint32_t sio_dte_address;
+    uint8_t sio_dte_mask, sio_dte_level;
     MemoryRegion board_status_input;
     /* Optional second independent byte input; unmasked bits are real GPIO. */
     MemoryRegion board_status_input_peer;
@@ -17319,8 +17325,62 @@ static uint64_t msm5xxx_poc_gpio_input_merge(MSM5xxxPOCMachineState *s,
             value &= ~(UINT64_C(1) << bit);
         }
     }
+    if (s->sio_dte_address && size && size <= 8 &&
+        address <= s->sio_dte_address &&
+        address + size > s->sio_dte_address) {
+        bit = (s->sio_dte_address - address) * 8;
+        value = (value & ~((uint64_t)s->sio_dte_mask << bit)) |
+                ((uint64_t)s->sio_dte_level << bit);
+    }
     return value;
 }
+
+/* Overlay one input byte while forwarding every access to its original owner. */
+static MemTxResult msm5xxx_poc_sio_dte_read(void *opaque, hwaddr offset,
+                                            uint64_t *value, unsigned size,
+                                            MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    MemTxResult result = MEMTX_OK;
+
+    if (memory_region_is_ram(s->sio_dte_source)) {
+        *value = ((uint8_t *)memory_region_get_ram_ptr(s->sio_dte_source))
+            [s->sio_dte_source_offset + offset];
+    } else {
+        result = memory_region_dispatch_read(s->sio_dte_source,
+            s->sio_dte_source_offset + offset, value, MO_8, attrs);
+    }
+    if (result == MEMTX_OK) {
+        *value = msm5xxx_poc_gpio_input_merge(s, s->sio_dte_address + offset,
+                                             *value, size);
+    }
+    return result;
+}
+
+static MemTxResult msm5xxx_poc_sio_dte_write(void *opaque, hwaddr offset,
+                                             uint64_t value, unsigned size,
+                                             MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (memory_region_is_ram(s->sio_dte_source)) {
+        ((uint8_t *)memory_region_get_ram_ptr(s->sio_dte_source))
+            [s->sio_dte_source_offset + offset] = value;
+        memory_region_set_dirty(s->sio_dte_source,
+                                s->sio_dte_source_offset + offset, 1);
+        return MEMTX_OK;
+    }
+    return memory_region_dispatch_write(s->sio_dte_source,
+        s->sio_dte_source_offset + offset, value, MO_8, attrs);
+}
+
+static const MemoryRegionOps msm5xxx_poc_sio_dte_ops = {
+    .read_with_attrs = msm5xxx_poc_sio_dte_read,
+    .write_with_attrs = msm5xxx_poc_sio_dte_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 1 },
+    .impl = { .min_access_size = 1, .max_access_size = 1 },
+};
 
 static void msm5xxx_poc_gpio_pmic_serial_reset(void *opaque)
 {
@@ -22516,6 +22576,73 @@ static void msm5xxx_poc_init(MachineState *machine)
         }
         msm5xxx_rf_synth_create(&s->msm, &s->external_cs09);
     }
+    if (s->sio_dte_address) {
+        MemoryRegionSection section = memory_region_find(
+            get_system_memory(), s->sio_dte_address, 1);
+        bool claimed = (s->board_status_input_enabled &&
+            s->board_status_input_address == s->sio_dte_address &&
+            (s->board_status_input_mask & s->sio_dte_mask)) ||
+            (s->board_status_peer_address == s->sio_dte_address &&
+             (s->board_status_peer_mask & s->sio_dte_mask)) ||
+            (s->raw_nand_ready_address == s->sio_dte_address &&
+             (s->raw_nand_ready_mask & s->sio_dte_mask)) ||
+            (s->small_nand_ready_address == s->sio_dte_address &&
+             (s->small_nand_ready_mask & s->sio_dte_mask));
+
+        if (s->matrix_input_enabled &&
+            s->matrix_input_address == s->sio_dte_address &&
+            ((s->matrix_input_no_key | s->matrix_input_sideband_mask) &
+             s->sio_dte_mask)) {
+            claimed = true;
+        }
+        if (s->eeprom_gpio_enabled &&
+            ((s->sio_dte_address == s->eeprom_gpio_base + s->eeprom_data_offset &&
+              (s->eeprom_data_mask & s->sio_dte_mask)) ||
+             (s->sio_dte_address == s->eeprom_gpio_base + s->eeprom_direction_offset &&
+              (s->eeprom_data_mask & s->sio_dte_mask)) ||
+             (s->sio_dte_address == s->eeprom_gpio_base + s->eeprom_clock_offset &&
+              (s->eeprom_clock_mask & s->sio_dte_mask)))) {
+            claimed = true;
+        }
+        if ((s->gpio_ready_bit21 &&
+             s->sio_dte_address == MSM5XXX_POC_MSM_BASE + 0x722 &&
+             (s->sio_dte_mask & 0x20)) ||
+            (s->experimental_contract_gpio_bit9_low &&
+             s->sio_dte_address == MSM5XXX_POC_MSM_BASE + 0x721 &&
+             (s->sio_dte_mask & 0x02))) {
+            claimed = true;
+        }
+        for (unsigned i = 0; i < 3; i++) {
+            if (s->matrix_input_wires &&
+                s->sio_dte_address >= s->matrix_input_wire_port[i] &&
+                s->sio_dte_address < s->matrix_input_wire_port[i] + 2 &&
+                ((s->matrix_input_wire_mask[i] >>
+                  (8 * (s->sio_dte_address - s->matrix_input_wire_port[i]))) &
+                 s->sio_dte_mask)) {
+                claimed = true;
+            }
+        }
+        if (claimed || !section.mr ||
+            !int128_eq(section.size, int128_make64(1))) {
+            if (section.mr) {
+                memory_region_unref(section.mr);
+            }
+            s->sio_dte_address = 0;
+        } else {
+            s->sio_dte_source = section.mr;
+            s->sio_dte_source_ref = memory_region_owner(section.mr) !=
+                                    OBJECT(machine);
+            if (!s->sio_dte_source_ref) {
+                memory_region_unref(section.mr);
+            }
+            s->sio_dte_source_offset = section.offset_within_region;
+            memory_region_init_io(&s->sio_dte_region, OBJECT(machine),
+                                  &msm5xxx_poc_sio_dte_ops, s,
+                                  "msm5xxx-poc.sio-dte-idle", 1);
+            memory_region_add_subregion_overlap(get_system_memory(),
+                s->sio_dte_address, &s->sio_dte_region, 100);
+        }
+    }
     if (s->rex_fast_pc) {
         if (icount_enabled() != ICOUNT_PRECISE) {
             error_report("rex-idle-fast-forward requires fixed-shift icount");
@@ -23905,6 +24032,35 @@ static char *msm5xxx_poc_get_board_status_input(Object *obj, Error **errp)
     return g_strdup_printf("%x:%x:%x", s->board_status_input_address,
                            s->board_status_input_mask,
                            s->board_status_input_default);
+}
+
+static char *msm5xxx_poc_get_sio_dte_idle(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    return s->sio_dte_address ?
+        g_strdup_printf("%x:%x:%x", s->sio_dte_address,
+                        s->sio_dte_mask, s->sio_dte_level) : g_strdup("");
+}
+
+static void msm5xxx_poc_set_sio_dte_idle(Object *obj, const char *value,
+                                         Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    unsigned address, mask, level;
+    char trailing;
+
+    if (s->msm.name || s->sio_dte_address ||
+        sscanf(value, "%x:%x:%x%c", &address, &mask, &level, &trailing) != 3 ||
+        address < MSM5XXX_POC_MSM_BASE ||
+        address >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
+        !mask || mask > UINT8_MAX || (mask & (mask - 1)) || (level & ~mask)) {
+        error_setg(errp, "sio-dte-idle must be ADDRESS:MASK:LEVEL before realization");
+        return;
+    }
+    s->sio_dte_address = address;
+    s->sio_dte_mask = mask;
+    s->sio_dte_level = level;
 }
 
 static char *msm5xxx_poc_get_board_status_peer(Object *obj, Error **errp)
@@ -27679,6 +27835,9 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "board-status-input",
         "Detector-provided persistent board-status bits");
+    object_class_property_add_str(oc, "sio-dte-idle",
+                                  msm5xxx_poc_get_sio_dte_idle,
+                                  msm5xxx_poc_set_sio_dte_idle);
     object_class_property_add_str(oc, "board-status-input-peer",
                                   msm5xxx_poc_get_board_status_peer,
                                   msm5xxx_poc_set_board_status_peer);
@@ -28038,6 +28197,9 @@ static void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->sio_dte_source_ref) {
+        memory_region_unref(s->sio_dte_source);
+    }
     qemu_unregister_reset(msm5xxx_poc_reset, s);
     if (s->rex_fast_probe) {
         timer_free(s->rex_fast_probe);
