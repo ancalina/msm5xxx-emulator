@@ -36,7 +36,10 @@ MSM5XXX_POC_BLOCK(sbi_block)
 ```
 
 Hooks run after the machine's own init, reset and property registration, in
-block-name order. Keep block state in the block file or a structure owned by
+block-name order. To pass detector results to the block, add
+`src/msm5xxx_emulator/detection/devices/<domain>/block.py` with
+`machine_properties(image, config)` returning `name=value` strings; the
+transport appends them to the machine options without further edits. Keep block state in the block file or a structure owned by
 it, so parallel block branches do not edit the shared machine state.
 
 ## Moving a branch made before the split

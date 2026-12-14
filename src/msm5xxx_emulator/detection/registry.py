@@ -15,6 +15,19 @@ def device_domains() -> tuple[str, ...]:
     from . import devices
     return tuple(sorted(item.name for item in iter_modules(devices.__path__) if item.ispkg and not item.name.startswith("_")))
 
+def block_machine_properties(image, config) -> list[str]:
+    """Machine properties from chip-block models.
+
+    A domain adds ``block.py`` with ``machine_properties(image, config)``
+    returning ``name=value`` strings, so new blocks need no transport edits.
+    """
+    from importlib.util import find_spec
+    properties = []
+    for domain in device_domains():
+        if find_spec(f"{__package__}.devices.{domain}.block") is not None:
+            properties += device_domain(f"{domain}.block").machine_properties(image, config)
+    return properties
+
 def device_domain(name: str) -> ModuleType:
     """Discover a domain rule and compose its declared evidence prerequisites.
 

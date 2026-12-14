@@ -20,7 +20,7 @@ from .gdb_remote import Remote
 from .ma_hw import ma_hw_machine_properties
 from msm5xxx_emulator.core import FirmwareConfig
 from msm5xxx_emulator.core.config import BoardStatusInput
-from msm5xxx_emulator.detection.registry import device_domain
+from msm5xxx_emulator.detection.registry import block_machine_properties, device_domain
 find_seven_row_input_profile = device_domain('input.distributed7').find_seven_row_input_profile
 from .decoder import QemuDecoder
 from ..core.initial_state import REGISTER_NAMES, initial_register_state
@@ -2344,6 +2344,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (dte is not None and not (status is not None and
                     status.address == dte.address and status.mask & dte.mask)):
                 machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
+            for block_property in block_machine_properties(detector_image, self.config):
+                machine += "," + block_property
             self.process = launch_qemu(
                 [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
