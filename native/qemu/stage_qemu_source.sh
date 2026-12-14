@@ -373,7 +373,7 @@ patch -p1 -d "$OUTPUT" < "$ARM_LEGACY_ALIGNMENT_PATCH"
 patch -p1 -d "$OUTPUT" < "$ARM_NOR_INSTRUCTIONS_PATCH"
 cp "$MACHINE" "$OUTPUT/hw/arm/msm5xxx-poc.c"
 # Both monolithic and mechanically split trees use this staging path on every host.
-for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-internal.h; do
+for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-*.h; do
     [ -f "$file" ] || continue
     cp "$file" "$OUTPUT/hw/arm/"
     cmp "$file" "$OUTPUT/hw/arm/$(basename "$file")"
@@ -755,7 +755,7 @@ MSM5XXX_TRANSPORT_SHA256=$MSM5XXX_TRANSPORT_SHA256
 EOF
 
 # Hash every split source/header as well as the machine entry point.
-for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-internal.h; do
+for file in "$ROOT"/msm5xxx-poc-*.c "$ROOT"/msm5xxx-poc-*.h; do
     [ -f "$file" ] || continue
     digest=$(sha256 "$file")
     check_sha256 "$digest" "$OUTPUT/hw/arm/$(basename "$file")"

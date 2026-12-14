@@ -28,4 +28,16 @@ def read_native_source(path, **kwargs):
             prefix = re.match(r'(?:\s|/\*.*?\*/|//[^\n]*\n)*', raw, re.S).end()
             raw = raw[:prefix] + restore + raw[prefix:]
         chunks.append(raw)
+    # Definitions added after the split live outside source regions; append them.
+    for name in sorted({p.name for p in path.parent.glob('msm5xxx-poc*.c')} | {'msm5xxx-poc-internal.h'}):
+        content = files.get(name) or path.with_name(name).read_text(**kwargs)
+        outside = _REGION.sub('', content)
+        chunks.extend('\n' + match.group(0) + '\n' for match in _DEFINITION.finditer(outside))
     return ''.join(chunks)
+
+
+_REGION = re.compile(r'/\* split-source: (\w+) \*/\n.*?\n/\* split-source-end: \1 \*/\n', re.S)
+# A function or initializer body, or a struct/enum/union type, starting in column 0.
+_DEFINITION = re.compile(
+    r'^[A-Za-z_][^\n;{}]*?(?:\)|=)\s*\{.*?^\};?[ \t]*$'
+    r'|^(?:typedef )?(?:struct|enum|union)\b[^\n;{]*\{.*?^\}[^\n]*;[ \t]*$', re.S | re.M)
