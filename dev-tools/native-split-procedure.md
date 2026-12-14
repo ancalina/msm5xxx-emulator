@@ -1,48 +1,71 @@
-# Native split window
+# Native machine layout
 
-Keep this preparation branch unsplit until the coordinated window. Freeze
-monolith edits briefly and record all branch heads. First merge/rebase the
-feature work intended for the common base while it still has one C file. Apply
-the preparation commit (staging, test readers and splitter) to that base.
+The machine is split per hardware block: `native/qemu/msm5xxx-poc.c` (machine
+init, reset, finalize), `msm5xxx-poc-<block>.c`, the shared
+`msm5xxx-poc-internal.h` and `msm5xxx-poc-source-map.json`. Owners are listed
+in `native-split-owners.md`.
 
-On a clean working tree, run:
+## Editing existing code
 
-```sh
-python3 dev-tools/split_native.py native/qemu/msm5xxx-poc.c
-PYTHONPATH=src:tests python3 -m unittest discover -s tests -q
+Edit the owning file directly. Keep the `/* split-source: ID */` and
+`/* split-source-end: ID */` comments around existing definitions: tests read
+the machine through `tests/native_source.py`, which rebuilds the original
+declaration view from these regions and appends every definition added outside
+them.
+
+## Adding a chip-block model
+
+Put a new block in its own `msm5xxx-poc-<block>.c` (and optional
+`msm5xxx-poc-<block>.h`). Staging copies, builds and hashes every
+`msm5xxx-poc-*.c/.h` file on all platforms, so no build script changes are
+needed. Register the block instead of editing the machine's init, reset or
+property registration:
+
+```c
+#include "msm5xxx-poc-internal.h"
+
+static void sbi_class_init(ObjectClass *oc) { /* properties */ }
+static void sbi_init(MSM5xxxPOCMachineState *s) { /* map regions, timers */ }
+static void sbi_reset(MSM5xxxPOCMachineState *s) { /* register defaults */ }
+
+static MSM5xxxPOCBlock sbi_block = {
+    .name = "sbi", .class_init = sbi_class_init,
+    .init = sbi_init, .reset = sbi_reset,
+};
+MSM5XXX_POC_BLOCK(sbi_block)
 ```
 
-Review and commit all generated `native/qemu/msm5xxx-poc*` files together. Rebuild
-Linux and Android and compare the agreed guest screenshots before landing.
-In-place splitting also migrates branch-added Python harness readers to
-`tests/native_source.py`. Running the command again validates the listed files and writes nothing. For
-preview, use `--output <empty-directory>`; this writes only generated sources,
-header and source map, so stage/build them in a complete scratch checkout.
-Unknown declaration macros or top-level conditional preprocessing fail before any write;
-add an explicit supported rule and test before continuing.
+Hooks run after the machine's own init, reset and property registration, in
+block-name order. Keep block state in the block file or a structure owned by
+it, so parallel block branches do not edit the shared machine state.
 
-Re-split `land-batch`, then `desktop-ma7`, then `curitel-support`, then remaining
-feature branches, using each recorded monolithic head and the same splitter
-revision. The first two currently share a head; retain their independent build
-proof. Apply the preparation changes while each branch is still monolithic,
-run its full tests/build, and make its generated split a separate final commit.
-Never merge generated split commits from independently split branches directly.
+## Moving a branch made before the split
 
-For a branch created before the split, preserve a backup ref and create a
-scratch branch from the last common monolithic base. Rebase its feature commits
-onto the final pre-split base, resolving ordinary feature conflicts in the
-monolith. Apply the preparation changes, run the splitter, then commit the
-result. The feature diff between this result and the common split base now
-addresses the same owner files. Apply that diff to a branch based on the split
-base (`git diff <split-base> <resplit-tip> --binary > feature.patch`, then
-`git apply --3way feature.patch`), retain the original commit history on the
-backup ref, and rerun tests/builds. For separate feature commits, repeat this
-conversion at each monolithic feature commit and commit each resulting delta.
+Convert the common ancestor and the feature tip with the splitter, then
+cherry-pick the converted difference onto the split:
 
-Every platform reaches `native/qemu/stage_qemu_source.sh`: native Linux/macOS
-through `build_qemu_native.sh`, Windows through its QEMU workflow, Android
-through `android/build_qemu_android.sh`, and iOS through
-`ios/build_qemu_ios.sh` / `build_qemu_framework.sh`. Staging discovers split C
-files, copies their header, adds Meson entries and records/checks every source
-hash. Android's runtime cache already hashes all `msm5xxx-*.c` and `*.h` files.
-No generated native split is committed on this preparation branch.
+```sh
+set -eu
+export TMPDIR="$(git rev-parse --show-toplevel)/../tmp"
+mkdir -p "$TMPDIR"
+land=origin/dev
+feature=$(git rev-parse HEAD)
+base=$(git merge-base "$feature" "$land")
+splitter="$(git rev-parse --show-toplevel)/dev-tools/split_native.py"
+convert="$TMPDIR/convert-$feature"
+git worktree add --detach "$convert" "$base"
+for revision in "$base" "$feature"; do
+    git -C "$convert" restore --source="$revision" --staged --worktree -- .
+    python3 "$splitter" "$convert/native/qemu/msm5xxx-poc.c"
+    git -C "$convert" add -A
+    git -C "$convert" commit --allow-empty -m 'Convert native source layout'
+done
+converted=$(git -C "$convert" rev-parse HEAD)
+git switch -c feature-split "$land"
+git cherry-pick "$converted"
+git worktree remove "$convert"
+PYTHONPATH=src python3 -m unittest discover -s tests
+```
+
+Conversion changes the region IDs of edited definitions in the source map;
+that is expected.

@@ -743,6 +743,11 @@ static void msm5xxx_poc_reset(void *opaque)
         timer_mod(s->lcd_trace_timer,
                   qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
     }
+    MSM5XXX_POC_FOR_EACH_BLOCK(block) {
+        if (block->reset) {
+            block->reset(s);
+        }
+    }
 }
 /* split-source-end: 86db053dd6cfd54d */
 /* split-source: 631ff07e98b7504e */
@@ -4565,6 +4570,11 @@ void msm5xxx_poc_init(MachineState *machine)
         }
         s->rex_fast_probe = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                          msm5xxx_poc_rex_fast_probe, s);
+    }
+    MSM5XXX_POC_FOR_EACH_BLOCK(block) {
+        if (block->init) {
+            block->init(s);
+        }
     }
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);

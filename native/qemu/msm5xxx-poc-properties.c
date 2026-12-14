@@ -1589,6 +1589,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                               NULL, NULL);
     object_class_property_set_description(
         oc, "dc0-board-adc-value", "Detector-provided DC0 board ADC byte");
+    MSM5XXX_POC_FOR_EACH_BLOCK(block) {
+        if (block->class_init) {
+            block->class_init(oc);
+        }
+    }
 }
 /* split-source-end: 405fc725e71f29b8 */
 
