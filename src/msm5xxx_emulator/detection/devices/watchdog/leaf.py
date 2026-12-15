@@ -20,8 +20,8 @@ _INIT_SPEC = BodySpec.thumb(0x6C, { 0: 0xB5F0, 4: 0x2201, 6: 0x02D2, 8: 0x1C30, 
     0x2164, 64: 0x1C30, 74: 0x2400, 76: 0x2519, 78: 0x02ED, 80: 0x1C28, 86: 0x1C07, 88: 0x0B00, 90: 0xD308, 96: 0x2164, 98: 0x1C30, 104: 0x3401, 106: 0x0424, },
     {2: 6, 10: 1, 18: 0, 28: 7}, (12, 20, 0x42, 0x46, 0x52, 0x5C, 0x64),)
 
-def find_leaf_watchdog_profile(image: bytes):
-    facts = facts_for(image)
+def leaf_services(facts):
+    """Byte pulse services: inhibit byte in RAM, pulse port in MSM space."""
     services = {}
     service_anchor = struct.pack("<3H", 0x7800, 0x2800, 0xD104)
     for anchor in facts.string_candidates(service_anchor):
@@ -32,6 +32,11 @@ def find_leaf_watchdog_profile(image: bytes):
         values = body.values
         if (_ram(values[0]) and 0x03000000 <= values[8] < 0x04000000 and values[0] != values[8]):
             services[entry] = values
+    return services
+
+def find_leaf_watchdog_profile(image: bytes):
+    facts = facts_for(image)
+    services = leaf_services(facts)
     if not services:
         return None
     candidates = []

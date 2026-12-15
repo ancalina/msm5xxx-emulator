@@ -906,7 +906,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "62485113ca30131a",
+    "2faa0160fb3966bd",
     ""
   ],
   [
@@ -1354,7 +1354,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "71316d1b2bf31bee",
+    "07929848c0bebcc1",
     ""
   ],
   [
@@ -1364,7 +1364,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "9398f01b772ec8ec",
+    "f6e4ca379069f107",
     ""
   ],
   [
@@ -1883,7 +1883,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "f65adac7b7ff1bef",
+    "8718edd701fc135e",
     ""
   ],
   [
@@ -4817,7 +4817,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "d532feb9a3e85a28",
+    "68cd6f90a60fbf2b",
     "static "
   ],
   [
@@ -6032,7 +6032,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "405fc725e71f29b8",
+    "414d9439e1ab1c4e",
     "static "
   ],
   [

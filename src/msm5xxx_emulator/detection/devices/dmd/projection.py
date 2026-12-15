@@ -1,5 +1,6 @@
 """Source-bound machine property for the paired DMD upload path."""
 from .detector import find_dmd5100_profile
+from .completion import detect_dmd_download_5500
 
 def padding_sources_requested(profile, original, loaded, config, *, uart_can_pad: bool = False) -> tuple[bool, bool]:
     """Decide whether DMD admission needs independent tail-padding proofs."""
@@ -28,8 +29,9 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
         padded_console_source and not padded_indirect_source and config.flash_size > len(original)) or not 0 <= config.ram_base < 0x100000000 or not 0 < config.ram_size
         <= 0x100000000 - config.ram_base or len(loaded) != config.flash_size):
         return None, "dmd5100-source-layout-unclosed"
-    if (layout_claimed or getattr(config, "ram_bootstrap_profile", None) is not None or getattr(config, "missing_overlays", None) or getattr(config,
-        "ram_image_size", 0)):
+    # A RAM capture appended after the NOR is not loaded and owns no memory.
+    ram_trailer = getattr(config, "ram_image_size", 0) and getattr(config, "ram_image_offset", 0) < config.flash_size
+    if (layout_claimed or getattr(config, "ram_bootstrap_profile", None) is not None or getattr(config, "missing_overlays", None) or ram_trailer):
         return None, "dmd5100-memory-owner-unclosed"
     read_base = 0x03000760 if read_760 else 0x030007e0
     ports = (0x0300004C, 0x03000050, 0x0300005C, read_base + 8, read_base + 12)
@@ -46,7 +48,7 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     if (profile.get("signature") != ("dmd5100-paired-program-readback-760-v1" if read_760 else "dmd5100-paired-program-readback-v1") or (read_760 and (profile.get("read_base")
         != read_base or profile.get("halfword_count") != 0x1000)) or profile.get("admission") != "temporary-evidence-gated" or profile.get("mode") != 0 or any(not
         0 <= start < end <= limit for start, end in profile["source_intervals"]) or (read_760 and any(end > len(original) for _, end in profile["source_intervals"]))
-        or getattr(config, "dmd_download_address", None) != profile["entry_file_offset"] or not config.ram_base <= profile["completion_byte_address"] < config.ram_base
+        or getattr(config, "dmd_download_address", None) not in (profile["entry_file_offset"], detect_dmd_download_5500(original[:limit])) or not config.ram_base <= profile["completion_byte_address"] < config.ram_base
         + config.ram_size <= 0x100000000):
         return None, "dmd5100-source-owner-unclosed"
     current, _ = find_dmd5100_profile(loaded)

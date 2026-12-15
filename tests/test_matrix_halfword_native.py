@@ -1220,6 +1220,11 @@ int main(void) {
         assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0x73f7);
         pc=0x822d6;assert(msm5xxx_poc_matrix_halfword_read(&s,0,2)==0x73f0);
     }
+    /* Byte strap readers see the idle sense pull-ups even while a key is held. */
+    put(0x72c,0x2000);s.matrix_input_pressed=true;pc=0x9c4;
+    assert(msm5xxx_poc_matrix_halfword_read(&s,0,1)==0x1f);
+    assert(msm5xxx_poc_matrix_halfword_read(&s,1,1)==0x20);
+    put(0x72c,0x73e0);
 
     /* KP drives four rows on 728 and two on 720. */
     s=(MSM5xxxPOCMachineState){.cpu=&cpu_state};err=NULL;

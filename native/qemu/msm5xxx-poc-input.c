@@ -1137,7 +1137,7 @@ reject:
     return backing;
 }
 /* split-source-end: 5d448ea06daa893c */
-/* split-source: f65adac7b7ff1bef */
+/* split-source: 8718edd701fc135e */
 
 
 static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
@@ -1293,6 +1293,10 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
         }
         return value;
     }
+    if (s->matrix_input_sv130_low5 && !offset && size == 1) {
+        /* Byte readers (boot strap checks) see the idle pull-ups. */
+        return backing | 0x1f;
+    }
     if (offset || size != 2 || !qemu_in_vcpu_thread() ||
         cpu != CPU(s->cpu) || !cpu->running || !cpu->neg.can_do_io) {
         return backing;
@@ -1444,7 +1448,7 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
     }
     return value;
 }
-/* split-source-end: f65adac7b7ff1bef */
+/* split-source-end: 8718edd701fc135e */
 /* split-source: 857728a867b7a9f1 */
 
 
