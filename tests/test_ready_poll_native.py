@@ -235,18 +235,6 @@ int main(void) {
     assert(error && memcmp(&before, &s, sizeof(before)) == 0);
     for (unsigned layout = 0; layout < 2; layout++) {
         s = fresh(); configure(&s, legacy);
-        s.ready_status_address = layout ? 0x03000f14 : 0x030007b4;
-        uint64_t before = read_at(&s, 0x333);
-        for (unsigned index = 0; index < 3; index++) {
-            const uint8_t csr[] = {0x99, 0xff, 0};
-            cpu.parent.pc = 0x444; /* Outside every qualified ready helper. */
-            msm5xxx_poc_ready_status_write(&s, 0, csr[index], 1);
-            assert(s.ready_uart_csr == csr[index]);
-            assert(read_at(&s, 0x333) == before);
-        }
-    }
-    for (unsigned layout = 0; layout < 2; layout++) {
-        s = fresh(); configure(&s, legacy);
         s.uart_console_register_file = true;
         s.uart_console_base = layout ? 0x03000f0c : 0x030007ac;
         s.ready_status_address = s.uart_console_base + 8;

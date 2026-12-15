@@ -1353,7 +1353,6 @@ struct MSM5xxxPOCMachineState {
     bool ready_uart_rx_empty_enabled;
     uint32_t ready_control_pc_offset;
     uint8_t ready_status_backing;
-    uint8_t ready_uart_csr;
     uint8_t ready_pulse_backing;
     uint8_t ready_control_backing;
     MSM5xxxPOCReadyPollStatus ready_poll_status;

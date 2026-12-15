@@ -648,7 +648,6 @@ static void msm5xxx_poc_reset(void *opaque)
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
     s->ready_status_backing = 0;
-    s->ready_uart_csr = 0;
     s->ready_pulse_backing = 0;
     s->ready_control_backing = 0;
     s->ready_poll_status = s->ready_poll_enabled ?

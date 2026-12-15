@@ -193,15 +193,6 @@ static void msm5xxx_poc_ready_status_write(void *opaque, hwaddr offset,
         msm5xxx_poc_ready_reject(s);
         return;
     }
-    if (s->ready_status_mask == 8 &&
-        (s->ready_status_address == 0x030007b4 ||
-         s->ready_status_address == 0x03000f14)) {
-        /* Observed UART layouts: write CSR and read SR are distinct aliases.
-         * Keep the provisional ready protocol, but never turn baud selection
-         * bits into receive-ready/error status at another caller PC. */
-        s->ready_uart_csr = value;
-        return;
-    }
     s->ready_status_backing = value;
 }
 /* split-source-end: 2a0f5651c88c5638 */
