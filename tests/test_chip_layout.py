@@ -65,6 +65,30 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(result.uart.variant, 'unknown')
         self.assertEqual(len(result.uart.evidence), 2)
 
+    def test_computed_accesses_select_layout(self):
+        words = (0xe3a00403, 0xe3800c0f, 0xe5d01014, 0xe12fff1e,
+                 0xe3a00403, 0xe3800b03, 0xe5901080, 0xe12fff1e)
+        result = chip_layout(struct.pack('<8I', *words))
+        self.assertEqual((result.family, result.uart.variant, result.irq.variant),
+                         ('MSM5100-style', 'f0c', 'c80'))
+        self.assertIsNone(result.uart.evidence[0].literal)
+
+    def test_computed_uart_write_is_not_controller_evidence(self):
+        prefix = (0xe3a00403, 0xe3800c0f, 0xe5d01014, 0xe12fff1e,
+                  0xe3a00403, 0xe3800c07)
+        write = struct.pack('<8I', *prefix, 0xe5c010b4, 0xe12fff1e)
+        read = struct.pack('<8I', *prefix, 0xe5d010b4, 0xe12fff1e)
+        self.assertEqual(chip_layout(write).uart.variant, 'f0c')
+        self.assertEqual(chip_layout(read).uart.variant, 'unknown')
+
+    def test_computed_revision_bit_distinguishes_shared_layout(self):
+        words = (0xe3a00403, 0xe3800c0f, 0xe5d01014, 0xe12fff1e,
+                 0xe3a00403, 0xe3800b03, 0xe5901080, 0xe12fff1e,
+                 0xe3a00403, 0xe3800c0f, 0xe1d01bb0, 0xe3110c01,
+                 0xe12fff1e)
+        self.assertEqual(chip_layout(struct.pack('<13I', *words)).family,
+                         'MSM5500-style')
+
 
 if __name__ == '__main__':
     unittest.main()

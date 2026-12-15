@@ -116,7 +116,7 @@ def branch_predicate(facts, function, branch, *, cut_edges=()):
     reads = tuple(sorted(reads, key=lambda item: (item.site.address, item.site.isa, item.site.phase, item.site.bank, item.width, item.signed)))
     return BranchPredicate(branch, producer, ins.cc, operation, expressions, shift, reads)
 
-def register_value(facts, function, use, register, *, cut_edges=(), follow_stack=False, allowed_calls=()):
+def register_value(facts, function, use, register, *, cut_edges=(), follow_stack=False, allowed_calls=(), _indexed_loads=False, _volatile_ranges=()):
     """Return a constant or expression whose unknown reads retain source sites.
 
     Load expressions describe dependencies, not equality of memory across
@@ -128,6 +128,9 @@ def register_value(facts, function, use, register, *, cut_edges=(), follow_stack
             return UNKNOWN_VALUE
     removed = frozenset(cut_edges)
     allowed = frozenset(allowed_calls)
+    _volatile_ranges = tuple((lo, hi) for lo, hi in _volatile_ranges)
+    if any(type(lo) is not int or type(hi) is not int or not 0 <= lo < hi <= 1 << 32 for lo, hi in _volatile_ranges):
+        raise ValueError('invalid volatile memory range')
     def extract():
         values, nodes = {}, set(function.instructions)
         def operation(name, left, right):
@@ -197,16 +200,25 @@ def register_value(facts, function, use, register, *, cut_edges=(), follow_stack
             if len(ins.operands) != 2 or ins.operands[1].type != a.ARM_OP_MEM:
                 return UNKNOWN_VALUE
             memory = ins.operands[1]
-            if memory.mem.index or memory.shift.type or memory.subtracted:
+            if memory.mem.index and not _indexed_loads:
+                return UNKNOWN_VALUE
+            if memory.shift.type or memory.subtracted or memory.mem.lshift:
                 return UNKNOWN_VALUE
             if follow_stack and memory.mem.base == a.ARM_REG_SP:
+                if memory.mem.index:
+                    return UNKNOWN_VALUE
                 width, signed = _LOADS[ins.id]
                 return stack_load(site, ins.operands[0].reg, width, signed, active)
             address = operation('add', visit(site, memory.mem.base, active), SymbolicValue.const(memory.mem.disp))
+            if memory.mem.index:
+                index = visit(site, memory.mem.index, active)
+                if index.kind != 'const':
+                    return UNKNOWN_VALUE
+                address = operation('add', address, index)
             if address is UNKNOWN_VALUE:
                 return UNKNOWN_VALUE
             width, signed = _LOADS[ins.id]
-            if address.kind == 'const':
+            if (address.kind == 'const' and not any(address.value < hi and lo < address.value + width for lo, hi in _volatile_ranges)):
                 start = address.value
                 mappings = facts.view.mappings
                 end, cursor = start + width, start
@@ -264,4 +276,4 @@ def register_value(facts, function, use, register, *, cut_edges=(), follow_stack
             values[key] = result
             return result
         return visit(use, register, frozenset())
-    return facts.memo('register-value', (id(function), use, register, removed, follow_stack, allowed), extract)
+    return facts.memo('register-value', (id(function), use, register, removed, follow_stack, allowed, _indexed_loads, _volatile_ranges), extract)

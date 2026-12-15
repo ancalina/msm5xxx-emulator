@@ -1,0 +1,11 @@
+# Static register access evidence
+
+`msm5xxx_emulator.detection.register_access.register_access(image)` returns a tuple of `RegisterAccess` records. Each record has an image-offset `pc`, `isa`, effective `address`, byte `width`, `operation` (`read` or `write`), optional written `value`, and `tested_mask`. A zero mask means no mask was established. A comparison of an unmasked read covers its full width.
+
+`register_access_report(image)` returns the same records as `accesses` together with `candidate_roots`, `scanned_roots`, `incomplete_roots`, and `truncated`. Both APIs reuse the image's facts memo. Records are lexical evidence, not proof of code reachability.
+
+The pass discovers aligned literals within 0x1000 bytes of the target ranges, ADR pointers to such literals, unconditional ARM immediate MOV bases, and the Thumb `mov #3; lsl #24` base. It follows a bounded instruction graph using the shared value engine. Immediate and known register offsets are supported without register shifts. Indexed-load lineage is enabled only for the atlas query; other detector queries retain their prior behavior. The target MMIO ranges are treated as volatile even when the raw image view overlaps them; relocation mappings are not inferred. Unknown values and conflicting paths remain unknown. It also records adjacent literal accesses separately.
+
+Discovery has no fixed image prefix but stops each literal suffix to 8,192 matches and each opcode shape to 32,768 probes, and sparse-window candidates to 8,192 roots; deeper analysis samples at most 192 roots, with 40 steps from the lookbehind point and a 32-step fallback when needed. `truncated` reports these limits and incomplete control flow, but does not imply other unrecognised constructions are absent. Only scalar LDR/LDRB/LDRH/LDRSB/LDRSH and STR/STRB/STRH are reported; multiple-register transfers and shifted register offsets are not modelled. Test-mask lineage follows direct loads and AND masks; shifted and bitfield lineage is not reported. Other unsupported values remain unknown.
+
+`chip_layout` also uses these accesses as fallback block evidence. Computed evidence has the access instruction offset in `instruction` and `literal=None`; the corresponding access record supplies the ISA and width. Conflicting variants remain unknown.
