@@ -251,13 +251,16 @@ def _samsung_sideband_51_family_metadata(image: bytes, scanner: int, sense_site:
             continue
         register = load & 7
         address = (load >> 3 & 7, load >> 6 & 0x1F)
-        if (struct.unpack_from("<H", image, gate + 2)[0] != 0x2800 | register << 8 or struct.unpack_from("<H", image, gate + 4)[0] & 0xFF00 != 0xD000):
+        skip_condition = struct.unpack_from("<H", image, gate + 4)[0] & 0xFF00
+        if (struct.unpack_from("<H", image, gate + 2)[0] != 0x2800 | register << 8 or skip_condition not in (0xD000, 0xD100)):
             continue
         gate_successors = _thumb_successors(image, gate + 4, sense_site)
         if len(gate_successors) != 2 or gate + 6 not in gate_successors:
             continue
-        skip = next(site for site in gate_successors if site != gate + 6)
-        if (event_site not in _thumb_reachable(image, gate + 6, sense_site) or event_site in _thumb_reachable(image, skip, sense_site)):
+        taken = next(site for site in gate_successors if site != gate + 6)
+        # BEQ skips the event itself; BNE steps over a branch that skips it.
+        proceed, skip = (gate + 6, taken) if skip_condition == 0xD000 else (taken, gate + 6)
+        if (event_site not in _thumb_reachable(image, proceed, sense_site) or event_site in _thumb_reachable(image, skip, sense_site)):
             continue
         if (any(site < gate and (base, offset) == address for site, base, offset in active_stores) and any(site < gate and (base, offset) == address for site,
             base, offset in inactive_stores)):
