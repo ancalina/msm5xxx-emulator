@@ -1,10 +1,19 @@
 #include "msm5xxx-poc-internal.h"
 
+static MSM5xxxPOCChipLayout *chip_layout_mut(MSM5xxxPOCMachineState *s)
+{
+    if (!s->chip_layout) {
+        s->chip_layout = g_new0(MSM5xxxPOCChipLayout, 1);
+    }
+    return s->chip_layout;
+}
+
 static char *msm5xxx_poc_get_chip_family(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
-    return g_strdup(s->chip_layout.has_family ? s->chip_layout.family : "");
+    return g_strdup((s->chip_layout && s->chip_layout->has_family)
+                    ? s->chip_layout->family : "");
 }
 
 static void msm5xxx_poc_set_chip_family(Object *obj, const char *value,
@@ -17,7 +26,7 @@ static void msm5xxx_poc_set_chip_family(Object *obj, const char *value,
         error_setg(errp, "chip-family is immutable after initialization");
         return;
     }
-    err = msm5xxx_poc_chip_layout_parse_family(value, &s->chip_layout);
+    err = msm5xxx_poc_chip_layout_parse_family(value, chip_layout_mut(s));
     if (err) {
         error_setg(errp, "chip-family: %s", err);
     }
@@ -25,7 +34,7 @@ static void msm5xxx_poc_set_chip_family(Object *obj, const char *value,
 
 static char *format_block_layout(const MSM5xxxPOCBlockLayout *block)
 {
-    if (!block->present) {
+    if (!block || !block->present) {
         return g_strdup("");
     }
     if (block->has_base) {
@@ -55,15 +64,16 @@ static void parse_block_layout(MSM5xxxPOCMachineState *s, const char *prop,
                                                      Error **errp)          \
     {                                                                       \
         MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);               \
-        return format_block_layout(&s->chip_layout.field);                  \
+        return format_block_layout(s->chip_layout                           \
+                                   ? &s->chip_layout->field : NULL);        \
     }                                                                       \
     static void msm5xxx_poc_set_chip_layout_##field(Object *obj,            \
                                                     const char *value,      \
                                                     Error **errp)           \
     {                                                                       \
         MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);               \
-        parse_block_layout(s, prop_name, value, &s->chip_layout.field,      \
-                           errp);                                           \
+        parse_block_layout(s, prop_name, value,                             \
+                           &chip_layout_mut(s)->field, errp);               \
     }
 
 CHIP_LAYOUT_BLOCK_PROP(uart, "chip-layout-uart")

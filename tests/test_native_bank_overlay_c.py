@@ -69,7 +69,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion msm;
     struct MSM5xxxPOCBankRange *bank_ranges_head;
     struct MSM5xxxPOCBankRange *bank_ranges_tail;
-    MSM5xxxPOCChipLayout chip_layout;
+    struct MSM5xxxPOCChipLayout *chip_layout;
     bool bank_uart_status_demo;
 };
 
