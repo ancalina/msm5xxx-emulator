@@ -170,6 +170,8 @@ class NandPartDetectionTests(unittest.TestCase):
         self.assertIsNotNone(find_nand_part_profile(img, cfg_ok))
         cfg_overlap = _base_config(board_status_input={"address": 0x03000720, "mask": 0x20})
         self.assertIsNone(find_nand_part_profile(img, cfg_overlap))
+        cfg_obj_overlap = _base_config(board_status_input=SimpleNamespace(address=0x03000720, mask=0x20))
+        self.assertIsNone(find_nand_part_profile(img, cfg_obj_overlap))
         cfg_nor = _base_config(flash_size=0x2000000)
         self.assertIsNone(find_nand_part_profile(img, cfg_nor))
         cfg_upper = _base_config(upper_flash_address=0x00800000)

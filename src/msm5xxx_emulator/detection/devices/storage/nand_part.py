@@ -45,20 +45,24 @@ def _port_conflicts_with_config(ports: tuple[int, int, int], config: object) -> 
     return False
 
 
+def _attr_or_key(obj: object, name: str):
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
 def _ready_conflicts_with_config(ready_addr: int, ready_mask: int, config: object) -> bool:
     bank = ready_addr & ~3
     bank_mask = ready_mask << ((ready_addr - bank) * 8)
     bsi = getattr(config, "board_status_input", None)
-    if isinstance(bsi, dict):
-        baddr = bsi.get("address")
-        bmask = bsi.get("mask", 0)
+    if bsi is not None:
+        baddr = _attr_or_key(bsi, "address")
+        bmask = _attr_or_key(bsi, "mask") or 0
         if isinstance(baddr, int) and (baddr & ~3) == bank:
             if (bmask << ((baddr - bank) * 8)) & bank_mask:
                 return True
     for attr in ("matrix_input_profile", "direct_input_profile", "ready_poll_profile"):
         val = getattr(config, attr, None)
-        if isinstance(val, dict):
-            vaddr = val.get("address") or val.get("sense_address")
+        if val is not None:
+            vaddr = _attr_or_key(val, "address") or _attr_or_key(val, "sense_address")
             if isinstance(vaddr, int) and (vaddr & ~3) == bank:
                 return True
     return False
