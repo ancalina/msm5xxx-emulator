@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import struct
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
+from .nand_part import find_nand_part_profile
 
 def select_primary(self, detector_image):
     primary_profile = find_primary_fsd_amd_x16_nor(detector_image[:self.config.flash_size], self.config.flash_id_address, self.config.flash_size,)
@@ -60,6 +61,8 @@ def select_nand(self, detector_image, eeprom_profile, primary_seed, upper_nor_pr
             f"QEMU timed NAND rejected: {native_nand_reject}; native fallback retained"
         )
     if native_nand is not None:
+        raw_nand_profile, raw_nand_reject = None, None
+    elif find_nand_part_profile(detector_image, self.config) is not None:
         raw_nand_profile, raw_nand_reject = None, None
     if raw_nand_profile is not None and upper_nor_present:
         raw_nand_profile = None
