@@ -1888,6 +1888,7 @@ void msm5xxx_poc_ma5_irq_write(MSM5xxxPOCMachineState *s,
                                      hwaddr offset, uint64_t value, unsigned size);
 extern const MemoryRegionOps msm5xxx_poc_ma5_trigger_ops;
 bool msm5xxx_poc_loop_status_matches(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_sv130_fold_level(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_sd810_accessory_ops;
 extern const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops;
 uint64_t msm5xxx_poc_halfword_backing_read(MSM5xxxPOCMachineState *s,

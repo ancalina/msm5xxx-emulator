@@ -118,6 +118,7 @@ int main(void) {
         accessory_start = status_read.index("/* SD810 uses a separate active-low")
         accessory_end = status_read.index("static void msm5xxx_poc_board_status_halfword_write(", accessory_start)
         status_read = status_read[:accessory_start] + status_read[accessory_end:]
+        status_read += function("bool msm5xxx_poc_sv130_fold_level(")
         status_final = section("    if (s->board_status_input_descriptor &&",
                                "    if (s->raw_nand_main_enabled &&")
         # Compile the actual receive rejection condition; no mirrored validator.
@@ -1207,6 +1208,18 @@ int main(void) {
     s=(MSM5xxxPOCMachineState){.cpu=&cpu_state};err=NULL;
     msm5xxx_poc_set_matrix_sv130(&s,"on",&err);
     assert(!err && s.matrix_input_sv130_low5);
+    /* Only the fold bit of 0x720 may share the scanner's ports. */
+    MSM5xxxPOCMachineState fold = s;
+    assert(!msm5xxx_poc_sv130_fold_level(&fold));
+    fold.board_status_input_enabled = true;
+    fold.board_status_input_address = 0x03000720;
+    fold.board_status_input_mask = 1;
+    assert(msm5xxx_poc_sv130_fold_level(&fold));
+    fold.board_status_input_mask = 2;
+    assert(!msm5xxx_poc_sv130_fold_level(&fold));
+    fold.board_status_input_mask = 1;
+    fold.board_status_input_address = 0x0300072c;
+    assert(!msm5xxx_poc_sv130_fold_level(&fold));
     property=msm5xxx_poc_get_matrix_sv130(&s,&err);
     assert(!strcmp(property,"on"));free(property);
     descriptor_words[0]=0x3000720;descriptor_words[8]=0x3000728;

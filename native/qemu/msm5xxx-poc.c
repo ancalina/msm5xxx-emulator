@@ -1704,6 +1704,7 @@ void msm5xxx_poc_init(MachineState *machine)
                  (uint64_t)s->board_revision_address + 4 > address) ||
                 (s->board_status_input_enabled &&
                  !msm5xxx_poc_loop_status_matches(s) &&
+                 !msm5xxx_poc_sv130_fold_level(s) &&
                  (uint64_t)s->board_status_input_address < address + 2 &&
                  (uint64_t)s->board_status_input_address +
                     (s->board_status_input_descriptor ? 2 : 1) > address) ||
@@ -1905,7 +1906,7 @@ void msm5xxx_poc_init(MachineState *machine)
         }
     }
     if ((s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) &&
-        s->board_status_input_enabled) {
+        s->board_status_input_enabled && !msm5xxx_poc_sv130_fold_level(s)) {
         error_report("matrix-kp-low5 conflicts with board-status-input");
         exit(EXIT_FAILURE);
     }

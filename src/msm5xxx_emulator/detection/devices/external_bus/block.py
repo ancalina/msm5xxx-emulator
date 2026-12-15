@@ -8,5 +8,5 @@ def machine_properties(image, config):
     if prop is None:
         return []
     if config is not None:
-        config.detection_notes.append("companion chip select windows mapped as a floating bus; chip protocol not modelled")
+        config.detection_notes.append("companion processor mailbox answered by the device; companion program not executed")
     return [prop]

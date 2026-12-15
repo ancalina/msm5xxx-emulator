@@ -512,6 +512,16 @@ bool msm5xxx_poc_loop_status_matches(MSM5xxxPOCMachineState *s)
            s->board_status_input_mask == 0x10;
 }
 /* split-source-end: 994f684b24700076 */
+
+/* The fold level is one bit of 0x720; the scanner samples only 0x72c. */
+bool msm5xxx_poc_sv130_fold_level(MSM5xxxPOCMachineState *s)
+{
+    return s->matrix_input_sv130_low5 && s->board_status_input_enabled &&
+           !s->board_status_input_descriptor &&
+           s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x720 &&
+           s->board_status_input_mask == 1;
+}
+
 /* split-source: 1d06255de650f138 */
 
 
