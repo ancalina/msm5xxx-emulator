@@ -265,6 +265,9 @@ def runtime_ready_poll_property(image: bytes, config: object) -> tuple[str | Non
     resolution = _resolve_ready_poll_profile(profile)
     if resolution.plan.properties:
         name, value = resolution.plan.properties[0]
+        if (name in ('ready-poll', 'ready-poll-sites', 'ready-poll-control') and
+                int(value.split(':', 1)[0], 16) in (0x030007b4, 0x03000f14)):
+            return None, None, owner
         return f"{name}={value}", None, owner
     # Preserve the established rejection diagnostic for malformed configured
     # profiles while preventing source-less profiles from authorizing a device.
