@@ -13,6 +13,25 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU unavailable')
 class SyntheticNetworkControlTests(unittest.TestCase):
+    def test_virtual_peer_readback_without_host_input(self):
+        monitor = MachineMonitor()
+        process = subprocess.Popen([
+            os.environ['MSM5XXX_TEST_QEMU'], '-M',
+            'msm5xxx-poc,board-status-input=300072c:10:10,board-status-input-peer=3000728:2:2',
+            '-cpu', 'ti925t', '-S', '-display', 'none', '-serial', 'none',
+            '-monitor', 'none', *monitor.arguments(),
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            monitor.connect()
+            self.assertEqual(monitor.board_status_peer(), (0x03000728, 2, 2))
+            monitor._command('quit')
+            process.wait(timeout=10)
+        finally:
+            monitor.close()
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
     def test_verification_lcd_backpressure_keeps_all_writes(self):
         monitor = MachineMonitor()
         listener = socket.socket()
