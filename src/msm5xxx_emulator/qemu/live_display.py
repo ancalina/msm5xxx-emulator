@@ -377,9 +377,7 @@ class LiveWindow(Window):
         transport = self.transport
         if transport is None or not transport.can_set_fold():
             return
-        profile = transport.config.board_status_input
-        opened = transport.board_status_snapshot["level"] == profile.default
-        if not transport.set_fold(not opened):
+        if not transport.set_fold(not transport.fold_is_open()):
             self.status.set(transport.decoder.input_error)
 
     def _restart(self) -> None:
@@ -620,8 +618,7 @@ class LiveWindow(Window):
         supported = transport.can_set_fold()
         self.fold_button.configure(state="normal" if supported else "disabled")
         if supported:
-            opened = (transport.board_status_snapshot["level"]
-                      == transport.config.board_status_input.default)
+            opened = transport.fold_is_open()
             self._fold_is_open = opened
             self.fold_button.configure(text=self._text("fold_short_close" if opened else "fold_short_open"))
         else:

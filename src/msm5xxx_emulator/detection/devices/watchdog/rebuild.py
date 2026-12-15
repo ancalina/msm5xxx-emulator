@@ -22,6 +22,18 @@ _FIXED = {0: 9855, 2: 37376, 4: 8831, 6: 7219, 8: 8448, 10: 8192, 16: 9503, 18: 
 _LITERALS = {0x18: 0, 0x1E: 7, 0x32: 2, 0x46: 0, 0x4C: 7, 0x5C: 0, 0x62: 0, 0x64: 1}
 _CALLS = (0x0C, 0x1A, 0x26, 0x2A, 0x3E, 0x48, 0x50, 0x54, 0x5E, 0x6C, 0x70)
 
+# One hundred thousand pets, an interrupt restore, and then the reset call.
+_PET_LOOP = {6: 0x3401, 8: 0x429C, 0xA: 0xDBF9, 0xE: 0x2800, 0x10: 0xD101}
+
+def _stops_feeding(image: bytes, entry: int) -> bool:
+    """Close the routine that locks interrupts and branches to itself."""
+    halt = _shape(image, entry, 10, {0: 0xB500, 6: 0xE7FF, 8: 0xE7FE}, {}, (2,))
+    if halt is not None:
+        return _irq_veneer(image, halt[1][2], False)
+    shape = _shape(image, entry, 0x1C, {2: 0xB500, 4: 0x7800, 6: 0x2800, 8: 0xD004, 10: 0x2001, 0x10: 0xBC08, 0x12: 0x4718, 0x18: 0xE7FF, 0x1A: 0xE7FE},
+        {0: 0}, (0x0C, 0x14))
+    return shape is not None and _ram(shape[0][0]) and _irq_veneer(image, shape[1][0x14], False)
+
 def _veneer(image: bytes, entry: int) -> int | None:
     if entry & 3 or not 0 <= entry <= len(image) - 16:
         return None
@@ -67,11 +79,22 @@ def find_rebuild_reset_owner(image: bytes, service: int) -> dict[str, int] | Non
         program_shape = _shape(image, source + program - target, 16, { 0: 0xB5F8, 2: 0x1C0C, 4: 0x0047, 6: 0x2555, 8: 0x26AA, 10: 0x2301, 12: 0x05DB, 14: 0x429F,
             }, {}, (),)
         erase_shape = _shape(image, source + erase - target, 14, { 0: 0xB5FC, 2: 0x2403, 4: 0x0047, 6: 0x2301, 8: 0x05DB, 10: 0x429F, 12: 0xD211, }, {}, (),)
-        reset_shape = _shape(image, reset_source, 0x1C, { 2: 0xB500, 4: 0x7800, 6: 0x2800, 8: 0xD004, 10: 0x2001, 0x10: 0xBC08, 0x12: 0x4718, 0x18: 0xE7FF, 0x1A:
-            0xE7FE, }, {0: 0}, (0x0C, 0x14),)
-        if (program_shape is None or erase_shape is None or reset_shape is None or not _ram(reset_shape[0][0]) or not _irq_veneer(image, reset_shape[1][0x14],
-            False)):
+        if program_shape is None or erase_shape is None or not _stops_feeding(image, reset_source):
             continue
         candidates.append(dict(rebuild_owner=entry, reset_veneer=calls[0x70], reset_source=reset_source, copy_table=table, copy_source=source, copy_target=target,
             copy_size=length, erase_word_address= values[0x5C], marker=0xFFF0, erase_veneer=calls[0x5E], program_veneer=calls[0x6C],))
+    return candidates[0] if len(candidates) == 1 else None
+
+def find_pet_loop_reset_owner(image: bytes, service: int) -> dict[str, int] | None:
+    """Return the unique rebuild tail that resets from code linked in NOR."""
+    candidates = []
+    for match in re.finditer(re.escape(struct.pack("<3H", _PET_LOOP[6], _PET_LOOP[8], _PET_LOOP[0xA])), image):
+        entry = match.start() - 6
+        shape = _shape(image, entry, 0x1A, _PET_LOOP, {4: 3}, (0, 0x12, 0x16)) if entry >= 0 else None
+        if shape is None:
+            continue
+        values, calls = shape
+        if (calls[0] == service and values[4] == 100000 and image[entry + 0xD] == 0x98
+                and _irq_veneer(image, calls[0x12], True) and _stops_feeding(image, calls[0x16])):
+            candidates.append(dict(rebuild_owner=entry, reset_source=calls[0x16]))
     return candidates[0] if len(candidates) == 1 else None
