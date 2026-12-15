@@ -684,7 +684,7 @@ static void msm5xxx_poc_set_sharp_nv_status_mirror(Object *obj, bool value, Erro
     s->sharp_nv_status_mirror = value;
 }
 /* split-source-end: c6223b53193a817d */
-/* split-source: 405fc725e71f29b8 */
+/* split-source: 414d9439e1ab1c4e */
 
 
 static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
@@ -1695,5 +1695,5 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: 405fc725e71f29b8 */
+/* split-source-end: 414d9439e1ab1c4e */
 

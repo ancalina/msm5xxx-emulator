@@ -96,6 +96,22 @@ class DMD5100DetectorTests(unittest.TestCase):
         self.assertEqual(profile["callee_entries"], (0x1000, 0x1018, 0x1100, 0x1200, 0x1300))
         self.assertEqual(len(profile["source_intervals"]), len(set(profile["source_intervals"])))
 
+    def test_halfword_odd_reset_and_adr_filename_variant(self):
+        image = _relocated_fixture()
+        entry = 0x100
+        # STRH/LDRH odd-lane reset, and an ADR to the string ending the driver.
+        image[entry + 0x8E:entry + 0x92] = bytes.fromhex("90811089")
+        struct.pack_into("<H", image, entry + 0xD4, 0xA100 | (entry + 0xF0 - ((entry + 0xD8) & ~3)) // 4)
+        image[entry + 0xF0:entry + 0xFF] = b"dmddown_5500.c\0"
+        profile, reason = find_dmd5100_profile(bytes(image))
+        self.assertEqual(reason, "accepted")
+        self.assertEqual(profile["filename_file_interval"], (entry + 0xF0, entry + 0xFF))
+        self.assertIn((entry, entry + 0xF0), profile["source_intervals"])
+        struct.pack_into("<H", image, entry + 0xD4, 0xA100 | ((entry + 0xF4 - ((entry + 0xD8) & ~3)) // 4))
+        self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-readonly-reference-unlinked")
+        image[entry + 0x8E:entry + 0x92] = bytes.fromhex("90811088")
+        self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-typed-driver-not-found")
+
     def test_callee_entries_and_required_literals_are_guarded(self):
         image = _relocated_fixture()
         profile, reason = find_dmd5100_profile(bytes(image))

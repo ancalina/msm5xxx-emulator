@@ -472,7 +472,7 @@ static bool msm5xxx_poc_dmd5000_read_context(MSM5xxxPOCMachineState *s, bool eve
         r[1] == s->dmd5100_count;
 }
 /* split-source-end: 43b4d6018e34062b */
-/* split-source: 71316d1b2bf31bee */
+/* split-source: 07929848c0bebcc1 */
 
 
 static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
@@ -521,7 +521,7 @@ static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
                msm5xxx_poc_dmd5100_pc(s, 0x62) && r[7] == 2 * n && r[6] == msm5xxx_poc_dmd5100_read_base(s)) {
         s->dmd5100_phase = DMD5100_EVEN;
         s->dmd5100_barrier = false;
-    } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_EVEN_DONE &&
+    } else if (port == 4 && (size == 1 || size == 2) && value == 0 && p == DMD5100_EVEN_DONE &&
                msm5xxx_poc_dmd5100_pc(s, 0x8e) && r[7] == s->dmd5100_descriptor &&
                r[4] == 2 * n && r[2] == msm5xxx_poc_dmd5100_read_base(s)) {
         s->dmd5100_phase = DMD5100_ODD;
@@ -539,7 +539,7 @@ static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
     }
     return true;
 }
-/* split-source-end: 71316d1b2bf31bee */
+/* split-source-end: 07929848c0bebcc1 */
 /* split-source: fcbb07f6e137d3cd */
 
 
@@ -562,7 +562,7 @@ static MemTxResult msm5xxx_poc_dmd5100_write(void *opaque, hwaddr offset,
     return result;
 }
 /* split-source-end: fcbb07f6e137d3cd */
-/* split-source: 9398f01b772ec8ec */
+/* split-source: f6e4ca379069f107 */
 
 
 static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
@@ -600,7 +600,9 @@ static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
     }
     MemTxResult result = msm5xxx_poc_dmd5100_forward(port, offset, value, size, attrs, false);
     if (guest && msm5xxx_poc_dmd5100_active(s)) {
-        bool barrier = !offset && size == 1 && port->index == 3 && !s->dmd5100_barrier &&
+        /* The odd-lane priming read may also be a halfword access. */
+        bool barrier = !offset && port->index == 3 && !s->dmd5100_barrier &&
+            (size == 1 || (size == 2 && p == DMD5100_ODD && !s->dmd5000_dual)) &&
             ((s->dmd5000_dual &&
               ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x9e)) ||
                (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0xfc)))) ||
@@ -618,7 +620,7 @@ static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
     }
     return result;
 }
-/* split-source-end: 9398f01b772ec8ec */
+/* split-source-end: f6e4ca379069f107 */
 /* split-source: b0c5698d4a31200d */
 
 

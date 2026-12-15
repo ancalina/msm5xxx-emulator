@@ -283,6 +283,12 @@ int main(void){
  assert(s.dmd5100_phase==DMD5100_ODD_DONE);cpu.env.regs[7]=3;cpu.env.regs[4]=s.dmd5100_payload;cpu.env.regs[1]=6;cpu.env.regs[0]=0;
  wr(&s,3,0xb8,0,1);wr(&s,2,0xc8,1,1);assert(s.dmd5100_phase==DMD5100_CLOSED);
  text=msm5xxx_poc_get_dmd5100_stats(&s,NULL);assert(strstr(text,"pairs=3 even=3 odd=3"));g_free(text);
+ /* Halfword odd-lane reset and priming read close the same transfer. */
+ s=fresh();program(&s);mode_rewind(&s);even_pass(&s);
+ cpu.env.regs[7]=s.dmd5100_descriptor;cpu.env.regs[4]=6;cpu.env.regs[2]=0x030007e0;
+ wr(&s,4,0x8e,0,2);assert(s.dmd5100_phase==DMD5100_ODD);rd(&s,3,0x90,2);assert(s.dmd5100_barrier);
+ for(unsigned i=0;i<3;i++){odd_context(&s,i);assert(rd(&s,4,0xa4,2)==odd(i));}
+ assert(s.dmd5100_phase==DMD5100_ODD_DONE);
  /* Same actual word protocol on the distinct source-qualified 760 bank. */
  MSM5xxxPOCMachineState bank={0};err=NULL;
  msm5xxx_poc_set_dmd5100_760(&bank,"1000:2000:3000:3",&err);

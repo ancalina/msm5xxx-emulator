@@ -802,7 +802,7 @@ enum {
     DMD5100_ODD_DONE, DMD5100_CLOSED, DMD5100_REJECTED
 };
 /* split-source-end: 4145f793737536b7 */
-/* split-source: 62485113ca30131a */
+/* split-source: 2faa0160fb3966bd */
 
 
 typedef struct {
@@ -1686,7 +1686,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 62485113ca30131a */
+/* split-source-end: 2faa0160fb3966bd */
 /* split-source: f59cb72b52c07ddf */
 
 
