@@ -57,7 +57,7 @@ class BootUARTTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, entry=0, flash_size=0x8000, ram_image_size=0x800000)
         loaded = original.ljust(config.flash_size, b'\xff')
         self.assertEqual(qemu_loaded_uart_console_property(profile, original, loaded, config),
-                         ('experimental-uart-register-file=3000f0c', None))
+                         (None, None))
         for start, end in profile['code_intervals']:
             changed = bytearray(loaded)
             changed[end - 1] ^= 1

@@ -30,7 +30,7 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
     if signature == _BOOT_UART:
         if (profile.get('base') == 0x03000f0c and profile.get('primary_entry') == 0x1b80 and
                 type(image_size) is int and image_size >= 0x3380):
-            return 'experimental-uart-register-file=3000f0c', None
+            return None, None
         return None, 'malformed-boot-uart-profile'
     expected = { "thumb-uart-sync-console-v1": (2, 0x99), "thumb-uart-byte-sync-console-v1": (1, 0xFF), "thumb-uart-byte-tfwr16-sync-console-v1": (1, 0xFF),
         "thumb-uart-sync-console-dd-v1": (2, 0xDD), _UART_WORD_FLAG_FF_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_DD_SIGNATURE: (2, 0xFF), _UART_PROBE_FF_CC_SIGNATURE:
@@ -64,10 +64,9 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
         sequence = ([0xFF, 0xDD] if signature == _UART_PROBE_FF_DD_SIGNATURE else[0xFF, 0xCC, 0x99])
         if base != 0x03000F0C or profile.get("csr_sequence") != sequence:
             return None, "unsupported-probe-register-wire"
-        wire = f"uart-console-probe={base:x}:" + ":".join(f"{v:x}" for v in sequence)
-        return wire, None
-    if register_file:
-        return f"experimental-uart-register-file={base:x}", None
+        return None, None
+    if base in (0x030007ac, 0x03000f0c):
+        return None, None
     wire = f"uart-console={base:x}"
     if signature == "thumb-uart-byte-tfwr16-sync-console-v1":
         return wire + f":{width:x}:{csr:x}:2", None
@@ -81,7 +80,7 @@ def qemu_loaded_uart_console_property(profile: dict, original: bytes, loaded: by
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
         return None, "console-loaded-layout-unverified"
     wire, reason = qemu_uart_console_property(profile, len(loaded))
-    if wire is None:
+    if reason is not None:
         return None, reason
     if profile['signature'] == _BOOT_UART:
         if (getattr(config, 'load_address', None) != 0 or getattr(config, 'entry', None) != 0 or

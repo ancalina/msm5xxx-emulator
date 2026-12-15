@@ -3531,13 +3531,12 @@ void msm5xxx_poc_init(MachineState *machine)
                                                 &s->ready_control, 1);
         }
     }
-    msm5xxx_poc_uart_register_file_from_ready(s);
     s->uart_console_realized = true;
     if (s->uart_console_enabled) {
         memory_region_init_io(&s->uart_console_region, OBJECT(machine),
                               &msm5xxx_poc_uart_console_ops, s,
                               "msm5xxx-poc.uart-console",
-                              s->uart_console_register_file ? 0x38 : 0x24);
+                              0x24);
         memory_region_add_subregion_overlap(get_system_memory(),
                                             s->uart_console_base,
                                             &s->uart_console_region, 2);

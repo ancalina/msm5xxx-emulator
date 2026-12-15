@@ -45,7 +45,6 @@ class ReadyPollNativeTests(unittest.TestCase):
 #include <glib.h>
 #include "msm5xxx-uart.h"
 #define QEMU_CLOCK_VIRTUAL 0
-static uint64_t qemu_clock_get_ns(int clock) { (void)clock; return 0; }
 #define MiB (1024 * 1024)
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint64_t hwaddr;
@@ -88,7 +87,6 @@ typedef struct {
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 ''' + '\n'.join(function(name) for name in (
-            'msm5xxx_poc_uart_register_file_advance',
             'msm5xxx_poc_ready_reject', 'msm5xxx_poc_ready_site_for_pc',
             'msm5xxx_poc_ready_status_read', 'msm5xxx_poc_ready_status_write',
             'msm5xxx_poc_ready_pulse_write',
@@ -233,16 +231,6 @@ int main(void) {
     memcpy(&before, &s, sizeof(before)); error = NULL;
     msm5xxx_poc_set_ready_poll_sites(&s, legacy, &error);
     assert(error && memcmp(&before, &s, sizeof(before)) == 0);
-    for (unsigned layout = 0; layout < 2; layout++) {
-        s = fresh(); configure(&s, legacy);
-        s.uart_console_register_file = true;
-        s.uart_console_base = layout ? 0x03000f0c : 0x030007ac;
-        s.ready_status_address = s.uart_console_base + 8;
-        s.ready_status_backing = 0x80;
-        msm5xxx_uart_reset(&s.uart_registers);
-        assert(read_at(&s, 0x333) == 8); /* FIFO state owns the UART alias. */
-        assert(s.ready_poll_status == MSM5XXX_POC_READY_OBSERVING);
-    }
     s = fresh(); configure(&s, legacy);
     s.ready_status_address = 0x03000720;
     msm5xxx_poc_ready_status_write(&s, 0, 0x55, 1);
