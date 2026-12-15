@@ -11,7 +11,7 @@ import struct
 class Evidence:
     address: int
     instruction: int
-    literal: int
+    literal: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,8 +169,37 @@ def chip_layout(image: bytes) -> ChipLayout:
     return facts_for(image).memo('chip-layout', (), lambda: _detect_layout(image))
 
 
+def _add_access_evidence(found, accesses):
+    """Add unambiguous access evidence where the original path has no result."""
+    candidates = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog')}
+    for access in accesses:
+        entry = _REGISTERS.get(access.address)
+        if entry is None:
+            continue
+        name, variant, base = entry
+        # Status addresses can have write aliases or belong to another device.
+        if name in ('uart', 'irq') and access.operation != 'read':
+            continue
+        evidence = Evidence(access.address, access.pc, None)
+        candidates[name].setdefault((variant, base), evidence)
+        if (access.address == 0x03000fb0 and access.operation == 'read'
+                and access.tested_mask & 0x100):
+            found['revision'].setdefault(('fb0', access.address), evidence)
+    for name, variants in candidates.items():
+        # Preserve established paths; isolated extra addresses can be aliases
+        # or secondary devices and do not invalidate those paths.
+        if not found[name]:
+            found[name].update(variants)
+
+
 def _detect_layout(image):
+    from .register_access import register_access
     found = _scan(image)
+    _add_access_evidence(found, register_access(image))
+    return _build_layout(found)
+
+
+def _build_layout(found):
     blocks = tuple(_block(found[name]) for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog'))
     evidence = tuple(e for block in blocks for e in block.evidence)
     # A load of the later-generation fb0 register supplements the shared
