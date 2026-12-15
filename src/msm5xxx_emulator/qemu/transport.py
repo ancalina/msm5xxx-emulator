@@ -1010,6 +1010,13 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         sbi_slot = len(machine)
         ready_property, ready_reject, ready_owner = qemu_runtime_ready_poll_property(
             detector_image, self.config)
+        uart_block_mask = device_domain('uart_console.block').layouts(detector_image, self.config)
+        ready_status = (ready_property.split('=', 1)[1].split(':', 1)[0]
+                        if ready_property and ready_property.startswith(
+                            ('ready-poll=', 'ready-poll-sites=', 'ready-poll-control=')) else None)
+        if ((ready_status == '30007b4' and uart_block_mask & 1) or
+                (ready_status == '3000f14' and uart_block_mask & 2)):
+            ready_property = None
         if ready_owner == "indexed-lcd":
             self.config.detection_notes.append(
                 "QEMU closed indexed LCD bridge status enabled; "
@@ -1030,6 +1037,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         uart_property, uart_reject = qemu_uart_console_property(
             getattr(self.config, "uart_console", None), len(self.decoder.image)
         )
+        uart_profile = getattr(self.config, 'uart_console', None)
+        if (isinstance(uart_profile, dict) and
+                ((uart_profile.get('base') == 0x030007ac and uart_block_mask & 1) or
+                 (uart_profile.get('base') == 0x03000f0c and uart_block_mask & 2))):
+            uart_property = None
         uart_deferred = device_domain('uart_console').requires_loaded_source(
             getattr(self.config, 'uart_console', None))
         if uart_property is not None:

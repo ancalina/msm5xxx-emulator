@@ -27,8 +27,14 @@ int main(void) {
     assert(read_reg(&s,8)==12 && msm5xxx_uart_irq(&s));
     assert(msm5xxx_uart_write(&s,12,0x55));
     assert(!(read_reg(&s,8)&8) && !msm5xxx_uart_irq(&s));
-    msm5xxx_uart_advance(&s,1000000000); /* No configured clock: no drain. */
-    assert(s.tx_count==1 && s.rx_count==0);
+    MSM5xxxUART other;
+    msm5xxx_uart_reset(&other);
+    for(unsigned i=0;i<100;i++)assert(!(read_reg(&s,8)&8));
+    assert(read_reg(&other,8)==8 && !other.tx_count);
+    msm5xxx_uart_advance(&s,86805); /* Unknown clock uses the fallback period. */
+    assert(s.tx_busy && s.rx_count==0 && !(read_reg(&s,8)&8));
+    msm5xxx_uart_advance(&s,1);assert(!s.tx_busy && read_reg(&s,8)==12);
+    assert(msm5xxx_uart_write(&s,12,0x55));
     unsigned clock[]={0xc0,0xaf,0x80,0x19};
     for(unsigned i=0;i<4;i++)assert(msm5xxx_uart_write(&s,40+4*i,clock[i]));
     msm5xxx_uart_advance(&s,86805);assert(!s.tx_count && s.tx_busy);
@@ -40,11 +46,11 @@ int main(void) {
     assert(msm5xxx_uart_write(&s,12,0x7e));
     msm5xxx_uart_advance(&s,86805);assert(s.tx_busy && !(read_reg(&s,8)&8));
     msm5xxx_uart_advance(&s,1);assert(!s.tx_busy && read_reg(&s,8)==12 && !s.rx_count);
-    assert(msm5xxx_uart_write(&s,44,0xb3)); /* An adjacent unknown tuple stays untimed. */
+    assert(msm5xxx_uart_write(&s,44,0xb3)); /* An unknown tuple uses the fallback. */
     assert(msm5xxx_uart_write(&s,12,0x7d));
-    msm5xxx_uart_advance(&s,1000000000);assert(s.tx_count==1 && !s.rx_count);
+    msm5xxx_uart_advance(&s,86805);assert(s.tx_busy && !s.rx_count);
+    msm5xxx_uart_advance(&s,1);assert(!s.tx_busy);
     assert(msm5xxx_uart_write(&s,44,0xb2));
-    msm5xxx_uart_advance(&s,86806);assert(!s.tx_count && !s.tx_busy);
     assert(msm5xxx_uart_write(&s,0,0x40)); /* No CTS source: TX pauses. */
     assert(msm5xxx_uart_write(&s,12,0x33));
     msm5xxx_uart_advance(&s,1000000000);assert(s.tx_count==1);

@@ -1284,3 +1284,147 @@ void msm5xxx_poc_set_uart2_tx_ready(Object *obj, const char *value,
 }
 /* split-source-end: 50f15ec65d6f26a1 */
 
+
+/* Independently clocked UART instances selected by source-proven layouts. */
+typedef struct POCUARTBlock {
+    MemoryRegion region;
+    QEMUTimer *timer;
+    MSM5xxxPOCMachineState *machine;
+    MSM5xxxUART registers;
+    uint64_t last_ns;
+    bool enabled, irq;
+} POCUARTBlock;
+
+static POCUARTBlock poc_uart_blocks[2];
+static const hwaddr poc_uart_bases[2] = { 0x030007ac, 0x03000f0c };
+
+static void poc_uart_update_irq(POCUARTBlock *u)
+{
+    bool irq = msm5xxx_uart_irq(&u->registers);
+    MSM5xxxPOCMachineState *s = u->machine;
+
+    if (u->irq == irq) {
+        return;
+    }
+    u->irq = irq;
+    if (u == &poc_uart_blocks[0] && s->rex_irq_enabled &&
+        s->rex_irq_status_address == 0x03000620) {
+        if (irq) {
+            s->rex_irq_pending[0] |= 1U << 10;
+        } else {
+            s->rex_irq_pending[0] &= ~(1U << 10);
+        }
+        msm5xxx_poc_rex_irq_update(s);
+    }
+}
+
+static void poc_uart_tick(POCUARTBlock *u)
+{
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    msm5xxx_uart_advance(&u->registers, now - u->last_ns);
+    u->last_ns = now;
+    poc_uart_update_irq(u);
+    if (u->registers.tx_busy && u->registers.tx_enabled &&
+        !(u->registers.mr1 & 0x40)) {
+        timer_mod_ns(u->timer, now + u->registers.remaining_ns);
+    } else {
+        timer_del(u->timer);
+    }
+}
+
+static void poc_uart_timer(void *opaque)
+{
+    poc_uart_tick(opaque);
+}
+
+static uint64_t poc_uart_read(void *opaque, hwaddr offset, unsigned size)
+{
+    POCUARTBlock *u = opaque;
+    uint16_t value = 0;
+    poc_uart_tick(u);
+    msm5xxx_uart_read(&u->registers, offset, &value);
+    poc_uart_update_irq(u);
+    return size == 1 ? value & 0xff : value;
+}
+
+static void poc_uart_write(void *opaque, hwaddr offset, uint64_t value,
+                           unsigned size)
+{
+    POCUARTBlock *u = opaque;
+    poc_uart_tick(u);
+    if (offset != 0 && offset != 24 && offset != 28 && offset != 32 &&
+        offset != 36) {
+        value &= 0xff;
+    }
+    msm5xxx_uart_write(&u->registers, offset, value & (size == 1 ? 0xff : 0xffff));
+    poc_uart_tick(u);
+}
+
+static const MemoryRegionOps poc_uart_ops = {
+    .read = poc_uart_read,
+    .write = poc_uart_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+};
+
+static char *poc_uart_get_layouts(Object *obj, Error **errp)
+{
+    return g_strdup_printf("%u", (unsigned)poc_uart_blocks[0].enabled |
+                                 ((unsigned)poc_uart_blocks[1].enabled << 1));
+}
+
+static void poc_uart_set_layouts(Object *obj, const char *value, Error **errp)
+{
+    if (strlen(value) != 1 || value[0] < '0' || value[0] > '3') {
+        error_setg(errp, "uart-block requires a layout mask from 0 to 3");
+        return;
+    }
+    poc_uart_blocks[0].enabled = (value[0] - '0') & 1;
+    poc_uart_blocks[1].enabled = (value[0] - '0') & 2;
+}
+
+static void poc_uart_block_class_init(ObjectClass *oc)
+{
+    object_class_property_add_str(oc, "uart-block", poc_uart_get_layouts,
+                                  poc_uart_set_layouts);
+}
+
+static void poc_uart_block_init(MSM5xxxPOCMachineState *s)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
+        u->machine = s;
+        u->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, poc_uart_timer, u);
+        memory_region_init_io(&u->region, OBJECT(s), &poc_uart_ops, u,
+                              "msm5xxx-poc.uart-block", 0x38);
+        memory_region_add_subregion_overlap(get_system_memory(), poc_uart_bases[i],
+                                            &u->region, 4);
+    }
+}
+
+static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (u->enabled) {
+            timer_del(u->timer);
+            msm5xxx_uart_reset(&u->registers);
+            poc_uart_update_irq(u);
+            u->last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        }
+    }
+}
+
+static MSM5xxxPOCBlock poc_uart_block = {
+    .name = "uart",
+    .class_init = poc_uart_block_class_init,
+    .init = poc_uart_block_init,
+    .reset = poc_uart_block_reset,
+};
+MSM5XXX_POC_BLOCK(poc_uart_block)
