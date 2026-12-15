@@ -200,5 +200,6 @@ def load(root, key, temp_dir, state_dir, firmware, qemu):
         destination.parent.mkdir(parents=True, exist_ok=True)
         if destination.exists() or destination.is_symlink():
             raise ValueError('verification seed destination already exists')
-        shutil.copyfile(source / path, destination)
+        with (source / path).open('rb') as src, destination.open('xb') as dst:
+            shutil.copyfileobj(src, dst)
     return snapshot

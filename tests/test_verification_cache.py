@@ -61,6 +61,10 @@ class VerificationCacheTests(unittest.TestCase):
             self.assertEqual(argv, [str(new_state / 'writable.raw')])
             self.assertEqual((new_temp / 'seed.raw').read_bytes(), b'\x01\x02')
             self.assertEqual((new_state / 'writable.raw').read_bytes(), b'\x03')
+            with self.assertRaisesRegex(ValueError, 'destination already exists'):
+                cache.load(store, 'key', new_temp, new_state,
+                           root / 'firmware2', root / 'qemu2')
+            self.assertEqual((new_state / 'writable.raw').read_bytes(), b'\x03')
             (store / 'key' / 'temporary' / 'seed.raw').write_bytes(b'changed')
             with self.assertRaisesRegex(ValueError, 'invalid verification cache content'):
                 cache.load(store, 'key', root / 'another-temp', root / 'another-state',
