@@ -50,7 +50,7 @@ _REGISTERS = {
     0x03000660: ('gpio', '660', 0x03000660),
     0x03000780: ('sbi', '780', 0x03000780),
 }
-_THUMB_LOAD = re.compile(b'[\\x00-\\xff][\\x48-\\x4f]')
+_THUMB_LOAD = re.compile(b'(?=[\\x00-\\xff][\\x48-\\x4f])')
 
 
 def _scan(image):

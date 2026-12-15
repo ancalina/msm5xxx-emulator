@@ -17,6 +17,12 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(result.irq.variant, 'unknown')
         self.assertIs(result, chip_layout(self.image(0x03000f14)))
 
+    def test_overlapping_byte_pattern_does_not_hide_instruction(self):
+        image = bytearray(0x128)
+        struct.pack_into('<HH', image, 2, 0x4848, 0x7801)
+        struct.pack_into('<I', image, 0x124, 0x03000f14)
+        self.assertEqual(chip_layout(bytes(image)).uart.variant, 'f0c')
+
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')
