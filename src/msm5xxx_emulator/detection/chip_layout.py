@@ -129,11 +129,11 @@ def _scan(image):
 
     # Merge overlapping PC-relative reach windows before visiting load sites.
     # No image-sized index, decoded copy, or per-literal rescanning is needed.
-    for suffix in (b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
+    for suffix, prefix_size in ((b'\x00\x03', 2), (b'\xff\x7f\x04', 1), (b'\x80\x04', 2)):
         pos = 0
         begin = end = -1
         while (pos := image.find(suffix, pos)) >= 0:
-            literal = pos - 2
+            literal = pos - prefix_size
             pos += 1
             if literal < 0 or literal & 3 or literal + 4 > len(view):
                 continue
