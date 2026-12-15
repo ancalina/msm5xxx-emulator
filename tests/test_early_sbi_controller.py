@@ -31,12 +31,19 @@ static void timer_mod(QEMUTimer *timer, int64_t at) { deadline = at; }
 int main(void) {
     EarlySBI s = {0};
     early_sbi_write(&s, 4, 0x831, 2);
+    early_sbi_write(&s, 5, 0x0a, 1);
+    assert(early_sbi_read(&s, 4, 2) == 0x0a31);
+    early_sbi_write(&s, 5, 0x08, 1);
+    early_sbi_write(&s, 8, 5, 1);
+    assert(early_sbi_read(&s, 8, 2) == 0x1b);
     early_sbi_write(&s, 12, 0x035a, 2);
     assert(early_sbi_read(&s, 0, 2) & 1);
     early_sbi_write(&s, 16, 1, 1);
     assert((early_sbi_read(&s, 0, 2) & 7) == 1);
     early_sbi_write(&s, 0, 0xc0, 1);
     assert(early_sbi_read(&s, 0, 2) == 0x3125);
+    assert(early_sbi_read(&s, 0, 1) == 0x25);
+    assert(early_sbi_read(&s, 1, 1) == 0x31);
     early_sbi_write(&s, 12, 0x1234, 2);
     assert(s.queued_word == 0x035a);
     now = deadline; early_sbi_complete(&s);

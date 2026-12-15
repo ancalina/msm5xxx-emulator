@@ -31,26 +31,46 @@ static void early_sbi_complete(void *opaque)
 static uint64_t early_sbi_read(void *opaque, hwaddr offset, unsigned size)
 {
     EarlySBI *s = opaque;
-    /* shortcut: high-byte register accesses are not decoded; add them when
-     * firmware evidence requires those lanes. */
-    switch (offset) {
+    uint16_t value;
+
+    switch (offset & ~1U) {
     case 0:
-        return ((s->control & 0xff) << 8) | ((s->control & 0x600) >> 3) |
-               ((s->control & 0x800) >> 6) | (s->queued ? 1 : 0) |
-               (s->read_full ? 2 : 0) | (s->busy ? 4 : 0);
+        value = ((s->control & 0xff) << 8) | ((s->control & 0x600) >> 3) |
+                ((s->control & 0x800) >> 6) | (s->queued ? 1 : 0) |
+                (s->read_full ? 2 : 0) | (s->busy ? 4 : 0);
+        break;
     case 4:
-        return s->control;
+        value = s->control;
+        break;
     case 8:
-        /* shortcut: bypass pins are not modelled; wire them when used. */
-        return s->bypass;
+        /* shortcut: bypass pins follow the local latch; add attached pin
+         * wiring when a board uses bypass transfers. */
+        value = ((s->bypass & 7) << 1) | ((s->bypass & 4) << 2) |
+                (s->bypass & 1);
+        break;
     case 12:
         s->read_full = false;
-        return s->read_word;
+        value = s->read_word;
+        break;
     case 16:
-        return s->started;
+        value = s->started;
+        break;
     default:
         return 0;
     }
+    return (value >> ((offset & 1) * 8)) & (size == 1 ? 0xff : 0xffff);
+}
+
+static uint16_t early_sbi_merge(uint16_t old, hwaddr offset, uint64_t value,
+                                unsigned size)
+{
+    if (size == 2) {
+        return value;
+    }
+    if (offset & 1) {
+        return (old & 0x00ff) | ((value & 0xff) << 8);
+    }
+    return (old & 0xff00) | (value & 0xff);
 }
 
 static void early_sbi_write(void *opaque, hwaddr offset, uint64_t value,
@@ -60,18 +80,22 @@ static void early_sbi_write(void *opaque, hwaddr offset, uint64_t value,
     switch (offset) {
     /* shortcut: micro-reset and I3Q effects need silicon evidence. */
     case 0:
-        s->clock = value;
+    case 1:
+        s->clock = early_sbi_merge(s->clock, offset, value, size);
         early_sbi_start(s);
         break;
     case 4:
-        s->control = value & 0x0fff;
+    case 5:
+        s->control = early_sbi_merge(s->control, offset, value, size) & 0x0fff;
         early_sbi_start(s);
         break;
     case 8:
-        s->bypass = value;
+    case 9:
+        s->bypass = early_sbi_merge(s->bypass, offset, value, size) & 7;
         break;
     case 12:
-        /* shortcut: one write slot; expand when FIFO depth is established. */
+        /* shortcut: one write slot; expand when FIFO depth is established.
+         * Byte writes enqueue a zero-extended word until byte-lane evidence exists. */
         if (!s->queued) {
             s->queued_word = value;
             s->queued = true;
