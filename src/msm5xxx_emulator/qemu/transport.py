@@ -672,7 +672,25 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                  experimental_ma5_pcm_output: bool = False,
                  launcher=None,
                  ma_hw_backend: dict[str, str] | None = None,
-                 battery_level: int = -1) -> None:
+                 battery_level: int = -1,
+                 virtual_time: bool = False,
+                 virtual_first_ns: int = 5_000_000_000) -> None:
+        if (type(virtual_time) is not bool or type(virtual_first_ns) is not int or
+                not 0 < virtual_first_ns <= 2**63 - 65):
+            raise ValueError("invalid virtual verification settings")
+        if virtual_time and (type(icount_shift) is not int or icount_shift != 6):
+            raise ValueError("virtual verification requires icount shift 6")
+        if virtual_time and (observe_rex_idle_candidate or rex_idle_fast_forward):
+            raise ValueError("virtual verification cannot use REX observers")
+        if virtual_time:
+            observe_uis_idle = False
+        self._virtual_time = virtual_time
+        self._virtual_deadline = virtual_first_ns if virtual_time else None
+        self._virtual_paused = False
+        self._virtual_activity = time.monotonic()
+        self._virtual_busy = False
+        self._virtual_input_acks = 0
+        self._virtual_condition = threading.Condition()
         device_domain('sbi').validate_level(battery_level)
         if type(experimental_ma5_irq) is not bool:
             raise ValueError("invalid experimental MA5 IRQ setting")
@@ -2184,7 +2202,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
                 machine += f":{profile['idle_layout']:x}"
             network_monitor_args = []
-            if self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
+            if virtual_time or self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
                 from .network_control import MachineMonitor
                 self._network_monitor = MachineMonitor()
                 network_monitor_args = self._network_monitor.arguments()
@@ -2392,7 +2410,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     *nand_monitor_args, *network_monitor_args,
                     "-nographic", "-monitor", "none", "-serial", "none",
                     "-S", "-gdb", "chardev:gdb",
-                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward
+                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward or virtual_time
                                 else f"shift={icount_shift},align=on,sleep=on"),
                     "-no-shutdown",
                 ],
@@ -2455,6 +2473,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._connect_native_nand_monitor()
             if self._network_monitor is not None:
                 self._network_monitor.connect()
+                if virtual_time:
+                    self._network_monitor.arm_virtual_pause(virtual_first_ns)
             if (self._uis_idle_addresses is None
                     and self._rex_idle_candidate_address is None):
                 if remote.command("D") != "OK":
@@ -2483,6 +2503,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if hasattr(self, "audio_socket") and self.audio_socket is not None:
                 self.audio_socket.close()
             self._terminate_process()
+            if self._network_monitor is not None:
+                self._network_monitor.close()
             self.stderr.close()
             self.decoder.close()
             self.temporary.cleanup()
@@ -2954,12 +2976,25 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                             )
                             self._terminate_process()
                         return
-                    pending.extend(chunk)
-                    if stream is self.lcd_socket and getattr(self, "display_native", False):
-                        self._display_wire.feed(pending)
-                    else:
-                        complete = len(pending) // RECORD_SIZE * RECORD_SIZE
-                        self._replay_batch(pending, complete)
+                    if getattr(self, "_virtual_time", False):
+                        with self._virtual_condition:
+                            self._virtual_activity = time.monotonic()
+                            self._virtual_busy = True
+                    try:
+                        pending.extend(chunk)
+                        if stream is self.lcd_socket and getattr(self, "display_native", False):
+                            self._display_wire.feed(pending)
+                        else:
+                            complete = len(pending) // RECORD_SIZE * RECORD_SIZE
+                            self._replay_batch(pending, complete)
+                    finally:
+                        if getattr(self, "_virtual_time", False):
+                            with self._virtual_condition:
+                                self._virtual_activity = time.monotonic()
+                                self._virtual_busy = False
+                                if stream is self.input_socket and complete:
+                                    self._virtual_input_acks += 1
+                                self._virtual_condition.notify_all()
         finally:
             stop.set()
             if audio_worker is not None:
@@ -2969,6 +3004,69 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 audio_worker.join(1)
         if audio_worker is not None and audio_worker.is_alive():
             self._reject_audio_stream("qemu-audio-worker-stuck")
+
+    def virtual_pause(self, deadline_ns: int, stop: threading.Event,
+                      inputs=()) -> int:
+        """Stop at a virtual deadline, drain streams, and inject scheduled keys."""
+        if not self._virtual_time or self._virtual_paused or deadline_ns != self._virtual_deadline:
+            raise ValueError('virtual deadline was not armed')
+        inputs = tuple(inputs)
+        for bit, pressed in inputs:
+            if type(bit) is not int or not 0 <= bit < 32 or type(pressed) is not bool:
+                raise ValueError('invalid scheduled key')
+        monitor = self._network_monitor
+        monitor.wait_virtual_pause(self.process)
+        with self._virtual_condition:
+            self._virtual_activity = time.monotonic()
+        actual = monitor.virtual_time_ns()
+        # shortcut: icount rounding and the idle-warp guard can add up to 64 ns;
+        # upgrade when sub-instruction virtual timing is modeled.
+        if not deadline_ns <= actual <= deadline_ns + 64:
+            raise RuntimeError(f'QEMU stopped at virtual {actual}, expected {deadline_ns}')
+        # shortcut: a 50 ms quiet interval assumes local sockets; use explicit
+        # stream markers if a remote transport or unusually delayed socket is added.
+        had_pending = False
+        while True:
+            pending = monitor.flush_virtual_lcd()
+            with self._virtual_condition:
+                if had_pending and not pending:
+                    self._virtual_activity = time.monotonic()
+                had_pending = bool(pending)
+                elapsed = time.monotonic() - self._virtual_activity
+                if stop.is_set() or self.process.poll() is not None:
+                    raise RuntimeError('replay stopped during virtual checkpoint')
+                if not pending and not self._virtual_busy and elapsed >= 0.05:
+                    break
+                self._virtual_condition.wait(max(0.001, 0.05 - elapsed))
+        for bit, pressed in inputs:
+            with self._virtual_condition:
+                previous_ack = self._virtual_input_acks
+            board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
+            already_held = bit in self.matrix_held or bit in self.sideband_held
+            rejected = (self.board_status_snapshot or {}).get('rejections', 0) if board_key else self.input_rejections
+            if not self.set_key(bit, pressed):
+                raise RuntimeError('scheduled key was rejected')
+            if board_key or not (pressed and already_held):
+                with self._virtual_condition:
+                    while self._virtual_input_acks == previous_ack:
+                        if stop.is_set() or self.process.poll() is not None:
+                            raise RuntimeError('replay stopped before input acknowledgement')
+                        self._virtual_condition.wait(0.05)
+                after = (self.board_status_snapshot or {}).get('rejections', 0) if board_key else self.input_rejections
+                if after != rejected:
+                    raise RuntimeError('QEMU rejected scheduled key')
+        self._virtual_paused = True
+        return actual
+
+    def virtual_continue(self, deadline_ns: int) -> None:
+        if (not self._virtual_time or not self._virtual_paused or
+                self._virtual_deadline is None or type(deadline_ns) is not int or
+                deadline_ns <= self._virtual_deadline):
+            raise ValueError('invalid next virtual deadline')
+        self._network_monitor.arm_virtual_pause(deadline_ns)
+        self._virtual_deadline = deadline_ns
+        self._network_monitor.resume_virtual()
+        self._virtual_paused = False
 
     def _queue_native_audio(self, record: bytes) -> None:
         with self._audio_lock:

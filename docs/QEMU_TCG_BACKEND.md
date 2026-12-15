@@ -137,6 +137,16 @@ matrix/ready state, and bit-banged I2C transaction state while retaining RAM
 and persistent flash/EEPROM contents. A native reset smoke verifies those
 boundaries.
 
+Headless verification can opt in with `Transport(..., virtual_time=True,
+virtual_first_ns=deadline)`. This uses `-icount shift=6,align=off,sleep=off`.
+Start `replay()` in a thread, call `virtual_pause(deadline, stop, inputs)` to
+wait for the virtual deadline and drain the device streams, and call
+`virtual_continue(next_deadline)` to arm the next checkpoint and resume.
+`inputs` contains `(key_bit, pressed)` pairs injected while paused; choose the
+first deadline as the earliest input or sample. Deadlines are absolute virtual
+nanoseconds; the actual stop is returned, within one 64 ns instruction quantum.
+This mode is intended for headless verification.
+
 The 24LC256 device implements 64-byte page wrapping. Write-cycle busy/NACK
 timing is intentionally still unmodeled until a firmware-visible timing class
 is proven.

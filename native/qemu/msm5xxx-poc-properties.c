@@ -1,4 +1,5 @@
 #include "msm5xxx-poc-internal.h"
+#include "system/runstate.h"
 
 static char *msm5xxx_poc_get_mdocplus(Object *obj, Error **errp);
 static void msm5xxx_poc_set_mdocplus(Object *obj, const char *value,
@@ -692,6 +693,56 @@ static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
     return g_strdup_printf("%" PRId64, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
 }
 
+static void verification_pause(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    /* Keep idle icount warp at the deadline until a vCPU stop is handled. */
+    timer_mod(s->verification_pause_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1);
+    vm_stop(RUN_STATE_PAUSED);
+    if (!runstate_is_running()) {
+        timer_del(s->verification_pause_timer);
+    }
+    if (s->lcd_trace_timer) {
+        msm5xxx_poc_lcd_trace_flush(s);
+    }
+}
+
+static char *get_verification_pause(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    return g_strdup_printf("%" PRId64, s->verification_pause_ns);
+}
+
+static void set_verification_pause(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    int64_t deadline;
+
+    if (qemu_strtoi64(value, NULL, 10, &deadline) || deadline > INT64_MAX - 64 ||
+        deadline <= qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) {
+        error_setg(errp, "virtual pause deadline must be a future nanosecond time");
+        return;
+    }
+    if (!s->verification_pause_timer) {
+        s->verification_pause_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                                    verification_pause, s);
+    }
+    s->verification_pause_ns = deadline;
+    timer_mod(s->verification_pause_timer, deadline);
+}
+
+static char *get_verification_lcd_pending(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->lcd_trace_buffer && s->lcd_trace_buffer->len && s->lcd_trace_timer) {
+        msm5xxx_poc_lcd_trace_flush(s);
+    }
+    return g_strdup_printf("%u", s->lcd_trace_buffer ? s->lcd_trace_buffer->len : 0);
+}
+
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -699,6 +750,10 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     machine_add_audiodev_property(mc);
     object_class_property_add_str(oc, "virtual-time-ns",
                                   msm5xxx_poc_get_virtual_time, NULL);
+    object_class_property_add_str(oc, "pause-at-virtual-ns",
+                                  get_verification_pause, set_verification_pause);
+    object_class_property_add_str(oc, "verification-lcd-pending",
+                                  get_verification_lcd_pending, NULL);
     object_class_property_add_str(oc, "legacy-cdma",
                                   msm5xxx_poc_get_legacy_cdma,
                                   msm5xxx_poc_set_legacy_cdma);

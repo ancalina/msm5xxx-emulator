@@ -349,6 +349,7 @@ typedef struct {
     void *a80_timer;
     void *watchdog_timer;
     void *rex_fast_probe;
+    void *verification_pause_timer;
 } MSM5xxxPOCMachineState;
 static void msm5xxx_poc_ma_hw_translation_log(MSM5xxxPOCMachineState *s) { (void)s; }
 typedef MSM5xxxPOCMachineState Object;

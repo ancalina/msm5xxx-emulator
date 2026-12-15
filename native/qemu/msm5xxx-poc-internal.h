@@ -807,6 +807,8 @@ enum {
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
+    QEMUTimer *verification_pause_timer;
+    int64_t verification_pause_ns;
     uint32_t external_ram_base, external_ram_size;
     uint32_t signal_memory_ranges[16];
     unsigned signal_memory_count;

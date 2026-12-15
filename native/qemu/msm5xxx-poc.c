@@ -4612,6 +4612,9 @@ static void msm5xxx_poc_instance_init(Object *obj)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->verification_pause_timer) {
+        timer_free(s->verification_pause_timer);
+    }
     if (s->sio_dte_source_ref) {
         memory_region_unref(s->sio_dte_source);
     }

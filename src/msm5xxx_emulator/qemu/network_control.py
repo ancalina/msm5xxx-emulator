@@ -33,6 +33,7 @@ class MachineMonitor:
         self.lock = threading.Lock()
         self.sequence = 0
         self.pause_sequence = 0
+        self.events = []
 
     def arguments(self):
         host, port = self.listener.getsockname()
@@ -66,6 +67,8 @@ class MachineMonitor:
         self.socket.sendall((json.dumps(request) + "\n").encode())
         for _ in range(64):
             reply = self._receive()
+            if reply.get('event') == 'STOP':
+                self.events[:] = ['STOP']
             if reply.get("id") == self.sequence:
                 if "error" in reply or "return" not in reply:
                     raise RuntimeError("network monitor: " + str(reply.get("error")))
@@ -79,6 +82,36 @@ class MachineMonitor:
         if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
             raise RuntimeError('invalid virtual clock response')
         return int(value)
+
+    def arm_virtual_pause(self, deadline_ns):
+        if type(deadline_ns) is not int or not 0 < deadline_ns <= 2**63 - 65:
+            raise ValueError('invalid virtual pause deadline')
+        with self.lock:
+            self.events.clear()
+            self._command('qom-set', {'path': '/machine',
+                          'property': 'pause-at-virtual-ns', 'value': str(deadline_ns)})
+
+    def wait_virtual_pause(self, process):
+        while process.poll() is None:
+            with self.lock:
+                running = self._command('query-status')['running']
+                if not running and 'STOP' in self.events:
+                    self.events.remove('STOP')
+                    return
+            time.sleep(0.01)
+        raise RuntimeError('QEMU exited before virtual pause')
+
+    def flush_virtual_lcd(self):
+        with self.lock:
+            value = self._command('qom-get', {'path': '/machine',
+                                  'property': 'verification-lcd-pending'})
+        if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+            raise RuntimeError('invalid virtual LCD pending response')
+        return int(value)
+
+    def resume_virtual(self):
+        with self.lock:
+            self._command('cont')
 
     def read_stopped(self, inspect, directory, readonly_registers=()):
         """Inspect physical RAM atomically and preserve the guest run state."""

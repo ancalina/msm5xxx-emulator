@@ -10,6 +10,35 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU unavailable')
 class SyntheticNetworkControlTests(unittest.TestCase):
+    def test_virtual_deadline_stops_guest(self):
+        monitor = MachineMonitor()
+        process = subprocess.Popen([
+            os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc,lcd-trace-chardev=lcd', '-cpu', 'ti925t',
+            '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+            '-chardev', 'null,id=lcd',
+            '-device', 'loader,addr=0x1000000,data=0xee070f90,data-len=4',
+            '-device', 'loader,addr=0x1000000,cpu-num=0',
+            '-icount', 'shift=6,align=off,sleep=off', *monitor.arguments(),
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            monitor.connect()
+            for deadline in (2_000_000, 4_000_000):
+                monitor.arm_virtual_pause(deadline)
+                monitor.resume_virtual()
+                monitor.wait_virtual_pause(process)
+                actual = monitor.virtual_time_ns()
+                self.assertGreaterEqual(actual, deadline)
+                self.assertLess(actual - deadline, 64)
+            with self.assertRaises(RuntimeError):
+                monitor.arm_virtual_pause(1)
+            monitor._command('quit')
+            process.wait(timeout=10)
+        finally:
+            monitor.close()
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
     def test_virtual_time_is_read_only_and_stopped(self):
         monitor = MachineMonitor()
         process = subprocess.Popen([
