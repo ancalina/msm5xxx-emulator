@@ -491,6 +491,7 @@ def project_five_column_fallback(self, machine, detector_image, *,
     irq_owners = ("rex_c80_profile", "rex_read_consume_profile",
                   "rex_w1c_profile", "rex_stack_w1c_profile")
     if (isinstance(loaded_image, bytes) and not timer_claimed
+            and enabled_controller_layout(detector_image) is None
             and not any(getattr(self, name, None) is not None for name in irq_owners)
             and not any(field.startswith("rex-") for field in machine.split(","))):
         timer_property, timer_profile = row_timer_profile(detector_image, self.config, profile)
@@ -533,7 +534,7 @@ def project_row734(self, machine, detector_image, boot_property, status_property
                        or experimental_status_level is not None
                        or eeprom_profile is not None))
 
-REQUIRES = {'find_seven_row_board_status': ('input.seven_row', 'find_seven_row_board_status'), 'find_seven_row_input_profile': ('input.distributed7',
+REQUIRES = {'enabled_controller_layout': ('rex.block', 'enabled_controller_layout'), 'find_seven_row_board_status': ('input.seven_row', 'find_seven_row_board_status'), 'find_seven_row_input_profile': ('input.distributed7',
     'find_seven_row_input_profile'), 'matrix_senses': ('input.transport_projection', 'matrix_senses'), 'qemu_distributed_matrix_property': ('input.transport_projection',
     'qemu_distributed_matrix_property'), 'qemu_distributed_sideband_producer': ('input.transport_projection', 'qemu_distributed_sideband_producer'),
     'qemu_halfword_matrix_property': ('input.transport_projection', 'qemu_halfword_matrix_property'), 'qemu_halfword_status_property': ('input.transport_projection',

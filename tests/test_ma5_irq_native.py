@@ -51,6 +51,8 @@ class MA5NativeIRQTests(unittest.TestCase):
 #define MACHINE(s) (s)
 #define LOG_GUEST_ERROR 1
 typedef uint64_t hwaddr;
+static bool msm5xxx_poc_chip_irq_active(void) { return false; }
+static void msm5xxx_poc_chip_irq_merge_legacy(void) {}
 typedef struct { uint8_t *data; } MemoryRegion;
 typedef struct {
     uint32_t ram_base;

@@ -362,7 +362,6 @@ static void msm5xxx_poc_set_ldr_unaligned_range(Object *obj, const char *value,
 /* split-source-end: dc26eb701663a000 */
 /* split-source: 36c1bd737227bcc3 */
 
-EXTERNAL_BOOL_PROPERTY(sleep_counter, sleep_counter)
 
 /* split-source-end: 36c1bd737227bcc3 */
 /* split-source: 54c9420319dc0db3 */
@@ -830,8 +829,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
-    object_class_property_add_bool(oc, "sleep-counter",
-        msm5xxx_poc_get_sleep_counter, msm5xxx_poc_set_sleep_counter);
     object_class_property_add_str(oc, "ldr-unaligned-range",
         msm5xxx_poc_get_ldr_unaligned_range,
         msm5xxx_poc_set_ldr_unaligned_range);
@@ -1188,12 +1185,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "lcd-status-poll",
         "Detector-provided LCD halfword busy-status protocol");
-    object_class_property_add_str(oc, "pause-timer",
-                                  msm5xxx_poc_get_pause_timer,
-                                  msm5xxx_poc_set_pause_timer);
-    object_class_property_set_description(
-        oc, "pause-timer",
-        "Detector-scoped noninterruptible pause-timer writes");
     object_class_property_add_str(oc, "board-revision",
                                   msm5xxx_poc_get_board_revision,
                                   msm5xxx_poc_set_board_revision);

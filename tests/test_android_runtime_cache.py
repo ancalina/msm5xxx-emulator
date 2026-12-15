@@ -24,7 +24,7 @@ class AndroidRuntimeCacheTests(unittest.TestCase):
             tools = repo / 'sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin'
             files = [cache.ROOT / 'build_qemu_android.sh', cache.ROOT / 'build_glib_android.sh',
                      tree / 'stage_qemu_source.sh',
-                     tree / 'qemu-10.2.1-icount-advance.patch',
+                     tree / 'qemu-10.2.1-cpu-clock-stop.patch',
                      tree / 'qemu-10.2.1-cfi02-write-while-suspended.patch',
                      tree / 'qemu-10.2.1-cfi01-sharp-pcr.patch',
                      tree / 'qemu-10.2.1-cfi01-w18.patch',

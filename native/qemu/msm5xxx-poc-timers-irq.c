@@ -23,11 +23,6 @@ static uint64_t msm5xxx_poc_ready_control_read(void *opaque, hwaddr offset,
                                                unsigned size);
 static void msm5xxx_poc_ready_control_write(void *opaque, hwaddr offset,
                                             uint64_t value, unsigned size);
-static bool msm5xxx_poc_pause_timer_in_scope(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_pause_timer_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_pause_timer_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
 static bool msm5xxx_poc_rex_fast_read(void *opaque, uint32_t address,
                                      uint32_t *value);
 static void msm5xxx_poc_rex_fast_probe_cpu(CPUState *cpu, run_on_cpu_data data);
@@ -437,98 +432,15 @@ const MemoryRegionOps msm5xxx_poc_ready_control_ops = {
 /* split-source-end: f95cf0968716fb1b */
 /* split-source: 8714f941cf4adff5 */
 
-
-static bool msm5xxx_poc_pause_timer_in_scope(MSM5xxxPOCMachineState *s)
-{
-    CPUState *cpu = current_cpu;
-    CPUClass *cc;
-    uint32_t pc;
-
-    if (!qemu_in_vcpu_thread() || cpu != CPU(s->cpu) || !cpu->running ||
-        !cpu->neg.can_do_io) {
-        return false;
-    }
-    cc = CPU_GET_CLASS(cpu);
-    pc = cc->get_pc(cpu) & ~1U;
-
-    return pc >= s->pause_timer_helper_start &&
-           pc < s->pause_timer_helper_end;
-}
 /* split-source-end: 8714f941cf4adff5 */
 /* split-source: 289df74e756dc62a */
 
-
-static uint64_t msm5xxx_poc_pause_timer_read(void *opaque, hwaddr offset,
-                                              unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset + size > MSM5XXX_POC_PAUSE_TIMER_SIZE) {
-        return 0;
-    }
-    if (msm5xxx_poc_pause_timer_in_scope(s)) {
-        s->pause_timer_rejected = true;
-    }
-    s->pause_timer_fallbacks++;
-    return msm5xxx_poc_backing_read(s->pause_timer_backing, offset, size);
-}
 /* split-source-end: 289df74e756dc62a */
 /* split-source: 1735b826479c9d6e */
 
-
-static void msm5xxx_poc_pause_timer_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint64_t ns;
-    uint16_t count;
-
-    if (offset + size > MSM5XXX_POC_PAUSE_TIMER_SIZE) {
-        if (msm5xxx_poc_pause_timer_in_scope(s)) {
-            s->pause_timer_rejected = true;
-        }
-        s->pause_timer_fallbacks++;
-        return;
-    }
-    msm5xxx_poc_backing_write(s->pause_timer_backing, offset, value, size);
-    if (!msm5xxx_poc_pause_timer_in_scope(s)) {
-        s->pause_timer_fallbacks++;
-        return;
-    }
-    if (s->pause_timer_rejected || offset || size != 2) {
-        s->pause_timer_rejected = true;
-        s->pause_timer_fallbacks++;
-        return;
-    }
-
-    count = value & 0x03ff;
-    if (!count) {
-        s->pause_timer_writes++;
-        return;
-    }
-    ns = ((uint64_t)count * NANOSECONDS_PER_SECOND +
-          s->pause_timer_count_hz / 2) / s->pause_timer_count_hz;
-    if (!icount_advance_ns(ns)) {
-        s->pause_timer_rejected = true;
-        s->pause_timer_fallbacks++;
-        return;
-    }
-    s->pause_timer_writes++;
-    s->pause_timer_added_ns += ns;
-}
 /* split-source-end: 1735b826479c9d6e */
 /* split-source: e17f0f6659ea4b54 */
 
-
-const MemoryRegionOps msm5xxx_poc_pause_timer_ops = {
-    .read = msm5xxx_poc_pause_timer_read,
-    .write = msm5xxx_poc_pause_timer_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 4,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 4,
-};
 /* split-source-end: e17f0f6659ea4b54 */
 /* split-source: e99ad60a824cec35 */
 
@@ -749,6 +661,10 @@ static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s)
 
 void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
 {
+    if (msm5xxx_poc_chip_irq_active()) {
+        msm5xxx_poc_chip_irq_merge_legacy();
+        return;
+    }
     hwaddr offset = s->rex_irq_enable_address - s->rex_irq_status_address;
     uint16_t enabled = msm5xxx_poc_backing_read(
         s->rex_irq_backing, offset, 2
@@ -1771,51 +1687,9 @@ void msm5xxx_poc_set_ready_poll_control(Object *obj, const char *value,
 /* split-source-end: 0d80925920c09a5d */
 /* split-source: 8b13afc5a2e63f9b */
 
-
-char *msm5xxx_poc_get_pause_timer(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->pause_timer_enabled) {
-        return g_strdup("");
-    }
-    return g_strdup_printf("%x:%x:%x:%x", s->pause_timer_address,
-                           s->pause_timer_count_hz,
-                           s->pause_timer_helper_start,
-                           s->pause_timer_helper_end);
-}
 /* split-source-end: 8b13afc5a2e63f9b */
 /* split-source: 72bead85badbe014 */
 
-
-void msm5xxx_poc_set_pause_timer(Object *obj, const char *value,
-                                         Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned address, count_hz, helper_start, helper_end;
-    char trailing;
-
-    if (sscanf(value, "%x:%x:%x:%x%c", &address, &count_hz,
-               &helper_start, &helper_end, &trailing) != 4 ||
-        s->pause_timer_enabled || (address & 1) ||
-        address < MSM5XXX_POC_BOOTSTRAP_BASE ||
-        address > MSM5XXX_POC_BOOTSTRAP_BASE +
-                  MSM5XXX_POC_BOOTSTRAP_SIZE - MSM5XXX_POC_PAUSE_TIMER_SIZE ||
-        !count_hz || count_hz > NANOSECONDS_PER_SECOND ||
-        (helper_start & 1) || (helper_end & 1) ||
-        helper_start >= helper_end || helper_end > s->primary_nor_size) {
-        error_setg(
-            errp,
-            "pause-timer must be ADDRESS:COUNT_HZ:HELPER_START:HELPER_END"
-        );
-        return;
-    }
-    s->pause_timer_address = address;
-    s->pause_timer_count_hz = count_hz;
-    s->pause_timer_helper_start = helper_start;
-    s->pause_timer_helper_end = helper_end;
-    s->pause_timer_enabled = true;
-}
 /* split-source-end: 72bead85badbe014 */
 /* split-source: 74d4a4c5bb29f68d */
 

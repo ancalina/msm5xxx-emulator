@@ -1,9 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-static uint64_t msm5xxx_poc_sleep_counter_read(void *opaque, hwaddr offset,
-                                               unsigned size);
-static void msm5xxx_poc_sleep_counter_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size);
 static uint64_t msm5xxx_poc_external_intel_probe_read(void *opaque,
                                                     hwaddr offset,
                                                     unsigned size);
@@ -98,31 +94,12 @@ static void msm5xxx_poc_instance_finalize(Object *obj);
 static void msm5xxx_poc_machine_register_types(void);
 /* split-source: be916d12ce6f091f */
 
-
-/* shortcut: the sleep routine only needs a nonzero wake count; the real
- * rate is unknown, so replace this once elapsed sleep time matters. */
-static uint64_t msm5xxx_poc_sleep_counter_read(void *opaque, hwaddr offset,
-                                               unsigned size)
-{
-    return 1;
-}
 /* split-source-end: be916d12ce6f091f */
 /* split-source: f7f15aa1225ebe55 */
 
-
-static void msm5xxx_poc_sleep_counter_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size)
-{
-}
 /* split-source-end: f7f15aa1225ebe55 */
 /* split-source: da67f56c6af437db */
 
-
-static const MemoryRegionOps msm5xxx_poc_sleep_counter_ops = {
-    .read = msm5xxx_poc_sleep_counter_read,
-    .write = msm5xxx_poc_sleep_counter_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-};
 /* split-source-end: da67f56c6af437db */
 /* split-source: cb8cbce1930adf03 */
 
@@ -663,10 +640,6 @@ static void msm5xxx_poc_reset(void *opaque)
     s->dmd_5500_starts = 0;
     s->dmd_5500_responses = 0;
     s->dmd_5500_rejections = 0;
-    s->pause_timer_rejected = false;
-    s->pause_timer_writes = 0;
-    s->pause_timer_fallbacks = 0;
-    s->pause_timer_added_ns = 0;
     s->board_status_input_backing =
         s->board_status_input_level & s->board_status_input_mask;
     msm5xxx_poc_matrix_row734_reset(s);
@@ -1547,12 +1520,6 @@ void msm5xxx_poc_init(MachineState *machine)
     s->cpu_irq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ);
     s->cpu_fiq = qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ);
 
-    if (s->pause_timer_enabled &&
-        (icount_enabled() != ICOUNT_PRECISE ||
-         s->pause_timer_helper_end > s->primary_nor_size)) {
-        error_report("pause-timer requires fixed-shift icount and a NOR scope");
-        exit(EXIT_FAILURE);
-    }
 
     if (s->upper_x8_nor_enabled && s->upper_x16_nor_enabled) {
         error_report("upper-x8-nor conflicts with upper-x16-nor");
@@ -2028,7 +1995,7 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
     }
-    if (s->rex_irq_c80) {
+    if (s->rex_irq_c80 && !msm5xxx_poc_chip_irq_configured()) {
         uint64_t ram_end = s->ram_base + machine->ram_size;
         bool handler_in_nor =
             s->rex_irq_handler_address < s->primary_nor_size &&
@@ -2523,16 +2490,6 @@ void msm5xxx_poc_init(MachineState *machine)
                            MSM5XXX_POC_BOOTSTRAP_SIZE, &error_fatal);
     memory_region_add_subregion(get_system_memory(), MSM5XXX_POC_BOOTSTRAP_BASE,
                                 &s->bootstrap);
-    if (s->pause_timer_enabled) {
-        memory_region_init_io(&s->pause_timer, OBJECT(machine),
-                              &msm5xxx_poc_pause_timer_ops, s,
-                              "msm5xxx-poc.pause-timer",
-                              MSM5XXX_POC_PAUSE_TIMER_SIZE);
-        memory_region_add_subregion_overlap(
-            get_system_memory(), s->pause_timer_address,
-            &s->pause_timer, 1
-        );
-    }
     memory_region_init_ram(&s->msm, NULL, "msm5xxx-poc.msm",
                            MSM5XXX_POC_MSM_SIZE, &error_fatal);
     memory_region_add_subregion(get_system_memory(), MSM5XXX_POC_MSM_BASE,
@@ -3049,8 +3006,9 @@ void msm5xxx_poc_init(MachineState *machine)
             !s->rex_irq_c80 || s->rex_irq_read_consume ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
-            s->rex_irq_handler_address != (s->ma5_irq_route[MA5R_SOC_DISPATCH] & ~1u) ||
-            s->rex_irq_handler_slot != s->ma5_irq_route[MA5R_EXCEPTION_SLOT] ||
+            (!msm5xxx_poc_chip_irq_configured() &&
+             (s->rex_irq_handler_address != (s->ma5_irq_route[MA5R_SOC_DISPATCH] & ~1u) ||
+              s->rex_irq_handler_slot != s->ma5_irq_route[MA5R_EXCEPTION_SLOT])) ||
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000758 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE > 0x0300074c)) {
             error_report("experimental-ma5-irq-route requires matching MA5/c80 route and exclusive triggers");
@@ -3068,14 +3026,15 @@ void msm5xxx_poc_init(MachineState *machine)
     if (s->ma3_gpio_irq_configured) {
         if (s->ma5_irq_configured || !s->audio_ma3 || !s->rex_irq_enabled ||
             s->rex_irq_read_consume ||
-            !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
+            (!msm5xxx_poc_chip_irq_configured() &&
+             !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
                 s->rex_irq_c80, s->rex_irq_copied,
                 s->rex_irq_status_address, s->rex_irq_enable_address,
                 s->rex_irq_mask, s->rex_irq_vector_target,
                 s->rex_irq_wrapper_address, s->rex_irq_handler_slot,
                 s->rex_irq_handler_address, s->rex_irq_handler_size,
                 s->rex_irq_callback_slot, s->rex_irq_callback_address,
-                s->rex_irq_bank_count) ||
+                s->rex_irq_bank_count)) ||
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000758 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
                  0x0300074c)) {
@@ -3089,13 +3048,6 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(), 0x0300074c,
                                             &s->ma5_trigger_region, 1);
         warn_report("MA3 GPIO parent IRQ: live callback and relocated descriptor gates");
-    }
-    if (s->sleep_counter) {
-        memory_region_init_io(&s->sleep_counter_region, OBJECT(machine),
-                              &msm5xxx_poc_sleep_counter_ops, s,
-                              "msm5xxx-poc.sleep-counter", 1);
-        memory_region_add_subregion_overlap(get_system_memory(), 0x03000740,
-                                            &s->sleep_counter_region, 2);
     }
     if (s->board_revision_enabled) {
         memory_region_init_io(&s->board_revision, OBJECT(machine),
@@ -3187,7 +3139,7 @@ void msm5xxx_poc_init(MachineState *machine)
             &s->eeprom_gpio, 1
         );
     }
-    if (s->rex_irq_enabled) {
+    if (s->rex_irq_enabled && !msm5xxx_poc_chip_irq_configured()) {
         if (s->rex_irq_sv130_overlay) {
             MemoryRegionSection section = memory_region_find(
                 get_system_memory(), 0x030007a0, 4);
@@ -4612,6 +4564,11 @@ static void msm5xxx_poc_instance_init(Object *obj)
 static void msm5xxx_poc_instance_finalize(Object *obj)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    MSM5XXX_POC_FOR_EACH_BLOCK(block) {
+        if (block->finalize) {
+            block->finalize(s);
+        }
+    }
     if (s->sio_dte_source_ref) {
         memory_region_unref(s->sio_dte_source);
     }

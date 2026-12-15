@@ -33,7 +33,7 @@ class ReadyPollNativeTests(unittest.TestCase):
             r'^#define MSM5XXX_POC_(?:MSM_BASE|MSM_SIZE|READY_POLL_DELAY|'
             r'READY_POLL_MAX_SITES|UART_SR_IDLE) .+$', source, re.M))
         fields = source[source.index('    bool ready_poll_enabled;'):
-                        source.index('    bool pause_timer_enabled;')]
+                        source.index('    bool board_revision_enabled;')]
         harness = r'''
 #include <assert.h>
 #include <stdbool.h>

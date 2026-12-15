@@ -28,8 +28,6 @@ class EncodedPortsNativeTests(unittest.TestCase):
         declarations = "\n".join(
             ("CPUState *" if field == "cpu" else "uint32_t ") + field + ";"
             for field in fields)
-        pause_size = re.search(
-            r"^#define MSM5XXX_POC_PAUSE_TIMER_SIZE\s+(.+)$", source, re.M).group(1)
         eeprom_size = re.search(
             r"^#define MSM5XXX_POC_EEPROM_GPIO_SIZE\s+(.+)$", source, re.M).group(1)
         program = r"""
@@ -38,7 +36,6 @@ class EncodedPortsNativeTests(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 #define MSM5XXX_POC_MSM_BASE 0x03000000
-#define MSM5XXX_POC_PAUSE_TIMER_SIZE """ + pause_size + r"""
 #define MSM5XXX_POC_EEPROM_GPIO_SIZE """ + eeprom_size + r"""
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint32_t hwaddr;
@@ -211,9 +208,6 @@ int main(void)
     assert(msm5xxx_poc_matrix_encoded_conflict(&s));
     s = make_matrix(); s.small_nand_enabled = true;
     s.small_nand_ready_address = 0x0300072c;
-    assert(msm5xxx_poc_matrix_encoded_conflict(&s));
-    s = make_matrix(); s.pause_timer_enabled = true;
-    s.pause_timer_address = 0x03000727;
     assert(msm5xxx_poc_matrix_encoded_conflict(&s));
     s = make_matrix(); s.watchdog_register = 0x0300072a;
     assert(msm5xxx_poc_matrix_encoded_conflict(&s));

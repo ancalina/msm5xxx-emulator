@@ -571,16 +571,17 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         !s->audio_sites_enabled ||
         !s->rex_irq_enabled ||
         !s->rex_irq_route_active || s->rex_irq_read_consume ||
-        !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
+        (!msm5xxx_poc_chip_irq_active() &&
+         !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
             s->rex_irq_c80, s->rex_irq_copied,
             s->rex_irq_status_address, s->rex_irq_enable_address,
             s->rex_irq_mask, s->rex_irq_vector_target,
             s->rex_irq_wrapper_address, s->rex_irq_handler_slot,
             s->rex_irq_handler_address, s->rex_irq_handler_size,
             s->rex_irq_callback_slot, s->rex_irq_callback_address,
-            s->rex_irq_bank_count) ||
+            s->rex_irq_bank_count)) ||
         !msm5xxx_poc_ma3_gpio_irq_route_values_valid(r) ||
-        s->rex_irq_handler_slot == 0) {
+        (!msm5xxx_poc_chip_irq_active() && s->rex_irq_handler_slot == 0)) {
         return 1;
     }
     if (!msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_TABLE], 72, 4) ||
@@ -611,7 +612,8 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
             return 4;
         }
     }
-    if (msm5xxx_poc_guest_u32(s->rex_irq_handler_slot) !=
+    if (!msm5xxx_poc_chip_irq_active() &&
+        msm5xxx_poc_guest_u32(s->rex_irq_handler_slot) !=
             (r[MA3G_PARENT_DISPATCH] | 1)) {
         return 5;
     }

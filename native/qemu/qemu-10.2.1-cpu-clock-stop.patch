@@ -1,0 +1,52 @@
+diff -urN a/accel/tcg/cpu-exec.c b/accel/tcg/cpu-exec.c
+--- a/accel/tcg/cpu-exec.c	2026-12-15 08:08:14.703208477 +0900
++++ b/accel/tcg/cpu-exec.c	2026-12-15 08:50:59.207120000 +0900
+@@ -653,6 +653,9 @@
+ static inline bool cpu_handle_halt(CPUState *cpu)
+ {
+ #ifndef CONFIG_USER_ONLY
++    if (qatomic_read(&cpu->clock_stopped)) {
++        return true;
++    }
+     if (cpu->halted) {
+         const TCGCPUOps *tcg_ops = cpu->cc->tcg_ops;
+         bool leave_halt = tcg_ops->cpu_exec_halt(cpu);
+@@ -777,6 +780,12 @@
+ static inline bool cpu_handle_interrupt(CPUState *cpu,
+                                         TranslationBlock **last_tb)
+ {
++#ifndef CONFIG_USER_ONLY
++    if (qatomic_read(&cpu->clock_stopped)) {
++        cpu->exception_index = EXCP_HLT;
++        return true;
++    }
++#endif
+     /*
+      * If we have requested custom cflags with CF_NOIRQ we should
+      * skip checking here. Any pending interrupts will get picked up
+diff -urN a/include/hw/core/cpu.h b/include/hw/core/cpu.h
+--- a/include/hw/core/cpu.h	2026-12-15 08:08:14.702626873 +0900
++++ b/include/hw/core/cpu.h	2026-12-15 08:49:27.046982570 +0900
+@@ -561,6 +561,8 @@
+     int cluster_index;
+     uint32_t tcg_cflags;
+     uint32_t halted;
++    /* A device stopped the CPU clock until its virtual timer resumes it. */
++    bool clock_stopped;
+     int32_t exception_index;
+ 
+     bool vcpu_dirty;
+diff -urN a/system/cpus.c b/system/cpus.c
+--- a/system/cpus.c	2026-12-15 08:08:14.702949771 +0900
++++ b/system/cpus.c	2026-12-15 08:49:48.462490651 +0900
+@@ -92,6 +92,10 @@
+     if (cpu_is_stopped(cpu)) {
+         return true;
+     }
++    /* A pending IRQ cannot restart a device-stopped CPU clock. */
++    if (qatomic_read(&cpu->clock_stopped)) {
++        return true;
++    }
+     if (!cpu->halted || cpu_has_work(cpu)) {
+         return false;
+     }

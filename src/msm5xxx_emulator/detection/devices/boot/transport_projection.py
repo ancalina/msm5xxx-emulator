@@ -1,6 +1,7 @@
 """Source-qualified machine properties owned by this device domain."""
 from __future__ import annotations
 from msm5xxx_emulator.detection.facts import facts_for
+from msm5xxx_emulator.detection.arm import _thumb_writes_register
 from msm5xxx_emulator.detection.values import CodeAddress
 from .rules import DELAY_SIGNATURE
 import struct
@@ -30,109 +31,55 @@ def qemu_board_revision_property(config: object) -> tuple[str | None, str | None
         return None, "malformed-value"
     return f"board-revision={register:x}:{value:x}", None
 
-def qemu_pause_timer_profile(image: bytes, config: object, immutable_limit: int | None = None,) -> tuple[str | None, str | None]:
-    """Return one exact fixed-rate pause timer or its reject reason."""
-    load = int(getattr(config, "load_address", 0))
-    limit = min(len(image), int(getattr(config, "flash_size", len(image))), immutable_limit if immutable_limit is not None else len(image),)
+def has_pause_timer_code(image: bytes) -> bool:
+    """Detect instructions that write the pause register."""
+    limit = len(image)
     template = PAUSE_TIMER_FIXED_HELPER
     prefix = template[:PAUSE_TIMER_LDR_OFFSETS[0]]
-    starts: list[int] = []
-    anchored = bounded = literal_match = False
     cursor = 0
     while True:
         start = image.find(prefix, cursor, limit)
         if start < 0:
             break
-        anchored = True
         cursor = start + 1
         if start & 1 or start + len(template) + 6 > limit:
             continue
-        bounded = True
         candidate = bytearray(image[start:start + len(template)])
-        if any(facts_for(image).thumb_literal_value(start + offset, 3) != PAUSE_TIMER_ADDRESS for offset in PAUSE_TIMER_LDR_OFFSETS):
+        if any(facts_for(image).thumb_literal_value(start + offset, 3) != PAUSE_TIMER_ADDRESS
+               for offset in PAUSE_TIMER_LDR_OFFSETS):
             continue
-        literal_match = True
         for offset in PAUSE_TIMER_LDR_OFFSETS:
             struct.pack_into("<H", candidate, offset, 0x4800)
         if bytes(candidate) == template:
-            starts.append(start)
-    if not starts:
-        delay = _delay_store_pause_timer(image, load, limit)
-        if delay[0] is not None:
-            return delay
-        reason = None
-        if literal_match:
-            reason = "fixed-helper-shape-mismatch"
-        elif bounded:
-            reason = "pause-register-literal-mismatch"
-        elif anchored:
-            reason = "fixed-helper-outside-immutable-nor"
-        return None, delay[1] or reason
-
-    if len(starts) != 1:
-        return None, "fixed-helper-ambiguous"
-    start = starts[0]
-    literal = struct.pack("<I", 100_000)
-    pool = image.find(literal, 0, limit)
-    while pool >= 0:
-        first = max(0, pool - 0x400) & ~1
-        for caller in range(first, min(pool + 1, limit - 5), 2):
-            if (facts_for(image).thumb_literal_value(caller, 0) == 100_000 and facts_for(image).thumb_call_target(caller + 2) == start):
-                return (
-                    f"{PAUSE_TIMER_ADDRESS:x}:{312_500:x}:"
-                    f"{load + start:x}:{load + start + len(template):x}",
-                    None,
-                )
-        pool = image.find(literal, pool + 1, limit)
-    return None, "100ms-caller-not-found"
-
-def _delay_store_pause_timer(image: bytes, load: int, limit: int,) -> tuple[str | None, str | None]:
-    """Admit a unique millisecond delay that stores counts to the pause timer."""
-    hits = []
+            return True
     cursor = 0
+    facts = facts_for(image)
     while True:
         start = image.find(DELAY_SIGNATURE, cursor, limit)
         if start < 0:
-            break
-        if not start & 1:
-            hits.append(start)
+            return False
         cursor = start + 1
-        if len(hits) > 1:
-            break
-    if len(hits) != 1:
-        return None, None
-    start = hits[0]
-    facts = facts_for(image)
-    loads = []
-    stores = 0
-    pc = start
-    end = None
-    while pc + 2 <= start + 0x100 and pc + 2 <= limit:
-        ins = facts.decode(CodeAddress(pc, 'thumb'))
-        if ins is None:
-            break
-        for register in range(8):
-            if facts.thumb_literal_value(pc, register) == PAUSE_TIMER_ADDRESS:
-                loads.append(register)
-        word = struct.unpack_from("<H", image, pc)[0]
-        if word & 0xF800 == 0x8000 and (word >> 3 & 7) in loads:
-            stores += 1
-        nxt = pc + ins.size
-        if ins.mnemonic == 'pop' and nxt + 2 <= limit:
-            follow = facts.decode(CodeAddress(nxt, 'thumb'))
-            if follow is not None and follow.mnemonic == 'bx':
-                end = nxt + follow.size
+        if start & 1:
+            continue
+        registers = set()
+        pc = start
+        while pc + 2 <= min(start + 0x100, limit):
+            ins = facts.decode(CodeAddress(pc, 'thumb'))
+            if ins is None:
                 break
-        pc = nxt
-    if not loads or not stores or end is None:
-        return None, "delay-pause-store-unclosed"
-    callers = 0
-    for site in range(0, limit - 5, 2):
-        if image[site:site + 2] == b"\x32\x20" and facts.thumb_call_target(site + 2) == start:
-            callers += 1
-    if not callers:
-        return None, "delay-pause-50ms-caller-not-found"
-    return (f"{PAUSE_TIMER_ADDRESS:x}:{312_500:x}:{load + start:x}:{load + end:x}", None)
+            word = struct.unpack_from("<H", image, pc)[0]
+            if word & 0xF800 == 0x8000 and (word >> 3 & 7) in registers:
+                return True
+            registers = {register for register in registers
+                         if not _thumb_writes_register(word, register)}
+            if ins.mnemonic in ('bl', 'blx'):
+                registers.difference_update(range(4))
+            for register in range(8):
+                if facts.thumb_literal_value(pc, register) == PAUSE_TIMER_ADDRESS:
+                    registers.add(register)
+            if ins.mnemonic in ('pop', 'bx'):
+                break
+            pc += ins.size
 
 def legacy_dmd_loader_patch(image: bytes, config: object, immutable_limit: int | None = None) -> tuple[int, bytes] | None:
     """Return the existing legacy DMD completion contract as Thumb code."""

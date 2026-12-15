@@ -350,8 +350,9 @@ static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s)
         !s->rex_irq_enabled || !s->rex_irq_c80 || s->rex_irq_read_consume ||
         s->rex_irq_status_address != 0x03000c80 ||
         s->rex_irq_enable_address != 0x03000c94 ||
-        s->rex_irq_handler_address != (r[MA5R_SOC_DISPATCH] & ~1u) ||
-        s->rex_irq_handler_slot != r[MA5R_EXCEPTION_SLOT] ||
+        (!msm5xxx_poc_chip_irq_active() &&
+         (s->rex_irq_handler_address != (r[MA5R_SOC_DISPATCH] & ~1u) ||
+          s->rex_irq_handler_slot != r[MA5R_EXCEPTION_SLOT])) ||
         (!r[MA5R_INSTALLED] &&
          (r[MA5R_DEFERRED] || r[MA5R_SELECT] || r[MA5R_OVERRIDE]))) {
         return 1;

@@ -18,6 +18,8 @@ class NativeIRQLevelTests(unittest.TestCase):
 #include <stdint.h>
 #include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
+static bool msm5xxx_poc_chip_irq_active(void) { return false; }
+static void msm5xxx_poc_chip_irq_merge_legacy(void) {}
 typedef struct {
     uint32_t rex_irq_enable_address, rex_irq_status_address;
     uint8_t rex_irq_backing[0x60], rex_irq_bank_count;

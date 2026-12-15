@@ -502,6 +502,8 @@ void msm5xxx_ma3_stream_init(MSM5xxxMA3StreamEngine *engine,
 static void msm5xxx_poc_audio_stream_status(MSM5xxxPOCMachineState *state) {
     assert(state == &s && !core_held);
 }
+typedef struct { void (*finalize)(MSM5xxxPOCMachineState *); } MockBlock;
+#define MSM5XXX_POC_FOR_EACH_BLOCK(b) for (MockBlock *b = NULL; b; b = NULL)
 static gboolean msm5xxx_poc_audio_pcm_writable(void *, GIOCondition, void *);
 ''' + '\n'.join(function(name) for name in (
             'msm5xxx_poc_backing_write',
