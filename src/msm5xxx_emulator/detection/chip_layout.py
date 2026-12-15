@@ -3,7 +3,6 @@
 Offsets in evidence refer to bytes in the supplied firmware image.
 """
 from dataclasses import dataclass
-from functools import lru_cache
 import re
 import struct
 
@@ -162,11 +161,15 @@ def _block(variants):
     return BlockLayout(variant, base, 'medium', evidence)
 
 
-@lru_cache(maxsize=1)
 def chip_layout(image: bytes) -> ChipLayout:
     """Identify independently evidenced block layouts from immutable bytes."""
-    if not isinstance(image, bytes):
+    if type(image) is not bytes:
         raise TypeError('image must be bytes')
+    from .facts import facts_for
+    return facts_for(image).memo('chip-layout', (), lambda: _detect_layout(image))
+
+
+def _detect_layout(image):
     found = _scan(image)
     blocks = tuple(_block(found[name]) for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog'))
     evidence = tuple(e for block in blocks for e in block.evidence)
