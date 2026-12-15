@@ -80,6 +80,7 @@ bool msm5xxx_protected_nor_init(MSM5xxxProtectedNOR *p, const uint8_t *seed, uin
     for (i = 0; i < count; i++) {
         p->starts[i + 1] = p->starts[i] + sectors[i];
     }
+    p->sector_shift = 16;
     memcpy(working, seed, length);
     p->initialized = true;
     msm5xxx_protected_nor_reset(p);
@@ -178,7 +179,7 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
                          uint32_t value)
 {
     uint32_t at, expected;
-    unsigned mask;
+    unsigned mask, shift;
 
     if (!p || !p->initialized || address < p->base ||
         (uint64_t)address >= (uint64_t)p->base + p->length) {
@@ -202,6 +203,9 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
         return true;
     }
     if (p->phase == MSM5XXX_PROTECTED_NOR_ARRAY) {
+        if ((value == 0xff || value == 0xf3) && p->idle_status_reads) {
+            return true;
+        }
         if (value == 0x70 && p->idle_status_reads) {
             p->target = address;
             p->operation = MSM5XXX_PROTECTED_NOR_NONE;
@@ -223,9 +227,10 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
     }
     mask = p->sector_mask ? p->sector_mask :
            (address >= 0x800000 ? 0x3f : 0x7f);
+    shift = p->sector_shift ? p->sector_shift : 16;
     switch (p->phase) {
     case MSM5XXX_PROTECTED_NOR_INDEX:
-        if (value != ((address >> 16) & mask)) { break; }
+        if (value != ((address >> shift) & mask)) { break; }
         p->phase = MSM5XXX_PROTECTED_NOR_AC;
         return true;
     case MSM5XXX_PROTECTED_NOR_AC:
@@ -233,7 +238,7 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
         p->phase = MSM5XXX_PROTECTED_NOR_COMPLEMENT;
         return true;
     case MSM5XXX_PROTECTED_NOR_COMPLEMENT:
-        if (value != (mask & ~(address >> 16))) { break; }
+        if (value != (mask & ~(address >> shift))) { break; }
         p->phase = MSM5XXX_PROTECTED_NOR_7B;
         return true;
     case MSM5XXX_PROTECTED_NOR_7B:
@@ -316,11 +321,18 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
                 p->array_selected = false;
                 return true;
             }
-            if (value == 0xff && p->suspended) {
+            if ((value == 0xff || (value == 0xf3 && p->idle_status_reads)) && p->suspended) {
                 p->array_selected = true;
                 return true;
             }
             break;
+        }
+        if ((value == 0xff || value == 0xf3) && p->complete && p->idle_status_reads) {
+            p->error = 0;
+            p->operation = MSM5XXX_PROTECTED_NOR_NONE;
+            p->array_selected = true;
+            p->phase = MSM5XXX_PROTECTED_NOR_ARRAY;
+            return true;
         }
         if (value == 0x50 && p->complete) {
             p->error = 0;
@@ -329,7 +341,7 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
         }
         break;
     case MSM5XXX_PROTECTED_NOR_CLEARED:
-        if (value != 0xff) { break; }
+        if (value != 0xff && !(value == 0xf3 && p->idle_status_reads)) { break; }
         p->operation = MSM5XXX_PROTECTED_NOR_NONE;
         p->array_selected = true;
         p->phase = MSM5XXX_PROTECTED_NOR_ARRAY;

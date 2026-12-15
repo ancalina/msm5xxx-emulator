@@ -1721,6 +1721,7 @@ struct MSM5xxxPOCMachineState {
     struct MSM5xxxPOCBankRange *bank_ranges_tail;
     struct MSM5xxxPOCChipLayout *chip_layout;
     bool bank_uart_status_demo;
+    bool dinor_part_enabled;
 
 };
 /* split-source-end: 62485113ca30131a */
@@ -2130,6 +2131,8 @@ char *msm5xxx_poc_get_spi_nv_state(Object *obj, Error **errp);
 void msm5xxx_poc_protected_reset(void *opaque);
 char *msm5xxx_poc_get_protected(Object *obj, Error **errp);
 char *msm5xxx_poc_get_protected_stats(Object *obj, Error **errp);
+char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp);
+void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp);
 void msm5xxx_poc_set_protected(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_protected_source(Object *obj, Error **errp);
 void msm5xxx_poc_set_protected_source(Object *obj, const char *value, Error **errp);

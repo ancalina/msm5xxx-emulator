@@ -247,8 +247,56 @@ static void test_idle_status_reads(void)
     assert(wr(BASE, 0x70) && rd(BASE) == 0);
     msm5xxx_protected_nor_advance(&p, 5);
     finish(BASE, 0x80);
+    assert(wr(BASE, 0xf3));
+    assert(wr(BASE, 0x70) && rd(BASE) == 0x80);
+    assert(wr(BASE, 0xf3) && rd(BASE) == 0xffff);
+    prefix(BASE);
+    assert(wr(BASE, 0x40) && wr(BASE, 0x1234) && wr(BASE, 0x70));
+    assert(rd(BASE) == 0x80);
+    assert(wr(BASE, 0x50) && wr(BASE, 0xf3));
+    assert(rd(BASE) == 0x1234);
+    prefix(BASE);
+    assert(wr(BASE, 0x20) && wr(BASE, 0xd0));
+    assert(wr(BASE, 0xb0) && wr(BASE, 0xf3));
+    assert(rd(BASE) == 0x1234);
+    assert(wr(BASE, 0xd0) && rd(BASE) == 0);
+    msm5xxx_protected_nor_advance(&p, 10);
+    assert(rd(BASE) == 0x80 && wr(BASE, 0xf3) && rd(BASE) == 0xffff);
     msm5xxx_protected_nor_reset(&p);
     assert(p.idle_status_reads);
+}
+
+static void test_custom_sector_shift_and_count(void)
+{
+    enum { BANK_BASE = 0x12000000u, SECTORS = 256, SECTOR = 0x20000u };
+    static uint8_t bank_seed[SECTORS * SECTOR], bank_work[SECTORS * SECTOR];
+    uint32_t sectors[SECTORS];
+    MSM5xxxProtectedNOR bank;
+    uint32_t target = BANK_BASE + 5u * SECTOR;
+    uint16_t value = 0;
+
+    memset(bank_seed, 0xff, sizeof(bank_seed));
+    for (unsigned i = 0; i < SECTORS; i++) {
+        sectors[i] = SECTOR;
+    }
+    assert(msm5xxx_protected_nor_init(&bank, bank_seed, bank_work,
+                                      sizeof(bank_work), BANK_BASE, sectors,
+                                      SECTORS, 10));
+    bank.sector_mask = SECTORS - 1;
+    bank.sector_shift = 17;
+    bank.idle_status_reads = true;
+    assert(msm5xxx_protected_nor_write(&bank, BANK_BASE, 2, 0xf3));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0x60));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 5));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0xac));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0xff ^ 5));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0x7b));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0x40));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0xabcd));
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0x70));
+    assert(msm5xxx_protected_nor_read(&bank, target, 2, &value) && value == 0x80);
+    assert(msm5xxx_protected_nor_write(&bank, target, 2, 0xf3));
+    assert(msm5xxx_protected_nor_read(&bank, target, 2, &value) && value == 0xabcd);
 }
 
 int main(void)
@@ -257,6 +305,7 @@ int main(void)
     test_prefix_and_foreign();test_errors();test_erase_suspend_verify();
     test_full_external_sector_index();
     test_idle_status_reads();
+    test_custom_sector_shift_and_count();
     puts("protected NOR virtual contract selfcheck PASS");
     return 0;
 }
