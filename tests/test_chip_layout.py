@@ -89,6 +89,75 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(struct.pack('<13I', *words)).family,
                          'MSM5500-style')
 
+    def test_status_write_does_not_create_irq_conflict(self):
+        image = self.image(0x03000f14) + self.image(0x03000c80)
+        image += struct.pack('<HHI', 0x4800, 0x8001, 0x03000620)
+        self.assertEqual(chip_layout(image).family, 'MSM5100-style')
+
+    def test_early_controller_and_tick_timer(self):
+        image = self.image(0x030007b4) + self.image(0x03000c40)
+        image += self.image(0x030007a0)
+        result = chip_layout(image)
+        self.assertEqual((result.family, result.irq.variant, result.timer.variant),
+                         ('MSM3100-style', 'c40', 'tick'))
+
+    def test_gpio_and_sbi_offsets(self):
+        result = chip_layout(self.image(0x03000674) + self.image(0x03000788))
+        self.assertEqual((result.gpio.variant, result.sbi.variant), ('660', '780'))
+
+    def test_later_controller_requires_uart_evidence(self):
+        image = bytearray(132)
+        instructions = (0x481f, 0x1d01, 0x9000, 0x9101, 0x9a01,
+                        0x7013, 0x9800, 0x7800, 0x0740, 0xd4f9)
+        struct.pack_into('<10H', image, 0, *instructions)
+        struct.pack_into('<I', image, 128, 0x03000b14)
+        image += self.image(0x03000a80)
+        self.assertEqual(chip_layout(bytes(image)).family, 'MSM6000-style')
+        struct.pack_into('<H', image, 10, 0x46c0)
+        self.assertEqual(chip_layout(bytes(image)).family, 'unknown')
+
+    def test_secondary_uart_and_third_irq_bank(self):
+        image = self.image(0x030007b4) + self.image(0x03000f14)
+        image += self.image(0x03000c80)
+        self.assertEqual(chip_layout(image).family, 'MSM5100-style')
+        image += struct.pack('<HHI', 0x4800, 0x6001, 0x03000cc4)
+        self.assertEqual(chip_layout(image).family, 'MSM5100-style')
+        image += struct.pack('<HHI', 0x4800, 0x6001, 0x03000ccc)
+        self.assertEqual(chip_layout(image).family, 'MSM5500-style')
+
+    def test_sbi_a00_read_and_write_width(self):
+        self.assertEqual(chip_layout(self.image(0x03000a00)).sbi.variant, 'a00')
+        word_store = struct.pack('<HHI', 0x4800, 0x6001, 0x03000a04)
+        byte_store = struct.pack('<HHI', 0x4800, 0x7001, 0x03000a04)
+        self.assertEqual(chip_layout(word_store).sbi.variant, 'a00')
+        self.assertEqual(chip_layout(byte_store).sbi.variant, 'unknown')
+
+    def test_800_window_uart_and_irq_dispatch(self):
+        uart_base, status, data = 2, 3, 4
+        uart = struct.pack('<6HI', 0x4800 | (uart_base << 8) | 2,
+                           0x7800 | (4 << 6) | (uart_base << 3) | status,
+                           (29 << 6) | (status << 3) | status, 0xd5fc,
+                           0x7000 | (8 << 6) | (uart_base << 3) | data,
+                           0x4770, 0x80000f10)
+        irq_base = 3
+        def access(op, offset, reg):
+            return op | ((offset // 4) << 6) | (irq_base << 3) | reg
+        irq = struct.pack('<12HI', 0x4800 | (irq_base << 8) | 5,
+                          access(0x6800, 0, 0), access(0x6800, 4, 1),
+                          access(0x6000, 0x14, 0), access(0x6000, 0x18, 1),
+                          0x4790, 0x4770, 0, 0, 0, 0, 0, 0x80000c80)
+        image = uart + irq
+        result = chip_layout(image)
+        self.assertEqual((result.family, result.uart.variant, result.irq.variant),
+                         ('MSM6xxx-style', '800-f0c', '800-c80'))
+        broken_uart = bytearray(image)
+        struct.pack_into('<H', broken_uart, 6, 0xd500)
+        self.assertEqual(chip_layout(bytes(broken_uart)).family, 'unknown')
+        broken_irq = bytearray(image)
+        struct.pack_into('<H', broken_irq, len(uart) + 10, 0x46c0)
+        self.assertEqual(chip_layout(bytes(broken_irq)).family, 'unknown')
+        self.assertEqual(chip_layout(image[:-3]).family, 'unknown')
+
 
 if __name__ == '__main__':
     unittest.main()
