@@ -1184,6 +1184,8 @@ class QEMUAudioTransportTests(unittest.TestCase):
     def test_virtual_headless_retains_rejected_audio_records(self) -> None:
         transport = self.native_transport()
         transport._virtual_time = transport._virtual_paused = True
+        transport._virtual_condition = threading.Condition()
+        transport._virtual_busy = False
         transport.audio_socket = None
         transport._verification_audio_log = io.BytesIO()
         transport._verification_audio_hash = hashlib.sha256()
@@ -1197,6 +1199,10 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertEqual(transport.verification_audio_snapshot(), {
             'audio_records': 1, 'audio_sha256': hashlib.sha256(event).hexdigest(),
             'audio_rejections': 1})
+        transport._virtual_busy = True
+        with self.assertRaisesRegex(RuntimeError, 'still being decoded'):
+            transport.verification_audio_snapshot()
+        transport._virtual_busy = False
         self.assertNotEqual(transport.audio_stream_status, 'rejected')
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'audio.bin'
