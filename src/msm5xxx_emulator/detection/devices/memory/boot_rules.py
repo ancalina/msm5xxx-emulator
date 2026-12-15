@@ -51,6 +51,32 @@ def has_boot_event_control_reset(image: bytes) -> bool:
     ) == (0x80001600, 0x58000008)
 
 
+def has_boot_event_direct_reset(image: bytes) -> bool:
+    """Resolve a reset event write followed by two halfword board inputs."""
+    if len(image) < 4:
+        return False
+    vector = struct.unpack_from('<I', image)[0]
+    if vector & 0xff000000 != 0xea000000:
+        return False
+    displacement = (vector & 0xffffff) << 2
+    if displacement & 0x02000000:
+        displacement -= 0x04000000
+    entry = 8 + displacement
+    if entry < 0 or entry + 48 > len(image):
+        return False
+    words = struct.unpack_from('<12I', image, entry)
+    if (any(words[i] & 0xfffff000 != 0xe59f0000 for i in (0, 3, 9)) or
+            words[1:3] != (0xe3a02000, 0xe5802000) or
+            words[4:8] != (0xe1d020b0, 0xe3a01001, 0xe0010002, 0xe3500000) or
+            words[8] & 0xff000000 != 0x1a000000 or
+            words[10:12] != (0xe1d020b0, 0xe3a01010)):
+        return False
+    refs = [entry + i * 4 + 8 + (words[i] & 0xfff) for i in (0, 3, 9)]
+    return all(at <= len(image) - 4 for at in refs) and tuple(
+        struct.unpack_from('<I', image, at)[0] for at in refs
+    ) == (0x80001600, 0x58000060, 0x58000070)
+
+
 def callback_control_address(image: bytes) -> int | None:
     """Find a control write surrounding a BLX constructor loop."""
     # shortcut: only early initialization is scanned; upgrade when later call paths are linked to reset.
@@ -184,6 +210,22 @@ def has_high_handoff(image: bytes) -> bool:
     return False
 
 
+def _boot_output_880_at(image: bytes, start: int, limit: int) -> bool:
+    if start < 0 or start & 1 or start + 18 > limit:
+        return False
+    words = struct.unpack_from('<9H', image, start)
+    if (words[0] & 0xff00 != 0x4800 or words[3] & 0xff00 != 0x4900 or
+            words[6] & 0xff00 != 0x4800 or
+            (words[1], words[2], words[4], words[5], words[7], words[8]) !=
+            (0x2400, 0x6004, 0x2007, 0x7208, 0x2501, 0x6105)):
+        return False
+    refs = tuple(((start + index * 2 + 4) & ~3) + (words[index] & 0xff) * 4
+                 for index in (0, 3, 6))
+    return (all(at <= len(image) - 4 for at in refs) and
+            tuple(struct.unpack_from('<I', image, at)[0] for at in refs) ==
+            (0x80001600, 0x80000740, 0x88004000))
+
+
 def has_boot_output_880(image: bytes) -> bool:
     """Find the linked Thumb initialization writes to the control banks."""
     # shortcut: only early initialization is scanned; upgrade when later boot flow is linked.
@@ -192,20 +234,94 @@ def has_boot_output_880(image: bytes) -> bool:
     found = image.find(marker, 0, limit)
     while found >= 0:
         start = found - 2
-        if start >= 0 and not start & 1 and start + 18 <= limit:
-            words = struct.unpack_from('<9H', image, start)
-            if (words[0] & 0xff00 == 0x4800 and words[3] & 0xff00 == 0x4900 and
-                    words[6] & 0xff00 == 0x4800 and
-                    (words[1], words[2], words[4], words[5], words[7], words[8]) ==
-                    (0x2400, 0x6004, 0x2007, 0x7208, 0x2501, 0x6105)):
-                refs = tuple(((start + index * 2 + 4) & ~3) + (words[index] & 0xff) * 4
-                             for index in (0, 3, 6))
-                if (all(at <= len(image) - 4 for at in refs) and
-                        tuple(struct.unpack_from('<I', image, at)[0] for at in refs) ==
-                        (0x80001600, 0x80000740, 0x88004000)):
-                    return True
+        if _boot_output_880_at(image, start, limit):
+            return True
         found = image.find(marker, found + 1, limit)
     return False
+
+
+def _boot_event_table_at(image: bytes, start: int) -> bool:
+    """Recognize event initialization followed by a linked control bank."""
+    if start < 0 or start + 24 > len(image):
+        return False
+    words = struct.unpack_from('<12H', image, start)
+    if (words[0] & 0xff00 != 0x4800 or words[1:3] != (0x2400, 0x6004)):
+        return False
+    event_ref = ((start + 4) & ~3) + (words[0] & 0xff) * 4
+    if event_ref > len(image) - 4 or struct.unpack_from('<I', image, event_ref)[0] != 0x80001600:
+        return False
+    # One initializer addresses the output bank through a literal table.
+    if (words[3] & 0xff00 == 0x4900 and
+            words[4:7] == (0x2008, 0x6989, 0x6008)):
+        ref = ((start + 10) & ~3) + (words[3] & 0xff) * 4
+        if ref <= len(image) - 4:
+            table = struct.unpack_from('<I', image, ref)[0]
+            return (table <= len(image) - 0x24 and
+                    struct.unpack_from('<I', image, table + 0x18)[0] == 0x58000008 and
+                    struct.unpack_from('<I', image, table + 0x20)[0] == 0x58000000)
+    # The other writes directly to the adjacent high-address control bank.
+    if (words[3] & 0xff00 == 0x4800 and words[4] & 0xff00 == 0x4900 and
+            words[5] == 0x6008 and words[6] & 0xff00 == 0x4800 and
+            words[7] == 0x60c8):
+        ref = ((start + 12) & ~3) + (words[4] & 0xff) * 4
+        return ref <= len(image) - 4 and struct.unpack_from('<I', image, ref)[0] == 0x80001200
+    return False
+
+
+def _boot_output_table_mode(image: bytes) -> int:
+    """Resolve the reset callback table to the Thumb boot-bank initializer."""
+    if len(image) < 4:
+        return False
+    vector = struct.unpack_from('<I', image)[0]
+    if vector & 0xff000000 != 0xea000000:
+        return False
+    displacement = (vector & 0xffffff) << 2
+    if displacement & 0x02000000:
+        displacement -= 0x04000000
+    entry = 8 + displacement
+    if entry < 0 or entry + 0x54 > len(image):
+        return False
+    words = struct.unpack_from('<21I', image, entry)
+    if (words[0] != 0xe321f0d3 or words[1] & 0xfffff000 != 0xe59fd000 or
+            words[2] & 0xfffff000 != 0xe59f4000 or
+            words[3:11] != (0xe4940004, 0xe3500000, 0x0a00000e,
+                            0xe321f0d2, 0xe1a0e004, 0xe321f0d3,
+                            0xe12fff30, 0xe3e01000) or
+            words[11] != 0xe1500001 or words[12] != 0x1a000004 or
+            words[13] & 0xff000000 != 0xeb000000 or
+            words[14:18] != (0xe321f0d2, 0xe1a0400e, 0xe321f0d3, 0xeafffff0) or
+            words[18] != 0xe3500000 or words[19] & 0xff000000 != 0x1a000000 or
+            words[20] != 0xeafffff8):
+        return False
+    literal = entry + 16 + (words[2] & 0xfff)
+    if literal > len(image) - 4:
+        return False
+    table = struct.unpack_from('<I', image, literal)[0]
+    if table & 3 or table > len(image) - 4:
+        return False
+    # shortcut: scan 64 reset callbacks; upgrade when a longer table is observed.
+    for at in range(table, min(table + 64 * 4, len(image) - 3), 4):
+        target = struct.unpack_from('<I', image, at)[0]
+        if not target:
+            return False
+        start = target & ~1
+        if start >= len(image) or (not (target & 1) and start & 3):
+            return False
+        if (target & 1 and start + 2 <= len(image) and
+                struct.unpack_from('<H', image, start)[0] & 0xff00 == 0xb500):
+            if _boot_output_880_at(image, start + 2, min(len(image), 0x10000)):
+                return 1
+            if _boot_event_table_at(image, start + 2):
+                return 2
+    return 0
+
+
+def has_boot_output_table_reset(image: bytes) -> bool:
+    return bool(_boot_output_table_mode(image))
+
+
+def has_boot_event_table_580_reset(image: bytes) -> bool:
+    return _boot_output_table_mode(image) == 2
 
 def absent_optional_ram_probe_addresses(image: bytes, load_address: int, ram_base: int, ram_size: int) -> list[int]:
     """Find cross-checked probes for an absent expansion bank beyond RAM."""
@@ -232,16 +348,48 @@ def absent_optional_ram_probe_addresses(image: bytes, load_address: int, ram_bas
 
 def has_boot_ebi_config_reset(image: bytes) -> bool:
     """Direct reset path writes the 600-bus configuration output registers."""
-    if not has_boot_event_control_reset(image):
+    if len(image) < 8:
         return False
     vector = struct.unpack_from('<I', image)[0]
+    if vector & 0xff000000 != 0xea000000:
+        return False
     displacement = (vector & 0xffffff) << 2
     if displacement & 0x02000000:
         displacement -= 0x04000000
     entry = 8 + displacement
-    literals = [entry + 8 + (struct.unpack_from('<I', image, entry)[0] & 0xfff),
-                entry + 20 + (struct.unpack_from('<I', image, entry + 12)[0] & 0xfff)]
-    cursor = entry + 0x24
+    if entry < 0 or entry + 12 > min(len(image), 0x10000):
+        return False
+    first, zero, store = struct.unpack_from('<3I', image, entry)
+    event_literal = entry + 8 + (first & 0xfff)
+    if (first & 0xfffff000 != 0xe59f0000 or zero != 0xe3a02000 or
+            store != 0xe5802000 or event_literal > len(image) - 4 or
+            struct.unpack_from('<I', image, event_literal)[0] != 0x80001600):
+        return False
+    literals = [event_literal]
+    handler_span = None
+    if has_boot_event_control_reset(image):
+        literals.append(entry + 20 + (struct.unpack_from('<I', image, entry + 12)[0] & 0xfff))
+        cursor = entry + 0x24
+    else:
+        # The direct form's exception vector clears the separate 580 output.
+        handler_branch = struct.unpack_from('<I', image, 4)[0]
+        if handler_branch & 0xff000000 != 0xea000000:
+            return False
+        handler_delta = (handler_branch & 0xffffff) << 2
+        if handler_delta & 0x02000000:
+            handler_delta -= 0x04000000
+        handler = 12 + handler_delta
+        if handler < 0 or handler + 12 > len(image):
+            return False
+        load, value, output = struct.unpack_from('<3I', image, handler)
+        literal = handler + 8 + (load & 0xfff)
+        if (load & 0xfffff000 != 0xe59f0000 or value != 0xe3a01000 or
+                output != 0xe1c010b0 or literal > len(image) - 4 or
+                struct.unpack_from('<I', image, literal)[0] != 0x58000008):
+            return False
+        literals.extend((handler + 8 + (load & 0xfff),))
+        handler_span = handler
+        cursor = entry + 12
     if cursor + 24 <= len(image):
         prefix = struct.unpack_from('<6I', image, cursor)
         if prefix[1:3] == (0xe3a01d40, 0xe1c010b0) and prefix[4:] == (0xe3a01d40, 0xe1c010b0):
@@ -309,6 +457,9 @@ def has_boot_ebi_config_reset(image: bytes) -> bool:
             return ({0x600000a8, 0x600000ac} <= outputs and
                     0xffff0000 <= target < 0xffff2000 and bool(target & 1) and
                     view.covers(0, 4, phase='reset', bank='primary') and
+                    (handler_span is None or
+                     (view.covers(4, 4, phase='reset', bank='primary') and
+                      view.covers(handler_span, 12, phase='reset', bank='primary'))) and
                     view.covers(entry, at + 4 - entry, phase='reset', bank='primary') and
                     all(view.covers(address, 4, phase='reset', bank='primary') for address in literals))
         if load & 0xfffff000 != 0xe59f0000 or (value, store) != (0xe3a01000, 0xe5801000):
