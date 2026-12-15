@@ -3008,8 +3008,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         if not self._virtual_time or not self._virtual_paused:
             raise RuntimeError('verification audio snapshot requires a paused guest')
         with self._virtual_condition:
-            if self._virtual_busy:
-                raise RuntimeError('verification audio stream is still being decoded')
+            while self._virtual_busy:
+                self._virtual_condition.wait()
             self._verification_audio_log.flush()
             return {'audio_records': self._verification_audio_records,
                     'audio_sha256': self._verification_audio_hash.hexdigest(),
@@ -3019,8 +3019,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         if not self._virtual_time or not self._virtual_paused:
             raise RuntimeError('verification audio export requires a paused guest')
         with self._virtual_condition:
-            if self._virtual_busy:
-                raise RuntimeError('verification audio stream is still being decoded')
+            while self._virtual_busy:
+                self._virtual_condition.wait()
             self._verification_audio_log.flush()
             self._verification_audio_log.seek(0)
             try:

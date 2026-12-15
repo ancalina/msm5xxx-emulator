@@ -1200,9 +1200,20 @@ class QEMUAudioTransportTests(unittest.TestCase):
             'audio_records': 1, 'audio_sha256': hashlib.sha256(event).hexdigest(),
             'audio_rejections': 1})
         transport._virtual_busy = True
-        with self.assertRaisesRegex(RuntimeError, 'still being decoded'):
-            transport.verification_audio_snapshot()
-        transport._virtual_busy = False
+        done = threading.Event()
+        thread = threading.Thread(target=lambda: (transport.verification_audio_snapshot(), done.set()), daemon=True)
+        thread.start()
+        try:
+            self.assertFalse(done.wait(0.05))
+            with transport._virtual_condition:
+                transport._virtual_busy = False
+                transport._virtual_condition.notify_all()
+            self.assertTrue(done.wait(2))
+        finally:
+            with transport._virtual_condition:
+                transport._virtual_busy = False
+                transport._virtual_condition.notify_all()
+            thread.join(2)
         self.assertNotEqual(transport.audio_stream_status, 'rejected')
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'audio.bin'
