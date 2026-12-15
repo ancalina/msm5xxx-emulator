@@ -687,11 +687,18 @@ static void msm5xxx_poc_set_sharp_nv_status_mirror(Object *obj, bool value, Erro
 /* split-source: 405fc725e71f29b8 */
 
 
+static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
+{
+    return g_strdup_printf("%" PRId64, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
+}
+
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
 
     machine_add_audiodev_property(mc);
+    object_class_property_add_str(oc, "virtual-time-ns",
+                                  msm5xxx_poc_get_virtual_time, NULL);
     object_class_property_add_str(oc, "legacy-cdma",
                                   msm5xxx_poc_get_legacy_cdma,
                                   msm5xxx_poc_set_legacy_cdma);

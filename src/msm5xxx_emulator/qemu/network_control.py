@@ -72,6 +72,14 @@ class MachineMonitor:
                 return reply["return"]
         raise RuntimeError("network monitor response limit")
 
+    def virtual_time_ns(self):
+        with self.lock:
+            value = self._command('qom-get', {
+                'path': '/machine', 'property': 'virtual-time-ns'})
+        if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+            raise RuntimeError('invalid virtual clock response')
+        return int(value)
+
     def read_stopped(self, inspect, directory, readonly_registers=()):
         """Inspect physical RAM atomically and preserve the guest run state."""
         with self.lock:

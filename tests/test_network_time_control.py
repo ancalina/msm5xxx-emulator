@@ -8,6 +8,18 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex, _crc30
 
 
 class NetworkTimeControlTests(unittest.TestCase):
+    def test_virtual_clock_readback(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(return_value='123456789')
+        self.assertEqual(monitor.virtual_time_ns(), 123456789)
+        monitor._command.assert_called_once_with(
+            'qom-get', {'path': '/machine', 'property': 'virtual-time-ns'})
+        for invalid in (None, -1, '-1', '', '1.0', '１２'):
+            monitor._command = Mock(return_value=invalid)
+            with self.assertRaises(RuntimeError):
+                monitor.virtual_time_ns()
+
     def test_explicit_timezone_survives_clock_refresh(self):
         message = replace_sync_time(host_sync_message_hex(1037837100), 1700000000, -16)
         value = int(message, 16)

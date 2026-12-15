@@ -10,6 +10,29 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU unavailable')
 class SyntheticNetworkControlTests(unittest.TestCase):
+    def test_virtual_time_is_read_only_and_stopped(self):
+        monitor = MachineMonitor()
+        process = subprocess.Popen([
+            os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc', '-cpu', 'ti925t',
+            '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+            *monitor.arguments(),
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            monitor.connect()
+            args = {'path': '/machine', 'property': 'virtual-time-ns'}
+            first = monitor.virtual_time_ns()
+            self.assertGreaterEqual(first, 0)
+            self.assertEqual(monitor.virtual_time_ns(), first)
+            with self.assertRaises(RuntimeError):
+                monitor._command('qom-set', {**args, 'value': '0'})
+            monitor._command('quit')
+            process.wait(timeout=10)
+        finally:
+            monitor.close()
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
     def test_sync_update_and_service_pulse(self):
         monitor = MachineMonitor()
         process = subprocess.Popen([
