@@ -178,7 +178,7 @@ def chip_layout(image: bytes) -> ChipLayout:
         family = 'MSM5000-style'
     elif uart == '7ac' and irq == 'fb0':
         family = 'MSM5105-style'
-    elif uart == 'f0c' and (irq == 'c80' or (irq == 'unknown' and revision)):
+    elif uart == 'f0c' and any(variant == 'c80' for variant, _ in found['irq']):
         family = 'MSM5500-style' if revision else 'MSM5100-style'
     else:
         family = 'unknown'
