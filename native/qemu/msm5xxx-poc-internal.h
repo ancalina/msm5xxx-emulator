@@ -1709,6 +1709,10 @@ struct MSM5xxxPOCMachineState {
     bool protected_nor_source_enabled;
     uint32_t protected_nor_source[6], protected_nor_source_reason;
     uint64_t protected_nor_source_checks, protected_nor_source_rejections;
+    struct MSM5xxxPOCBankRange *bank_ranges_head;
+    struct MSM5xxxPOCBankRange *bank_ranges_tail;
+    struct MSM5xxxPOCChipLayout *chip_layout;
+    bool bank_uart_status_demo;
 
 };
 /* split-source-end: 62485113ca30131a */

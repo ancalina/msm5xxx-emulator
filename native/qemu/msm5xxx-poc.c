@@ -716,6 +716,7 @@ static void msm5xxx_poc_reset(void *opaque)
         timer_mod(s->lcd_trace_timer,
                   qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
     }
+    msm5xxx_poc_bank_reset(s);
     MSM5XXX_POC_FOR_EACH_BLOCK(block) {
         if (block->reset) {
             block->reset(s);
