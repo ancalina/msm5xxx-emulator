@@ -2892,6 +2892,23 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._verification_audio_rejections += 1
             if (getattr(self, 'audio_socket', None) is None and
                     record[0] in (AUDIO_WRITE, AUDIO_STATUS, AUDIO_REJECT_TELEMETRY)):
+                if record[2:4] != b'\0\0':
+                    raise RuntimeError('invalid verification audio record')
+                if record[0] == AUDIO_WRITE and (record[1] != 1 or
+                        int.from_bytes(record[8:12], 'little') & 0xffff0000):
+                    raise RuntimeError('invalid verification audio write')
+                if record[0] == AUDIO_STATUS:
+                    if record[1] not in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_RESET,
+                                         AUDIO_STATUS_REJECTED, AUDIO_STATUS_NATIVE):
+                        raise RuntimeError('invalid verification audio status')
+                    order, dropped, detail = struct.unpack_from('<III', record, 4)
+                    if ((record[1] == AUDIO_STATUS_NATIVE and (order or dropped or detail)) or
+                            (record[1] == AUDIO_STATUS_OVERFLOW and not dropped) or
+                            (record[1] in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_RESET) and detail)):
+                        raise RuntimeError('invalid verification audio status')
+                    if record[1] in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_REJECTED) and \
+                            dropped:
+                        raise RuntimeError('verification audio stream dropped records')
                 return
         if record[0] == LCD_WRITE:
             _kind, size, address, value, _tail = _LCD_RECORD.unpack_from(record)

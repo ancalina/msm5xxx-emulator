@@ -1197,6 +1197,10 @@ class QEMUAudioTransportTests(unittest.TestCase):
             'audio_records': 1, 'audio_sha256': hashlib.sha256(event).hexdigest(),
             'audio_rejections': 1})
         self.assertNotEqual(transport.audio_stream_status, 'rejected')
+        invalid = bytearray(event)
+        invalid[1] = 2
+        with self.assertRaisesRegex(RuntimeError, 'invalid verification audio write'):
+            transport._replay_record(invalid)
 
     def test_native_ma5_desktop_status_preserves_strict_admission(self) -> None:
         def status(kind, order=0, dropped=0, detail=0):
