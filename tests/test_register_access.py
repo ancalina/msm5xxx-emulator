@@ -5,11 +5,24 @@ from unittest.mock import patch
 
 from capstone import arm as a
 from msm5xxx_emulator.detection.facts import CodeAddress, FirmwareFacts, SymbolicValue
-from msm5xxx_emulator.detection.register_access import register_access, register_access_report
+from msm5xxx_emulator.detection.register_access import _irq_vector_root, register_access, register_access_report
 from msm5xxx_emulator.detection.value_query import register_value
 
 
 class RegisterAccessTests(unittest.TestCase):
+    def test_irq_vector_branch_and_truncated_target(self):
+        image = bytearray(0x40)
+        struct.pack_into('<I', image, 0x18, 0xea000002)
+        self.assertEqual(_irq_vector_root(image), CodeAddress(0x28, 'arm'))
+        self.assertIsNone(_irq_vector_root(image[:0x20]))
+
+    def test_nonadjacent_thumb_access(self):
+        image = bytearray(16)
+        struct.pack_into('<4H', image, 0, 0x4802, 0x46c0, 0x7801, 0x4770)
+        struct.pack_into('<I', image, 12, 0x03000a80)
+        self.assertTrue(any(x.address == 0x03000a80 and x.pc == 4
+                            for x in register_access(bytes(image))))
+
     def test_thumb_literal_immediate_and_test(self):
         image = bytearray(24)
         struct.pack_into('<6H', image, 0, 0x4804, 0x7901, 0x2208, 0x4211, 0x4770, 0)

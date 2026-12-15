@@ -45,12 +45,15 @@ _REGISTERS = {
     0x03000620: ('irq', '620', 0x03000620),
     0x03000c80: ('irq', 'c80', 0x03000c80),
     0x03000fb0: ('irq', 'fb0', 0x03000fb0),
+    0x03000a80: ('irq', 'a80', 0x03000a80),
     0x04800020: ('timer', 'pause', 0x04800020),
-    0x03000660: ('gpio', '660', 0x03000660),
-    0x03000780: ('sbi', '780', 0x03000780),
+    **{addr: ('gpio', '660', 0x03000660) for addr in range(0x03000660, 0x03000680, 4)},
+    **{addr: ('sbi', '780', 0x03000780) for addr in range(0x03000780, 0x03000790, 4)},
 }
+_AUX_ADDRESSES = (0x03000c40, 0x030007a0, 0x03000a00, 0x03000a04, 0x03000cc4, 0x03000ccc)
 _THUMB_LOAD = re.compile(b'[\\x48-\\x4f]')
-_LITERAL_VALUES = frozenset(address - width * offset for address in _REGISTERS
+_LITERAL_VALUES = frozenset(address - width * offset
+                            for address in (*_REGISTERS, *_AUX_ADDRESSES)
                             for width in (1, 2, 4) for offset in range(32)) | {0x03000fb0}
 
 
@@ -94,8 +97,33 @@ def _b0c_transmit(image, root, status_reg):
     return False
 
 
+_FOUND_KEYS = (
+    'uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog',
+    'revision', 'irq_c40', 'tick_timer', 'sbi_a00', 'third_bank',
+)
+
+
+def _record_access(target, address, width, is_read, evidence):
+    entry = _REGISTERS.get(address)
+    if entry is not None:
+        name, variant, base = entry
+        # Status addresses can have write aliases or belong to another device.
+        if name in ('uart', 'irq') and not is_read:
+            return
+        target[name].setdefault((variant, base), evidence)
+        return
+    if address == 0x03000c40 and is_read:
+        target['irq_c40'].setdefault(('c40', 0x03000c40), evidence)
+    elif address == 0x030007a0:
+        target['tick_timer'].setdefault(('tick', 0x030007a0), evidence)
+    elif (address == 0x03000a00 and is_read) or (address == 0x03000a04 and not is_read and width == 4):
+        target['sbi_a00'].setdefault(('a00', 0x03000a00), evidence)
+    elif address in (0x03000cc4, 0x03000ccc) and not is_read:
+        target['third_bank'].setdefault(address, evidence)
+
+
 def _scan(image):
-    found = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog', 'revision')}
+    found = {name: {} for name in _FOUND_KEYS}
     view = memoryview(image)
 
     def scan_sites(begin, end):
@@ -116,15 +144,14 @@ def _scan(image):
                 found['revision'].setdefault(('fb0', value), Evidence(value, pc, literal))
             if value == 0x03000b14 and _b0c_transmit(view, pc, (op >> 8) & 7):
                 found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
+            opcode = access & 0xf800
             width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
-                     0x8000: 2, 0x8800: 2}.get(access & 0xf800)
+                     0x8000: 2, 0x8800: 2}.get(opcode)
             if width is None or (access >> 3) & 7 != (op >> 8) & 7:
                 continue
             address = value + ((access >> 6) & 31) * width
-            entry = _REGISTERS.get(address)
-            if entry is not None:
-                name, variant, base = entry
-                found[name].setdefault((variant, base), Evidence(address, pc, literal))
+            is_read = opcode in (0x6800, 0x7800, 0x8800)
+            _record_access(found, address, width, is_read, Evidence(address, pc, literal))
 
     # Merge overlapping PC-relative reach windows before visiting load sites.
     # No image-sized index, decoded copy, or per-literal rescanning is needed.
@@ -171,25 +198,21 @@ def chip_layout(image: bytes) -> ChipLayout:
 
 def _add_access_evidence(found, accesses):
     """Add unambiguous access evidence where the original path has no result."""
-    candidates = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog')}
+    candidates = {name: {} for name in _FOUND_KEYS}
     for access in accesses:
-        entry = _REGISTERS.get(access.address)
-        if entry is None:
-            continue
-        name, variant, base = entry
-        # Status addresses can have write aliases or belong to another device.
-        if name in ('uart', 'irq') and access.operation != 'read':
-            continue
+        is_read = access.operation == 'read'
         evidence = Evidence(access.address, access.pc, None)
-        candidates[name].setdefault((variant, base), evidence)
-        if (access.address == 0x03000fb0 and access.operation == 'read'
-                and access.tested_mask & 0x100):
+        _record_access(candidates, access.address, access.width, is_read, evidence)
+        if (access.address == 0x03000fb0 and is_read and access.tested_mask & 0x100):
             found['revision'].setdefault(('fb0', access.address), evidence)
-    for name, variants in candidates.items():
+    for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog',
+                 'irq_c40', 'tick_timer', 'sbi_a00'):
         # Preserve established paths; isolated extra addresses can be aliases
         # or secondary devices and do not invalidate those paths.
         if not found[name]:
-            found[name].update(variants)
+            found[name].update(candidates[name])
+    for address, evidence in candidates['third_bank'].items():
+        found['third_bank'].setdefault(address, evidence)
 
 
 def _detect_layout(image):
@@ -200,22 +223,47 @@ def _detect_layout(image):
 
 
 def _build_layout(found):
-    blocks = tuple(_block(found[name]) for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog'))
-    evidence = tuple(e for block in blocks for e in block.evidence)
-    # A load of the later-generation fb0 register supplements the shared
-    # f0c/c80 layout; without it this is the common MSM5100-style layout.
-    uart, irq = blocks[0].variant, blocks[1].variant
     revision = tuple(found['revision'].values())
-    if uart == '7ac' and irq == '620':
+    third_bank = (tuple(found['third_bank'].values())
+                  if len(found['third_bank']) == 2 else ())
+    irq_variants = dict(found['irq']) or dict(found['irq_c40'])
+    if ({v for v, _ in irq_variants} == {'c80', 'fb0'}
+            and ('f0c', 0x03000f0c) in found['uart']
+            and (revision or third_bank)):
+        irq_variants = {('c80', 0x03000c80): irq_variants[('c80', 0x03000c80)]}
+    uart_variants = dict(found['uart'])
+    if ({v for v, _ in uart_variants} == {'f0c', '7ac'}
+            and len(irq_variants) == 1 and ('c80', 0x03000c80) in irq_variants):
+        uart_variants = {('f0c', 0x03000f0c): uart_variants[('f0c', 0x03000f0c)]}
+    timer_variants = found['timer'] or found['tick_timer']
+    sbi_variants = found['sbi_a00'] or found['sbi']
+    blocks = (
+        _block(uart_variants),
+        _block(irq_variants),
+        _block(timer_variants),
+        _block(found['gpio']),
+        _block(sbi_variants),
+        _block(found['watchdog']),
+    )
+    evidence = tuple(e for block in blocks for e in block.evidence)
+    # A load of the later-generation fb0 register or third-bank IRQ writes
+    # supplement the shared f0c/c80 layout; without them this is MSM5100-style.
+    uart, irq = blocks[0].variant, blocks[1].variant
+    extra = revision or third_bank
+    if uart == '7ac' and irq == 'c40':
+        family = 'MSM3100-style'
+    elif uart == '7ac' and irq == '620':
         family = 'MSM5000-style'
     elif uart == '7ac' and irq == 'fb0':
         family = 'MSM5105-style'
-    elif uart == 'f0c' and (irq == 'c80' or (revision and any(variant == 'c80' for variant, _ in found['irq']))):
-        family = 'MSM5500-style' if revision else 'MSM5100-style'
+    elif uart == 'b0c' and irq == 'a80':
+        family = 'MSM6000-style'
+    elif uart == 'f0c' and irq == 'c80':
+        family = 'MSM5500-style' if extra else 'MSM5100-style'
     else:
         family = 'unknown'
     reason = ('no distinctive combination of UART and IRQ evidence' if family == 'unknown'
               else 'shared f0c/c80 layout; MSM5500 without fb0 evidence is indistinguishable'
               if family == 'MSM5100-style' else '')
     return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown',
-                      evidence + revision, reason)
+                      evidence + extra, reason)
