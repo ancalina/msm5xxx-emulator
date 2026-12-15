@@ -20,6 +20,7 @@ _ARM_LITERAL = re.compile(rb'[\x1f\x9f][\x05\x15\x25\x35\x45\x55\x65\x75\x85\x95
 _ARM_ADR = re.compile(rb'[\x4f\x8f]\xe2')
 _THUMB_MOV = re.compile(rb'\x03[\x20-\x27]')
 _PAUSE_SUFFIX = re.compile(b'\x80\x04')
+_BELOW_PAUSE_SUFFIX = re.compile(b'\x7f\x04')
 _MAX_POOL_MATCHES = 8192
 _MAX_OPCODE_PROBES = 32768
 _MAX_ANALYSIS_ROOTS = 192
@@ -106,8 +107,10 @@ def _seeds(image):
     truncated = False
     for suffix in (b'\xff\x02', b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
         def positions():
-            if suffix == b'\x80\x04':
-                yield from (match.start() for match in _PAUSE_SUFFIX.finditer(image))
+            pattern = (_PAUSE_SUFFIX if suffix == b'\x80\x04' else
+                       _BELOW_PAUSE_SUFFIX if suffix == b'\x7f\x04' else None)
+            if pattern is not None:
+                yield from (match.start() for match in pattern.finditer(image))
                 return
             pos = 0
             while (pos := image.find(suffix, pos, scan_end)) >= 0:

@@ -53,6 +53,7 @@ _REGISTERS = {
 _AUX_ADDRESSES = (0x03000c40, 0x030007a0, 0x03000a00, 0x03000a04, 0x03000cc4, 0x03000ccc)
 _THUMB_LOAD = re.compile(b'[\\x48-\\x4f]')
 _PAUSE_SUFFIX = re.compile(b'\x80\x04')
+_BELOW_PAUSE_SUFFIX = re.compile(b'\x7f\x04')
 _UART_800_LITERAL = re.compile(b'\x10\x0f\x00\x80')
 _LITERAL_VALUES = frozenset(address - width * offset
                             for address in (*_REGISTERS, *_AUX_ADDRESSES)
@@ -160,6 +161,12 @@ def _scan(image):
     def suffix_positions(suffix, prefix_size):
         if suffix == b'\x80\x04':
             yield from (match.start() for match in _PAUSE_SUFFIX.finditer(image))
+            return
+        if suffix == b'\xff\x7f\x04':
+            for match in _BELOW_PAUSE_SUFFIX.finditer(image):
+                pos = match.start() - 1
+                if pos >= 0 and image[pos] == 0xff:
+                    yield pos
             return
         pos = 0
         while (pos := image.find(suffix, pos)) >= 0:
