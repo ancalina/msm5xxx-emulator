@@ -51,6 +51,10 @@ class ChipLayoutTests(unittest.TestCase):
         image = struct.pack('<HHI', 0x4800, 0x6a41, 0x047ffffc)
         self.assertEqual(chip_layout(image).timer.base, 0x04800020)
 
+    def test_ambiguous_controller_does_not_select_shared_family(self):
+        image = self.image(0x03000f14) + self.image(0x03000c80) + self.image(0x03000620)
+        self.assertEqual(chip_layout(image).family, 'unknown')
+
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')

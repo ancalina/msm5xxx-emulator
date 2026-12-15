@@ -181,7 +181,7 @@ def _detect_layout(image):
         family = 'MSM5000-style'
     elif uart == '7ac' and irq == 'fb0':
         family = 'MSM5105-style'
-    elif uart == 'f0c' and any(variant == 'c80' for variant, _ in found['irq']):
+    elif uart == 'f0c' and (irq == 'c80' or (revision and any(variant == 'c80' for variant, _ in found['irq']))):
         family = 'MSM5500-style' if revision else 'MSM5100-style'
     else:
         family = 'unknown'
