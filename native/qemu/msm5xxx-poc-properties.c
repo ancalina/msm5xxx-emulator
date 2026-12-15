@@ -1424,6 +1424,12 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "upper-x16-nor",
         "Enable the detector-admitted fixed upper x16 AMD NOR class");
+    object_class_property_add_str(oc, "upper-nor-base",
+                                  msm5xxx_poc_get_upper_nor_base,
+                                  msm5xxx_poc_set_upper_nor_base);
+    object_class_property_set_description(
+        oc, "upper-nor-base",
+        "Detector-provided chip-select base of the upper NOR");
     object_class_property_add_str(oc, "rex-irq", msm5xxx_poc_get_rex_irq,
                                   msm5xxx_poc_set_rex_irq);
     object_class_property_set_description(
