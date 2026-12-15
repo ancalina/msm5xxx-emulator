@@ -785,7 +785,11 @@ static char *get_verification_lcd_pending(Object *obj, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
     if (s->lcd_trace_buffer && s->lcd_trace_buffer->len && s->lcd_trace_timer) {
-        msm5xxx_poc_lcd_trace_flush(s);
+        if (s->verification_lossless) {
+            msm5xxx_poc_lcd_trace_drain(s);
+        } else {
+            msm5xxx_poc_lcd_trace_flush(s);
+        }
     }
     return g_strdup_printf("%u", s->lcd_trace_buffer ? s->lcd_trace_buffer->len : 0);
 }

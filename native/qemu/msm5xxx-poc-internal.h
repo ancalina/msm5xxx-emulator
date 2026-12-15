@@ -1810,6 +1810,7 @@ void msm5xxx_poc_audio_stream_status(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_lcd_trace_flush(void *opaque);
+int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s);
 int msm5xxx_poc_host_input_can_read(void *opaque);
 void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
                                          int size);

@@ -43,12 +43,13 @@ class SyntheticNetworkControlTests(unittest.TestCase):
                 time.sleep(0.25)
                 while not stop.is_set():
                     try:
-                        chunk = connection.recv(65536)
+                        chunk = connection.recv(4096)
                     except TimeoutError:
                         continue
                     if not chunk:
                         break
                     data.extend(chunk)
+                    time.sleep(0.001)
             reader = threading.Thread(target=drain)
             reader.start()
             monitor.arm_virtual_pause(40_000_000)
@@ -66,6 +67,7 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             self.assertEqual(len(data) % 16, 0)
             self.assertEqual(sum(data[i] == 1 for i in range(0, len(data), 16)),
                              summary['accesses'][5])
+            self.assertEqual(sum(data[i] == 2 for i in range(0, len(data), 16)), 2)
         finally:
             stop.set()
             if connection is not None:

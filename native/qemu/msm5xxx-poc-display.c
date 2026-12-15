@@ -141,6 +141,22 @@ bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
 /* split-source: 2e5635744971a25d */
 
 
+int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s)
+{
+    int written;
+    if (!s->lcd_trace_buffer || !s->lcd_trace_buffer->len) {
+        return 0;
+    }
+    written = qemu_chr_fe_write(&s->lcd_trace_chr,
+                                s->lcd_trace_buffer->data,
+                                s->lcd_trace_buffer->len);
+    if (written > 0) {
+        msm5xxx_display_bridge_sent(s->display_bridge, written);
+        g_byte_array_remove_range(s->lcd_trace_buffer, 0, written);
+    }
+    return written;
+}
+
 void msm5xxx_poc_lcd_trace_flush(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -160,15 +176,9 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
     );
     msm5xxx_poc_audio_pcm_telemetry(s);
     msm5xxx_display_bridge_checkpoint(s->display_bridge);
-    if (s->lcd_trace_buffer->len) {
-        written = qemu_chr_fe_write(&s->lcd_trace_chr,
-                                    s->lcd_trace_buffer->data,
-                                    s->lcd_trace_buffer->len);
-        if (written > 0) {
-            msm5xxx_display_bridge_sent(s->display_bridge, written);
-            g_byte_array_remove_range(s->lcd_trace_buffer, 0, written);
-            msm5xxx_poc_audio_stream_status(s);
-        }
+    written = msm5xxx_poc_lcd_trace_drain(s);
+    if (written > 0) {
+        msm5xxx_poc_audio_stream_status(s);
     }
     timer_mod(s->lcd_trace_timer,
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
