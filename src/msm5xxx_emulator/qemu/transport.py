@@ -2548,6 +2548,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
     def _connect_qemu(self, lcd_listener, input_listener, gdb_listener,
                       audio_listener, audio_host_socket, virtual_time, virtual_first_ns):
         try:
+            if virtual_time:
+                self._verification_audio_log = tempfile.TemporaryFile(mode='w+b')
+                self._verification_audio_hash = hashlib.sha256()
+                self._verification_audio_records = 0
+                self._verification_audio_rejections = 0
             try:
                 self.audio_socket = audio_host_socket
                 self.lcd_socket = self._accept_qemu(lcd_listener, 'LCD')
@@ -2616,6 +2621,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if self._network_monitor is not None:
                 self._network_monitor.close()
             self.stderr.close()
+            if getattr(self, '_verification_audio_log', None) is not None:
+                self._verification_audio_log.close()
             self.decoder.close()
             self.temporary.cleanup()
             raise startup_error from error
@@ -2873,6 +2880,19 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             offset += RECORD_SIZE
 
     def _replay_record(self, record: bytes | bytearray) -> None:
+        if (getattr(self, '_virtual_time', False) and record[0] in
+                (AUDIO_WRITE, AUDIO_STATUS, AUDIO_PCM_TELEMETRY,
+                 AUDIO_TIMING_TELEMETRY, AUDIO_REJECT_TELEMETRY, AUDIO_DROP_TELEMETRY)):
+            if self._verification_audio_log.write(record) != len(record):
+                raise OSError('verification audio trace write failed')
+            if record[0] in (AUDIO_WRITE, AUDIO_REJECT_TELEMETRY):
+                self._verification_audio_hash.update(record)
+                self._verification_audio_records += 1
+            if record[0] == AUDIO_STATUS and record[1] == AUDIO_STATUS_REJECTED:
+                self._verification_audio_rejections += 1
+            if (getattr(self, 'audio_socket', None) is None and
+                    record[0] in (AUDIO_WRITE, AUDIO_STATUS, AUDIO_REJECT_TELEMETRY)):
+                return
         if record[0] == LCD_WRITE:
             _kind, size, address, value, _tail = _LCD_RECORD.unpack_from(record)
             self.decoder._lcd_write(
@@ -2963,6 +2983,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             return (self.audio_pcm_underflow_frames,
                     self.audio_pcm_overflow_frames,
                     self.audio_pcm_epoch)
+
+    def verification_audio_snapshot(self):
+        if not self._virtual_time or not self._virtual_paused:
+            raise RuntimeError('verification audio snapshot requires a paused guest')
+        self._verification_audio_log.flush()
+        return {'audio_records': self._verification_audio_records,
+                'audio_sha256': self._verification_audio_hash.hexdigest(),
+                'audio_rejections': self._verification_audio_rejections}
 
     def audio_timing_snapshot(self) -> tuple[int, int, int]:
         with self._audio_lock:
@@ -3356,6 +3384,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         self._close_audio_channel()
         self._terminate_process()
         self.stderr.close()
+        if getattr(self, '_verification_audio_log', None) is not None:
+            self._verification_audio_log.close()
         w18_working = getattr(self, '_w18_working', None)
         try:
             if w18_working is not None:

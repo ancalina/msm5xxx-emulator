@@ -2736,7 +2736,7 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
             ((uint32_t)selected_page << 16) |
             ((uint32_t)selected_index << 24));
     }
-    if (s->audio_stream_rejected) {
+    if (s->audio_stream_rejected && !s->verification_lossless) {
         if (s->audio_stream_dropped != UINT32_MAX) {
             s->audio_stream_dropped++;
         }

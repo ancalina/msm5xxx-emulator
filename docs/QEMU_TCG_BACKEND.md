@@ -155,6 +155,10 @@ audio stream data. `MachineMonitor.verification_summary()` reports stream
 drops and the existing SBI and LCD access counters at a paused checkpoint.
 The separate fixed-size `lcd-trace` capture cannot be combined with
 verification; use the streamed LCD records instead.
+Audio sideband records are retained in a temporary stream for the run. When
+PCM is disabled, unsupported audio operations remain guest-device rejections
+and do not stop frame verification; their records remain available for the
+checkpoint event count and digest.
 
 Fresh default headless runs may supply `verification_cache=private_directory`.
 The cache records the prepared decoder, QEMU arguments, and initial device
