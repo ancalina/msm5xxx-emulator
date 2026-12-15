@@ -1291,7 +1291,8 @@ typedef struct POCUARTBlock {
     QEMUTimer *timer;
     MSM5xxxPOCMachineState *machine;
     MSM5xxxUART registers;
-    uint64_t last_ns;
+    uint64_t last_ns, accepted;
+    uint8_t last_byte;
     bool enabled, irq;
 } POCUARTBlock;
 
@@ -1356,7 +1357,13 @@ static void poc_uart_write(void *opaque, hwaddr offset, uint64_t value,
         offset != 36) {
         value &= 0xff;
     }
-    msm5xxx_uart_write(&u->registers, offset, value & (size == 1 ? 0xff : 0xffff));
+    if (msm5xxx_uart_write(&u->registers, offset,
+                           value & (size == 1 ? 0xff : 0xffff)) && offset == 12) {
+        if (u->accepted != UINT64_MAX) {
+            u->accepted++;
+        }
+        u->last_byte = value;
+    }
     poc_uart_tick(u);
 }
 
@@ -1376,6 +1383,28 @@ static char *poc_uart_get_layouts(Object *obj, Error **errp)
                                  ((unsigned)poc_uart_blocks[1].enabled << 1));
 }
 
+static char *poc_uart_get_state(Object *obj, Error **errp)
+{
+    GString *state = g_string_new("[");
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
+        if (state->len > 1) {
+            g_string_append_c(state, ',');
+        }
+        g_string_append_printf(state,
+            "{\"base\":%u,\"txcount\":%u,\"rxcount\":%u,"
+            "\"txbusy\":%s,\"irqlevel\":%s,\"acceptedcount\":%" G_GUINT64_FORMAT
+            ",\"lastbyte\":%u}", (unsigned)poc_uart_bases[i], u->registers.tx_count,
+            u->registers.rx_count, u->registers.tx_busy ? "true" : "false",
+            u->irq ? "true" : "false", u->accepted, u->last_byte);
+    }
+    g_string_append_c(state, ']');
+    return g_string_free(state, false);
+}
+
 static void poc_uart_set_layouts(Object *obj, const char *value, Error **errp)
 {
     if (strlen(value) != 1 || value[0] < '0' || value[0] > '3') {
@@ -1390,6 +1419,8 @@ static void poc_uart_block_class_init(ObjectClass *oc)
 {
     object_class_property_add_str(oc, "uart-block", poc_uart_get_layouts,
                                   poc_uart_set_layouts);
+    object_class_property_add_str(oc, "uart-block-state", poc_uart_get_state,
+                                  NULL);
 }
 
 static void poc_uart_block_init(MSM5xxxPOCMachineState *s)
@@ -1416,6 +1447,8 @@ static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
             timer_del(u->timer);
             msm5xxx_uart_reset(&u->registers);
             poc_uart_update_irq(u);
+            u->accepted = 0;
+            u->last_byte = 0;
             u->last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
         }
     }

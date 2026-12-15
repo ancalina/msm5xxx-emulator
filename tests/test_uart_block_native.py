@@ -59,12 +59,14 @@ int main(void) {
     poc_uart_write(a, 20, 1, 1);
     assert(a->irq && (machine.rex_irq_pending[0] & 0x400));
     poc_uart_write(a, 12, 0x55, 1);
+    assert(a->accepted == 1 && a->last_byte == 0x55);
     assert(!(poc_uart_read(a, 8, 1) & 8) && a->irq && timers[0].armed);
     for (unsigned i = 0; i < 100; i++) assert(!(poc_uart_read(a, 8, 1) & 8));
     assert(poc_uart_read(b, 8, 1) == 8 && !b->irq);
     now = 86805; poc_uart_tick(a); assert(!(poc_uart_read(a, 8, 1) & 8));
     now++; poc_uart_tick(a); assert(poc_uart_read(a, 8, 1) == 12 && a->irq);
     poc_uart_write(a, 12, 0x42, 1); poc_uart_write(a, 16, 0x20, 1);
+    assert(a->accepted == 2 && a->last_byte == 0x42);
     assert(poc_uart_read(a, 8, 1) == 12 && !timers[0].armed);
     return 0;
 }
