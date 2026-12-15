@@ -1018,6 +1018,43 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_cle_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 
+static bool msm5xxx_poc_addr_in_lcd_port(hwaddr address, hwaddr base)
+{
+    return address >= base && address < base + MSM5XXX_POC_LCD_SIZE;
+}
+
+static bool msm5xxx_poc_lcd_claimed_by_small_nand(
+    const MSM5xxxPOCMachineState *s, unsigned port_index)
+{
+    hwaddr base = msm5xxx_poc_lcd_bases[port_index];
+    bool has_nand_port;
+
+    if (!s->small_nand_enabled || !s->small_nand_split_ports) {
+        return false;
+    }
+    has_nand_port = msm5xxx_poc_addr_in_lcd_port(s->small_nand_data, base) ||
+                    msm5xxx_poc_addr_in_lcd_port(s->small_nand_ale, base) ||
+                    msm5xxx_poc_addr_in_lcd_port(s->small_nand_cle, base);
+    if (!has_nand_port) {
+        return false;
+    }
+    if (s->companion_base &&
+        msm5xxx_poc_addr_in_lcd_port(s->companion_base + MSM5XXX_COMPANION_LANE,
+                                     base)) {
+        return false;
+    }
+    if (msm5xxx_poc_ma5_shared_lcd_port(s) == (int)port_index) {
+        return false;
+    }
+    if (s->ready_poll_enabled &&
+        (msm5xxx_poc_addr_in_lcd_port(s->ready_status_address, base) ||
+         (s->ready_poll_control_enabled &&
+          msm5xxx_poc_addr_in_lcd_port(s->ready_control_address, base)))) {
+        return false;
+    }
+    return true;
+}
+
 static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
 {
     if (s->raw_nand_main_enabled) {
@@ -1027,11 +1064,17 @@ static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
         hwaddr ports[3] = {
             s->small_nand_data, s->small_nand_ale, s->small_nand_cle
         };
-        unsigned i;
+        unsigned i, j;
         for (i = 0; i < 3; i++) {
             MemoryRegionSection sec = memory_region_find(
                 get_system_memory(), ports[i], 4);
             bool busy = sec.mr != NULL;
+            for (j = 0; busy && j < MSM5XXX_POC_LCD_PORTS; j++) {
+                if (sec.mr == &s->lcd[j] &&
+                    msm5xxx_poc_lcd_claimed_by_small_nand(s, j)) {
+                    busy = false;
+                }
+            }
             if (sec.mr) {
                 memory_region_unref(sec.mr);
             }
@@ -1173,6 +1216,20 @@ void msm5xxx_poc_small_nand_init(MachineState *machine,
     s->small_nand_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                       msm5xxx_poc_small_nand_tick, s);
     if (s->small_nand_split_ports) {
+        unsigned j;
+        for (j = 0; j < MSM5XXX_POC_LCD_PORTS; j++) {
+            if (msm5xxx_poc_lcd_claimed_by_small_nand(s, j)) {
+                MemoryRegionSection sec = memory_region_find(
+                    get_system_memory(), msm5xxx_poc_lcd_bases[j], 4);
+                bool has_unowned_lcd = sec.mr == &s->lcd[j];
+                if (sec.mr) {
+                    memory_region_unref(sec.mr);
+                }
+                if (has_unowned_lcd) {
+                    memory_region_del_subregion(get_system_memory(), &s->lcd[j]);
+                }
+            }
+        }
         memory_region_init_io(&s->small_nand_io, OBJECT(machine),
                               &msm5xxx_poc_small_nand_data_ops, s,
                               "msm5xxx-poc.nand-part-data", 4);

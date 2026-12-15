@@ -1,7 +1,11 @@
 """Synthetic tests for code-evidenced standard-part NAND selection."""
 from __future__ import annotations
 
+from pathlib import Path
+import re
 import struct
+import subprocess
+import tempfile
 from types import SimpleNamespace
 import unittest
 
@@ -181,6 +185,93 @@ class NandPartDetectionTests(unittest.TestCase):
         cfg = _base_config()
         self.assertIsNone(find_nand_part_profile(b"\x00" * 0x1000, cfg))
         self.assertEqual(machine_properties(b"\x00" * 0x1000, cfg), [])
+
+    def test_lcd_port_claim_skips_unowned_small_nand_port_and_keeps_owners(self):
+        repo = Path(__file__).resolve().parents[1]
+        flash_src = (repo / "native/qemu/msm5xxx-poc-flash.c").read_text()
+        display_src = (repo / "native/qemu/msm5xxx-poc-display.c").read_text()
+        bases_match = re.search(
+            r"const hwaddr msm5xxx_poc_lcd_bases\[MSM5XXX_POC_LCD_PORTS\]\s*=\s*\{[^}]+\};",
+            display_src,
+        )
+        helpers_match = re.search(
+            r"static bool msm5xxx_poc_addr_in_lcd_port\(.*?^static bool msm5xxx_poc_lcd_claimed_by_small_nand\(.*?^\}",
+            flash_src,
+            re.S | re.M,
+        )
+        self.assertIsNotNone(bases_match)
+        self.assertIsNotNone(helpers_match)
+        self.assertIn("msm5xxx_poc_lcd_claimed_by_small_nand(s, j)", flash_src)
+        harness = f"""
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "msm5xxx-companion-link.h"
+typedef uint64_t hwaddr;
+#define MSM5XXX_POC_LCD_PORTS 4
+#define MSM5XXX_POC_LCD_SIZE 0x1000
+{bases_match.group(0)}
+typedef struct {{
+    bool small_nand_enabled;
+    bool small_nand_split_ports;
+    uint32_t small_nand_data, small_nand_ale, small_nand_cle;
+    uint32_t companion_base;
+    bool ready_poll_enabled;
+    bool ready_poll_control_enabled;
+    uint32_t ready_status_address;
+    uint32_t ready_control_address;
+    int fake_ma5_port;
+}} MSM5xxxPOCMachineState;
+static int msm5xxx_poc_ma5_shared_lcd_port(const MSM5xxxPOCMachineState *s) {{
+    return s->fake_ma5_port;
+}}
+{helpers_match.group(0)}
+int main(void) {{
+    MSM5xxxPOCMachineState s = {{
+        .small_nand_enabled = true,
+        .small_nand_split_ports = true,
+        .small_nand_data = 0x02800000,
+        .small_nand_ale = 0x02900000,
+        .small_nand_cle = 0x02a00000,
+        .fake_ma5_port = -1,
+    }};
+    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 0));
+    assert(msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
+    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 2));
+    s.companion_base = 0x02800000;
+    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
+    s.companion_base = 0;
+    s.fake_ma5_port = 1;
+    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
+    s.fake_ma5_port = -1;
+    s.ready_poll_enabled = true;
+    s.ready_status_address = 0x02800004;
+    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
+    return 0;
+}}
+"""
+        with tempfile.TemporaryDirectory(prefix=".nand-lcd-claim-") as directory:
+            c_path = Path(directory) / "check.c"
+            exe_path = Path(directory) / "check"
+            c_path.write_text(harness)
+            subprocess.run(
+                [
+                    "cc",
+                    "-std=c11",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-Wshadow",
+                    "-I",
+                    str(repo / "native/qemu"),
+                    str(c_path),
+                    "-o",
+                    str(exe_path),
+                ],
+                check=True,
+                timeout=30,
+            )
+            subprocess.run([str(exe_path)], check=True, timeout=10)
 
 
 if __name__ == "__main__":
