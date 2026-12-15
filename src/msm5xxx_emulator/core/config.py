@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from msm5xxx_emulator.detection.chip_layout import ChipLayout
 
 
 @dataclass(slots=True)
@@ -142,7 +146,7 @@ class FirmwareConfig:
     rex_basic_irq_profile: dict[str, object] | None = None
     uis_idle_entry_address: int | None = None
     uis_idle_body_address: int | None = None
-    chip_layout: object | None = None
+    chip_layout: ChipLayout | None = None
 
     @property
     def tone_generator(self) -> dict[str, object] | None:
