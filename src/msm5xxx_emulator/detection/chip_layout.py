@@ -97,5 +97,10 @@ def chip_layout(image: bytes) -> ChipLayout:
     found = _scan(image)
     blocks = tuple(_block(found[name]) for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog'))
     evidence = tuple(e for block in blocks for e in block.evidence)
-    return ChipLayout('unknown', *blocks, 'unknown', evidence,
-                      'block evidence does not distinguish chip families')
+    # The later UART and IRQ combination is shared by both generations.
+    families = {('7ac', '620'): 'MSM5000', ('7ac', 'fb0'): 'MSM5105',
+                ('f0c', 'c80'): 'MSM5100/MSM5500'}
+    family = families.get((blocks[0].variant, blocks[1].variant), 'unknown')
+    reason = ('block evidence does not distinguish chip families' if family == 'unknown'
+              else 'MSM5100 and MSM5500 share these block layouts' if '/' in family else '')
+    return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown', evidence, reason)

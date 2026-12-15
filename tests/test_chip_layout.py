@@ -23,6 +23,11 @@ class ChipLayoutTests(unittest.TestCase):
         struct.pack_into('<I', image, 0x124, 0x03000f14)
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'f0c')
 
+    def test_family_comes_from_both_blocks(self):
+        image = self.image(0x030007b4) + self.image(0x03000620)
+        self.assertEqual(chip_layout(image).family, 'MSM5000')
+        self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
+
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')
