@@ -2396,6 +2396,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
             for block_property in block_machine_properties(detector_image, self.config):
                 machine += "," + block_property
+            if virtual_time and not audio_pcm and ',audio-pcm=off' not in machine:
+                machine += ',audio-pcm=off'
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
