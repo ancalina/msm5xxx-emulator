@@ -802,7 +802,7 @@ enum {
     DMD5100_ODD_DONE, DMD5100_CLOSED, DMD5100_REJECTED
 };
 /* split-source-end: 4145f793737536b7 */
-/* split-source: 2faa0160fb3966bd */
+/* split-source: b94fa5db3819d0d2 */
 
 
 struct MSM5xxxPOCMachineState {
@@ -1009,6 +1009,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion secondary_nor_alias;
     bool upper_x8_nor_enabled;
     bool upper_x16_nor_enabled;
+    uint32_t upper_nor_base;
     bool raw_nand_main_enabled;
     uint32_t raw_nand_data_address;
     uint32_t raw_nand_address_address;
@@ -1724,7 +1725,7 @@ struct MSM5xxxPOCMachineState {
     uint64_t protected_nor_source_checks, protected_nor_source_rejections;
 
 };
-/* split-source-end: 2faa0160fb3966bd */
+/* split-source-end: b94fa5db3819d0d2 */
 /* split-source: f59cb72b52c07ddf */
 
 
@@ -2189,6 +2190,7 @@ bool msm5xxx_poc_external_lcd_18_data_configuration_valid(
     MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_matrix_wires_conflict(MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_matrix_encoded_conflict(MSM5xxxPOCMachineState *s);
+uint32_t msm5xxx_poc_upper_nor_base(const MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_init(MachineState *machine);
 bool msm5xxx_poc_get_sbi(Object *obj, Error **errp);
 bool msm5xxx_poc_get_audio_pcm(Object *obj, Error **errp);
@@ -2249,6 +2251,9 @@ void msm5xxx_poc_set_sbi_bootstrap_repeat(Object *obj, const char *value,
 bool msm5xxx_poc_get_upper_x8_nor(Object *obj, Error **errp);
 void msm5xxx_poc_set_upper_x8_nor(Object *obj, bool value,
                                          Error **errp);
+char *msm5xxx_poc_get_upper_nor_base(Object *obj, Error **errp);
+void msm5xxx_poc_set_upper_nor_base(Object *obj, const char *value,
+                                           Error **errp);
 bool msm5xxx_poc_get_upper_x16_nor(Object *obj, Error **errp);
 void msm5xxx_poc_set_upper_x16_nor(Object *obj, bool value,
                                           Error **errp);
