@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.capabilities import ResourceClaim
 from msm5xxx_emulator.detection.devices.display.byte_window43 import (
-    find_byte_window43, find_selector_window43,
+    find_byte_window43, find_linear_window43, find_selector_window43,
 )
 from msm5xxx_emulator.detection.devices.display.source_writers import machine_properties
 from msm5xxx_emulator.devices.display.window51 import Window51
@@ -20,7 +20,58 @@ def called(image):
     return bytes(image)
 
 
+def linear(*, port=5, data=0x809a, rows=80, columns=96):
+    """Window commands on port << 23 and one counted pixel store with the loop tests at the top."""
+    words = [0xb500, 0x2100 | port, 0x05c9]
+    for value in (0x43, 0, 95, 0x42, 0, 79):
+        words.extend((0x2000 | value, 0x8008))
+    words.extend((0x2100, 0x2900 | rows, 0xda0a, 0x2000, 0x2800 | columns, 0xda05,
+                  0x2300 | port, 0x05db, data, 0x3001, 0xe7f8, 0x46c0, 0x3101, 0xe7f2, 0xbd00))
+    return called(struct.pack('<%dH' % len(words), *words))
+
+
 class ByteWindow43Tests(unittest.TestCase):
+    def test_linear_source_needs_matching_ports_and_counts(self):
+        profile = find_linear_window43(linear())
+        self.assertEqual((profile['protocol'], profile['width'], profile['height'],
+                          profile['x_origin'], profile['y_origin']), ('linear-window43', 96, 80, 0, 0))
+        for image in (linear(port=4), linear(data=0x805a), linear(rows=79), linear(columns=95),
+                      linear()[:0x100], linear()[:0x30], b''):
+            self.assertIsNone(find_linear_window43(image))
+
+    def test_linear_transport_accepts_either_axis_order(self):
+        for commands in ((0x43, 0, 1, 0x42, 0, 1), (0x42, 0, 1, 0x43, 0, 1)):
+            panel = Window51(2, 2, 0, 0, 'linear')
+            for value in commands:
+                self.assertEqual(panel.write(0x02800000, 2, value), (True, None))
+            for value in (0xf800, 0x07e0, 0x001f, 0xffff):
+                _, frame = panel.write(0x02800004, 2, value)
+            self.assertEqual(frame, bytes.fromhex('ff000000ff000000ffffffff'))
+            self.assertEqual(panel.write(0x02000000, 2, 0), (False, None))
+
+    def test_second_lcd_stream_cannot_replace_the_owned_screen(self):
+        from msm5xxx_emulator.devices.display.protocols import page
+        mixin = next(value for value in vars(page).values()
+                     if isinstance(value, type) and '_capture_raw_lcd_stream' in vars(value))
+        for owned in (False, True):
+            calls = []
+            decoder = SimpleNamespace(_lcd_b0_source_page=SimpleNamespace(owns_primary=owned),
+                                      _lcd_lowbyte_page_raw_word=lambda *args: calls.append(args) or True)
+            mixin._capture_raw_lcd_stream(decoder, 0x02000004, 2, 0x55)
+            self.assertEqual(len(calls), 0 if owned else 1)
+
+    def test_linear_contract_claims_only_its_ports(self):
+        def claim(start, end):
+            return ResourceClaim('address', 'source-display-writer', start, end)
+        choice = SimpleNamespace(name='source-display-writer', properties=(),
+            parameters=(('packed2', False), ('window51', (96, 80, 0, 0, 'linear'))),
+            claims=(claim(0x02800000, 0x02800002), claim(0x02800004, 0x02800006)))
+        plan = SimpleNamespace(capabilities=(choice,))
+        self.assertEqual(machine_properties(plan), '')
+        choice.claims = choice.claims[:1]
+        with self.assertRaises(ValueError):
+            machine_properties(plan)
+
     def test_controller_initialization_variant(self):
         words = [0xb590, 0x2407, 0x06a4]
         for value in (0x34, 0xc5, 0x2a, 0xcb, 0x2b, 0x20):

@@ -7,7 +7,7 @@ class Window51:
     protocol = 'window51-rgb565'
 
     def __init__(self, width, height, x_origin=0, y_origin=0, byte_commands=False):
-        if type(byte_commands) is not bool and byte_commands not in ('selector', 'byte-pixels'):
+        if type(byte_commands) is not bool and byte_commands not in ('selector', 'byte-pixels', 'linear'):
             raise ValueError('invalid window transport')
         if type(width) is not int or type(height) is not int or not 1 < width <= 255 or not 1 < height <= 255:
             raise ValueError('invalid window dimensions')
@@ -16,10 +16,12 @@ class Window51:
             raise ValueError('invalid window origin')
         self.width, self.height = width, height
         self.x_origin, self.y_origin = x_origin, y_origin
-        self.command_port = 0x1c000000 if byte_commands else 0x02000000
-        self.data_port = (0x1c000004 if byte_commands == 'byte-pixels' else
+        linear = byte_commands == 'linear'
+        self.command_port = 0x02800000 if linear else 0x1c000000 if byte_commands else 0x02000000
+        self.data_port = (0x02800004 if linear else
+                          0x1c000004 if byte_commands == 'byte-pixels' else
                           0x1c000002 if byte_commands else 0x02000002)
-        self.command_size = 1 if byte_commands else 2
+        self.command_size = 1 if byte_commands and not linear else 2
         self.pixel_size = 1 if byte_commands == 'byte-pixels' else 2
         self.selector = 0 if byte_commands == 'selector' else None
         self.disable_fast = byte_commands
