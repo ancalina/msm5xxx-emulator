@@ -48,8 +48,8 @@ def _strike_task_profile(image, facts, services):
             wait_argument=50, report_count=39, report_stride=7, rebuild_reset_owner=owner))
     return candidates[0] if len(candidates) == 1 else None
 
-def find_leaf_watchdog_profile(image: bytes):
-    facts = facts_for(image)
+def leaf_services(facts):
+    """Byte pulse services: inhibit byte in RAM, pulse port in MSM space."""
     services = {}
     service_anchor = struct.pack("<3H", 0x7800, 0x2800, 0xD104)
     for anchor in facts.string_candidates(service_anchor):
@@ -60,6 +60,11 @@ def find_leaf_watchdog_profile(image: bytes):
         values = body.values
         if (_ram(values[0]) and 0x03000000 <= values[8] < 0x04000000 and values[0] != values[8]):
             services[entry] = values
+    return services
+
+def find_leaf_watchdog_profile(image: bytes):
+    facts = facts_for(image)
+    services = leaf_services(facts)
     if not services:
         return None
     candidates = []
