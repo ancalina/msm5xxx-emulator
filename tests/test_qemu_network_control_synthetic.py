@@ -92,6 +92,7 @@ class SyntheticNetworkControlTests(unittest.TestCase):
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             monitor.connect()
+            self.assertIsNone(monitor.board_status_peer())
             with self.assertRaises(RuntimeError):
                 monitor._command('qom-set', {'path': '/machine', 'property': 'lcd-trace', 'value': True})
             for deadline in (2_000_000, 4_000_000):
