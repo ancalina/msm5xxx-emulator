@@ -26,6 +26,7 @@ def drain_harness(source, baseline=False):
         r'STATUS_REJECTED) (?:[^\n]*\\\n)?[^\n]*', source, re.MULTILINE))
     return ('#define BASELINE ' + str(int(baseline)) + '\n' + r'''
 #include <assert.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -61,6 +62,8 @@ typedef struct {
 ''' + constants + r'''
 typedef struct {
     bool ma5_pcm_initialized, ma5_pcm_output_failed, ma5_pcm_resync_pending;
+    bool verification_lossless;
+    uint64_t verification_stream_drops;
     bool audio_core_lock_initialized, audio_synth_lock_initialized;
     bool audio_pcm_failed, audio_stream_rejected, audio_output_started;
     bool tone_enabled;
@@ -152,6 +155,8 @@ static int qemu_chr_fe_write(CharFrontend *chr, const uint8_t *buf, int len) {
     memcpy(wire+wire_length,buf,(size_t)result); wire_length+=(size_t)result;
     return result;
 }
+#define qemu_chr_fe_write_all qemu_chr_fe_write
+#define error_report(...) ((void)0)
 static void AUD_set_active_out(void *voice, bool active) {
     assert(voice==&s && active && core_held && !synth_held); activation_count++;
 }

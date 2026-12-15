@@ -1296,6 +1296,8 @@ struct MSM5xxxPOCMachineState {
     uint64_t lcd_writes[MSM5XXX_POC_LCD_PORTS];
     bool lcd_trace_enabled;
     bool lcd_trace_overflow;
+    bool verification_lossless;
+    uint64_t verification_stream_drops;
     uint32_t lcd_trace_count;
     uint8_t *lcd_trace_backing;
     char *lcd_trace_chardev;
@@ -1806,6 +1808,7 @@ void msm5xxx_poc_board_status_stream_write(MSM5xxxPOCMachineState *s,
                                                 bool peer);
 void msm5xxx_poc_audio_stream_status(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_lcd_trace_flush(void *opaque);
 int msm5xxx_poc_host_input_can_read(void *opaque);
 void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,

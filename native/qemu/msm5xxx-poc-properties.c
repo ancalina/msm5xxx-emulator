@@ -693,6 +693,52 @@ static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
     return g_strdup_printf("%" PRId64, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
 }
 
+static bool get_verification_lossless(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->verification_lossless;
+}
+
+static void set_verification_lossless(Object *obj, bool value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->msm.name) {
+        error_setg(errp, "verification-lossless must be set before realization");
+        return;
+    }
+    if (value && s->lcd_trace_enabled) {
+        error_setg(errp, "verification-lossless cannot use the bounded LCD trace");
+        return;
+    }
+    s->verification_lossless = value;
+}
+
+static char *get_verification_drops(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint64_t drops = s->verification_stream_drops + s->audio_stream_dropped;
+    if (s->audio_synth_lock_initialized) {
+        qemu_mutex_lock(&s->audio_synth_lock);
+        drops += s->audio_synth.overflow_frames + s->ma5_pcm_output.dropped_frames;
+        drops += msm5xxx_ma_hw_dropped(s->ma_hw);
+        qemu_mutex_unlock(&s->audio_synth_lock);
+    }
+    return g_strdup_printf("%" PRIu64, drops);
+}
+
+static char *get_verification_accesses(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    return g_strdup_printf("%" PRIu64 ":%" PRIu64 ":%" PRIu64 ":%" PRIu64
+                           ":%" PRIu64 ":%" PRIu64 ":%" PRIu64 ":%" PRIu64
+                           ":%" PRIu64 ":%" PRIu64 ":%" PRIu64 ":%" PRIu64,
+                           s->sbi_reads, s->sbi_writes,
+                           s->lcd_aperture_reads, s->lcd_aperture_writes,
+                           s->lcd_reads[0], s->lcd_writes[0],
+                           s->lcd_reads[1], s->lcd_writes[1],
+                           s->lcd_reads[2], s->lcd_writes[2],
+                           s->lcd_reads[3], s->lcd_writes[3]);
+}
+
 static void verification_pause(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -704,6 +750,7 @@ static void verification_pause(void *opaque)
     if (!runstate_is_running()) {
         timer_del(s->verification_pause_timer);
     }
+    msm5xxx_poc_audio_verification_flush(s);
     if (s->lcd_trace_timer) {
         msm5xxx_poc_lcd_trace_flush(s);
     }
@@ -750,6 +797,12 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     machine_add_audiodev_property(mc);
     object_class_property_add_str(oc, "virtual-time-ns",
                                   msm5xxx_poc_get_virtual_time, NULL);
+    object_class_property_add_bool(oc, "verification-lossless",
+                                   get_verification_lossless, set_verification_lossless);
+    object_class_property_add_str(oc, "verification-stream-drops",
+                                  get_verification_drops, NULL);
+    object_class_property_add_str(oc, "verification-accesses",
+                                  get_verification_accesses, NULL);
     object_class_property_add_str(oc, "pause-at-virtual-ns",
                                   get_verification_pause, set_verification_pause);
     object_class_property_add_str(oc, "verification-lcd-pending",

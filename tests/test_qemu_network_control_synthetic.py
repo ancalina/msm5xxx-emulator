@@ -1,7 +1,10 @@
 """Exercise virtual-service and sync properties without loading firmware."""
 import os
 from pathlib import Path
+import socket
 import subprocess
+import threading
+import time
 import unittest
 
 from msm5xxx_emulator.qemu.network_control import MachineMonitor
@@ -10,10 +13,75 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU unavailable')
 class SyntheticNetworkControlTests(unittest.TestCase):
+    def test_verification_lcd_backpressure_keeps_all_writes(self):
+        monitor = MachineMonitor()
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        host, port = listener.getsockname()
+        words = (0xe59f0008, 0xe3a01001, 0xe1c010b0, 0xeafffffd, 0x02000000)
+        loader = []
+        for offset, word in enumerate(words):
+            loader.extend(('-device', f'loader,addr={0x1000000 + 4 * offset:#x},data={word:#x},data-len=4'))
+        process = subprocess.Popen([
+            os.environ['MSM5XXX_TEST_QEMU'], '-M',
+            'msm5xxx-poc,lcd-trace-chardev=lcd,verification-lossless=on', '-cpu', 'ti925t',
+            '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
+            '-chardev', f'socket,id=lcd,host={host},port={port},server=off',
+            *loader, '-device', 'loader,addr=0x1000000,cpu-num=0',
+            '-icount', 'shift=6,align=off,sleep=off', *monitor.arguments(),
+        ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        connection = None
+        reader = None
+        stop = threading.Event()
+        data = bytearray()
+        try:
+            connection, _ = listener.accept()
+            connection.settimeout(0.1)
+            monitor.connect()
+            def drain():
+                time.sleep(0.25)
+                while not stop.is_set():
+                    try:
+                        chunk = connection.recv(65536)
+                    except TimeoutError:
+                        continue
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+            reader = threading.Thread(target=drain)
+            reader.start()
+            monitor.arm_virtual_pause(40_000_000)
+            monitor.resume_virtual()
+            monitor.wait_virtual_pause(process)
+            while monitor.flush_virtual_lcd():
+                pass
+            summary = monitor.verification_summary()
+            self.assertEqual(summary['stream_drops'], 0)
+            self.assertGreater(summary['accesses'][5], 131072)
+            monitor._command('quit')
+            process.wait(timeout=10)
+            reader.join(10)
+            self.assertFalse(reader.is_alive())
+            self.assertEqual(len(data) % 16, 0)
+            self.assertEqual(sum(data[i] == 1 for i in range(0, len(data), 16)),
+                             summary['accesses'][5])
+        finally:
+            stop.set()
+            if connection is not None:
+                connection.close()
+            if reader is not None:
+                reader.join(10)
+            listener.close()
+            monitor.close()
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=10)
+
     def test_virtual_deadline_stops_guest(self):
         monitor = MachineMonitor()
         process = subprocess.Popen([
-            os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc,lcd-trace-chardev=lcd', '-cpu', 'ti925t',
+            os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc,lcd-trace-chardev=lcd,verification-lossless=on', '-cpu', 'ti925t',
             '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
             '-chardev', 'null,id=lcd',
             '-device', 'loader,addr=0x1000000,data=0xee070f90,data-len=4',
@@ -22,6 +90,8 @@ class SyntheticNetworkControlTests(unittest.TestCase):
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             monitor.connect()
+            with self.assertRaises(RuntimeError):
+                monitor._command('qom-set', {'path': '/machine', 'property': 'lcd-trace', 'value': True})
             for deadline in (2_000_000, 4_000_000):
                 monitor.arm_virtual_pause(deadline)
                 monitor.resume_virtual()
@@ -29,6 +99,9 @@ class SyntheticNetworkControlTests(unittest.TestCase):
                 actual = monitor.virtual_time_ns()
                 self.assertGreaterEqual(actual, deadline)
                 self.assertLess(actual - deadline, 64)
+                summary = monitor.verification_summary()
+                self.assertEqual(summary['stream_drops'], 0)
+                self.assertEqual(len(summary['accesses']), 12)
             with self.assertRaises(RuntimeError):
                 monitor.arm_virtual_pause(1)
             monitor._command('quit')

@@ -1,7 +1,7 @@
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from msm5xxx_emulator.qemu.transport import Transport
 
@@ -10,6 +10,35 @@ class VirtualCheckpointTests(unittest.TestCase):
     def test_virtual_mode_requires_fixed_icount_shift(self):
         with self.assertRaisesRegex(ValueError, 'requires icount shift 6'):
             Transport(Path('unused'), Path('unused'), virtual_time=True, icount_shift=5)
+
+    def test_virtual_battery_must_be_scheduled(self):
+        with self.assertRaisesRegex(ValueError, 'scheduled battery'):
+            Transport(Path('unused'), Path('unused'), virtual_time=True, battery_level=50)
+        t = object.__new__(Transport)
+        t._virtual_time = True
+        t._virtual_paused = False
+        with self.assertRaisesRegex(ValueError, 'paused guest'):
+            t.set_battery_level(50)
+
+    def test_virtual_mode_rejects_host_timed_audio_hardware(self):
+        with self.assertRaisesRegex(ValueError, 'host-timed audio hardware'):
+            Transport(Path('unused'), Path('unused'), virtual_time=True,
+                      ma_hw_backend={'helper': 'unused'})
+
+    def test_virtual_replay_does_not_poll_battery_by_wall_time(self):
+        t = object.__new__(Transport)
+        t._virtual_time = True
+        t._battery_pending = True
+        t._battery_level = 50
+        t._battery_next_update = 0
+        t._apply_battery = Mock()
+        t.audio_socket = None
+        t.input_socket, t.lcd_socket = object(), object()
+        t.process = Mock()
+        t.process.poll.side_effect = [None, 0]
+        with patch('msm5xxx_emulator.qemu.transport.select.select', return_value=([], [], [])):
+            t.replay(threading.Event())
+        t._apply_battery.assert_not_called()
 
     def test_pause_drains_then_injects_and_arms_next_deadline(self):
         t = object.__new__(Transport)

@@ -831,6 +831,10 @@ void msm5xxx_poc_audio_pcm_cancel_watch(MSM5xxxPOCMachineState *s)
 
 static void msm5xxx_poc_audio_pcm_reject(MSM5xxxPOCMachineState *s)
 {
+    if (s->verification_lossless && s->audio_stream_chardev) {
+        error_report("verification audio stream rejected");
+        exit(EXIT_FAILURE);
+    }
     s->audio_pcm_length = 0u;
     s->audio_pcm_offset = 0u;
     msm5xxx_poc_audio_pcm_cancel_watch(s);
@@ -856,13 +860,17 @@ static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s)
             return 1;
         }
         while (s->audio_pcm_offset < s->audio_pcm_length) {
-            written = qemu_chr_fe_write(
+            written = (s->verification_lossless ? qemu_chr_fe_write_all : qemu_chr_fe_write)(
                 &s->audio_stream_chr,
                 s->audio_pcm_packet + s->audio_pcm_offset,
                 s->audio_pcm_length - s->audio_pcm_offset);
             if (written > 0) {
                 s->audio_pcm_offset += written;
                 continue;
+            }
+            if (s->verification_lossless) {
+                error_report("verification audio stream failed");
+                exit(EXIT_FAILURE);
             }
             if (written < 0 && errno == EAGAIN) {
                 if (!s->audio_pcm_watch) {
@@ -881,6 +889,20 @@ static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s)
         s->audio_pcm_length = 0u;
         s->audio_pcm_offset = 0u;
     }
+}
+
+void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s)
+{
+    if (!s->verification_lossless || !s->audio_stream_chardev ||
+        !s->audio_core_lock_initialized || !s->audio_synth_lock_initialized) {
+        return;
+    }
+    qemu_mutex_lock(&s->audio_core_lock);
+    if (msm5xxx_poc_audio_pcm_flush(s) < 0) {
+        error_report("verification audio flush failed");
+        exit(EXIT_FAILURE);
+    }
+    qemu_mutex_unlock(&s->audio_core_lock);
 }
 /* split-source-end: 381153dbbdbd4a28 */
 /* split-source: e7c3bc88b0941e3a */
@@ -1866,6 +1888,7 @@ void msm5xxx_poc_ma5_audio_tick(void *opaque)
     bool activate_output = false;
 
     if (s->ma5_pcm_resync_pending && s->ma5_pcm_initialized) {
+        msm5xxx_poc_audio_verification_flush(s);
         if (!s->ma_hw_output_started || !msm5xxx_ma_hw_ready(s->ma_hw)) {
             msm5xxx_poc_audio_pcm_cancel_watch(s);
             s->audio_pcm_length = 0;
@@ -1877,6 +1900,7 @@ void msm5xxx_poc_ma5_audio_tick(void *opaque)
             }
         }
         qemu_mutex_lock(&s->audio_synth_lock);
+        s->verification_stream_drops += s->ma5_pcm_output.dropped_frames;
         if (msm5xxx_ma5_pcm_output_reset(&s->ma5_pcm_output) ==
                 MSM5XXX_MA5_PCM_OK) {
             s->ma5_pcm_output_failed = false;
@@ -2692,7 +2716,7 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     }
     /* Native PCM already consumes these bytes. Mirroring each one through
      * the LCD channel only updates the optional Python diagnostic shadow. */
-    if (accepted && s->audio_ma2 && s->audio_pcm_enabled &&
+    if (!s->verification_lossless && accepted && s->audio_ma2 && s->audio_pcm_enabled &&
         s->audio_stream_chardev && offset == s->audio_data_offset &&
         selected_page == MSM5XXX_MA2_PAGE_REG0 &&
         selected_index == MSM5XXX_MA2_ADPCM_WAVE_DATA &&
@@ -3365,6 +3389,11 @@ void msm5xxx_poc_audio_reset(void *opaque)
     if (s->audio_voice) {
         AUD_set_active_out(s->audio_voice, false);
     }
+    if (s->verification_lossless && s->audio_stream_chardev &&
+        s->audio_synth_lock_initialized && msm5xxx_poc_audio_pcm_flush(s) < 0) {
+        error_report("verification audio reset flush failed");
+        exit(EXIT_FAILURE);
+    }
     msm5xxx_poc_audio_pcm_cancel_watch(s);
     s->audio_pcm_length = 0u;
     s->audio_pcm_offset = 0u;
@@ -3380,6 +3409,8 @@ void msm5xxx_poc_audio_reset(void *opaque)
     s->ma5_pcm_timeline_gaps = 0;
     if (s->audio_synth_lock_initialized) {
         qemu_mutex_lock(&s->audio_synth_lock);
+        s->verification_stream_drops += s->audio_synth.overflow_frames +
+                                        s->ma5_pcm_output.dropped_frames;
         msm5xxx_audio_synth_reset(&s->audio_synth);
         if (s->ma5_pcm_initialized &&
             msm5xxx_ma5_pcm_output_reset(&s->ma5_pcm_output) !=
@@ -3434,6 +3465,7 @@ void msm5xxx_poc_audio_reset(void *opaque)
     s->audio_packet_trace_count = 0;
     s->audio_readback_rejection_reported = false;
     s->audio_stream_order = 0;
+    s->verification_stream_drops += s->audio_stream_dropped;
     s->audio_stream_dropped = 0;
     s->audio_wave_trace_dropped = 0;
     s->audio_stream_reject_code = 0;

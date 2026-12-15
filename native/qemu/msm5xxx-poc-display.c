@@ -119,8 +119,20 @@ bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
     if (s->lcd_trace_buffer->len + sizeof(record) >
         (s->boot_nand_word ? 8u : 1u) * MSM5XXX_POC_LCD_STREAM_SIZE +
         (s->display_bridge ? MSM5XXX_DISPLAY_MAX_MESSAGE : 0)) {
-        s->lcd_trace_overflow = true;
-        return false;
+        if (s->verification_lossless) {
+            int written = qemu_chr_fe_write_all(&s->lcd_trace_chr,
+                s->lcd_trace_buffer->data, s->lcd_trace_buffer->len);
+            if (written < 0 || (size_t)written != s->lcd_trace_buffer->len) {
+                error_report("verification LCD stream failed");
+                exit(EXIT_FAILURE);
+            }
+            msm5xxx_display_bridge_sent(s->display_bridge, written);
+            g_byte_array_remove_range(s->lcd_trace_buffer, 0, written);
+        } else {
+            s->lcd_trace_overflow = true;
+            s->verification_stream_drops++;
+            return false;
+        }
     }
     g_byte_array_append(s->lcd_trace_buffer, record, sizeof(record));
     return true;
@@ -1102,6 +1114,7 @@ void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
                    record, sizeof(record));
         } else {
             s->lcd_trace_overflow = true;
+            s->verification_stream_drops++;
         }
     }
     if (s->lcd_trace_buffer) {
@@ -2079,7 +2092,12 @@ bool msm5xxx_poc_get_lcd_trace(Object *obj, Error **errp)
 
 void msm5xxx_poc_set_lcd_trace(Object *obj, bool value, Error **errp)
 {
-    MSM5XXX_POC_MACHINE(obj)->lcd_trace_enabled = value;
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (value && s->verification_lossless) {
+        error_setg(errp, "verification-lossless cannot use the bounded LCD trace");
+        return;
+    }
+    s->lcd_trace_enabled = value;
 }
 /* split-source-end: b437b6959a07e65a */
 /* split-source: 39b906423d427250 */

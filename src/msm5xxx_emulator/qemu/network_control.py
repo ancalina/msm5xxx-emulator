@@ -83,6 +83,18 @@ class MachineMonitor:
             raise RuntimeError('invalid virtual clock response')
         return int(value)
 
+    def verification_summary(self):
+        with self.lock:
+            drops = self._command('qom-get', {'path': '/machine',
+                                  'property': 'verification-stream-drops'})
+            accesses = self._command('qom-get', {'path': '/machine',
+                                     'property': 'verification-accesses'})
+        fields = accesses.split(':') if isinstance(accesses, str) else []
+        if (not isinstance(drops, str) or not drops.isascii() or not drops.isdecimal()
+                or len(fields) != 12 or any(not x.isascii() or not x.isdecimal() for x in fields)):
+            raise RuntimeError('invalid verification summary')
+        return {'stream_drops': int(drops), 'accesses': list(map(int, fields))}
+
     def arm_virtual_pause(self, deadline_ns):
         if type(deadline_ns) is not int or not 0 < deadline_ns <= 2**63 - 65:
             raise ValueError('invalid virtual pause deadline')

@@ -1158,6 +1158,21 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertEqual(recovered.audio_stream_status, "native")
         self.assertIsNone(recovered.audio_stream_reject_reason)
 
+    def test_virtual_audio_keeps_packets_across_reset_and_rejection(self) -> None:
+        transport = self.native_transport()
+        transport._virtual_time = True
+        transport._virtual_condition = threading.Condition()
+        first = self.pcm_packet(1, 1, 0)
+        second = self.pcm_packet(2, 1, 0)
+        transport._queue_native_audio(first)
+        transport._replay_record(struct.pack('<BB2xIII', AUDIO_STATUS, AUDIO_STATUS_RESET, 2, 0, 0))
+        transport._queue_native_audio(second)
+        self.assertEqual(list(transport.native_audio_packets), [first, second])
+        transport._reject_audio_stream('broken')
+        self.assertEqual(transport.take_native_audio(), first)
+        self.assertEqual(transport.take_native_audio(), second)
+        self.assertEqual(transport._virtual_audio_error, 'broken')
+
     def test_native_ma5_desktop_status_preserves_strict_admission(self) -> None:
         def status(kind, order=0, dropped=0, detail=0):
             return struct.pack("<BB2xIII", AUDIO_STATUS, kind,
