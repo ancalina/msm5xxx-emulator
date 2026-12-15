@@ -1526,6 +1526,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "experimental-small-page-nand",
         "Explicit virtual NAND DATA:ALE:CLE:READY:MASK[:IDLE_RESET_NS] route");
+    object_class_property_add_str(oc, "nand-part", msm5xxx_poc_get_nand_part,
+                                  msm5xxx_poc_set_nand_part);
+    object_class_property_set_description(
+        oc, "nand-part",
+        "Generic standard-part NAND DATA:ALE:CLE:READY:MASK:ACTIVE_HI:BLOCKS:PAGE:SPARE:PPB:WIDTH[:ID]");
     object_class_property_add_str(oc, "mdocplus", msm5xxx_poc_get_mdocplus,
                                   msm5xxx_poc_set_mdocplus);
     object_class_property_set_description(

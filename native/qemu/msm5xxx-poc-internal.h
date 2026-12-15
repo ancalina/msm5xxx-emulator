@@ -1039,14 +1039,18 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion bootstrap;
     MemoryRegion msm;
     bool small_nand_enabled;
+    bool small_nand_split_ports;
+    bool small_nand_ready_active_high;
     uint32_t small_nand_data, small_nand_ale, small_nand_cle;
     uint32_t small_nand_ready_address, small_nand_ready_mask;
     uint32_t small_nand_idle_reset_ns;
+    MSM5xxxNandPartConfig small_nand_part_cfg;
     MSM5xxxSmallPageNand small_nand;
     BlockBackend *small_nand_blk;
     uint8_t *small_nand_raw;
     QEMUTimer *small_nand_timer;
-    MemoryRegion small_nand_io, small_nand_ready_io;
+    MemoryRegion small_nand_io, small_nand_ale_io, small_nand_cle_io,
+                 small_nand_ready_io;
     uint64_t small_nand_persisted, small_nand_errors, small_nand_persists;
     uint64_t small_nand_trace_count;
     uint32_t small_nand_ready_trace_count;
@@ -2077,6 +2081,18 @@ char *msm5xxx_poc_get_small_nand_state(Object *obj, Error **errp);
 char *msm5xxx_poc_get_small_nand(Object *obj, Error **errp);
 void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
                                        Error **errp);
+char *msm5xxx_poc_get_nand_part(Object *obj, Error **errp);
+void msm5xxx_poc_set_nand_part(Object *obj, const char *value, Error **errp);
+typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
+typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
+void msm5xxx_poc_gpio_pad_attach_pin(MSM5xxxPOCMachineState *s,
+                                     uint32_t address, uint32_t mask,
+                                     bool active_high,
+                                     MSM5xxxPadPinSyncFn sync_fn,
+                                     MSM5xxxPadPinReadFn read_fn,
+                                     void *opaque, Error **errp);
+uint64_t msm5xxx_poc_gpio_pad_merge(MSM5xxxPOCMachineState *s, hwaddr address,
+                                    uint64_t value, unsigned size);
 bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_boot_storage_hex(const char *value, uint32_t *out,
                                          unsigned count);

@@ -678,12 +678,16 @@ bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *s,
     if (generation == s->small_nand_persisted) {
         return true;
     }
+    if (!s->small_nand_blk) {
+        s->small_nand_persisted = generation;
+        return true;
+    }
     if (generation < s->small_nand_persisted ||
         generation - s->small_nand_persisted != 1 ||
         !dev->last_mutation_length ||
-        dev->last_mutation_offset > MSM5XXX_NAND_RAW_BYTES ||
+        dev->last_mutation_offset > dev->raw_size ||
         dev->last_mutation_length >
-            MSM5XXX_NAND_RAW_BYTES - dev->last_mutation_offset) {
+            dev->raw_size - dev->last_mutation_offset) {
         msm5xxx_poc_small_nand_poison(s, "persistence generation/range mismatch");
         return false;
     }
@@ -738,26 +742,24 @@ static void msm5xxx_poc_small_nand_tick(void *opaque)
 /* split-source: fb1117ae8b89645f */
 
 
-static MemTxResult msm5xxx_poc_small_nand_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs)
+static MemTxResult msm5xxx_poc_small_nand_port_read(
+    MSM5xxxPOCMachineState *s, hwaddr base_addr, unsigned port_kind,
+    hwaddr offset, uint64_t *value, unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     uint16_t result = 0;
     bool ok;
 
-    (void)attrs;
     if (!msm5xxx_poc_small_nand_sync(s, now)) {
         msm5xxx_poc_small_nand_trace(s, "data-read", now,
-                                     (uint64_t)s->small_nand_data + offset,
+                                     (uint64_t)base_addr + offset,
                                      0, size, false);
         msm5xxx_poc_small_nand_arm(s);
         return MEMTX_ERROR;
     }
-    if (offset != 0) {
+    if (port_kind != 0 || offset != 0) {
         msm5xxx_poc_small_nand_trace(s, "unmapped-read", now,
-                                     (uint64_t)s->small_nand_data + offset,
+                                     (uint64_t)base_addr + offset,
                                      0, size, false);
         msm5xxx_poc_small_nand_log(s, "unmapped read offset");
         msm5xxx_poc_small_nand_arm(s);
@@ -765,7 +767,7 @@ static MemTxResult msm5xxx_poc_small_nand_read(
     }
     ok = msm5xxx_nand_read(&s->small_nand, size, now, &result);
     msm5xxx_poc_small_nand_trace(s, "data-read", now,
-                                 s->small_nand_data, result, size, ok);
+                                 base_addr, result, size, ok);
     if (!ok) {
         msm5xxx_poc_small_nand_log(s, "read rejected");
     }
@@ -776,51 +778,76 @@ static MemTxResult msm5xxx_poc_small_nand_read(
     }
     return ok ? MEMTX_OK : MEMTX_ERROR;
 }
+
+static MemTxResult msm5xxx_poc_small_nand_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_read(s, s->small_nand_data,
+                                            offset == 0 ? 0 : 3, offset,
+                                            value, size);
+}
 /* split-source-end: fb1117ae8b89645f */
 /* split-source: 6a53df12eeedd87e */
 
 
-static MemTxResult msm5xxx_poc_small_nand_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs)
+static MemTxResult msm5xxx_poc_small_nand_port_write(
+    MSM5xxxPOCMachineState *s, hwaddr base_addr, unsigned port_kind,
+    hwaddr offset, uint64_t value, unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    const char *operation = offset == 0 ? "data-write" :
-        offset == 0x80000 ? "address" :
-        offset == 0x100000 ? "command" : "unmapped-write";
+    const char *operation = port_kind == 0 ? "data-write" :
+        port_kind == 1 ? "address" :
+        port_kind == 2 ? "command" : "unmapped-write";
     bool ok;
 
-    (void)attrs;
     if (!msm5xxx_poc_small_nand_sync(s, now)) {
         msm5xxx_poc_small_nand_trace(s, operation, now,
-                                     (uint64_t)s->small_nand_data + offset,
+                                     (uint64_t)base_addr + offset,
                                      value, size, false);
         msm5xxx_poc_small_nand_arm(s);
         return MEMTX_ERROR;
     }
-    if (offset == 0) {
+    if (offset == 0 && port_kind == 0) {
         ok = msm5xxx_nand_write(&s->small_nand, value, size, now);
-    } else if (offset == 0x80000) {
+    } else if (offset == 0 && port_kind == 1) {
         ok = msm5xxx_nand_address(&s->small_nand, value, size, now);
-    } else if (offset == 0x100000) {
+    } else if (offset == 0 && port_kind == 2) {
         ok = msm5xxx_nand_command(&s->small_nand, value, size, now);
     } else {
         msm5xxx_poc_small_nand_trace(s, operation, now,
-                                     (uint64_t)s->small_nand_data + offset,
+                                     (uint64_t)base_addr + offset,
                                      value, size, false);
         msm5xxx_poc_small_nand_log(s, "unmapped write offset");
         msm5xxx_poc_small_nand_arm(s);
         return MEMTX_ERROR;
     }
     msm5xxx_poc_small_nand_trace(s, operation, now,
-                                 (uint64_t)s->small_nand_data + offset,
+                                 (uint64_t)base_addr + offset,
                                  value, size, ok);
     if (!ok) {
         msm5xxx_poc_small_nand_log(s, "write rejected");
     }
     msm5xxx_poc_small_nand_arm(s);
     return ok ? MEMTX_OK : MEMTX_ERROR;
+}
+
+static MemTxResult msm5xxx_poc_small_nand_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    unsigned kind = offset == 0 ? 0 :
+                    offset == 0x80000 ? 1 :
+                    offset == 0x100000 ? 2 : 3;
+    hwaddr sub_off = kind <= 2 ? 0 : offset;
+
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_write(s, s->small_nand_data, kind,
+                                             sub_off, value, size);
 }
 /* split-source-end: 6a53df12eeedd87e */
 /* split-source: 05e4c22ce8abcc9b */
@@ -913,8 +940,107 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_ready_ops = {
 /* split-source: 57e2c34a12d3b4c2 */
 
 
+static MemTxResult msm5xxx_poc_small_nand_data_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_read(s, s->small_nand_data, 0, offset,
+                                            value, size);
+}
+
+static MemTxResult msm5xxx_poc_small_nand_data_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_write(s, s->small_nand_data, 0, offset,
+                                             value, size);
+}
+
+static MemTxResult msm5xxx_poc_small_nand_ale_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_read(s, s->small_nand_ale, 1, offset,
+                                            value, size);
+}
+
+static MemTxResult msm5xxx_poc_small_nand_ale_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_write(s, s->small_nand_ale, 1, offset,
+                                             value, size);
+}
+
+static MemTxResult msm5xxx_poc_small_nand_cle_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_read(s, s->small_nand_cle, 2, offset,
+                                            value, size);
+}
+
+static MemTxResult msm5xxx_poc_small_nand_cle_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    (void)attrs;
+    return msm5xxx_poc_small_nand_port_write(s, s->small_nand_cle, 2, offset,
+                                             value, size);
+}
+
+static const MemoryRegionOps msm5xxx_poc_small_nand_data_ops = {
+    .read_with_attrs = msm5xxx_poc_small_nand_data_read,
+    .write_with_attrs = msm5xxx_poc_small_nand_data_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+};
+
+static const MemoryRegionOps msm5xxx_poc_small_nand_ale_ops = {
+    .read_with_attrs = msm5xxx_poc_small_nand_ale_read,
+    .write_with_attrs = msm5xxx_poc_small_nand_ale_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+};
+
+static const MemoryRegionOps msm5xxx_poc_small_nand_cle_ops = {
+    .read_with_attrs = msm5xxx_poc_small_nand_cle_read,
+    .write_with_attrs = msm5xxx_poc_small_nand_cle_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+};
+
 static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
 {
+    if (s->raw_nand_main_enabled) {
+        return true;
+    }
+    if (s->small_nand_split_ports) {
+        hwaddr ports[3] = {
+            s->small_nand_data, s->small_nand_ale, s->small_nand_cle
+        };
+        unsigned i;
+        for (i = 0; i < 3; i++) {
+            MemoryRegionSection sec = memory_region_find(
+                get_system_memory(), ports[i], 4);
+            bool busy = sec.mr != NULL;
+            if (sec.mr) {
+                memory_region_unref(sec.mr);
+            }
+            if (busy) {
+                return true;
+            }
+        }
+        return false;
+    }
     MemoryRegionSection data = memory_region_find(
         get_system_memory(), s->small_nand_data, MSM5XXX_SMALL_NAND_WINDOW);
     MemoryRegionSection ready = memory_region_find(
@@ -925,7 +1051,7 @@ static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
         s->board_status_input_enabled && !s->board_status_input_descriptor &&
         s->board_status_input_address == 0x03000720 &&
         s->small_nand_ready_address == 0x03000720;
-    bool conflict = s->raw_nand_main_enabled || !s->ram_reserved_size ||
+    bool conflict = !s->ram_reserved_size ||
         s->small_nand_data < s->ram_reserved_base ||
         (uint64_t)s->small_nand_data + MSM5XXX_SMALL_NAND_WINDOW >
             (uint64_t)s->ram_reserved_base + s->ram_reserved_size ||
@@ -968,6 +1094,19 @@ void msm5xxx_poc_small_nand_reset(void *opaque)
 /* split-source: 6edcb36ff78f4414 */
 
 
+static void msm5xxx_poc_small_nand_pad_sync(void *opaque, uint64_t now_ns)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_poc_small_nand_sync(s, now_ns);
+    msm5xxx_poc_small_nand_arm(s);
+}
+
+static bool msm5xxx_poc_small_nand_pad_read(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    return msm5xxx_nand_ready(&s->small_nand);
+}
+
 void msm5xxx_poc_small_nand_init(MachineState *machine,
                                        MSM5xxxPOCMachineState *s, Error **errp)
 {
@@ -978,6 +1117,8 @@ void msm5xxx_poc_small_nand_init(MachineState *machine,
         .reset_ns = 5000,
         .idle_reset_ns = s->small_nand_idle_reset_ns,
     };
+    size_t raw_bytes;
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     int ret;
 
     if (!s->small_nand_enabled) {
@@ -987,67 +1128,113 @@ void msm5xxx_poc_small_nand_init(MachineState *machine,
         error_setg(errp, "experimental small-page NAND overlaps an existing route");
         return;
     }
+    raw_bytes = s->small_nand_split_ports ?
+        (size_t)s->small_nand_part_cfg.pages *
+            (s->small_nand_part_cfg.page_size + s->small_nand_part_cfg.spare_size) :
+        MSM5XXX_NAND_RAW_BYTES;
     s->small_nand_blk = blk_by_name("msm5xxx-small-page-nand");
     if (!s->small_nand_blk) {
-        error_setg(errp, "experimental small-page NAND requires a named raw backend");
-        return;
+        if (!s->small_nand_split_ports) {
+            error_setg(errp, "experimental small-page NAND requires a named raw backend");
+            return;
+        }
+        s->small_nand_raw = g_malloc(raw_bytes);
+        memset(s->small_nand_raw, 0xff, raw_bytes);
+    } else {
+        blk_ref(s->small_nand_blk);
+        ret = blk_set_perm(s->small_nand_blk,
+                           BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE, 0, errp);
+        if (ret < 0) {
+            return;
+        }
+        if (blk_getlength(s->small_nand_blk) != (int64_t)raw_bytes) {
+            error_setg(errp, "small-page NAND backend size mismatch (expected %zu bytes)",
+                       raw_bytes);
+            return;
+        }
+        s->small_nand_raw = g_malloc(raw_bytes);
+        ret = blk_pread(s->small_nand_blk, 0, raw_bytes, s->small_nand_raw, 0);
+        if (ret < 0) {
+            error_setg_errno(errp, -ret, "experimental small-page NAND initial read failed");
+            return;
+        }
     }
-    blk_ref(s->small_nand_blk);
-    ret = blk_set_perm(s->small_nand_blk,
-                       BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE, 0, errp);
-    if (ret < 0) {
-        return;
-    }
-    if (blk_getlength(s->small_nand_blk) != (int64_t)MSM5XXX_NAND_RAW_BYTES) {
-        error_setg(errp, "experimental small-page NAND backend must be 34603008 bytes");
-        return;
-    }
-    s->small_nand_raw = g_malloc(MSM5XXX_NAND_RAW_BYTES);
-    ret = blk_pread(s->small_nand_blk, 0, MSM5XXX_NAND_RAW_BYTES,
-                    s->small_nand_raw, 0);
-    if (ret < 0) {
-        error_setg_errno(errp, -ret, "experimental small-page NAND initial read failed");
-        return;
-    }
-    if (!msm5xxx_nand_init(&s->small_nand, s->small_nand_raw,
-                          MSM5XXX_NAND_RAW_BYTES, &timings, true,
-                          qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL))) {
+    if (s->small_nand_split_ports) {
+        if (!msm5xxx_nand_init_part(&s->small_nand, s->small_nand_raw, raw_bytes,
+                                    &s->small_nand_part_cfg, now)) {
+            error_setg(errp, "generic small-page NAND core initialization rejected");
+            return;
+        }
+    } else if (!msm5xxx_nand_init(&s->small_nand, s->small_nand_raw,
+                                  raw_bytes, &timings, true, now)) {
         error_setg(errp, "experimental small-page NAND core initialization rejected");
         return;
     }
     s->small_nand_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                       msm5xxx_poc_small_nand_tick, s);
-    memory_region_init_io(&s->small_nand_io, OBJECT(machine),
-                          &msm5xxx_poc_small_nand_ops, s,
-                          "msm5xxx-poc.experimental-small-page-nand",
-                          MSM5XXX_SMALL_NAND_WINDOW);
-    memory_region_add_subregion_overlap(get_system_memory(), s->small_nand_data,
-                                        &s->small_nand_io, 2);
-    if (!((s->gpio_ready_bit21 ||
-           s->experimental_contract_gpio_bit9_low) &&
-          s->board_status_input_enabled &&
-          !s->board_status_input_descriptor &&
-          s->board_status_input_address == 0x03000720 &&
-          s->small_nand_ready_address == 0x03000720)) {
-        memory_region_init_io(&s->small_nand_ready_io, OBJECT(machine),
-                              &msm5xxx_poc_small_nand_ready_ops, s,
-                              "msm5xxx-poc.experimental-small-page-nand-ready",
-                              s->gpio_ready_bit21 &&
-                                  s->small_nand_ready_address == 0x03000720 ? 4 : 2);
+    if (s->small_nand_split_ports) {
+        memory_region_init_io(&s->small_nand_io, OBJECT(machine),
+                              &msm5xxx_poc_small_nand_data_ops, s,
+                              "msm5xxx-poc.nand-part-data", 4);
         memory_region_add_subregion_overlap(get_system_memory(),
-                                            s->small_nand_ready_address,
-                                            &s->small_nand_ready_io, 2);
+                                            s->small_nand_data,
+                                            &s->small_nand_io, 2);
+        memory_region_init_io(&s->small_nand_ale_io, OBJECT(machine),
+                              &msm5xxx_poc_small_nand_ale_ops, s,
+                              "msm5xxx-poc.nand-part-ale", 4);
+        memory_region_add_subregion_overlap(get_system_memory(),
+                                            s->small_nand_ale,
+                                            &s->small_nand_ale_io, 2);
+        memory_region_init_io(&s->small_nand_cle_io, OBJECT(machine),
+                              &msm5xxx_poc_small_nand_cle_ops, s,
+                              "msm5xxx-poc.nand-part-cle", 4);
+        memory_region_add_subregion_overlap(get_system_memory(),
+                                            s->small_nand_cle,
+                                            &s->small_nand_cle_io, 2);
+        if (s->small_nand_ready_address) {
+            msm5xxx_poc_gpio_pad_attach_pin(s, s->small_nand_ready_address,
+                                            s->small_nand_ready_mask,
+                                            s->small_nand_ready_active_high,
+                                            msm5xxx_poc_small_nand_pad_sync,
+                                            msm5xxx_poc_small_nand_pad_read,
+                                            s, errp);
+        }
+    } else {
+        memory_region_init_io(&s->small_nand_io, OBJECT(machine),
+                              &msm5xxx_poc_small_nand_ops, s,
+                              "msm5xxx-poc.experimental-small-page-nand",
+                              MSM5XXX_SMALL_NAND_WINDOW);
+        memory_region_add_subregion_overlap(get_system_memory(),
+                                            s->small_nand_data,
+                                            &s->small_nand_io, 2);
+        if (!((s->gpio_ready_bit21 ||
+               s->experimental_contract_gpio_bit9_low) &&
+              s->board_status_input_enabled &&
+              !s->board_status_input_descriptor &&
+              s->board_status_input_address == 0x03000720 &&
+              s->small_nand_ready_address == 0x03000720)) {
+            memory_region_init_io(&s->small_nand_ready_io, OBJECT(machine),
+                                  &msm5xxx_poc_small_nand_ready_ops, s,
+                                  "msm5xxx-poc.experimental-small-page-nand-ready",
+                                  s->gpio_ready_bit21 &&
+                                      s->small_nand_ready_address == 0x03000720 ? 4 : 2);
+            memory_region_add_subregion_overlap(get_system_memory(),
+                                                s->small_nand_ready_address,
+                                                &s->small_nand_ready_io, 2);
+        }
     }
     /* Initial VM reset owns the first FF; avoid a second FF while reset is busy. */
     qemu_register_reset(msm5xxx_poc_small_nand_reset, s);
-    warn_report("experimental small-page NAND: virtual x16 512+16-byte pages, "
-                "32 pages/block, 65536 rows; unknown ID is unsupported; "
-                "use a disposable full main/OOB backing, not original phone data");
-    if (s->small_nand_idle_reset_ns) {
-        warn_report("experimental small-page NAND idle-reset override=%u ns: "
-                    "inferred virtual timing hypothesis, not silicon calibration; "
-                    "read-abort reset remains 5000 ns",
-                    s->small_nand_idle_reset_ns);
+    if (!s->small_nand_split_ports) {
+        warn_report("experimental small-page NAND: virtual x16 512+16-byte pages, "
+                    "32 pages/block, 65536 rows; unknown ID is unsupported; "
+                    "use a disposable full main/OOB backing, not original phone data");
+        if (s->small_nand_idle_reset_ns) {
+            warn_report("experimental small-page NAND idle-reset override=%u ns: "
+                        "inferred virtual timing hypothesis, not silicon calibration; "
+                        "read-abort reset remains 5000 ns",
+                        s->small_nand_idle_reset_ns);
+        }
     }
 }
 /* split-source-end: 6edcb36ff78f4414 */
@@ -1116,6 +1303,11 @@ void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
     }
     if (!cursor || !*cursor) {
         s->small_nand_enabled = false;
+        s->small_nand_split_ports = false;
+        return;
+    }
+    if (s->small_nand_enabled && s->small_nand_split_ports) {
+        error_setg(errp, "small-page NAND already configured via nand-part");
         return;
     }
     for (i = 0; i < 5; i++) {
@@ -1155,6 +1347,154 @@ void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
     s->small_nand_ready_address = fields[3];
     s->small_nand_ready_mask = fields[4];
     s->small_nand_idle_reset_ns = idle_reset_ns;
+    s->small_nand_split_ports = false;
+    s->small_nand_ready_active_high = true;
+    s->small_nand_enabled = true;
+}
+
+char *msm5xxx_poc_get_nand_part(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    const MSM5xxxNandPartConfig *c = &s->small_nand_part_cfg;
+    uint32_t blocks;
+    if (!s->small_nand_enabled || !s->small_nand_split_ports) {
+        return g_strdup("");
+    }
+    blocks = c->pages_per_block ? (c->pages / c->pages_per_block) : 0;
+    return g_strdup_printf(
+        "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
+        s->small_nand_data, s->small_nand_ale, s->small_nand_cle,
+        s->small_nand_ready_address, s->small_nand_ready_mask,
+        s->small_nand_ready_active_high ? 1U : 0U,
+        blocks, c->page_size, c->spare_size, c->pages_per_block, c->bus_width);
+}
+
+static uint8_t msm5xxx_poc_nand_default_dev_id(uint64_t data_bytes,
+                                               unsigned bus_width)
+{
+    if (bus_width == 2) {
+        if (data_bytes <= 16ULL * MiB) { return 0x43; }
+        if (data_bytes <= 32ULL * MiB) { return 0x55; }
+        if (data_bytes <= 64ULL * MiB) { return 0x56; }
+        return 0x59;
+    }
+    if (data_bytes <= 16ULL * MiB) { return 0x73; }
+    if (data_bytes <= 32ULL * MiB) { return 0x75; }
+    if (data_bytes <= 64ULL * MiB) { return 0x76; }
+    return 0x79;
+}
+
+void msm5xxx_poc_set_nand_part(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t f[11];
+    const char *cursor = value, *end;
+    uint64_t parsed, total_pages;
+    unsigned i, id_len = 0;
+    uint8_t id[MSM5XXX_NAND_MAX_ID_BYTES] = {0};
+    MSM5xxxNandPartConfig cfg;
+
+    if (s->cpu) {
+        error_setg(errp, "nand-part is immutable after initialization");
+        return;
+    }
+    if (!cursor || !*cursor) {
+        if (s->small_nand_split_ports) {
+            s->small_nand_enabled = false;
+            s->small_nand_split_ports = false;
+        }
+        return;
+    }
+    if (s->small_nand_enabled) {
+        error_setg(errp, "small-page NAND already configured");
+        return;
+    }
+    for (i = 0; i < 11; i++) {
+        if (!g_ascii_isxdigit(*cursor) ||
+            qemu_strtou64(cursor, &end, 16, &parsed) < 0 ||
+            parsed > UINT32_MAX ||
+            (i < 10 ? *end != ':' : (*end != '\0' && *end != ':'))) {
+            error_setg(errp, "nand-part requires 11 (or 12 with ID) hex fields");
+            return;
+        }
+        f[i] = parsed;
+        cursor = end + (i != 10);
+    }
+    if (*cursor == ':') {
+        size_t hex_len;
+        cursor++;
+        hex_len = strlen(cursor);
+        if (hex_len == 0 || (hex_len & 1) ||
+            hex_len > MSM5XXX_NAND_MAX_ID_BYTES * 2) {
+            error_setg(errp, "nand-part optional ID must be 2..16 hex digits");
+            return;
+        }
+        for (i = 0; i < hex_len; i += 2) {
+            int hi = g_ascii_xdigit_value(cursor[i]);
+            int lo = g_ascii_xdigit_value(cursor[i + 1]);
+            if (hi < 0 || lo < 0) {
+                error_setg(errp, "nand-part optional ID contains non-hex characters");
+                return;
+            }
+            id[id_len++] = (uint8_t)((hi << 4) | lo);
+        }
+    }
+    /* f: 0=data,1=ale,2=cle,3=rdy_addr,4=rdy_mask,5=rdy_hi,
+     *    6=blocks,7=page,8=spare,9=ppb,10=width */
+    if ((f[0] & 3) || (f[1] & 3) || (f[2] & 3) ||
+        f[0] == f[1] || f[0] == f[2] || f[1] == f[2] ||
+        (f[3] != 0 && ((f[3] & 1) || f[3] < MSM5XXX_POC_MSM_BASE + 0x660 ||
+                       f[3] > MSM5XXX_POC_MSM_BASE + 0x77e || !f[4] ||
+                       f[4] > UINT16_MAX || (f[4] & (f[4] - 1)))) ||
+        (f[3] == 0 && f[4] != 0) || f[5] > 1 ||
+        !f[6] || !f[7] || !f[8] || !f[9] || (f[10] != 1 && f[10] != 2)) {
+        error_setg(errp, "nand-part has invalid port or geometry arguments");
+        return;
+    }
+    total_pages = (uint64_t)f[6] * f[9];
+    if (total_pages == 0 || total_pages > UINT32_MAX ||
+        total_pages > (UINT64_C(1) << 24)) {
+        error_setg(errp, "nand-part total page count exceeds 3 row cycles");
+        return;
+    }
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.page_size = f[7];
+    cfg.spare_size = f[8];
+    cfg.pages_per_block = f[9];
+    cfg.pages = (uint32_t)total_pages;
+    cfg.bus_width = f[10];
+    cfg.row_cycles = total_pages > UINT32_C(65536) ? 3U : 2U;
+    cfg.timings = (MSM5xxxNandTimings){
+        .read_ns = 10000,
+        .program_ns = 200000,
+        .erase_ns = 2000000,
+        .reset_ns = 5000,
+        .idle_reset_ns = 0,
+    };
+    cfg.writable = true;
+    cfg.allow_area_b = (cfg.bus_width == 1);
+    cfg.allow_implicit_pointer = true;
+    cfg.idle_reset_ready = true;
+    if (id_len > 0) {
+        memcpy(cfg.id, id, id_len);
+        cfg.id_len = id_len;
+    } else {
+        cfg.id[0] = 0xec;
+        cfg.id[1] = msm5xxx_poc_nand_default_dev_id(total_pages * cfg.page_size,
+                                                    cfg.bus_width);
+        cfg.id[2] = 0x00;
+        cfg.id[3] = 0x15;
+        cfg.id_len = 4;
+    }
+    s->small_nand_data = f[0];
+    s->small_nand_ale = f[1];
+    s->small_nand_cle = f[2];
+    s->small_nand_ready_address = f[3];
+    s->small_nand_ready_mask = f[4];
+    s->small_nand_ready_active_high = (f[5] != 0);
+    s->small_nand_idle_reset_ns = 0;
+    s->small_nand_part_cfg = cfg;
+    s->small_nand_split_ports = true;
     s->small_nand_enabled = true;
 }
 /* split-source-end: b9ba46d9e11b3a0c */
