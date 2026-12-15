@@ -12,6 +12,7 @@ import json
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -1197,6 +1198,12 @@ class QEMUAudioTransportTests(unittest.TestCase):
             'audio_records': 1, 'audio_sha256': hashlib.sha256(event).hexdigest(),
             'audio_rejections': 1})
         self.assertNotEqual(transport.audio_stream_status, 'rejected')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'audio.bin'
+            transport.save_verification_audio(output)
+            self.assertEqual(output.read_bytes(), rejected + event)
+            with self.assertRaises(FileExistsError):
+                transport.save_verification_audio(output)
         invalid = bytearray(event)
         invalid[1] = 2
         with self.assertRaisesRegex(RuntimeError, 'invalid verification audio write'):

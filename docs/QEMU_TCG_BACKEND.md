@@ -158,7 +158,8 @@ verification; use the streamed LCD records instead.
 Audio sideband records are retained in a temporary stream for the run. When
 PCM is disabled, unsupported audio operations remain guest-device rejections
 and do not stop frame verification; their records remain available for the
-checkpoint event count and digest.
+checkpoint event count and digest. `save_verification_audio(path)` exports the
+complete stream while paused and refuses to overwrite an existing file.
 
 Fresh default headless runs may supply `verification_cache=private_directory`.
 The cache records the prepared decoder, QEMU arguments, and initial device

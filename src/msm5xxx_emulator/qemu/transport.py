@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -3010,6 +3011,17 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         return {'audio_records': self._verification_audio_records,
                 'audio_sha256': self._verification_audio_hash.hexdigest(),
                 'audio_rejections': self._verification_audio_rejections}
+
+    def save_verification_audio(self, destination):
+        if not self._virtual_time or not self._virtual_paused:
+            raise RuntimeError('verification audio export requires a paused guest')
+        self._verification_audio_log.flush()
+        self._verification_audio_log.seek(0)
+        try:
+            with Path(destination).open('xb') as output:
+                shutil.copyfileobj(self._verification_audio_log, output)
+        finally:
+            self._verification_audio_log.seek(0, os.SEEK_END)
 
     def audio_timing_snapshot(self) -> tuple[int, int, int]:
         with self._audio_lock:
