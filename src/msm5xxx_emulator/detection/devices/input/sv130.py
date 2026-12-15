@@ -2,8 +2,9 @@
 from __future__ import annotations
 import struct
 
+from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.arm import arm_b_target
-from msm5xxx_emulator.detection.contracts import fields_match
+from msm5xxx_emulator.detection.contracts import fields_match, match_thumb_pattern
 from msm5xxx_emulator.detection.facts import facts_for, source_prefix
 from msm5xxx_emulator.detection.devices.input.descriptor import _descriptor_mmio_provenance
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS
@@ -13,6 +14,30 @@ REQUIRES = {
     '_legacy_620_vector_copy': ('rex.rules', 'legacy_vector_copy'),
 }
 
+
+# level = *descriptor[1] & 1; post 6 (open) or 8 (closed) and then 0xff, and
+# register the pin's edge callback for the opposite level.
+_FOLD = bytes.fromhex("004840680088c007c00f1b220049920151180028004f09d04c72062000f000f8ff2000f0"
+                      "00f83a1c002109e000204872082000f000f8ff2000f000f83a1c0121002000f000f8")
+
+def sv130_fold_level(image: bytes) -> BoardStatusInput | None:
+    """Return the fold contact, open by default, from the display task's start-up."""
+    found = []
+    cursor = 0
+    while (cursor := image.find(_FOLD[2:12], cursor)) >= 0:
+        match = match_thumb_pattern(image, cursor - 2, _FOLD, (0x1c, 0x22, 0x32, 0x38, 0x42), ((0, 0), (0x0c, 1), (0x14, 7)))
+        if match is not None:
+            found.append(match)
+        cursor += 2
+    if len(found) != 1:
+        return None
+    calls, literals = found[0]
+    if len({calls[at] for at in (0x1c, 0x22, 0x32, 0x38)}) != 1:
+        return None
+    provenance = _descriptor_mmio_provenance(image, literals[0])
+    if provenance is None:
+        return None
+    return BoardStatusInput(struct.unpack_from("<I", image, provenance["source"] + 4)[0], 1, 1)
 
 def sv130_keypad_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
     """Verify the scanner, restore helper, timer and copied vector as one source."""

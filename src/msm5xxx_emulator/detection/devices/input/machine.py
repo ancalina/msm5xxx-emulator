@@ -169,6 +169,12 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if rex_property is not None:
             machine += "," + rex_property
         self.matrix_input_profile = direct
+        fold = sv130_fold_level(detector_image)
+        if fold is not None:
+            board_status = self.config.board_status_input = fold
+            machine += "," + _required_board_contact_property_value(fold)
+            self._fold_level_only = True
+            self.config.detection_notes.append("fold GPIO input: open/high default; its edge interrupt is not modelled")
     if experimental_low5 or sd810_status or sd840_source_closed or sd9210_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
         if low5_property is not None:
@@ -573,7 +579,8 @@ REQUIRES = {'enabled_controller_layout': ('rex.block', 'enabled_controller_layou
     'qemu_sd9210_low5_contacts'), 'qemu_seven_row_matrix_property': ('input.transport_projection', 'qemu_seven_row_matrix_property'),
     'qemu_sv130_initial_ram_seed': ('input.transport_projection', 'qemu_sv130_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
     'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'sd810_fold_irq_source': ('input.sd810',
-    'sd810_fold_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
+    'sd810_fold_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'),
+    'sv130_fold_level': ('input.sv130', 'sv130_fold_level'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
     '_required_board_contact_property_value': ('board_contact', 'property_value'), '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata',
     'legacy_irq_route_metadata_valid'), 'qemu_boot_keysense_property': ('input.transport_projection', 'qemu_boot_keysense_property'),
     'qemu_boot_contact_property': ('external_bus.transport_projection', 'qemu_boot_contact_property'), 'eeprom_gpio_window': ('eeprom', 'eeprom_gpio_window'),
