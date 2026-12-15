@@ -689,7 +689,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         self._virtual_paused = False
         self._virtual_activity = time.monotonic()
         self._virtual_busy = False
-        self._virtual_input_acks = 0
         self._virtual_condition = threading.Condition()
         device_domain('sbi').validate_level(battery_level)
         if type(experimental_ma5_irq) is not bool:
@@ -2992,8 +2991,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                             with self._virtual_condition:
                                 self._virtual_activity = time.monotonic()
                                 self._virtual_busy = False
-                                if stream is self.input_socket and complete:
-                                    self._virtual_input_acks += 1
                                 self._virtual_condition.notify_all()
         finally:
             stop.set()
@@ -3039,22 +3036,30 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     break
                 self._virtual_condition.wait(max(0.001, 0.05 - elapsed))
         for bit, pressed in inputs:
-            with self._virtual_condition:
-                previous_ack = self._virtual_input_acks
             board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
             already_held = bit in self.matrix_held or bit in self.sideband_held
-            rejected = (self.board_status_snapshot or {}).get('rejections', 0) if board_key else self.input_rejections
+            if board_key and self.board_status_snapshot is None:
+                raise RuntimeError('board input readback unavailable')
+            before = self.board_status_snapshot if board_key else None
+            events = before['events'] if board_key else self.input_host_events
+            rejected = before['rejections'] if board_key else self.input_rejections
+            if not board_key and rejected == 0xffff and not (pressed and already_held):
+                raise RuntimeError('input rejection counter saturated')
             if not self.set_key(bit, pressed):
                 raise RuntimeError('scheduled key was rejected')
             if board_key or not (pressed and already_held):
                 with self._virtual_condition:
-                    while self._virtual_input_acks == previous_ack:
+                    while True:
+                        after = self.board_status_snapshot if board_key else None
+                        new_events = after['events'] if board_key else self.input_host_events
+                        new_rejected = after['rejections'] if board_key else self.input_rejections
+                        if new_rejected != rejected:
+                            raise RuntimeError('QEMU rejected scheduled key')
+                        if new_events != events:
+                            break
                         if stop.is_set() or self.process.poll() is not None:
                             raise RuntimeError('replay stopped before input acknowledgement')
                         self._virtual_condition.wait(0.05)
-                after = (self.board_status_snapshot or {}).get('rejections', 0) if board_key else self.input_rejections
-                if after != rejected:
-                    raise RuntimeError('QEMU rejected scheduled key')
         self._virtual_paused = True
         return actual
 

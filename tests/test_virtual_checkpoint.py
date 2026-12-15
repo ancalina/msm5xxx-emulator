@@ -19,11 +19,11 @@ class VirtualCheckpointTests(unittest.TestCase):
         t._virtual_condition = threading.Condition()
         t._virtual_activity = 0
         t._virtual_busy = False
-        t._virtual_input_acks = 0
         t.matrix_input_profile = {}
         t.matrix_held = {}
         t.sideband_held = set()
         t.input_rejections = 0
+        t.input_host_events = 0
         t.process = Mock()
         t.process.poll.return_value = None
         t._network_monitor = Mock()
@@ -33,7 +33,7 @@ class VirtualCheckpointTests(unittest.TestCase):
         def key(bit, pressed):
             self.assertEqual((bit, pressed), (3, True))
             t.input_send_started_ns = 1
-            t._virtual_input_acks += 1
+            t.input_host_events += 1
             return True
         t.set_key = key
         self.assertEqual(t.virtual_pause(5, threading.Event(), [(3, True)]), 5)
@@ -57,6 +57,55 @@ class VirtualCheckpointTests(unittest.TestCase):
         t.process = Mock()
         with self.assertRaisesRegex(RuntimeError, 'virtual 70, expected 5'):
             t.virtual_pause(5, threading.Event())
+
+    def test_unrelated_input_ack_does_not_complete_scheduled_key(self):
+        t = object.__new__(Transport)
+        t._virtual_time = True
+        t._virtual_paused = False
+        t._virtual_deadline = 5
+        t._virtual_condition = threading.Condition()
+        t._virtual_busy = False
+        t.matrix_input_profile = {}
+        t.matrix_held = {}
+        t.sideband_held = set()
+        t.input_host_events = 0
+        t.input_rejections = 0
+        t.process = Mock()
+        t.process.poll.return_value = None
+        t._network_monitor = Mock()
+        t._network_monitor.virtual_time_ns.return_value = 5
+        t._network_monitor.flush_virtual_lcd.return_value = 0
+        sent = threading.Event()
+        done = threading.Event()
+        stop = threading.Event()
+        errors = []
+        t.set_key = lambda bit, pressed: sent.set() or True
+
+        def run():
+            try:
+                t.virtual_pause(5, stop, [(3, True)])
+            except Exception as error:
+                errors.append(error)
+            finally:
+                done.set()
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        try:
+            self.assertTrue(sent.wait(2))
+            with t._virtual_condition:
+                t._virtual_condition.notify_all()
+            self.assertFalse(done.wait(0.05))
+            with t._virtual_condition:
+                t.input_host_events += 1
+                t._virtual_condition.notify_all()
+            self.assertTrue(done.wait(2))
+            self.assertEqual(errors, [])
+        finally:
+            stop.set()
+            with t._virtual_condition:
+                t._virtual_condition.notify_all()
+            thread.join(2)
 
     def test_checkpoint_waits_for_native_output_to_drain(self):
         t = object.__new__(Transport)
