@@ -1,0 +1,81 @@
+import struct
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from msm5xxx_emulator.detection.devices.sbi.block import machine_properties
+
+
+class EarlySBIControllerTest(unittest.TestCase):
+    def test_queue_and_clocked_completion(self):
+        source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc-sbi-controller.c').read_text()
+        logic = source[source.index('typedef struct {'):source.index('static const MemoryRegionOps')]
+        harness = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+typedef uint64_t hwaddr;
+typedef int Object;
+typedef int MemoryRegion;
+typedef int QEMUTimer;
+#define QEMU_CLOCK_VIRTUAL 0
+#define LOG_GUEST_ERROR 0
+#define qemu_log_mask(...) ((void)0)
+static int64_t now, deadline;
+static int64_t qemu_clock_get_ns(int clock) { return now; }
+static void timer_mod(QEMUTimer *timer, int64_t at) { deadline = at; }
+''' + logic + r'''
+int main(void) {
+    EarlySBI s = {0};
+    early_sbi_write(&s, 4, 0x831, 2);
+    early_sbi_write(&s, 12, 0x035a, 2);
+    assert(early_sbi_read(&s, 0, 2) & 1);
+    early_sbi_write(&s, 16, 1, 1);
+    assert((early_sbi_read(&s, 0, 2) & 7) == 1);
+    early_sbi_write(&s, 0, 0xc0, 1);
+    assert(early_sbi_read(&s, 0, 2) == 0x3125);
+    early_sbi_write(&s, 12, 0x1234, 2);
+    assert(s.queued_word == 0x035a);
+    now = deadline; early_sbi_complete(&s);
+    assert(early_sbi_read(&s, 0, 2) == 0x3120);
+    early_sbi_write(&s, 12, 0x8400, 2);
+    assert((early_sbi_read(&s, 0, 2) & 7) == 5);
+    now = deadline; early_sbi_complete(&s);
+    assert((early_sbi_read(&s, 0, 2) & 7) == 0);
+    early_sbi_write(&s, 0, 0x40, 1);
+    early_sbi_write(&s, 0, 0xc0, 1);
+    early_sbi_write(&s, 4, 0x831, 2);
+    early_sbi_write(&s, 12, 0x035a, 2);
+    early_sbi_write(&s, 16, 0, 1);
+    early_sbi_write(&s, 16, 1, 1);
+    assert(early_sbi_read(&s, 0, 2) == 0x3125);
+    now = deadline; early_sbi_complete(&s);
+    assert(early_sbi_read(&s, 0, 2) == 0x3120);
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / 'test.c').write_text(harness)
+            subprocess.run(['cc', '-std=c11', str(path / 'test.c'), '-o', str(path / 'test')], check=True)
+            subprocess.run([str(path / 'test')], check=True)
+
+    def test_selection_preserves_attached_adc(self):
+        config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)
+        with patch('msm5xxx_emulator.detection.devices.sbi.block.find_bootstraps', return_value=((0, 'synthetic'),)):
+            self.assertEqual(machine_properties(b'', config), ['early-sbi-controller=on'])
+            config.sbi_bootstrap_profile = {'raw_input': {'present': True}}
+            self.assertEqual(machine_properties(b'', config), [])
+            config.sbi_bootstrap_profile = None
+            config.board_adc_reader_address = 2
+            self.assertEqual(machine_properties(b'', config), [])
+
+    def test_unrelated_and_truncated_code_does_not_select(self):
+        config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)
+        unrelated = struct.pack('<HH', 0x2046, 0x7008) + bytes(20)
+        for image in (b'', unrelated, unrelated[:3]):
+            with self.subTest(length=len(image)):
+                self.assertEqual(machine_properties(image, config), [])
