@@ -138,4 +138,27 @@ void msm5xxx_poc_bank_ram_write(struct MSM5xxxPOCMachineState *s,
 void msm5xxx_poc_bank_reset(struct MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_bank_class_init(struct ObjectClass *oc);
 
+typedef struct MSM5xxxPOCBlockLayout {
+    bool present;
+    char variant[32];
+    bool has_base;
+    uint32_t base;
+} MSM5xxxPOCBlockLayout;
+
+typedef struct MSM5xxxPOCChipLayout {
+    bool has_family;
+    char family[32];
+    MSM5xxxPOCBlockLayout uart;
+    MSM5xxxPOCBlockLayout irq;
+    MSM5xxxPOCBlockLayout timer;
+    MSM5xxxPOCBlockLayout gpio;
+    MSM5xxxPOCBlockLayout sbi;
+    MSM5xxxPOCBlockLayout watchdog;
+} MSM5xxxPOCChipLayout;
+
+const char *msm5xxx_poc_chip_layout_parse_family(const char *value,
+                                                 MSM5xxxPOCChipLayout *out);
+const char *msm5xxx_poc_chip_layout_parse_block(const char *value,
+                                                MSM5xxxPOCBlockLayout *out);
+
 #endif

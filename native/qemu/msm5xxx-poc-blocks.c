@@ -63,3 +63,99 @@ void msm5xxx_poc_bank_stat_record(MSM5xxxPOCBankRegStat *stat, bool is_write,
     }
     stat->last_value = value;
 }
+
+static bool valid_layout_token(const char *text, size_t len, size_t max_len)
+{
+    if (len == 0 || len >= max_len) {
+        return false;
+    }
+    if (len == 7 && memcmp(text, "unknown", 7) == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)text[i];
+        bool ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '-' || c == '_';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool parse_hex_u32(const char *text, uint32_t *out)
+{
+    if (!text || !*text) {
+        return false;
+    }
+    if (text[0] == '0' && (text[1] == 'x' || text[1] == 'X')) {
+        text += 2;
+        if (!*text) {
+            return false;
+        }
+    }
+    uint64_t value = 0;
+    size_t digits = 0;
+    for (const char *p = text; *p; p++) {
+        unsigned digit;
+        if (*p >= '0' && *p <= '9') {
+            digit = (unsigned)(*p - '0');
+        } else if (*p >= 'a' && *p <= 'f') {
+            digit = 10u + (unsigned)(*p - 'a');
+        } else if (*p >= 'A' && *p <= 'F') {
+            digit = 10u + (unsigned)(*p - 'A');
+        } else {
+            return false;
+        }
+        if (++digits > 8) {
+            return false;
+        }
+        value = (value << 4) | digit;
+    }
+    *out = (uint32_t)value;
+    return true;
+}
+
+const char *msm5xxx_poc_chip_layout_parse_family(const char *value,
+                                                 MSM5xxxPOCChipLayout *out)
+{
+    if (!value || !*value) {
+        out->has_family = false;
+        out->family[0] = '\0';
+        return NULL;
+    }
+    size_t len = strlen(value);
+    if (!valid_layout_token(value, len, sizeof(out->family))) {
+        return "expected a known chip family token (1..31 chars of [A-Za-z0-9_-])";
+    }
+    memcpy(out->family, value, len + 1);
+    out->has_family = true;
+    return NULL;
+}
+
+const char *msm5xxx_poc_chip_layout_parse_block(const char *value,
+                                                MSM5xxxPOCBlockLayout *out)
+{
+    if (!value || !*value) {
+        memset(out, 0, sizeof(*out));
+        return NULL;
+    }
+    const char *colon = strchr(value, ':');
+    size_t variant_len = colon ? (size_t)(colon - value) : strlen(value);
+    if (!valid_layout_token(value, variant_len, sizeof(out->variant))) {
+        return "expected <variant> or <variant>:<hex-base> with a known variant token";
+    }
+    MSM5xxxPOCBlockLayout parsed;
+    memset(&parsed, 0, sizeof(parsed));
+    memcpy(parsed.variant, value, variant_len);
+    parsed.variant[variant_len] = '\0';
+    parsed.present = true;
+    if (colon) {
+        if (!parse_hex_u32(colon + 1, &parsed.base)) {
+            return "expected a 32-bit hexadecimal base address after ':'";
+        }
+        parsed.has_base = true;
+    }
+    *out = parsed;
+    return NULL;
+}

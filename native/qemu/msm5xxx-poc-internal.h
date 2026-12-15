@@ -1724,6 +1724,7 @@ struct MSM5xxxPOCMachineState {
     uint64_t protected_nor_source_checks, protected_nor_source_rejections;
     struct MSM5xxxPOCBankRange *bank_ranges_head;
     struct MSM5xxxPOCBankRange *bank_ranges_tail;
+    MSM5xxxPOCChipLayout chip_layout;
 
 };
 /* split-source-end: 62485113ca30131a */
