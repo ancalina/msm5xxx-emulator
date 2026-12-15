@@ -94,7 +94,7 @@ def _b0c_transmit(image, root, status_reg):
 
 
 def _scan(image):
-    found = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog')}
+    found = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog', 'revision')}
     # shortcut: only adjacent Thumb literal loads and memory accesses, upgrade
     # with bounded control-flow/dataflow proof for other instruction sequences.
     for match in _THUMB_LOAD.finditer(image):
@@ -106,6 +106,8 @@ def _scan(image):
         if literal + 4 > len(image):
             continue
         value = struct.unpack_from('<I', image, literal)[0]
+        if value == 0x03000fb0:
+            found['revision'].setdefault(('fb0', value), Evidence(value, pc, literal))
         if value == 0x03000b14 and _b0c_transmit(image, pc, (op >> 8) & 7):
             found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
         width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
@@ -139,10 +141,20 @@ def chip_layout(image: bytes) -> ChipLayout:
     found = _scan(image)
     blocks = tuple(_block(found[name]) for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog'))
     evidence = tuple(e for block in blocks for e in block.evidence)
-    # The later UART and IRQ combination is shared by both generations.
-    families = {('7ac', '620'): 'MSM5000', ('7ac', 'fb0'): 'MSM5105',
-                ('f0c', 'c80'): 'MSM5100/MSM5500'}
-    family = families.get((blocks[0].variant, blocks[1].variant), 'unknown')
-    reason = ('block evidence does not distinguish chip families' if family == 'unknown'
-              else 'MSM5100 and MSM5500 share these block layouts' if '/' in family else '')
-    return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown', evidence, reason)
+    # A load of the later-generation fb0 register supplements the shared
+    # f0c/c80 layout; without it this is the common MSM5100-style layout.
+    uart, irq = blocks[0].variant, blocks[1].variant
+    revision = tuple(found['revision'].values())
+    if uart == '7ac' and irq == '620':
+        family = 'MSM5000-style'
+    elif uart == '7ac' and irq == 'fb0':
+        family = 'MSM5105-style'
+    elif uart == 'f0c' and (irq == 'c80' or (irq == 'unknown' and revision)):
+        family = 'MSM5500-style' if revision else 'MSM5100-style'
+    else:
+        family = 'unknown'
+    reason = ('no distinctive combination of UART and IRQ evidence' if family == 'unknown'
+              else 'shared f0c/c80 layout; MSM5500 without fb0 evidence is indistinguishable'
+              if family == 'MSM5100-style' else '')
+    return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown',
+                      evidence + revision, reason)

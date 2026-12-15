@@ -25,7 +25,7 @@ class ChipLayoutTests(unittest.TestCase):
 
     def test_family_comes_from_both_blocks(self):
         image = self.image(0x030007b4) + self.image(0x03000620)
-        self.assertEqual(chip_layout(image).family, 'MSM5000')
+        self.assertEqual(chip_layout(image).family, 'MSM5000-style')
         self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
 
     def test_external_uart_linked_transmit_loop(self):
@@ -37,6 +37,14 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'b0c')
         struct.pack_into('<H', image, 10, 0x46c0)
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'unknown')
+
+    def test_shared_later_layout_has_explicit_limit(self):
+        image = self.image(0x03000f14) + self.image(0x03000c80)
+        result = chip_layout(image)
+        self.assertEqual(result.family, 'MSM5100-style')
+        self.assertIn('indistinguishable', result.reason)
+        image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000fb0)
+        self.assertEqual(chip_layout(image).family, 'MSM5500-style')
 
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
