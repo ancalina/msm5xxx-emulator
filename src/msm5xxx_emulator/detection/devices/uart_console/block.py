@@ -23,10 +23,11 @@ def _thumb_status_access(image, status):
 
 def layouts(image, config):
     mask = 0
-    resolution, _ = _required_ready_poll_runtime_plan(image, config)
-    for name, value in resolution.plan.properties:
-        if name in ('ready-poll', 'ready-poll-sites', 'ready-poll-control'):
-            status = int(value.split(':', 1)[0], 16)
+    profile = _required_find_ready_poll_profile(image)
+    if isinstance(profile, dict):
+        wire, _ = _required_ready_poll_property(profile)
+        if wire and wire.startswith(('ready-poll=', 'ready-poll-sites=', 'ready-poll-control=')):
+            status = int(wire.split('=', 1)[1].split(':', 1)[0], 16)
             mask |= {0x030007b4: 1, 0x03000f14: 2}.get(status, 0)
     for status, bit in ((0x030007b4, 1), (0x03000f14, 2)):
         if not mask & bit and _thumb_status_access(image, status):
@@ -39,4 +40,7 @@ def machine_properties(image, config):
     return [f'uart-block={mask}'] if mask else []
 
 
-REQUIRES = {'_required_ready_poll_runtime_plan': ('ready_poll', 'ready_poll_runtime_plan')}
+REQUIRES = {
+    '_required_find_ready_poll_profile': ('ready_poll', 'find_ready_poll_profile'),
+    '_required_ready_poll_property': ('ready_poll', 'ready_poll_property'),
+}

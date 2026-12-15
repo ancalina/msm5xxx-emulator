@@ -1,12 +1,22 @@
 """UART layout selection requires a literal load and register access."""
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from msm5xxx_emulator.detection.registry import device_domain
+from test_ready_plan import poll_image
 
 block = device_domain('uart_console.block')
 
 
 class UARTBlockSelectionTest(unittest.TestCase):
+    def test_ready_signature_does_not_depend_on_configuration(self):
+        image = poll_image()
+        with patch.object(block, '_thumb_status_access', return_value=False):
+            for config in (None, SimpleNamespace(ready_poll=None, flash_size=1),
+                           SimpleNamespace(ready_poll={'status_address': 0x03000e94},
+                                           flash_size=0x10000000)):
+                self.assertEqual(block.machine_properties(image, config), ['uart-block=1'])
+
     def test_literal_and_access(self):
         config = SimpleNamespace(ready_poll=None)
         for status, expected in ((0x030007b4, ['uart-block=1']),
