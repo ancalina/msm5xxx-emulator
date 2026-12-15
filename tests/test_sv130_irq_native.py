@@ -112,6 +112,8 @@ int main(void) {
 #include <string.h>
 #include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
+static bool msm5xxx_poc_chip_irq_active(void) { return false; }
+static void msm5xxx_poc_chip_irq_merge_legacy(void) {}
 typedef struct {
     uint32_t rex_irq_status_address,rex_irq_enable_address,rex_irq_controller_size;
     uint32_t rex_irq_handler_size;

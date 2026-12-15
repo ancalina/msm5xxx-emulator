@@ -1,5 +1,6 @@
 """Admission and resource arbitration for native device properties."""
 from __future__ import annotations
+from .block import enabled_controller_layout
 
 def select_controller(self, detector_image, experimental_c80, source_limit):
     self.rex_a80_plan = None
@@ -23,6 +24,8 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
     return (controller,)
 
 def project_controller(self, machine, detector_image):
+    if enabled_controller_layout(detector_image) is not None:
+        return machine
     rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address, self.config.rex_idle_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:
         basic_property, basic_reject = qemu_basic_row0_property(self.config, detector_image)
@@ -67,11 +70,15 @@ def project_controller(self, machine, detector_image):
     return machine
 
 def loaded_controller_matches(self, loaded, limit, controller):
+    if enabled_controller_layout(loaded) is not None:
+        return loaded_row_timer_matches(self, loaded, limit)
     return loaded_row_timer_matches(self, loaded, limit) and not (self.rex_c80_profile is not None and isinstance(controller, dict) and (controller.get('vector_source_chain') is not None or
         controller.get('callback_validation_shape') == 'group10-timer-list') and
         find_rex_static_controller_callback_candidate(loaded[:limit], ram_base=self.config.ram_base, ram_size=self.config.ram_size) != controller)
 
 def revalidate_loaded_stack(self, machine, original, loaded):
+    if enabled_controller_layout(original) is not None:
+        return machine
     if (self.rex_stack_w1c_profile is not None and qemu_stack_w1c_property(original, self.config, loaded=loaded) != self.rex_stack_w1c_profile):
         if self.rex_stack_corrected_automatic:
             raise ValueError('loaded W1C source route changed; refusing automatic controller correction')

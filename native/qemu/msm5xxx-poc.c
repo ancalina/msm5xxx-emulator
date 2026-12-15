@@ -1995,7 +1995,7 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
     }
-    if (s->rex_irq_c80) {
+    if (s->rex_irq_c80 && !msm5xxx_poc_chip_irq_configured()) {
         uint64_t ram_end = s->ram_base + machine->ram_size;
         bool handler_in_nor =
             s->rex_irq_handler_address < s->primary_nor_size &&
@@ -3006,8 +3006,9 @@ void msm5xxx_poc_init(MachineState *machine)
             !s->rex_irq_c80 || s->rex_irq_read_consume ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
-            s->rex_irq_handler_address != (s->ma5_irq_route[MA5R_SOC_DISPATCH] & ~1u) ||
-            s->rex_irq_handler_slot != s->ma5_irq_route[MA5R_EXCEPTION_SLOT] ||
+            (!msm5xxx_poc_chip_irq_configured() &&
+             (s->rex_irq_handler_address != (s->ma5_irq_route[MA5R_SOC_DISPATCH] & ~1u) ||
+              s->rex_irq_handler_slot != s->ma5_irq_route[MA5R_EXCEPTION_SLOT])) ||
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000758 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE > 0x0300074c)) {
             error_report("experimental-ma5-irq-route requires matching MA5/c80 route and exclusive triggers");
@@ -3025,14 +3026,15 @@ void msm5xxx_poc_init(MachineState *machine)
     if (s->ma3_gpio_irq_configured) {
         if (s->ma5_irq_configured || !s->audio_ma3 || !s->rex_irq_enabled ||
             s->rex_irq_read_consume ||
-            !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
+            (!msm5xxx_poc_chip_irq_configured() &&
+             !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
                 s->rex_irq_c80, s->rex_irq_copied,
                 s->rex_irq_status_address, s->rex_irq_enable_address,
                 s->rex_irq_mask, s->rex_irq_vector_target,
                 s->rex_irq_wrapper_address, s->rex_irq_handler_slot,
                 s->rex_irq_handler_address, s->rex_irq_handler_size,
                 s->rex_irq_callback_slot, s->rex_irq_callback_address,
-                s->rex_irq_bank_count) ||
+                s->rex_irq_bank_count)) ||
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000758 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
                  0x0300074c)) {
@@ -3137,7 +3139,7 @@ void msm5xxx_poc_init(MachineState *machine)
             &s->eeprom_gpio, 1
         );
     }
-    if (s->rex_irq_enabled) {
+    if (s->rex_irq_enabled && !msm5xxx_poc_chip_irq_configured()) {
         if (s->rex_irq_sv130_overlay) {
             MemoryRegionSection section = memory_region_find(
                 get_system_memory(), 0x030007a0, 4);

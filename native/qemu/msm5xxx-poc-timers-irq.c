@@ -661,6 +661,10 @@ static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s)
 
 void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
 {
+    if (msm5xxx_poc_chip_irq_active()) {
+        msm5xxx_poc_chip_irq_merge_legacy();
+        return;
+    }
     hwaddr offset = s->rex_irq_enable_address - s->rex_irq_status_address;
     uint16_t enabled = msm5xxx_poc_backing_read(
         s->rex_irq_backing, offset, 2

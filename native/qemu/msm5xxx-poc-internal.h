@@ -291,6 +291,7 @@
 /* split-source: 54af2d2c1bb333fe */
 #include "msm5xxx-rf-synth-device.h"
 #include "msm5xxx-poc-blocks.h"
+#include "msm5xxx-poc-irq-controller.h"
 
 /* split-source-end: 54af2d2c1bb333fe */
 /* split-source: 60f9ae2197626dbc */
