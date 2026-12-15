@@ -11,11 +11,12 @@ class ChipLayoutTests(unittest.TestCase):
         return struct.pack('<HHI', 0x4800, 0x7801, address)
 
     def test_uart_literal_and_access(self):
-        result = chip_layout(self.image(0x03000f14))
+        image = self.image(0x03000f14)
+        result = chip_layout(image)
         self.assertEqual((result.uart.variant, result.uart.base), ('f0c', 0x03000f0c))
         self.assertEqual(result.uart.evidence[0].instruction, 0)
         self.assertEqual(result.irq.variant, 'unknown')
-        self.assertIs(result, chip_layout(self.image(0x03000f14)))
+        self.assertIs(result, chip_layout(image))
 
     def test_overlapping_byte_pattern_does_not_hide_instruction(self):
         image = bytearray(0x128)
