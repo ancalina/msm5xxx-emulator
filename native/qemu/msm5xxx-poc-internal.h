@@ -1312,12 +1312,6 @@ struct MSM5xxxPOCMachineState {
     bool uart_console_realized;
     bool uart_console_probe_enabled, uart_console_probe_lf, uart_console_probe_rx_empty;
     bool uart_console_probe_ffcc;
-    bool uart_console_rearm_enabled, uart_console_rearm_mapped, uart_console_rearm_pending;
-    uint8_t uart_console_rearm_step, uart_console_rearm_ready;
-    uint32_t uart_console_rearm_pc[2], uart_console_rearm_sr;
-    uint32_t uart_console_rearm_root_lr, uart_console_rearm_config_lr;
-    uint64_t uart_console_rearms;
-    MemoryRegion uart_console_rearm_region;
     /* FF/DD seals at 5; FF/CC/99 adds LF/RX at 5, drains/config at 6/7, seal 8. */
     uint8_t uart_console_probe_stage, uart_console_probe_step, uart_console_probe_drains;
     bool uart_console_halfword_controls;
@@ -1810,7 +1804,6 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
                                          int size);
 void msm5xxx_poc_uart_console_reset(void *opaque);
 void msm5xxx_poc_uart_register_file_advance(MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_uart_rearm_ops;
 extern const MemoryRegionOps msm5xxx_poc_uart_console_ops;
 char *msm5xxx_poc_get_uart_console(Object *obj, Error **errp);
 void msm5xxx_poc_set_uart_console(Object *obj, const char *value,
@@ -1825,10 +1818,6 @@ void msm5xxx_poc_uart_register_file_from_ready(MSM5xxxPOCMachineState *s);
 char *msm5xxx_poc_get_uart_console_probe(Object *obj, Error **errp);
 void msm5xxx_poc_set_uart_console_probe(Object *obj, const char *value,
                                                Error **errp);
-char *msm5xxx_poc_get_uart_console_rearm(Object *obj, Error **errp);
-void msm5xxx_poc_set_uart_console_rearm(Object *obj, const char *value, Error **errp);
-bool msm5xxx_poc_uart_rearm_valid(MSM5xxxPOCMachineState *s);
-char *msm5xxx_poc_get_uart_console_rearm_state(Object *obj, Error **errp);
 char *msm5xxx_poc_get_uart_console_probe_state(Object *obj, Error **errp);
 char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp);
 bool msm5xxx_poc_watchdog_valid(MSM5xxxPOCMachineState *s);

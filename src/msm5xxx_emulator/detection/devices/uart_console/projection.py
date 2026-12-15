@@ -65,29 +65,6 @@ def qemu_uart_console_property(profile: object, image_size: int) -> tuple[str | 
         if base != 0x03000F0C or profile.get("csr_sequence") != sequence:
             return None, "unsupported-probe-register-wire"
         wire = f"uart-console-probe={base:x}:" + ":".join(f"{v:x}" for v in sequence)
-        reentry = profile.get("reset_reentry")
-        if reentry is not None:
-            if signature != _UART_PROBE_FF_DD_SIGNATURE or not isinstance(reentry, dict):
-                return None, "unsupported-reset-reentry-contract"
-            primary = profile["primary_entry"]
-            init = profile["init_entry"]
-            root = profile.get("console_root")
-            if type(root) is not int or root % 2 or not 0 <= root < image_size:
-                return None, "invalid-reset-reentry-root"
-            expected_reentry = dict(write_pcs= [primary + 4, primary + 6], status_read_pc=primary + 0xA, root_lr =(root + 6) | 1, config_lr=(init + 0x1A) | 1,
-                address=base + 0x10, width=1, value=0x20, status_address=base + 8, status_mask=8,)
-            if reentry != expected_reentry or any(type(value) is not int for key, value in reentry.items() if key != "write_pcs") or any(type(value) is not int
-                for value in reentry["write_pcs"]):
-                return None, "inconsistent-reset-reentry-sites"
-            sites = [*reentry["write_pcs"], reentry["status_read_pc"], reentry["root_lr"], reentry["config_lr"]]
-            intervals = profile.get("code_intervals",[])
-            if (not isinstance(intervals, (list, tuple)) or any(not 0 <= site <= 0xFFFFFFFF for site in sites)):
-                return None, "reset-reentry-code-owner-unclosed"
-            references = [(site, 2) for site in sites[:3]] +[((site & ~1) - 4, 4) for site in sites[3:]]
-            if any(not 0 <= address <= image_size - size or not any(isinstance(span, (list, tuple)) and len(span) == 2 and all(type(value) is int for value in
-                span) and span[0] <= address and address + size <= span[1] for span in intervals) for address, size in references):
-                return None, "reset-reentry-code-owner-unclosed"
-            wire += ",uart-console-rearm=" + ":".join(f"{site:x}" for site in sites)
         return wire, None
     if register_file:
         return f"experimental-uart-register-file={base:x}", None

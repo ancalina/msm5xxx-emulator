@@ -84,7 +84,6 @@ static uint64_t foreign_code_address;
 typedef struct { MemoryRegion *mr; uint64_t size,offset_within_region; } MemoryRegionSection;
 static void *get_system_memory(void) { return NULL; }
 static bool int128_ge(uint64_t a,uint64_t b) { return a>=b; }
-static bool int128_eq(uint64_t a,uint64_t b) { return a==b; }
 static uint64_t int128_make64(uint64_t value) { return value; }
 static MSM5xxxPOCMachineState *active;
 static bool actual_guest=true;
@@ -107,10 +106,6 @@ static MemoryRegionSection memory_region_find(void *root,hwaddr address,uint64_t
     return (MemoryRegionSection){mr,size,offset+(owner_mode==6 || (owner_mode==10 && address>=MSM5XXX_POC_MSM_BASE))};
 }
 static void memory_region_unref(MemoryRegion *region) { assert(region);owner_unrefs++; }
-static bool memory_region_is_rom(MemoryRegion *region) {return region->readonly;}
-static uint8_t *memory_region_get_ram_ptr(MemoryRegion *region) {assert(region==&active->msm);return underlay;}
-static unsigned dirty;
-static void memory_region_set_dirty(MemoryRegion *region,uint64_t at,unsigned size) {assert(region==&active->msm && at+size<=sizeof(underlay));dirty++;}
 static MemTxResult address_space_read(AddressSpace *as,hwaddr addr,MemTxAttrs attrs,void *data,unsigned size) {
     (void)as;assert(!active->uart_console_region.enabled);
     assert(addr>=MSM5XXX_POC_MSM_BASE && addr+size<=MSM5XXX_POC_MSM_BASE+MSM5XXX_POC_MSM_SIZE);
@@ -139,17 +134,12 @@ static MemTxResult address_space_write(AddressSpace *as,hwaddr addr,MemTxAttrs a
             'msm5xxx_poc_uart_register_file_read','msm5xxx_poc_uart_register_file_write',
             'msm5xxx_poc_uart_console_read_fixed','msm5xxx_poc_uart_console_write_fixed',
             'msm5xxx_poc_uart_console_probe_next',
-            'msm5xxx_poc_uart_rearm_guest','msm5xxx_poc_uart_rearm_context',
-            'msm5xxx_poc_uart_rearm_observe','msm5xxx_poc_uart_rearm_read',
-            'msm5xxx_poc_uart_rearm_write','msm5xxx_poc_uart_pending_forward',
             'msm5xxx_poc_uart_console_read','msm5xxx_poc_uart_console_write',
             'msm5xxx_poc_get_uart_console','msm5xxx_poc_set_uart_console',
             'msm5xxx_poc_get_uart_halfword_console','msm5xxx_poc_set_uart_halfword_console',
             'msm5xxx_poc_get_uart_register_file','msm5xxx_poc_set_uart_register_file',
             'msm5xxx_poc_uart_register_file_from_ready',
             'msm5xxx_poc_get_uart_console_probe','msm5xxx_poc_set_uart_console_probe',
-            'msm5xxx_poc_get_uart_console_rearm','msm5xxx_poc_set_uart_console_rearm',
-            'msm5xxx_poc_uart_rearm_valid','msm5xxx_poc_get_uart_console_rearm_state',
             'msm5xxx_poc_get_uart_console_probe_state',
             'msm5xxx_poc_get_uart_console_status')) + r'''
 static MSM5xxxPOCMachineState fresh_wire(const char *wire) {
@@ -351,153 +341,6 @@ static void ffcc_checks(void) {
     const char *bad[]={"3000f0c","3000f0c:ff","3000f0c:ff:cc","3000f0c:ff:dd:99","3000f0c:ff:cc:99:","3000f0c:ff:cc:99:1"};
     for(unsigned n=0;n<sizeof(bad)/sizeof(*bad);n++){MSM5xxxPOCMachineState t={0};err=NULL;msm5xxx_poc_set_uart_console_probe(&t,bad[n],&err);assert(err && !t.uart_console_enabled);}
     puts("UART FFCC99 new-empty marker boundary PASS");
-}
-static ARMCPU rearm_cpu;
-static void context(unsigned pc,unsigned lr) {rearm_cpu.env.regs[15]=pc;rearm_cpu.env.regs[14]=lr;}
-static MSM5xxxPOCMachineState fresh_rearm(void) {
-    MSM5xxxPOCMachineState s={0};Error *err=NULL;
-    memset(&rearm_cpu,0,sizeof(rearm_cpu));rearm_cpu.env.thumb=true;s.cpu=&rearm_cpu;
-    s.primary_nor_size=0x800000;s.memory_profile_enabled=true;s.nor.readonly=true;
-    msm5xxx_poc_set_uart_console_rearm(&s,"100:102:106:201:301",&err);assert(!err);
-    msm5xxx_poc_set_uart_console_probe(&s,"3000f0c:ff:dd",&err);assert(!err);
-    s.uart_console_mapped=s.uart_console_realized=s.uart_console_rearm_mapped=true;
-    msm5xxx_poc_uart_console_reset(&s);return s;
-}
-static void watch(MSM5xxxPOCMachineState *s,unsigned pc,unsigned lr,unsigned off,uint64_t value,unsigned width) {
-    select_state(s);context(pc,lr);assert(msm5xxx_poc_uart_rearm_write(s,off,value,width,(MemTxAttrs){17})==MEMTX_OK);
-}
-static MSM5xxxPOCMachineState pending_rearm(void) {
-    MSM5xxxPOCMachineState s=fresh_rearm();msm5xxx_poc_uart_console_reject(&s,"test");
-    watch(&s,0x100,0x201,0,0x20,1);watch(&s,0x102,0x201,0,0x20,1);return s;
-}
-static void pending_config_resets(MSM5xxxPOCMachineState *s) {
-    context(0x100,0x301);write_at(s,0x10,0x20,1);
-    context(0x102,0x301);write_at(s,0x10,0x20,1);
-}
-static void pending_readback_checks(void) {
-    MSM5xxxPOCMachineState s;
-    for(unsigned ng=0;ng<2;ng++) {
-        s=pending_rearm();context(0x106,0x201);
-        if(ng){actual_guest=false;read_at(&s,8,1);actual_guest=true;}
-        assert(!s.uart_console_rearm_ready);
-        context(0x100,0x301);write_at(&s,0x10,0x20,1);
-        assert(s.uart_console_rejected && !s.uart_console_rearm_ready);
-        s=pending_rearm();context(0x106,0x201);read_at(&s,8,1);
-        pending_config_resets(&s);context(0x106,0x301);
-        if(ng){actual_guest=false;read_at(&s,8,1);actual_guest=true;}
-        assert(s.uart_console_rearm_ready==1);
-        write_at(&s,0x14,0,1);assert(s.uart_console_rejected && !s.uart_console_rearm_ready);
-    }
-    for(unsigned phase=0;phase<2;phase++) {
-        s=pending_rearm();context(0x106,0x201);
-        if(phase){read_at(&s,8,1);pending_config_resets(&s);context(0x106,0x301);}
-        s.uart_console_empty=false;unsigned before=forwards;
-        uint64_t expected=underlay[s.uart_console_base+8-MSM5XXX_POC_MSM_BASE];
-        assert(read_at(&s,8,1)==expected && forwards==before+1);
-        assert(s.uart_console_rejected && !s.uart_console_rearm_ready && !s.uart_console_rearm_pending);
-    }
-    s=pending_rearm();context(0x106,0x201);read_at(&s,8,1);pending_config_resets(&s);
-    context(0x106,0x201);read_at(&s,8,1);assert(s.uart_console_rejected && !s.uart_console_rearm_ready);
-    s=pending_rearm();context(0x106,0x201);forward_error=true;select_state(&s);uint64_t value=0;unsigned before=forwards;
-    assert(msm5xxx_poc_uart_console_read(&s,8,&value,2,(MemTxAttrs){65})==MEMTX_ERROR);
-    assert(forwards==before+1 && s.uart_console_rejected && !s.uart_console_rearm_ready);forward_error=false;
-    const unsigned cuts[]={1,12};
-    for(unsigned c=0;c<2;c++) {
-        s=pending_rearm();context(0x106,0x201);read_at(&s,8,1);pending_config_resets(&s);
-        context(0x106,0x301);read_at(&s,8,1);assert(s.uart_console_rearm_ready==3);
-        for(unsigned n=0;n<cuts[c];n++)write_at(&s,probe_offsets[n],n==5?0xff:probe_values[n],probe_widths[n]);
-        s.uart_console_rearm_ready=1;unsigned n=cuts[c];
-        write_at(&s,probe_offsets[n],n==5?0xff:probe_values[n],probe_widths[n]);
-        assert(s.uart_console_rejected && !s.uart_console_initialized && !s.uart_console_rearm_ready);
-    }
-    puts("UART pending root/config SR consumer readback gates PASS");
-}
-static void rearm_checks(void) {
-    MSM5xxxPOCMachineState s=fresh_rearm(),saved;Error *err=NULL;char *text;
-    owner_mode=0;actual_guest=true;select_state(&s);assert(msm5xxx_poc_uart_rearm_valid(&s));
-    text=msm5xxx_poc_get_uart_console_rearm(&s,NULL);assert(!strcmp(text,"100:102:106:201:301"));g_free(text);
-    text=msm5xxx_poc_get_uart_console_rearm_state(&s,NULL);assert(strstr(text,"count=0"));g_free(text);
-    saved=s;msm5xxx_poc_set_uart_console_rearm(&s,"100:102:106:201:301",&err);assert(err && !memcmp(&s,&saved,sizeof(s)));
-    for(unsigned mode=2;mode<=6;mode++){select_state(&s);owner_mode=mode;assert(!msm5xxx_poc_uart_rearm_valid(&s));}owner_mode=0;
-    const unsigned code_sites[]={0x100,0x102,0x106,0x1fc,0x2fc};
-    for(unsigned n=0;n<5;n++){select_state(&s);owner_mode=7;foreign_code_address=code_sites[n];assert(!msm5xxx_poc_uart_rearm_valid(&s));}
-    owner_mode=8;assert(!msm5xxx_poc_uart_rearm_valid(&s));owner_mode=10;assert(!msm5xxx_poc_uart_rearm_valid(&s));owner_mode=0;
-    s.nor.readonly=false;assert(!msm5xxx_poc_uart_rearm_valid(&s));s.nor.readonly=true;
-    saved=s;s.uart_console_probe_ffcc=true;assert(!msm5xxx_poc_uart_rearm_valid(&s));s=saved;
-    s.primary_nor_size=0x2ff;assert(!msm5xxx_poc_uart_rearm_valid(&s));s=saved;
-    msm5xxx_poc_uart_console_reject(&s,"test");assert(s.uart_console_rearm_region.enabled && !s.uart_console_region.enabled);
-    s.uart_console_accepted=7;unsigned before=forwards,dirty_before=dirty;
-    watch(&s,0x100,0x201,0,0x20,1);assert(s.uart_console_rearm_step==1 && !s.uart_console_rearm_pending);
-    actual_guest=false;uint64_t v=0;select_state(&s);
-    assert(msm5xxx_poc_uart_rearm_read(&s,0,&v,4,(MemTxAttrs){0})==MEMTX_OK && s.uart_console_rearm_step==1);
-    actual_guest=true;watch(&s,0x102,0x201,0,0x20,1);
-    assert(forwards==before && dirty==dirty_before+2 && s.uart_console_rearm_pending && s.uart_console_rearms==1);
-    assert(s.uart_console_accepted==7 && s.uart_console_probe_drains==2 && !s.uart_console_initialized && !s.uart_console_rearm_ready);
-    context(0x106,0x201);assert(read_at(&s,8,1)==8 && s.uart_console_rearm_ready==1);
-    before=forwards;actual_guest=false;read_at(&s,8,1);write_at(&s,0x10,0x20,1);
-    forward_error=true;select_state(&s);uint64_t failed_value=0;
-    assert(msm5xxx_poc_uart_console_read(&s,8,&failed_value,1,(MemTxAttrs){55})==MEMTX_ERROR);
-    assert(s.uart_console_rearm_pending && s.uart_console_region.enabled);
-    forward_error=false;actual_guest=true;
-    assert(forwards==before+3 && s.uart_console_probe_drains==2 && s.uart_console_rearm_pending);
-    context(0x100,0x301);write_at(&s,0x10,0x20,1);context(0x102,0x301);write_at(&s,0x10,0x20,1);
-    context(0x106,0x301);assert(read_at(&s,8,1)==8 && s.uart_console_rearm_ready==3);
-    for(unsigned n=0;n<13;n++)write_at(&s,probe_offsets[n],n==5?0xff:probe_values[n],probe_widths[n]);
-    assert(!s.uart_console_rearm_pending && s.uart_console_probe_stage==2 && s.uart_console_initialized);
-    write_at(&s,12,10,1);read_at(&s,8,1);finite_init(&s,2,0xdd);assert(s.uart_console_probe_stage==5);
-    before=forwards;context(0x100,0x201);write_at(&s,0x10,0x20,1);context(0x102,0x201);write_at(&s,0x10,0x20,1);
-    assert(forwards==before && s.uart_console_rearms==2 && s.uart_console_rearm_pending);
-    context(0x106,0x201);read_at(&s,0x14,1);assert(s.uart_console_rejected && s.uart_console_rearm_region.enabled);
-    for(unsigned kind=0;kind<8;kind++) {
-        s=fresh_rearm();msm5xxx_poc_uart_console_reject(&s,"test");actual_guest=true;
-        watch(&s,0x100,0x201,0,0x20,1);
-        if(kind==0)rearm_cpu.env.thumb=false;
-        if(kind==1)rearm_cpu.env.cp15.sctlr_el[1]=1;
-        if(kind==2)rearm_cpu.env.cp15.fcseidr_ns=1;
-        if(kind==3)rearm_cpu.env.cp15.fcseidr_s=1;
-        if(kind==4)actual_guest=false;
-        watch(&s,kind==7?0x104:0x102,kind==5?0x301:0x201,0,kind==6?0x21:0x20,1);
-        assert(!s.uart_console_rearm_pending && !s.uart_console_rearms);
-    }
-    const char *bad[]={NULL,"","0:2:6:201:301","100:104:106:201:301",
-        "100:102:108:201:301","101:103:107:201:301","100:102:106:200:301",
-        "100:102:106:201:201","100:102:106:201:301:","100000100:102:106:201:301"};
-    for(unsigned n=0;n<sizeof(bad)/sizeof(*bad);n++) {
-        MSM5xxxPOCMachineState t={0},copy=t;err=NULL;
-        msm5xxx_poc_set_uart_console_rearm(&t,bad[n],&err);assert(err && !memcmp(&t,&copy,sizeof(t)));
-    }
-    MSM5xxxPOCMachineState order={0};err=NULL;
-    msm5xxx_poc_set_uart_console_probe(&order,"3000f0c:ff:dd",&err);assert(!err);
-    msm5xxx_poc_set_uart_console_rearm(&order,"100:102:106:201:301",&err);assert(!err);
-    saved=order;msm5xxx_poc_set_uart_console_rearm(&order,"100:102:106:201:301",&err);
-    assert(err && !memcmp(&order,&saved,sizeof(order)));
-    order=(MSM5xxxPOCMachineState){0};order.uart_console_realized=true;saved=order;err=NULL;
-    msm5xxx_poc_set_uart_console_rearm(&order,"100:102:106:201:301",&err);
-    assert(err && !memcmp(&order,&saved,sizeof(order)));
-    actual_guest=true;s=fresh_rearm();msm5xxx_poc_uart_console_reject(&s,"test");
-    watch(&s,0x100,0x201,0,0x20,1);watch(&s,0x102,0x201,1,0x3456,2);
-    assert(!s.uart_console_rearm_step && !s.uart_console_rearm_pending);
-    assert(underlay[s.uart_console_base+0x11-MSM5XXX_POC_MSM_BASE]==0x56);
-    watch(&s,0x100,0x201,0,0x20,4);assert(!s.uart_console_rearm_step);
-    msm5xxx_poc_uart_console_reset(&s);assert(!s.uart_console_rearms && !s.uart_console_rearm_pending && !s.uart_console_rearm_region.enabled && s.uart_console_region.enabled);
-    s=fresh_rearm();probe_run_to(&s,33);context(0x100,0x201);write_at(&s,0x10,0x20,1);
-    before=forwards;write_error=MEMTX_ERROR;context(0x102,0x201);select_state(&s);
-    assert(msm5xxx_poc_uart_console_write(&s,0x10,0x20,1,(MemTxAttrs){19})==MEMTX_OK);
-    assert(forwards==before && !s.uart_console_rejected && s.uart_console_rearms==1 && s.uart_console_rearm_pending);
-    write_error=0;
-    s=fresh_rearm();msm5xxx_poc_uart_console_reject(&s,"test");
-    watch(&s,0x100,0x201,0,0x20,1);assert(s.uart_console_rearm_step==1);
-    msm5xxx_poc_uart_console_reset(&s);assert(!s.uart_console_rearm_step);
-    msm5xxx_poc_uart_console_reject(&s,"test");
-    watch(&s,0x100,0x201,0,0x20,1);watch(&s,0x102,0x201,0,0x20,1);
-    assert(s.uart_console_rearm_pending && s.uart_console_rearms==1);
-    context(0x108,0x201);before=forwards;read_at(&s,8,1);
-    assert(s.uart_console_rejected && forwards==before+1);
-    watch(&s,0x100,0x201,0,0x20,1);watch(&s,0x102,0x201,0,0x20,1);
-    assert(s.uart_console_rearm_pending && s.uart_console_rearms==2);
-    msm5xxx_poc_uart_console_reset(&s);
-    assert(!s.uart_console_rearm_pending && !s.uart_console_rearms && !s.uart_console_probe_drains);
-    puts("UART source reset reentry/watcher/pending/foreign-context PASS");
 }
 int main(void) {
     const char *bad[]={"-1","+3000f0c"," 3000f0c","3000f0c ","3000f0d","2fffffc","3ffffe0","100000000000000000000000",
@@ -813,7 +656,7 @@ int main(void) {
         assert(!s.uart_console_rejected && s.uart_console_register_file && !s.uart_console_ipr);
         write_at(&s,0x10,0x100,2);assert(s.uart_console_rejected);
     }
-    probe_checks();ffcc_checks();rearm_checks();pending_readback_checks();
+    probe_checks();ffcc_checks();
     puts("UART actual-C four explicit classes/property/alias/init/reset/fallback PASS");return 0;
 }
 '''
@@ -829,11 +672,7 @@ int main(void) {
         self.assertIn('qemu_register_reset(msm5xxx_poc_uart_console_reset, s);',source)
         self.assertIn('qemu_unregister_reset(msm5xxx_poc_uart_console_reset, s);',source)
         initializer=function('msm5xxx_poc_init')
-        self.assertLess(initializer.index('msm5xxx_poc_small_nand_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
-        self.assertLess(initializer.index('msm5xxx_poc_spi_nv_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
-        self.assertLess(initializer.index('msm5xxx_poc_boot_keysense_init(machine'),initializer.index('msm5xxx_poc_uart_rearm_valid(s)'))
         self.assertLess(initializer.index('msm5xxx_poc_uart_register_file_from_ready(s)'),initializer.index('s->uart_console_realized = true'))
-        self.assertIn('&s->uart_console_rearm_region, 3);',initializer)
         self.assertIn('msm5xxx_poc_get_uart_console_status, NULL);',source)
 
 
