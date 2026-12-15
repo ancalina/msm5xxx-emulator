@@ -9,6 +9,8 @@
 #define MSM5XXX_NAND_PAGES UINT32_C(65536)
 #define MSM5XXX_NAND_PAGE_BYTES UINT32_C(528)
 #define MSM5XXX_NAND_RAW_BYTES ((size_t)MSM5XXX_NAND_PAGES * MSM5XXX_NAND_PAGE_BYTES)
+#define MSM5XXX_NAND_MAX_PAGE_BYTES UINT32_C(4224)
+#define MSM5XXX_NAND_MAX_ID_BYTES UINT32_C(8)
 
 /* Declared virtual x16 small-page subset; no physical-device identification.
  * The caller exclusively owns a full interleaved main/OOB buffer. No wear,
@@ -36,6 +38,7 @@ typedef enum {
     MSM5XXX_NAND_IDLE, MSM5XXX_NAND_READ_ADDRESS, MSM5XXX_NAND_READ_DATA,
     MSM5XXX_NAND_PROGRAM_ADDRESS, MSM5XXX_NAND_PROGRAM_DATA,
     MSM5XXX_NAND_ERASE_ADDRESS,
+    MSM5XXX_NAND_ID_ADDRESS, MSM5XXX_NAND_ID_DATA,
     MSM5XXX_NAND_STATUS = 8 /* Preserve the existing status telemetry value. */
 } MSM5xxxNandMode;
 typedef enum {
@@ -50,22 +53,37 @@ typedef struct {
     uint64_t idle_reset_ns;
 } MSM5xxxNandTimings;
 typedef struct {
+    uint32_t page_size, spare_size, pages_per_block, pages;
+    unsigned bus_width, row_cycles;
+    MSM5xxxNandTimings timings;
+    uint8_t id[MSM5XXX_NAND_MAX_ID_BYTES];
+    unsigned id_len;
+    bool writable, allow_area_b, allow_implicit_pointer, idle_reset_ready;
+} MSM5xxxNandPartConfig;
+typedef struct {
     uint8_t *raw;
     size_t raw_size;
+    uint32_t page_size, spare_size, page_bytes, pages_per_block, pages;
+    unsigned bus_width, row_cycles;
     MSM5xxxNandTimings timings;
     uint64_t now_ns, deadline_ns;
     uint64_t mutation_generation;
     size_t last_mutation_offset, last_mutation_length;
     uint32_t row;
     uint16_t cursor, program_start, program_count;
-    uint8_t address[3], address_count;
-    uint8_t staged[MSM5XXX_NAND_PAGE_BYTES];
+    uint8_t address[4], address_count, area;
+    uint8_t id[MSM5XXX_NAND_MAX_ID_BYTES];
+    unsigned id_len;
+    uint8_t staged[MSM5XXX_NAND_MAX_PAGE_BYTES];
     MSM5xxxNandMode mode;
     MSM5xxxNandPending pending;
     MSM5xxxNandReason reason;
     bool initialized, trusted, writable, failed, spare, pointer_selected;
+    bool allow_area_b, allow_implicit_pointer, idle_reset_ready;
 } MSM5xxxSmallPageNand;
 
+bool msm5xxx_nand_init_part(MSM5xxxSmallPageNand *dev, uint8_t *raw, size_t size,
+                            const MSM5xxxNandPartConfig *config, uint64_t now_ns);
 bool msm5xxx_nand_init(MSM5xxxSmallPageNand *dev, uint8_t *raw, size_t size,
                        const MSM5xxxNandTimings *timings, bool writable,
                        uint64_t now_ns);

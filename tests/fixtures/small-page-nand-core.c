@@ -354,12 +354,141 @@ static void negative_and_overflow(void)
     CHECK(d.mutation_generation == 1 && raw[0] == 0x12 && raw[1] == 0x34);
     CHECK(d.reason == MSM5XXX_NAND_UNSUPPORTED);
 }
+static void generic_part_id_x8_and_geometry(void)
+{
+    MSM5xxxNandPartConfig cfg;
+    uint8_t *buf;
+    size_t buf_sz = (size_t)32768U * 528U;
+    uint16_t value = 0;
+    unsigned i;
+
+    buf = malloc(buf_sz);
+    CHECK(buf != NULL);
+    memset(buf, 0xff, buf_sz);
+
+    /* x16 32768-page part with ID, idle reset ready, and implicit pointer */
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.page_size = 512;
+    cfg.spare_size = 16;
+    cfg.pages_per_block = 32;
+    cfg.pages = 32768;
+    cfg.bus_width = 2;
+    cfg.row_cycles = 2;
+    cfg.timings = timing;
+    cfg.id[0] = 0xec; cfg.id[1] = 0x43; cfg.id[2] = 0x00; cfg.id[3] = 0x15;
+    cfg.id_len = 4;
+    cfg.writable = true;
+    cfg.allow_implicit_pointer = true;
+    cfg.idle_reset_ready = true;
+    ticks = 0;
+    CHECK(msm5xxx_nand_init_part(&d, buf, buf_sz, &cfg, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0xff, 1, ticks));
+    CHECK(msm5xxx_nand_ready(&d));
+
+    /* Read ID (0x90 -> 1 address byte -> 4 ID bytes on x16) */
+    CHECK(msm5xxx_nand_command(&d, 0x90, 1, ticks));
+    CHECK(msm5xxx_nand_address(&d, 0x00, 1, ticks));
+    CHECK(msm5xxx_nand_ready(&d));
+    CHECK(read_word() == 0x00ec);
+    CHECK(read_word() == 0x0043);
+    CHECK(read_word() == 0x0000);
+    CHECK(read_word() == 0x0015);
+    CHECK(read_word() == 0x00ff);
+
+    /* Implicit pointer allows 0x80 right after idle 0xff */
+    CHECK(msm5xxx_nand_command(&d, 0xff, 1, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x80, 1, ticks));
+    coordinates(5, 2);
+    CHECK(msm5xxx_nand_write(&d, 0xbeef, 2, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x10, 1, ticks));
+    advance(timing.program_ns);
+    read_page(5, false, 2);
+    CHECK(read_word() == 0xbeef);
+
+    /* Busy read still takes reset_ns when interrupted by 0xff */
+    command(0x00); coordinates(0, 0);
+    CHECK(!msm5xxx_nand_ready(&d));
+    command(0xff);
+    CHECK(!msm5xxx_nand_ready(&d));
+    advance(timing.reset_ns);
+    CHECK(msm5xxx_nand_ready(&d));
+
+    /* x8 part with 0x01 Area B read, byte reads/writes, 32-page erase */
+    memset(buf, 0xff, buf_sz);
+    cfg.bus_width = 1;
+    cfg.allow_area_b = true;
+    cfg.id_len = 2; cfg.id[0] = 0xec; cfg.id[1] = 0x73;
+    CHECK(msm5xxx_nand_init_part(&d, buf, buf_sz, &cfg, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x90, 1, ticks));
+    CHECK(msm5xxx_nand_address(&d, 0x00, 1, ticks));
+    CHECK(msm5xxx_nand_read(&d, 1, ticks, &value) && value == 0xec);
+    CHECK(msm5xxx_nand_read(&d, 1, ticks, &value) && value == 0x73);
+
+    CHECK(msm5xxx_nand_command(&d, 0x01, 1, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x80, 1, ticks));
+    coordinates(1, 5);
+    CHECK(msm5xxx_nand_write(&d, 0x5a, 1, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x10, 1, ticks));
+    advance(timing.program_ns);
+    CHECK(buf[528U + 256U + 5U] == 0x5a);
+
+    CHECK(msm5xxx_nand_command(&d, 0x01, 1, ticks));
+    coordinates(1, 5);
+    advance(timing.read_ns);
+    CHECK(msm5xxx_nand_read(&d, 1, ticks, &value) && value == 0x5a);
+
+    /* Program spare on x8 via 0x50 and sequential read from page start */
+    CHECK(msm5xxx_nand_command(&d, 0x50, 1, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x80, 1, ticks));
+    coordinates(1, 4);
+    CHECK(msm5xxx_nand_write(&d, 0xa5, 1, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x10, 1, ticks));
+    advance(timing.program_ns);
+    CHECK(buf[528U + 512U + 4U] == 0xa5);
+
+    /* Erase block 0 (pages 0..31) leaves block 1 intact, erases page 1 */
+    erase(1); advance(timing.erase_ns);
+    CHECK(buf[528U + 256U + 5U] == 0xff);
+    CHECK(buf[528U + 512U + 4U] == 0xff);
+    for (i = 0; i < 32 * 528; i++) { CHECK(buf[i] == 0xff); }
+
+    /* Validation guards reject bad geometry/widths */
+    cfg.bus_width = 3;
+    CHECK(!msm5xxx_nand_init_part(&d, buf, buf_sz, &cfg, ticks));
+    cfg.bus_width = 2; cfg.page_size = 500;
+    CHECK(!msm5xxx_nand_init_part(&d, buf, buf_sz, &cfg, ticks));
+
+    /* 3-row-cycle addressing for > 65536 pages (65536 + 32 = 65568 pages) */
+    free(buf);
+    buf_sz = (size_t)65568U * 528U;
+    buf = malloc(buf_sz);
+    CHECK(buf != NULL);
+    memset(buf, 0xff, buf_sz);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.page_size = 512; cfg.spare_size = 16; cfg.pages_per_block = 32;
+    cfg.pages = 65568; cfg.bus_width = 2; cfg.row_cycles = 3;
+    cfg.timings = timing; cfg.writable = true;
+    cfg.allow_implicit_pointer = true; cfg.idle_reset_ready = true;
+    CHECK(msm5xxx_nand_init_part(&d, buf, buf_sz, &cfg, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x80, 1, ticks));
+    address(1); address(0x20); address(0x00);
+    CHECK(!msm5xxx_nand_address(&d, 0x01, 1, ticks)); /* page 0x10020=65568 out of range */
+    CHECK(d.reason == MSM5XXX_NAND_RANGE);
+    CHECK(msm5xxx_nand_command(&d, 0x80, 1, ticks));
+    address(1); address(0x10); address(0x00); address(0x01); /* page 65552, col 1 */
+    CHECK(msm5xxx_nand_write(&d, 0x4242, 2, ticks));
+    CHECK(msm5xxx_nand_command(&d, 0x10, 1, ticks));
+    advance(timing.program_ns);
+    CHECK(buf[(size_t)65552U * 528U + 2U] == 0x42 && buf[(size_t)65552U * 528U + 3U] == 0x42);
+    free(buf);
+}
 int main(void)
 {
     raw = malloc(MSM5XXX_NAND_RAW_BYTES); copy = malloc(MSM5XXX_NAND_RAW_BYTES);
     CHECK(raw != NULL && copy != NULL);
     basic_read_and_id(); full_raw_program_reload_and_erase();
     endpoint_and_protection(); reset_and_pending(); markers_reset_boundary_and_widths(); experimental_idle_reset_override(); negative_and_overflow();
+    generic_part_id_x8_and_geometry();
     printf("PASS: %u C assertions; full raw/OOB buffer, deterministic deadlines, no guest/disk claim\n", checks);
     free(copy); free(raw); return 0;
 }
