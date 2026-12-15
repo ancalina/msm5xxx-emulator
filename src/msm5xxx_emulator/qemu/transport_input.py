@@ -58,7 +58,12 @@ class TransportInput:
             return None
         return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
 
+    def _board_peer_profile(self):
+        return self._fold_peer() or self._matrix_switch_profile()
+
     def _board_input_profile(self):
+        if self._fold_peer() is not None:
+            return BoardStatusInput(self.matrix_input_profile['sense_address'], 0x10, 0x10)
         profile = self.config.board_status_input
         return profile if profile is not None else self._auxiliary_input_profile()
 
@@ -97,7 +102,23 @@ class TransportInput:
         profile = self._matrix_switch_profile()
         return self._set_board_input_level(profile.mask if asserted else 0, 1)
 
+    def _fold_peer(self) -> BoardStatusInput | None:
+        """The folder pin when the end key occupies the first board input."""
+        fold = (getattr(self, 'matrix_input_profile', None) or {}).get('fold_peer')
+        return BoardStatusInput(fold['address'], fold['mask'], fold['default']) if isinstance(fold, dict) else None
+
+    def fold_is_open(self) -> bool:
+        """Compare the native readback with the level of an open folder."""
+        peer = self._fold_peer()
+        if peer is not None:
+            return self.board_status_peer_snapshot["level"] == peer.default
+        return self.board_status_snapshot["level"] == self.config.board_status_input.default
+
     def can_set_fold(self) -> bool:
+        peer = self._fold_peer()
+        if peer is not None:
+            snapshot = getattr(self, 'board_status_peer_snapshot', None)
+            return snapshot is not None and (snapshot.get('address'), snapshot.get('mask')) == (peer.address, peer.mask)
         profile = self.config.board_status_input
         matrix = getattr(self, 'matrix_input_profile', None)
         if isinstance(matrix, dict) and matrix.get('grammar') == 'descriptor-row734-low5-6x5-v1':
@@ -147,8 +168,11 @@ class TransportInput:
         """
         if not isinstance(opened, bool) or not self.can_set_fold():
             return False
-        profile = self.config.board_status_input
+        peer = self._fold_peer()
+        profile = peer or self.config.board_status_input
         level = profile.default if opened else profile.default ^ profile.mask
+        if peer is not None:
+            return self._set_board_input_level(level, 1)
         if self.list_contacts():
             return self.set_contact_level(0, bool(level))
         return self._set_board_input_level(level)

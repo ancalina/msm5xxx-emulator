@@ -21,6 +21,7 @@ from .stack_contact import stack_contact_property
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_profile
 from .transport_projection.contacts import qemu_halfword_wire_property
+from .latch_contacts import find_latch_contacts, navigation_events
 
 def sv130_rex_property(machine, controller_layout=None):
     owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-sv130=')
@@ -376,6 +377,15 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.matrix_input_profile = dict(self.matrix_input_profile,
             released_contact=contact_profile)
         self.config.detection_notes.append("Independent active-low matrix contact released at its linked debounce read")
+    elif direct is None and board_status is None and self.config.board_status_input is None:
+        contacts = find_latch_contacts(detector_image, self.matrix_input_profile, self.config)
+        if contacts is not None:
+            fold = contacts["fold"]
+            machine += (f",board-status-input={self.matrix_input_profile['sense_address']:x}:10:10,"
+                        f"board-status-input-peer={fold['address']:x}:{fold['mask']:x}:{fold['default']:x}")
+            self.matrix_input_profile = dict(self.matrix_input_profile, end_status_levels=(0, 0x10), fold_peer=fold,
+                navigation_events=navigation_events(self.matrix_input_profile.get("event_codes")))
+            self.config.detection_notes.append("Keypad scanner's folder switch open and end key released at their GPIO pins")
     if (self.matrix_input_profile is not None and self.rex_c80_profile is None
             and self.rex_w1c_profile is None
             and self.rex_stack_w1c_profile is None and not experimental_ma5_irq):

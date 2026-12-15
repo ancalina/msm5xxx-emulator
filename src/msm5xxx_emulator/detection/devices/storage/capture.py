@@ -137,6 +137,7 @@ def capture_spi(layout):
     return None, None
 
 from .rules import find_compound_fujitsu_layout
+from .rules import find_inline_fujitsu_x16_nor
 from .boot_extent import boot_nor_extent
 from .boot_rules import MAX_FLASH_SIZE
 from msm5xxx_emulator.detection.image_view import ADDRESS_SPACE
@@ -146,6 +147,10 @@ from .boot_extent import boot_copy_tail_nor_extent
 def capture_primary_extent(image, requested_load_address, requested_flash_size, scan_ram_base, detection_notes):
     compound_fujitsu = (find_compound_fujitsu_layout(image, requested_load_address) if requested_flash_size is None else None)
     required_flash_extent = referenced_flash_extent(image, requested_load_address)
+    inline_fujitsu = find_inline_fujitsu_x16_nor(image)
+    if inline_fujitsu is not None and len(image) <= inline_fujitsu[0]:
+        # References past the dump belong to the second chip, not to a larger first one.
+        required_flash_extent = min(required_flash_extent, inline_fujitsu[0])
     copied_tail_extent = boot_copy_tail_nor_extent(image, requested_load_address)
     if copied_tail_extent:
         required_flash_extent = max(required_flash_extent, copied_tail_extent)
