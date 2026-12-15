@@ -186,16 +186,6 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
         return s->rex_irq_pending[0];
     case 0x70:
         return s->dc0_board_adc_responses;
-    case 0x74:
-        return s->pause_timer_writes;
-    case 0x78:
-        return s->pause_timer_fallbacks;
-    case 0x7c:
-        return s->pause_timer_rejected;
-    case 0x80:
-        return (uint32_t)s->pause_timer_added_ns;
-    case 0x84:
-        return s->pause_timer_added_ns >> 32;
     case 0x88:
         return s->ma2_audio_events;
     case 0x8c:

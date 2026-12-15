@@ -4,7 +4,8 @@
 /*
  * Chip-block models register themselves, so adding one touches only its own
  * msm5xxx-poc-<block>.c/.h files. Hooks run after the machine's own init,
- * reset and property registration, in block-name order.
+ * reset and property registration, in block-name order; finalization also
+ * runs in block-name order.
  */
 struct ObjectClass;
 struct MSM5xxxPOCMachineState;
@@ -15,6 +16,7 @@ struct MSM5xxxPOCBlock {
     void (*class_init)(struct ObjectClass *oc);
     void (*init)(struct MSM5xxxPOCMachineState *s);
     void (*reset)(struct MSM5xxxPOCMachineState *s);
+    void (*finalize)(struct MSM5xxxPOCMachineState *s);
     MSM5xxxPOCBlock *next;
 };
 

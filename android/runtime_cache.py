@@ -18,7 +18,7 @@ def digest(path):
 
 def native():
     tree = REPO / 'native/qemu'
-    names = ['stage_qemu_source.sh', 'qemu-10.2.1-icount-advance.patch',
+    names = ['stage_qemu_source.sh', 'qemu-10.2.1-cpu-clock-stop.patch',
              'qemu-10.2.1-cfi02-write-while-suspended.patch',
              'qemu-10.2.1-cfi01-sharp-pcr.patch',
              'qemu-10.2.1-cfi01-w18.patch',

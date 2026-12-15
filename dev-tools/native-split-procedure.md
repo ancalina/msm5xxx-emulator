@@ -27,16 +27,17 @@ property registration:
 static void sbi_class_init(ObjectClass *oc) { /* properties */ }
 static void sbi_init(MSM5xxxPOCMachineState *s) { /* map regions, timers */ }
 static void sbi_reset(MSM5xxxPOCMachineState *s) { /* register defaults */ }
+static void sbi_finalize(MSM5xxxPOCMachineState *s) { /* free timers */ }
 
 static MSM5xxxPOCBlock sbi_block = {
     .name = "sbi", .class_init = sbi_class_init,
-    .init = sbi_init, .reset = sbi_reset,
+    .init = sbi_init, .reset = sbi_reset, .finalize = sbi_finalize,
 };
 MSM5XXX_POC_BLOCK(sbi_block)
 ```
 
 Hooks run after the machine's own init, reset and property registration, in
-block-name order. To pass detector results to the block, add
+block-name order. Finalize hooks run before the machine frees its own resources. To pass detector results to the block, add
 `src/msm5xxx_emulator/detection/devices/<domain>/block.py` with
 `machine_properties(image, config)` returning `name=value` strings; the
 transport appends them to the machine options without further edits. Keep block state in the block file or a structure owned by

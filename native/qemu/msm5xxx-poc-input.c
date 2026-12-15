@@ -2365,9 +2365,6 @@ bool msm5xxx_poc_matrix_encoded_conflict(MSM5xxxPOCMachineState *s)
             (s->small_nand_enabled &&
              s->small_nand_ready_address >= start &&
              s->small_nand_ready_address < end) ||
-            (s->pause_timer_enabled &&
-             (uint64_t)s->pause_timer_address < end &&
-             (uint64_t)s->pause_timer_address + MSM5XXX_POC_PAUSE_TIMER_SIZE > start) ||
             ((s->watchdog_register || s->watchdog_mask) &&
              s->watchdog_register < end &&
              (uint64_t)s->watchdog_register + 4 > start) ||

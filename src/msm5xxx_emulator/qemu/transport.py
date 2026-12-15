@@ -31,7 +31,6 @@ find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_unaligned_word_reader = device_domain('memory.unaligned_word').find_unaligned_word_reader
-find_sleep_counter_wait = device_domain('rex.sleep_counter').find_sleep_counter_wait
 find_mux_battery_selector = device_domain('sbi.mux_battery').find_mux_battery_selector
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
@@ -190,7 +189,6 @@ AUDIO_PACKET_BYTES = 1796
 AUDIO_SOCKET_SEND_BUFFER = 1048576
 HOST_INPUT = 0x80
 HOST_BOARD_STATUS = 0x81
-PAUSE_TIMER_ADDRESS = device_domain("boot.transport_projection").PAUSE_TIMER_ADDRESS
 # 32768 pages of 512+16 bytes, matching MSM5XXX_MDOCPLUS_RAW_BYTES.
 MDOCPLUS_RAW_BYTES = 32768 * 528
 PERSISTENT_STATE_FILES = (
@@ -201,8 +199,6 @@ PERSISTENT_STATE_FILES = (
     "native-nand.json", "mdocplus.raw",
 )
 LEGACY_STATE_OWNER = ".firmware-sha256"
-PAUSE_TIMER_LDR_OFFSETS = device_domain("boot.transport_projection").PAUSE_TIMER_LDR_OFFSETS
-PAUSE_TIMER_FIXED_HELPER = device_domain("boot.transport_projection").PAUSE_TIMER_FIXED_HELPER
 AUDIO_SITE_LIMIT = device_domain("audio.transport_projection").AUDIO_SITE_LIMIT
 RAW_NAND_STATUS_SIGNATURE = device_domain("storage.transport_projection").RAW_NAND_STATUS_SIGNATURE
 RAW_NAND_RESET_SIGNATURE = device_domain("storage.transport_projection").RAW_NAND_RESET_SIGNATURE
@@ -609,7 +605,6 @@ def raw_loader_arguments(image: Path, max_size: int,
     )]
 
 
-qemu_pause_timer_profile = device_domain('boot.transport_projection').qemu_pause_timer_profile
 
 
 legacy_dmd_loader_patch = device_domain('boot.transport_projection').legacy_dmd_loader_patch
@@ -1579,16 +1574,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         loader.write_bytes(primary_seed)
         if primary_imported:
             self.state_imports.append("primary-nor-json")
-        pause_timer, pause_timer_reject = qemu_pause_timer_profile(
-            primary_seed, self.config,
-            primary_profile[0] if primary_profile is not None else None,
-        )
-        if pause_timer is not None:
-            machine += f",pause-timer={pause_timer}"
-        elif pause_timer_reject is not None:
-            self.config.detection_notes.append(
-                f"pause timer detector rejected: {pause_timer_reject}"
-            )
         loader_size = None
         loader_exclude = None
         storage_args: list[str] = []
@@ -2327,11 +2312,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     device_domain('external_bus.observations.lcd').has_lcd029_output(
                         detector_image, self.config.ram_base, self.config.ram_size)):
                 machine += ',experimental-lcd029=1'
-            if ('rex-static-c80=' in machine and 'board-revision=3000740:' not in machine
-                    and find_sleep_counter_wait(detector_image) is not None):
-                machine += ',sleep-counter=on'
-                self.config.detection_notes.append(
-                    "sleep routine waits for its counter: 0x03000740 reads one")
             # 0xc2 is the untouched default; a configured ADC input applies to every mux.
             if 'dc0-board-adc-value=194' in machine and self.config.board_adc_value == 0xc2:
                 battery_mux = find_mux_battery_selector(detector_image)

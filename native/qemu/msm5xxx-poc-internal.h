@@ -577,7 +577,6 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 
 /* split-source-end: 4da6bbcb9e59cd5a */
 /* split-source: 6a744aae1846a339 */
-#define MSM5XXX_POC_PAUSE_TIMER_SIZE 4
 
 /* split-source-end: 6a744aae1846a339 */
 /* split-source: a0fece8d50646bf4 */
@@ -850,8 +849,6 @@ struct MSM5xxxPOCMachineState {
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     uint32_t ldr_unaligned_start, ldr_unaligned_end;
-    bool sleep_counter;
-    MemoryRegion sleep_counter_region;
     MemoryRegion boot_legacy_map_region[16];
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } boot_legacy_map_port[16];
     uint8_t boot_legacy_map_data[16][0x8000];
@@ -1189,7 +1186,6 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion ready_status;
     MemoryRegion ready_pulse;
     MemoryRegion ready_control;
-    MemoryRegion pause_timer;
     MemoryRegion board_revision;
     bool dmd5100_enabled, dmd5100_mapped, dmd5100_ram_verified;
     bool dmd5000_dual, dmd5000_released;
@@ -1368,16 +1364,6 @@ struct MSM5xxxPOCMachineState {
     uint64_t ready_poll_reads;
     uint64_t ready_poll_cycles;
     uint64_t ready_poll_responses;
-    bool pause_timer_enabled;
-    bool pause_timer_rejected;
-    uint32_t pause_timer_address;
-    uint32_t pause_timer_count_hz;
-    uint32_t pause_timer_helper_start;
-    uint32_t pause_timer_helper_end;
-    uint8_t pause_timer_backing[MSM5XXX_POC_PAUSE_TIMER_SIZE];
-    uint64_t pause_timer_writes;
-    uint64_t pause_timer_fallbacks;
-    uint64_t pause_timer_added_ns;
     bool board_revision_enabled;
     uint32_t board_revision_address;
     uint32_t board_revision_value;
@@ -1858,7 +1844,6 @@ uint32_t msm5xxx_poc_dmd_5500_completion_address(
     MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops;
 extern const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops;
-extern const MemoryRegionOps msm5xxx_poc_pause_timer_ops;
 extern const MemoryRegionOps msm5xxx_poc_board_revision_ops;
 void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
                                                   uint64_t value,
@@ -2278,9 +2263,6 @@ void msm5xxx_poc_set_ready_poll_control(Object *obj, const char *value,
 char *msm5xxx_poc_get_lcd_status_poll(Object *obj, Error **errp);
 void msm5xxx_poc_set_lcd_status_poll(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_pause_timer(Object *obj, Error **errp);
-void msm5xxx_poc_set_pause_timer(Object *obj, const char *value,
-                                         Error **errp);
 char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_record_x16_nor(Object *obj, Error **errp);
