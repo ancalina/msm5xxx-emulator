@@ -2,6 +2,7 @@
 from __future__ import annotations
 from ...capabilities import (Capability, CapabilityPredicate, CapabilityRegistry, Decision, Evidence, ResourceClaim, Resolution,)
 from ...facts import facts_for
+from .latched import latched_gpio_profile
 from .rules import _select_eeprom_gpio_profile
 from types import SimpleNamespace
 
@@ -45,6 +46,7 @@ def _capability_for_eeprom_profile(profile: tuple[int, int, int, int, int, int, 
 
 def _eeprom_capability(image: bytes, config: object) -> Decision:
     profile, reason = _select_eeprom_gpio_profile(image, config)
+    profile = profile or latched_gpio_profile(image, config)
     if profile is None:
         return Decision("missing", reason=reason)
     return _capability_for_eeprom_profile(profile, _eeprom_evidence(image, config, profile))

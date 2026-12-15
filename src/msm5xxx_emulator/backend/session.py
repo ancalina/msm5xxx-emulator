@@ -266,7 +266,7 @@ class Session:
         transport = self.transport
         if transport is None or not transport.can_set_fold():
             return None
-        return transport.board_status_snapshot["level"] == transport.config.board_status_input.default
+        return transport.fold_is_open()
 
     def toggle_fold(self) -> str | None:
         opened = self.fold_state()

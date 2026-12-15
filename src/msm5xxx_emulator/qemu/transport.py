@@ -2366,7 +2366,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     machine += f',dc0-battery-mux={battery_mux}'
                     self.config.detection_notes.append(
                         f"PMIC ADC mux 0x{battery_mux:02x} is the battery: reads full")
-            dte = device_domain("input.sio_dte").find_sio_dte_input(detector_image)
+            sio_dte = device_domain("input.sio_dte")
+            dte = (sio_dte.find_sio_dte_input(detector_image)
+                   or sio_dte.find_latched_sio_dte_input(detector_image, self.config))
             status = getattr(self.config, "board_status_input", None)
             if (dte is not None and not (status is not None and
                     status.address == dte.address and status.mask & dte.mask)):
@@ -2627,7 +2629,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raise startup_error from error
 
     def _initialize_virtual_peer(self):
-        switch = self._matrix_switch_profile()
+        switch = self._board_peer_profile()
         if switch is None:
             return
         peer = self._network_monitor.board_status_peer()
@@ -2945,7 +2947,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.input_active_reads = int.from_bytes(record[12:16], "little")
         elif record[0] == BOARD_STATUS_TELEMETRY:
             peer = record[3] == 1
-            profile = self._matrix_switch_profile() if peer else self._board_input_profile()
+            profile = self._board_peer_profile() if peer else self._board_input_profile()
             address = int.from_bytes(record[4:8], "little")
             if (profile is not None and address == profile.address
                     and record[2] == profile.mask and record[3] in (0, 1)
@@ -2962,7 +2964,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     self._board_status_peer_initializing = False
                 else:
                     self.board_status_snapshot = snapshot
-                    switch = self._matrix_switch_profile()
+                    switch = self._board_peer_profile()
                     if (not getattr(self, '_virtual_time', False) and switch is not None and
                             getattr(self, 'board_status_peer_snapshot', None) is None
                             and not getattr(self, '_board_status_peer_initializing', False)):
