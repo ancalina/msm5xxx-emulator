@@ -150,3 +150,40 @@ class VirtualCheckpointTests(unittest.TestCase):
         t.process.poll.return_value = None
         self.assertEqual(t.virtual_pause(5, threading.Event()), 68)
         self.assertGreaterEqual(t._network_monitor.flush_virtual_lcd.call_count, 2)
+
+    def test_checkpoint_waits_for_audio_consumer_capacity(self):
+        t = object.__new__(Transport)
+        t._virtual_time = True
+        t._virtual_paused = False
+        t._virtual_deadline = 5
+        t._virtual_condition = threading.Condition()
+        t._virtual_busy = False
+        t.audio_socket = object()
+        available = threading.Event()
+        t._native_audio_has_capacity = available.is_set
+        t._network_monitor = Mock()
+        t._network_monitor.virtual_time_ns.return_value = 5
+        t._network_monitor.flush_virtual_lcd.return_value = 0
+        t.process = Mock()
+        t.process.poll.return_value = None
+        done = threading.Event()
+        errors = []
+        def pause():
+            try:
+                t.virtual_pause(5, threading.Event())
+            except Exception as error:
+                errors.append(error)
+            finally:
+                done.set()
+        thread = threading.Thread(target=pause)
+        thread.start()
+        try:
+            self.assertFalse(done.wait(0.15))
+            available.set()
+            with t._virtual_condition:
+                t._virtual_condition.notify_all()
+            self.assertTrue(done.wait(2))
+            self.assertEqual(errors, [])
+        finally:
+            available.set()
+            thread.join(2)

@@ -3157,6 +3157,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         had_pending = False
         while True:
             pending = monitor.flush_virtual_lcd()
+            audio_full = (getattr(self, 'audio_socket', None) is not None and
+                          not self._native_audio_has_capacity())
             with self._virtual_condition:
                 if had_pending and not pending:
                     self._virtual_activity = time.monotonic()
@@ -3166,10 +3168,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     raise RuntimeError('replay stopped during virtual checkpoint')
                 if getattr(self, '_virtual_audio_error', None):
                     raise RuntimeError('virtual audio stream failed: ' + self._virtual_audio_error)
-                if (not pending and not self._virtual_busy and
+                if (not pending and not audio_full and not self._virtual_busy and
                         not getattr(self, '_virtual_audio_busy', False) and elapsed >= 0.05):
                     break
-                self._virtual_condition.wait(max(0.001, 0.05 - elapsed))
+                self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
         for bit, pressed in inputs:
             board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
             already_held = bit in self.matrix_held or bit in self.sideband_held
