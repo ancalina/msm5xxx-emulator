@@ -2590,6 +2590,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._network_monitor.connect()
                 if virtual_time:
                     self._network_monitor.socket.settimeout(None)
+                    self._initialize_virtual_peer()
                     self._network_monitor.arm_virtual_pause(virtual_first_ns)
             if (self._uis_idle_addresses is None
                     and self._rex_idle_candidate_address is None):
@@ -2629,6 +2630,15 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise startup_error from error
+
+    def _initialize_virtual_peer(self):
+        switch = self._matrix_switch_profile()
+        if switch is None:
+            return
+        peer = self._network_monitor.board_status_peer()
+        if peer is not None and peer[:2] == (switch.address, switch.mask):
+            self.board_status_peer_snapshot = dict(address=peer[0], mask=peer[1],
+                                                   level=peer[2], events=0, rejections=0)
 
 
 
@@ -2958,7 +2968,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 else:
                     self.board_status_snapshot = snapshot
                     switch = self._matrix_switch_profile()
-                    if (switch is not None and getattr(self, 'board_status_peer_snapshot', None) is None
+                    if (not getattr(self, '_virtual_time', False) and switch is not None and
+                            getattr(self, 'board_status_peer_snapshot', None) is None
                             and not getattr(self, '_board_status_peer_initializing', False)):
                         self._board_status_peer_initializing = self._set_board_input_level(switch.default, 1)
         elif record[0] == AUDIO_WRITE:
@@ -3237,6 +3248,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                         not getattr(self, '_virtual_audio_busy', False) and elapsed >= 0.05):
                     break
                 self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
+        self._virtual_paused = True
         for bit, pressed in inputs:
             board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
             already_held = bit in self.matrix_held or bit in self.sideband_held
@@ -3262,7 +3274,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                         if stop.is_set() or self.process.poll() is not None:
                             raise RuntimeError('replay stopped before input acknowledgement')
                         self._virtual_condition.wait(0.05)
-        self._virtual_paused = True
         return actual
 
     def virtual_continue(self, deadline_ns: int) -> None:
@@ -3272,8 +3283,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raise ValueError('invalid next virtual deadline')
         self._network_monitor.arm_virtual_pause(deadline_ns)
         self._virtual_deadline = deadline_ns
-        self._network_monitor.resume_virtual()
         self._virtual_paused = False
+        self._network_monitor.resume_virtual()
 
     def _queue_native_audio(self, record: bytes) -> None:
         with self._audio_lock:

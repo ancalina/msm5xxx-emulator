@@ -20,6 +20,17 @@ class VirtualCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'paused guest'):
             t.set_battery_level(50)
 
+    def test_failed_resume_does_not_allow_input_in_unknown_run_state(self):
+        t = object.__new__(Transport)
+        t._virtual_time = True
+        t._virtual_paused = True
+        t._virtual_deadline = 5
+        t._network_monitor = Mock()
+        t._network_monitor.resume_virtual.side_effect = RuntimeError('connection lost')
+        with self.assertRaisesRegex(RuntimeError, 'connection lost'):
+            t.virtual_continue(15)
+        self.assertFalse(t._virtual_paused)
+
     def test_virtual_mode_rejects_host_timed_audio_hardware(self):
         with self.assertRaisesRegex(ValueError, 'host-timed audio hardware'):
             Transport(Path('unused'), Path('unused'), virtual_time=True,
@@ -61,6 +72,7 @@ class VirtualCheckpointTests(unittest.TestCase):
         t.input_send_started_ns = 0
         def key(bit, pressed):
             self.assertEqual((bit, pressed), (3, True))
+            self.assertTrue(t._virtual_paused)
             t.input_send_started_ns = 1
             t.input_host_events += 1
             return True

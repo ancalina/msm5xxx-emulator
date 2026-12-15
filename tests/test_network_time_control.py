@@ -8,6 +8,15 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex, _crc30
 
 
 class NetworkTimeControlTests(unittest.TestCase):
+    def test_peer_readback_is_validated(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(return_value='3000728:2:2')
+        self.assertEqual(monitor.board_status_peer(), (0x03000728, 2, 2))
+        monitor._command.return_value = '3000728:2:4'
+        with self.assertRaisesRegex(RuntimeError, 'invalid peer input'):
+            monitor.board_status_peer()
+
     def test_virtual_clock_readback(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()

@@ -95,6 +95,19 @@ class MachineMonitor:
             raise RuntimeError('invalid verification summary')
         return {'stream_drops': int(drops), 'accesses': list(map(int, fields))}
 
+    def board_status_peer(self):
+        with self.lock:
+            value = self._command('qom-get', {'path': '/machine',
+                                  'property': 'board-status-input-peer'})
+        if value == '':
+            return None
+        if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{1,8}:[0-9a-f]{1,2}:[0-9a-f]{1,2}', value):
+            raise RuntimeError('invalid peer input response')
+        address, mask, level = (int(field, 16) for field in value.split(':'))
+        if not mask or level & ~mask:
+            raise RuntimeError('invalid peer input response')
+        return address, mask, level
+
     def arm_virtual_pause(self, deadline_ns):
         if type(deadline_ns) is not int or not 0 < deadline_ns <= 2**63 - 65:
             raise ValueError('invalid virtual pause deadline')
