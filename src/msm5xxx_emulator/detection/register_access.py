@@ -19,6 +19,7 @@ _THUMB_ADR = re.compile(rb'[\xa0-\xa7]')
 _ARM_LITERAL = re.compile(rb'[\x1f\x9f][\x05\x15\x25\x35\x45\x55\x65\x75\x85\x95\xa5\xb5\xc5\xd5\xe5]')
 _ARM_ADR = re.compile(rb'[\x4f\x8f]\xe2')
 _THUMB_MOV = re.compile(rb'\x03[\x20-\x27]')
+_PAUSE_SUFFIX = re.compile(b'\x80\x04')
 _MAX_POOL_MATCHES = 8192
 _MAX_OPCODE_PROBES = 32768
 _MAX_ANALYSIS_ROOTS = 192
@@ -104,15 +105,20 @@ def _seeds(image):
     scan_end = len(image)
     truncated = False
     for suffix in (b'\xff\x02', b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
-        pos = 0
-        matches = 0
-        while (pos := image.find(suffix, pos, scan_end)) >= 0:
-            matches += 1
-            if matches > _MAX_POOL_MATCHES:
+        def positions():
+            if suffix == b'\x80\x04':
+                yield from (match.start() for match in _PAUSE_SUFFIX.finditer(image))
+                return
+            pos = 0
+            while (pos := image.find(suffix, pos, scan_end)) >= 0:
+                yield pos
+                pos += 1
+
+        for count, pos in enumerate(positions()):
+            if count >= _MAX_POOL_MATCHES:
                 truncated = True
                 break
             pool = pos - 2
-            pos += 1
             if pool < 0 or pool & 3 or pool + 4 > len(image):
                 continue
             if not _near_range(struct.unpack_from('<I', image, pool)[0]):

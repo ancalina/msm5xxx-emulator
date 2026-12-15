@@ -52,6 +52,8 @@ _REGISTERS = {
 }
 _AUX_ADDRESSES = (0x03000c40, 0x030007a0, 0x03000a00, 0x03000a04, 0x03000cc4, 0x03000ccc)
 _THUMB_LOAD = re.compile(b'[\\x48-\\x4f]')
+_PAUSE_SUFFIX = re.compile(b'\x80\x04')
+_UART_800_LITERAL = re.compile(b'\x10\x0f\x00\x80')
 _LITERAL_VALUES = frozenset(address - width * offset
                             for address in (*_REGISTERS, *_AUX_ADDRESSES)
                             for width in (1, 2, 4) for offset in range(32)) | {0x03000fb0}
@@ -155,12 +157,21 @@ def _scan(image):
 
     # Merge overlapping PC-relative reach windows before visiting load sites.
     # No image-sized index, decoded copy, or per-literal rescanning is needed.
-    for suffix, prefix_size in ((b'\x00\x03', 2), (b'\xff\x7f\x04', 1), (b'\x80\x04', 2)):
+    def suffix_positions(suffix, prefix_size):
+        if suffix == b'\x80\x04':
+            yield from (match.start() for match in _PAUSE_SUFFIX.finditer(image))
+            return
         pos = 0
-        begin = end = -1
         while (pos := image.find(suffix, pos)) >= 0:
+            yield pos
+            # A literal must be word-aligned, so skip suffix positions that
+            # cannot be the end of an aligned literal.
+            pos += ((prefix_size - pos) & 3) or 4
+
+    for suffix, prefix_size in ((b'\x00\x03', 2), (b'\xff\x7f\x04', 1), (b'\x80\x04', 2)):
+        begin = end = -1
+        for pos in suffix_positions(suffix, prefix_size):
             literal = pos - prefix_size
-            pos += 1
             if literal < 0 or literal & 3 or literal + 4 > len(view):
                 continue
             if struct.unpack_from('<I', view, literal)[0] not in _LITERAL_VALUES:
@@ -191,13 +202,19 @@ def _block(variants):
 def _thumb_literal_roots(image, value):
     # shortcut: at most 8192 literal matches; upgrade to a compact index if
     # dense images need evidence beyond this limit.
-    needle = struct.pack('<I', value)
-    pos = 0
-    for _ in range(8192):
-        literal = image.find(needle, pos)
-        if literal < 0:
+    def positions():
+        if value == 0x80000f10:
+            yield from (match.start() for match in _UART_800_LITERAL.finditer(image))
+            return
+        needle = struct.pack('<I', value)
+        pos = 0
+        while (pos := image.find(needle, pos)) >= 0:
+            yield pos
+            pos += 1
+
+    for count, literal in enumerate(positions()):
+        if count >= 8192:
             break
-        pos = literal + 1
         if literal & 3:
             continue
         for match in _THUMB_LOAD.finditer(image, max(1, literal - 1023), literal):
