@@ -10,4 +10,6 @@ Discovery has no fixed image prefix but stops each literal suffix to 8,192 match
 
 The sample prioritizes the IRQ vector and literal loads near known peripheral blocks; adjacent literal-based accesses are also collected outside the deeper root budget. Layout evidence distinguishes status reads from stores, includes the c40 and a80 interrupt layouts and the tick timer, and recognizes the third IRQ bank from both of its writes. These remain lexical observations and do not prove that a particular code path executes.
 
+The `MSM6xxx-style` layout additionally requires a Thumb transmit loop at `0x80000f10` and a two-bank dispatcher at `0x80000c80`. The dispatcher recognizer uses a bounded lexical window; other dispatch grammars and RAM-only vector targets remain unresolved.
+
 `chip_layout` also uses these accesses as fallback block evidence. Computed evidence has the access instruction offset in `instruction` and `literal=None`; the corresponding access record supplies the ISA and width. Conflicting variants remain unknown.

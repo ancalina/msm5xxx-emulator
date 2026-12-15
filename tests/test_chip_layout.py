@@ -132,6 +132,32 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(word_store).sbi.variant, 'a00')
         self.assertEqual(chip_layout(byte_store).sbi.variant, 'unknown')
 
+    def test_800_window_uart_and_irq_dispatch(self):
+        uart_base, status, data = 2, 3, 4
+        uart = struct.pack('<6HI', 0x4800 | (uart_base << 8) | 2,
+                           0x7800 | (4 << 6) | (uart_base << 3) | status,
+                           (29 << 6) | (status << 3) | status, 0xd5fc,
+                           0x7000 | (8 << 6) | (uart_base << 3) | data,
+                           0x4770, 0x80000f10)
+        irq_base = 3
+        def access(op, offset, reg):
+            return op | ((offset // 4) << 6) | (irq_base << 3) | reg
+        irq = struct.pack('<12HI', 0x4800 | (irq_base << 8) | 5,
+                          access(0x6800, 0, 0), access(0x6800, 4, 1),
+                          access(0x6000, 0x14, 0), access(0x6000, 0x18, 1),
+                          0x4790, 0x4770, 0, 0, 0, 0, 0, 0x80000c80)
+        image = uart + irq
+        result = chip_layout(image)
+        self.assertEqual((result.family, result.uart.variant, result.irq.variant),
+                         ('MSM6xxx-style', '800-f0c', '800-c80'))
+        broken_uart = bytearray(image)
+        struct.pack_into('<H', broken_uart, 6, 0xd500)
+        self.assertEqual(chip_layout(bytes(broken_uart)).family, 'unknown')
+        broken_irq = bytearray(image)
+        struct.pack_into('<H', broken_irq, len(uart) + 10, 0x46c0)
+        self.assertEqual(chip_layout(bytes(broken_irq)).family, 'unknown')
+        self.assertEqual(chip_layout(image[:-3]).family, 'unknown')
+
 
 if __name__ == '__main__':
     unittest.main()

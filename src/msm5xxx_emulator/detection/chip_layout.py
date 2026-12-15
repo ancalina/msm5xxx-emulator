@@ -188,6 +188,62 @@ def _block(variants):
     return BlockLayout(variant, base, 'medium', evidence)
 
 
+def _thumb_literal_roots(image, value):
+    # shortcut: at most 8192 literal matches; upgrade to a compact index if
+    # dense images need evidence beyond this limit.
+    needle = struct.pack('<I', value)
+    pos = 0
+    for _ in range(8192):
+        literal = image.find(needle, pos)
+        if literal < 0:
+            break
+        pos = literal + 1
+        if literal & 3:
+            continue
+        for match in _THUMB_LOAD.finditer(image, max(1, literal - 1023), literal):
+            pc = match.start() - 1
+            if pc & 1 or pc + 10 > len(image):
+                continue
+            op = struct.unpack_from('<H', image, pc)[0]
+            if ((pc + 4) & ~3) + (op & 255) * 4 == literal:
+                yield pc, (op >> 8) & 7, literal
+
+
+def _uart_800(image):
+    for pc, base, literal in _thumb_literal_roots(image, 0x80000f10):
+        read, shift, branch, write = struct.unpack_from('<4H', image, pc + 2)
+        value = read & 7
+        displacement = branch & 255
+        if displacement & 128:
+            displacement -= 256
+        if (read & 0xf800 == 0x7800 and (read >> 3) & 7 == base
+                and (read >> 6) & 31 == 4
+                and shift == (29 << 6) | (value << 3) | value
+                and branch & 0xff00 == 0xd500
+                and pc + 10 + displacement * 2 == pc + 2
+                and write & 0xf800 == 0x7000 and (write >> 3) & 7 == base
+                and (write >> 6) & 31 == 8):
+            return Evidence(0x80000f14, pc + 2, literal)
+    return None
+
+
+def _irq_800(image):
+    # shortcut: a bounded lexical window recognizes this dispatch grammar;
+    # upgrade to control-flow dataflow for other dispatch implementations.
+    required = ((0x6800, 0), (0x6800, 4), (0x6000, 0x14), (0x6000, 0x18))
+    for pc, base, literal in _thumb_literal_roots(image, 0x80000c80):
+        stage = 0
+        for point in range(pc + 2, min(pc + 0x140, len(image) - 1), 2):
+            op = struct.unpack_from('<H', image, point)[0]
+            if stage < len(required) and (op >> 3) & 7 == base:
+                access = (op & 0xf800, ((op >> 6) & 31) * 4)
+                if access == required[stage]:
+                    stage += 1
+            if stage == len(required) and op & 0xff87 == 0x4780:
+                return Evidence(0x80000c80, pc + 2, literal)
+    return None
+
+
 def chip_layout(image: bytes) -> ChipLayout:
     """Identify independently evidenced block layouts from immutable bytes."""
     if type(image) is not bytes:
@@ -219,6 +275,12 @@ def _detect_layout(image):
     from .register_access import register_access
     found = _scan(image)
     _add_access_evidence(found, register_access(image))
+    if not found['uart'] and not found['irq'] and not found['irq_c40']:
+        uart = _uart_800(image)
+        irq = _irq_800(image) if uart else None
+        if uart and irq:
+            found['uart'][('800-f0c', 0x80000f0c)] = uart
+            found['irq'][('800-c80', 0x80000c80)] = irq
     return _build_layout(found)
 
 
@@ -258,6 +320,8 @@ def _build_layout(found):
         family = 'MSM5105-style'
     elif uart == 'b0c' and irq == 'a80':
         family = 'MSM6000-style'
+    elif uart == '800-f0c' and irq == '800-c80':
+        family = 'MSM6xxx-style'
     elif uart == 'f0c' and irq == 'c80':
         family = 'MSM5500-style' if extra else 'MSM5100-style'
     else:
