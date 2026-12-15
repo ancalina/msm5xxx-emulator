@@ -2195,6 +2195,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             high_stack_ram = device_domain("memory.irq_boot").high_stack_irq_boot_ram(detector_image)
             boot_events_500 = (bootstrap_binding is None and
                 device_domain('memory.boot_rules').has_boot_event_500_reset(detector_image))
+            boot_input_rules = device_domain('external_bus.boot_config')
+            boot_inputs = boot_input_rules.boot_config_inputs(detector_image)
+            boot_input_shadow = bool(boot_inputs and
+                boot_input_rules.config_boot_features(detector_image)[0])
             high_handoff = (bootstrap_binding is None and
                 device_domain('memory.boot_rules').has_high_handoff(detector_image))
             callback_control = (device_domain('memory.boot_rules').callback_control_address(detector_image)
@@ -2295,11 +2299,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                   'signal-memory=' not in machine and 'standalone-boot-events=' not in machine and
                   device_domain('memory.boot_rules').has_high_context_reset(detector_image)):
                 # shortcut: only context and stack pages are mapped; upgrade when the SRAM extent is known.
-                machine += ',standalone-boot-events=on,signal-memory=ffff0000:3000'
+                machine += ',standalone-boot-events=on'
+                if not boot_input_shadow:
+                    machine += ',signal-memory=ffff0000:3000'
             elif (high_handoff and 'memory-profile=' in machine and
                   'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
                 machine += ',signal-memory=ffffd000:1000'
+            if (bootstrap_binding is None and boot_inputs and 'memory-profile=' in machine and
+                    'standalone-boot-events=' not in machine):
+                machine += ',standalone-boot-events=on'
             if (bootstrap_binding is None and 'memory-profile=' in machine and
                     device_domain('memory.boot_rules').has_boot_event_control_reset(detector_image)):
                 if 'standalone-boot-events=' not in machine:
@@ -2307,10 +2316,23 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',boot-output-580=on'
                 if device_domain('memory.boot_rules').has_boot_ebi_config_reset(detector_image):
                     machine += ',boot-ebi-config=on'
+            elif (bootstrap_binding is None and 'memory-profile=' in machine and
+                  device_domain('memory.boot_rules').has_boot_ebi_config_reset(detector_image)):
+                if 'standalone-boot-events=' not in machine:
+                    machine += ',standalone-boot-events=on'
+                if 'boot-output-580=' not in machine:
+                    machine += ',boot-output-580=on'
+                if 'boot-ebi-config=' not in machine:
+                    machine += ',boot-ebi-config=on'
             if callback_control == 0x80000320 and 'standalone-boot-events=' not in machine:
                 machine += ',standalone-boot-events=on'
             elif callback_control == 0x60000240 and 'memory-profile=' in machine:
                 machine += ',boot-output-600=on'
+            if (bootstrap_binding is None and 'memory-profile=' in machine and
+                    'standalone-boot-events=' not in machine and
+                    (device_domain('memory.boot_rules').has_boot_output_table_reset(detector_image) or
+                     device_domain('memory.boot_rules').has_boot_event_direct_reset(detector_image))):
+                machine += ',standalone-boot-events=on'
             if (bootstrap_binding is None and 'standalone-boot-events=on' in machine and
                     device_domain('memory.boot_rules').has_boot_output_880(detector_image)):
                 machine += ',boot-output-880=on'
@@ -2345,6 +2367,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     status.address == dte.address and status.mask & dte.mask)):
                 machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
             for block_property in block_machine_properties(detector_image, self.config):
+                if (block_property.startswith('boot-shadow=') and
+                        'signal-memory=ffff0000:' in machine):
+                    continue
                 machine += "," + block_property
             self.process = launch_qemu(
                 [

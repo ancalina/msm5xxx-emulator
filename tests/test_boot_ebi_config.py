@@ -43,6 +43,21 @@ def fixture():
 
 
 class BootEbiConfigTest(unittest.TestCase):
+    def test_direct_reset_event_and_exception_output(self):
+        image = fixture()
+        code = bytes(image[0x44:0xec])
+        image[0x2c:0xd4] = code
+        for at in range(0x2c, 0xd4, 4):
+            word = struct.unpack_from('<I', image, at)[0]
+            if word & 0xffff0000 == 0xe59f0000:
+                struct.pack_into('<I', image, at, word + 24)
+        struct.pack_into('<I', image, 4, 0xea0000bd)
+        struct.pack_into('<3I', image, 0x300, 0xe59f0014, 0xe3a01000, 0xe1c010b0)
+        struct.pack_into('<I', image, 0x31c, 0x58000008)
+        self.assertTrue(has_boot_ebi_config_reset(image))
+        struct.pack_into('<I', image, 0x31c, 0x58000000)
+        self.assertFalse(has_boot_ebi_config_reset(image))
+
     def test_reset_link_addresses_values_and_widths(self):
         image = fixture()
         self.assertTrue(has_boot_ebi_config_reset(image))

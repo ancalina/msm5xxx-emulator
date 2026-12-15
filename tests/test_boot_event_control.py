@@ -3,12 +3,56 @@ import unittest
 
 from msm5xxx_emulator.detection.devices.memory.boot_rules import (
     callback_control_address, has_boot_event_500_reset, has_boot_event_control_reset,
-    has_boot_output_880,
+    has_boot_event_direct_reset, has_boot_event_table_580_reset,
+    has_boot_output_880, has_boot_output_table_reset,
     has_high_context_reset, has_high_handoff,
 )
 
 
 class BootEventControlTest(unittest.TestCase):
+    def test_direct_reset_event_and_board_inputs(self):
+        image = bytearray(0x200)
+        struct.pack_into('<I', image, 0, 0xea000006)
+        struct.pack_into('<12I', image, 0x20, 0xe59f00d8, 0xe3a02000,
+                         0xe5802000, 0xe59f00d0, 0xe1d020b0, 0xe3a01001,
+                         0xe0010002, 0xe3500000, 0x1a000000, 0xe59f00bc,
+                         0xe1d020b0, 0xe3a01010)
+        struct.pack_into('<3I', image, 0x100, 0x80001600, 0x58000060, 0x58000070)
+        self.assertTrue(has_boot_event_direct_reset(bytes(image)))
+        struct.pack_into('<I', image, 0x108, 0x58000074)
+        self.assertFalse(has_boot_event_direct_reset(bytes(image)))
+
+    def test_reset_table_links_thumb_control_initializer(self):
+        image = bytearray(0x200)
+        struct.pack_into('<I', image, 0, 0xea000006)
+        struct.pack_into('<21I', image, 0x20, 0xe321f0d3, 0xe59fd040,
+                         0xe59f4050, 0xe4940004, 0xe3500000, 0x0a00000e,
+                         0xe321f0d2, 0xe1a0e004, 0xe321f0d3, 0xe12fff30,
+                         0xe3e01000, 0xe1500001, 0x1a000004, 0xeb000000,
+                         0xe321f0d2, 0xe1a0400e, 0xe321f0d3, 0xeafffff0,
+                         0xe3500000, 0x1a000000, 0xeafffff8)
+        struct.pack_into('<I', image, 0x80, 0x100)
+        struct.pack_into('<2I', image, 0x100, 0x121, 0)
+        struct.pack_into('<H9H', image, 0x120, 0xb510, 0x4817, 0x2400,
+                         0x6004, 0x4916, 0x2007, 0x7208, 0x4816, 0x2501,
+                         0x6105)
+        struct.pack_into('<3I', image, 0x180, 0x80001600, 0x80000740,
+                         0x88004000)
+        self.assertTrue(has_boot_output_table_reset(bytes(image)))
+        self.assertFalse(has_boot_event_table_580_reset(bytes(image)))
+        struct.pack_into('<8H', image, 0x122, 0x4817, 0x2400, 0x6004,
+                         0x4816, 0x4917, 0x6008, 0x4814, 0x60c8)
+        struct.pack_into('<3I', image, 0x180, 0x80001600, 0x1234, 0x80001200)
+        self.assertTrue(has_boot_output_table_reset(bytes(image)))
+        self.assertTrue(has_boot_event_table_580_reset(bytes(image)))
+        struct.pack_into('<I', image, 0x188, 0x80001204)
+        self.assertFalse(has_boot_output_table_reset(bytes(image)))
+        struct.pack_into('<I', image, 0x188, 0x80001200)
+        struct.pack_into('<2I', image, 0x100, 0x201, 0x121)
+        self.assertFalse(has_boot_output_table_reset(bytes(image)))
+        struct.pack_into('<2I', image, 0x100, 0x123, 0)
+        self.assertFalse(has_boot_output_table_reset(bytes(image)))
+
     def test_thumb_control_writes_resolve_all_three_banks(self):
         image = bytearray(0x100)
         struct.pack_into('<9H', image, 0x20, 0x4817, 0x2400, 0x6004,
