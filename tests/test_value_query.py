@@ -5,6 +5,7 @@ import unittest
 from capstone import arm as a
 from msm5xxx_emulator.detection.facts import CodeAddress, FirmwareFacts, SymbolicValue, UNKNOWN_VALUE
 from msm5xxx_emulator.detection.image_view import ImageView, LoadOperation
+from msm5xxx_emulator.detection.value_query import register_value
 
 
 def image_with_pool(instructions, pointer, value=0x9964):
@@ -16,6 +17,16 @@ def image_with_pool(instructions, pointer, value=0x9964):
 
 
 class RegisterValueTests(unittest.TestCase):
+    def test_indexed_load_lineage_is_opt_in(self):
+        image = image_with_pool((0x4807, 0x2104, 0x5c42, 0x2a00, 0x4770), 0x03000000)
+        facts = FirmwareFacts(image)
+        function = facts.function(CodeAddress(0))
+        use = CodeAddress(6)
+        self.assertIs(facts.register_value(function, use, a.ARM_REG_R2), UNKNOWN_VALUE)
+        value = register_value(facts, function, use, a.ARM_REG_R2, _indexed_loads=True)
+        self.assertEqual((value.kind, value.site, value.operands),
+                         ('load', CodeAddress(4), (SymbolicValue.const(0x03000004),)))
+
     def test_readonly_table_shift_and_arithmetic(self):
         image = image_with_pool((0x4807, 0x6800, 0x0840, 0x3004, 0x6008, 0x4770), 0x30)
         facts = FirmwareFacts(image)

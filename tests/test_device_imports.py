@@ -15,7 +15,7 @@ DETECTION = SOURCE / "detection"
 DEVICE_DOMAINS = DETECTION / "devices"
 DETECTION_PREFIX = "msm5xxx_emulator.detection"
 SHARED_DETECTION_MODULES = {
-    "arm", "capabilities", "chip_layout", "contracts", "facts",
+    "arm", "capabilities", "chip_layout", "contracts", "facts", "register_access",
     "firmware_image", "image_view", "layout_facts", "stack_facts",
     "signatures", "startup_entry", "startup_facts", "storage_facts",
     "value_query", "values",

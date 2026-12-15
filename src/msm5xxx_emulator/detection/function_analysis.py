@@ -13,7 +13,7 @@ from dataclasses import replace
 import capstone as cs
 
 def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: bool = False, initial_registers= None, symbolic_registers=None,
-    stop_at_initial_return=False, follow_back_edges=True, _stop_after=frozenset(), _stop_before=frozenset()) -> FunctionFacts:
+    stop_at_initial_return=False, follow_back_edges=True, _stop_after=frozenset(), _stop_before=frozenset(), _volatile_ranges=()) -> FunctionFacts:
     """Analyze one bounded CFG with conservative interworking/data flow.
 
     Initial-memory constants are opt-in because writable RAM snapshots are
@@ -24,6 +24,9 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
     budget = min(int(budget), 8192)
     if budget <= 0:
         raise ValueError('function budget must be positive')
+    _volatile_ranges = tuple((lo, hi) for lo, hi in _volatile_ranges)
+    if any(type(lo) is not int or type(hi) is not int or not 0 <= lo < hi <= 1 << 32 for lo, hi in _volatile_ranges):
+        raise ValueError('invalid volatile memory range')
     initial_registers = dict(initial_registers or {})
     symbolic_requested = symbolic_registers is not None or any(isinstance(value, SymbolicValue) for value in initial_registers.values())
     for register, value in tuple(initial_registers.items()):
@@ -45,7 +48,7 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
     symbolic_mode = symbolic_requested
     entry_return = initial_registers.get(a.ARM_REG_LR)
     key = (entry, budget, initial_memory, tuple(sorted(initial_registers.items())), stop_at_initial_return, symbolic_mode, follow_back_edges, _stop_after,
-        _stop_before)
+        _stop_before, _volatile_ranges)
     with self._lock:
         if key in self._functions:
             return self._functions[key]
@@ -129,8 +132,10 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
             regs[a.ARM_REG_PC] = ((at + 4) & ~3 if pc.isa == 'thumb' else at + 8)
             operands = ins.operands
             literal = self.literal(pc)
+            if literal is not None and any(literal.pool < hi and lo < literal.pool + 4 for lo, hi in _volatile_ranges):
+                literal = None
             (value, memory_constant, address_expression, flag_expression, source_value, source_operation, flags) = instruction_values(self, pc, operands, regs,
-                register_sources, initial_memory, memory_valid, symbolic_budget_exhausted, ins)
+                register_sources, initial_memory, memory_valid, symbolic_budget_exhausted, ins, _volatile_ranges)
             assigned = {}
             source_assigned = {}
             flag_origin = None

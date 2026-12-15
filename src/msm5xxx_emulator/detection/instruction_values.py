@@ -3,7 +3,7 @@ from __future__ import annotations
 from .values import (SymbolicValue, UNKNOWN_VALUE, _FLAG_C, _FLAG_N, _FLAG_V, _FLAG_Z, _FLAGS, _contains_symbolic_load, _symbolic_cost, _symbolic_operation)
 from capstone import arm as a
 
-def instruction_values(self, pc, operands, regs, register_sources, initial_memory, memory_valid, symbolic_budget_exhausted, instruction):
+def instruction_values(self, pc, operands, regs, register_sources, initial_memory, memory_valid, symbolic_budget_exhausted, instruction, volatile_ranges=()):
     def value(op):
         if op.type == a.ARM_OP_IMM:
             return op.imm & 0xFFFFFFFF
@@ -11,6 +11,8 @@ def instruction_values(self, pc, operands, regs, register_sources, initial_memor
             return regs.get(op.reg)
         return None
     def memory_constant(address: int, size: int) -> bytes | None:
+        if any(address < hi and lo < address + size for lo, hi in volatile_ranges):
+            return None
         cursor, end = address, address + size
         while cursor < end:
             hits = [mapping for mapping in self.view.mappings if mapping.phase == pc.phase and mapping.bank == pc.bank and mapping.guest_base <= cursor <
