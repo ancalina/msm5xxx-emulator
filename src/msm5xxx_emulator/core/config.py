@@ -142,6 +142,7 @@ class FirmwareConfig:
     rex_basic_irq_profile: dict[str, object] | None = None
     uis_idle_entry_address: int | None = None
     uis_idle_body_address: int | None = None
+    chip_layout: object | None = None
 
     @property
     def tone_generator(self) -> dict[str, object] | None:

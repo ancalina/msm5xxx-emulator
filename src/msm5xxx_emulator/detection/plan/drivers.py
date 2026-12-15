@@ -5,6 +5,8 @@ def _assemble_config(layout, drivers, storage):
     from . import FirmwareConfig, _apply_overrides
     from msm5xxx_emulator.detection.registry import device_domain
     config = FirmwareConfig(**_configuration_values(layout, drivers, storage))
+    from msm5xxx_emulator.detection.chip_layout import chip_layout
+    config.chip_layout = chip_layout(layout.primary_image)
     device_domain('storage.postprocess').note_native_nand(config, storage)
     if layout.overrides is not None:
         _apply_overrides(config, layout.overrides, image=layout.image, primary_image=layout.primary_image, compound_fujitsu=layout.compound_fujitsu,
