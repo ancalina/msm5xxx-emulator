@@ -28,6 +28,21 @@ def _flip(*, boot_port=PORT, boot_sink=SINK):
     return image
 
 
+def _fold(*, port=PORT, called=True):
+    image = bytearray(0x1000)
+    for offset, code, literals in contacts._FOLD:
+        image[POLL + offset:POLL + offset + len(code)] = code
+        for site, register in literals:
+            pool = 0x300 + offset + site * 2 & ~3
+            put16(image, POLL + offset + site, ldr_literal(register, POLL + offset + site, pool))
+            put32(image, pool, port if (offset, site) == (0, 2) else STATE)
+    image[POLL + 0x184:POLL + 0x184 + len(contacts._FOLD_POST)] = contacts._FOLD_POST
+    put16(image, POLL + 0x186, *_thumb_bl(POLL + 0x186, SINK))
+    if called:
+        put16(image, OTHER, *_thumb_bl(OTHER, POLL))
+    return image
+
+
 def _end(*, release_sink=SINK):
     image = bytearray(0x1000)
     _place(image, POLL, contacts._END, {0x0E: OTHER}, {2: (5, STATE), 0x0A: (0, STATE), 0x14: (4, 0x03000690)})
@@ -50,6 +65,18 @@ class FlipContactTests(unittest.TestCase):
         twice[0xA00:0xA80] = twice[INIT:INIT + 0x80]
         put16(twice, 0xA22, *_thumb_bl(0xA22, SINK))
         self.assertIsNone(contacts.find_flip_status(bytes(twice)))
+
+    def test_fold_poll_is_open_when_set(self):
+        self.assertEqual(contacts.find_fold_poll(bytes(_fold())), BoardStatusInput(PORT, 8, 8))
+
+    def test_fold_poll_needs_the_whole_called_scanner(self):
+        for image in (_fold(port=STATE), _fold(called=False), _fold()[:POLL + 0xd0], bytearray(0x1000)):
+            self.assertIsNone(contacts.find_fold_poll(bytes(image)))
+        # Mask, set state, clear state, closed event and posting call.
+        for at in (6, 0x16, 0x2e, 0x116, 0x184):
+            image = _fold()
+            image[POLL + at] ^= 1
+            self.assertIsNone(contacts.find_fold_poll(bytes(image)))
 
     def test_end_contact_shares_the_matrix_filter(self):
         profile = {'sense_address': 0x03000694, 'presence_site': POLL + 0x42}
