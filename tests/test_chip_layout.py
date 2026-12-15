@@ -46,6 +46,10 @@ class ChipLayoutTests(unittest.TestCase):
         image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000fb0)
         self.assertEqual(chip_layout(image).family, 'MSM5500-style')
 
+    def test_access_can_cross_literal_high_halfword(self):
+        image = struct.pack('<HHI', 0x4800, 0x6a41, 0x047ffffc)
+        self.assertEqual(chip_layout(image).timer.base, 0x04800020)
+
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')

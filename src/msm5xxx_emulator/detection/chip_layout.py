@@ -50,7 +50,9 @@ _REGISTERS = {
     0x03000660: ('gpio', '660', 0x03000660),
     0x03000780: ('sbi', '780', 0x03000780),
 }
-_THUMB_LOAD = re.compile(b'(?=[\\x00-\\xff][\\x48-\\x4f])')
+_THUMB_LOAD = re.compile(b'[\\x48-\\x4f]')
+_LITERAL_VALUES = frozenset(address - width * offset for address in _REGISTERS
+                            for width in (1, 2, 4) for offset in range(32)) | {0x03000fb0}
 
 
 def _b0c_transmit(image, root, status_reg):
@@ -95,31 +97,58 @@ def _b0c_transmit(image, root, status_reg):
 
 def _scan(image):
     found = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog', 'revision')}
-    # shortcut: only adjacent Thumb literal loads and memory accesses, upgrade
-    # with bounded control-flow/dataflow proof for other instruction sequences.
-    for match in _THUMB_LOAD.finditer(image):
-        pc = match.start()
-        if pc & 1 or pc + 4 > len(image):
-            continue
-        op, access = struct.unpack_from('<HH', image, pc)
-        literal = ((pc + 4) & ~3) + 4 * (op & 255)
-        if literal + 4 > len(image):
-            continue
-        value = struct.unpack_from('<I', image, literal)[0]
-        if value == 0x03000fb0:
-            found['revision'].setdefault(('fb0', value), Evidence(value, pc, literal))
-        if value == 0x03000b14 and _b0c_transmit(image, pc, (op >> 8) & 7):
-            found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
-        width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
-                 0x8000: 2, 0x8800: 2}.get(access & 0xf800)
-        if width is None or (access >> 3) & 7 != (op >> 8) & 7:
-            continue
-        address = value + ((access >> 6) & 31) * width
-        entry = _REGISTERS.get(address)
-        if entry is None:
-            continue
-        name, variant, base = entry
-        found[name].setdefault((variant, base), Evidence(address, pc, literal))
+    view = memoryview(image)
+
+    def scan_sites(begin, end):
+        # shortcut: only adjacent Thumb literal loads and memory accesses;
+        # upgrade with bounded dataflow for other instruction sequences.
+        for match in _THUMB_LOAD.finditer(image, begin + 1, end + 1):
+            pc = match.start() - 1
+            if pc & 1 or pc + 4 > len(view):
+                continue
+            op, access = struct.unpack_from('<HH', view, pc)
+            literal = ((pc + 4) & ~3) + 4 * (op & 255)
+            if literal + 4 > len(view):
+                continue
+            value = struct.unpack_from('<I', view, literal)[0]
+            if value not in _LITERAL_VALUES:
+                continue
+            if value == 0x03000fb0:
+                found['revision'].setdefault(('fb0', value), Evidence(value, pc, literal))
+            if value == 0x03000b14 and _b0c_transmit(view, pc, (op >> 8) & 7):
+                found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
+            width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
+                     0x8000: 2, 0x8800: 2}.get(access & 0xf800)
+            if width is None or (access >> 3) & 7 != (op >> 8) & 7:
+                continue
+            address = value + ((access >> 6) & 31) * width
+            entry = _REGISTERS.get(address)
+            if entry is not None:
+                name, variant, base = entry
+                found[name].setdefault((variant, base), Evidence(address, pc, literal))
+
+    # Merge overlapping PC-relative reach windows before visiting load sites.
+    # No image-sized index, decoded copy, or per-literal rescanning is needed.
+    for suffix in (b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
+        pos = 0
+        begin = end = -1
+        while (pos := image.find(suffix, pos)) >= 0:
+            literal = pos - 2
+            pos += 1
+            if literal < 0 or literal & 3 or literal + 4 > len(view):
+                continue
+            if struct.unpack_from('<I', view, literal)[0] not in _LITERAL_VALUES:
+                continue
+            start = max(0, literal - 1024)
+            if begin < 0:
+                begin, end = start, literal
+            elif start <= end:
+                end = literal
+            else:
+                scan_sites(begin, end)
+                begin, end = start, literal
+        if begin >= 0:
+            scan_sites(begin, end)
     return found
 
 
