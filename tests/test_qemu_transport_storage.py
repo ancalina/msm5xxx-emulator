@@ -324,9 +324,14 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         self.assertIn("device_size / 0x10000", secondary_init)
         self.assertIn("device_size != s->secondary_nor_size", secondary_init)
         self.assertIn(
-            "s->secondary_nor_size == 0x800000 &&\n"
-            "                s->secondary_nor_base < s->secondary_primary_size",
-            secondary_init,
+            "dual_boot = s->secondary_nor_size == 0x800000 &&", secondary_init)
+        self.assertIn(
+            "s->secondary_nor_base < s->secondary_primary_size", secondary_init)
+        for identifier in ("0x227e", "0x009c"):
+            self.assertIn(f"s->secondary_nor_id1 == {identifier}", secondary_init)
+        self.assertIn("if (bottom_boot || dual_boot) {", secondary_init)
+        self.assertIn(
+            "            if (dual_boot) {", secondary_init,
         )
         self.assertIn('"num-blocks2", 8', secondary_init)
         self.assertIn('"sector-length2", 0x2000', secondary_init)

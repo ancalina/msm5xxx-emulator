@@ -95,7 +95,8 @@ int main(void) {
                                         "    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);\n    (void)errp;")
         board = section("static void msm5xxx_poc_set_board_status_input(",
                         "static char *msm5xxx_poc_get_board_status_descriptor")
-        eeprom = section("static void msm5xxx_poc_eeprom_gpio_update(",
+        eeprom = function("static uint64_t msm5xxx_poc_eeprom_gpio_board_bits(") + section(
+                         "static void msm5xxx_poc_eeprom_gpio_update(",
                          "static const MemoryRegionOps msm5xxx_poc_eeprom_gpio_ops")
         overlap = section("    /* Reject an EEPROM boundary through either mapped halfword register. */",
                           "    /* Final property ordering must preserve GPIO owners and code bounds. */")

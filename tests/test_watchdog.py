@@ -7,7 +7,7 @@ detector = device_domain('watchdog.rules')
 from corpus import firmware_path
 
 
-def fixture(shift=0, register=0x03000700, mask=1, report_tail=False):
+def fixture(shift=0, register=0x03000700, mask=1, report_tail=False, lines=(0xF0, 0xFB)):
     data = bytearray(0x1800 + shift)
     service, task, dog = 0x100 + shift, 0x500 + shift, 0x1000 + shift
 
@@ -41,6 +41,8 @@ def fixture(shift=0, register=0x03000700, mask=1, report_tail=False):
         bl(service + off, 0x1100 + shift + (0 if off in (0xA, 0x30) else 4))
     for off, op in detector._TASK.items():
         half(task + off, op)
+    for off, line in zip((0x5A, 0x74), lines):
+        half(task + off, 0x3000 | line)  # ADDS r0, #line
     task_values = {8: 0x01004000, 0x14: 0x01005000, 0x36: 0x01006000,
                    0x40: 10, 0x48: 0x01007000, 0x4A: 0xFF,
                    0x54: dog, 0x56: 100, 0x60: 0x01007000,
@@ -97,6 +99,15 @@ class WatchdogTests(unittest.TestCase):
             self.assertEqual(profile['service_address'], service)
             self.assertEqual(profile['task_address'], task)
             self.assertEqual(profile['timeout_ms'], 30000)
+
+    def test_assertion_line_numbers_are_free_but_their_opcode_is_not(self):
+        data, _, task = fixture(lines=(0x12, 0x34))
+        profile, reason = detector.find_watchdog_profile(bytes(data))
+        self.assertIsNotNone(profile, reason)
+        for offset in (0x5B, 0x75):
+            changed = bytearray(data)
+            changed[task + offset] ^= 1
+            self.assertIsNone(detector.find_watchdog_profile(bytes(changed))[0], hex(offset))
 
     def test_report_table_task(self):
         data, service, task = fixture()

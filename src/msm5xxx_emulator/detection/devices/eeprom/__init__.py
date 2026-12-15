@@ -9,6 +9,7 @@ from .catalog import (EEPROM_24LCXX_WRITE_PREFIX, EEPROM_24LCXX_READ_SIGNATURE, 
 from .drivers import (eeprom_24lcxx_write_at, eeprom_24lc64_class_a_write_at, find_24lc64_class_a_driver, find_24lc64_class_b_driver,
     _eeprom_24lcxx_variant_geometry_at, _paired_eeprom_driver, find_24lcxx_x430_driver, find_24lcxx_x270_driver, find_24lcxx_f6f7_driver,
     _eeprom_f6f7_gpio_shape, find_24lcxx_x7700_driver, find_24lcxx_f7f6_driver, find_24lcxx_halfword_driver, find_24lcxx_driver)
+from .latched import find_latched_driver
 from .projection import (eeprom_gpio_plan, eeprom_gpio_profile, eeprom_gpio_property, eeprom_gpio_window, eeprom_gpio_capacity,)
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,9 @@ def capture_entries(image: bytes) -> DriverEntries:
         if static is not None:
             read, write, capacity = static
             notes.append("24LC64 EEPROM read/write driver and static 0x2000-byte " "capacity guards detected")
+        elif (latched := find_latched_driver(image)) is not None:
+            read, write, geometry = latched[:3]
+            notes.append("24LCxx EEPROM driver on a GPIO latch table detected")
         elif ((EEPROM_24LC64_CLASS_B_READ_PREFIX[:6] in image or EEPROM_24LC64_CLASS_B_WRITE_PREFIX[:4] in image) and b"nv24lcxx.c\0" in image.lower()):
             notes.append("24LC64 static-capacity EEPROM candidate rejected: " "marker, read/write pair, or bound guards are incomplete")
     if (driver is None and EEPROM_24LCXX_HALFWORD_READ_PREFIX in image and EEPROM_24LCXX_X430_WRITE_PREFIX in image):

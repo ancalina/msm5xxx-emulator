@@ -19,6 +19,15 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
             self.rex_stack_w1c_profile = stack_candidate
         # A closed consume-on-read handler keeps that ACK. Stack W1C on the
         # same 0x620 aperture does not change pending-read semantics.
+    if (all(route is None for route in (self.rex_c80_profile, self.rex_read_consume_profile, self.rex_w1c_profile, self.rex_stack_w1c_profile))
+            and not self.config.rex_irq_mask and getattr(self.config, "rex_basic_irq_profile", None) is None
+            and not (isinstance(controller, dict) and controller.get("accepted") is True) and self.config.load_address == 0):
+        route = find_table_tick(detector_image[:self.config.flash_size], ram_base=self.config.ram_base, ram_size=self.config.ram_size,
+            flash_size=self.config.flash_size, overlays=self.config.overlays)
+        if route is not None:
+            self.rex_c80_profile = ":".join(f"{value:x}" for value in route)
+            self.config.detection_notes.append("descriptor-table tick IRQ enabled; firmware enable/acknowledgement "
+                "retained, physical cadence approximated at 5 ms")
     self.config.rex_static_controller_experimental = (self.rex_c80_profile is not None or self.rex_read_consume_profile is not None)
     return (controller,)
 
@@ -87,7 +96,7 @@ def revalidate_loaded_stack(self, machine, original, loaded):
             self.config.detection_notes.append('A80 source IRQ rejected: loaded code changed')
     return machine
 
-REQUIRES = {'loaded_row_timer_matches': ('input.row_timer', 'loaded_row_timer_matches'), 'a80_machine_plan': ('rex.a80_plan', 'machine_plan'),
+REQUIRES = {'find_table_tick': ('rex.table_tick', 'find_table_tick'), 'loaded_row_timer_matches': ('input.row_timer', 'loaded_row_timer_matches'), 'a80_machine_plan': ('rex.a80_plan', 'machine_plan'),
     'a80_machine_properties': ('rex.a80_plan', 'machine_properties'), 'c80_rex_irq_profile': ('rex.transport_projection', 'c80_rex_irq_profile'), 'find_rex_static_controller_callback_candidate': ('rex.rules',
     'find_rex_static_controller_callback_candidate'), 'qemu_stack_w1c_property': ('rex.transport_projection', 'qemu_stack_w1c_property'),
     'read_consume_rex_irq_profile': ('rex.transport_projection', 'read_consume_rex_irq_profile'), 'w1c_rex_irq_profile': ('rex.transport_projection',
