@@ -684,7 +684,7 @@ static void msm5xxx_poc_set_sharp_nv_status_mirror(Object *obj, bool value, Erro
     s->sharp_nv_status_mirror = value;
 }
 /* split-source-end: c6223b53193a817d */
-/* split-source: 414d9439e1ab1c4e */
+/* split-source: ee3db08f1dd2e6da */
 
 
 static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
@@ -1595,6 +1595,12 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "upper-x16-nor",
         "Enable the detector-admitted fixed upper x16 AMD NOR class");
+    object_class_property_add_str(oc, "upper-nor-base",
+                                  msm5xxx_poc_get_upper_nor_base,
+                                  msm5xxx_poc_set_upper_nor_base);
+    object_class_property_set_description(
+        oc, "upper-nor-base",
+        "Detector-provided chip-select base of the upper NOR");
     object_class_property_add_str(oc, "rex-irq", msm5xxx_poc_get_rex_irq,
                                   msm5xxx_poc_set_rex_irq);
     object_class_property_set_description(
@@ -1695,5 +1701,5 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: 414d9439e1ab1c4e */
+/* split-source-end: ee3db08f1dd2e6da */
 

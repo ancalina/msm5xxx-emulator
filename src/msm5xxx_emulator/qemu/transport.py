@@ -1193,7 +1193,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             audio_selection = device_domain('audio.selection').boot_transport_selection(
                 detector_image, audio, self.config,
                 ma3_indexed_ram_profile=ma3_indexed_ram_profile,
-                upper_nor_present=upper_nor_present,
+                # A relocated upper x16 NOR blocks boot audio only where its window covers the chip.
+                upper_nor_present=upper_nor_enabled or upper_x16_profile is not None and (
+                    upper_x16_profile[0] == UPPER_FLASH_ADDRESS or audio is None or type(audio.get('base')) is not int
+                    or upper_x16_profile[0] <= audio['base'] < upper_x16_profile[0] + upper_x16_profile[1]),
                 experimental_audio_refill=experimental_audio_refill)
             for audio_property in audio_selection['properties']:
                 machine += ',' + audio_property
@@ -1291,10 +1294,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             input_profile=self.matrix_input_profile,
             eeprom_window=device_domain('eeprom').eeprom_gpio_window(eeprom_profile),
             allow_read_760=device_domain('input.machine').single_boot_contact(self.config),
-            # The primary NOR model is bounded by immutable_limit above.
+            # The primary NOR model is bounded by immutable_limit above; the
+            # upper x16 NOR decodes on its own chip select outside image and RAM.
             layout_claimed=ma2_patch is not None or any(value is not None for value in (
                 ram_reserved, record_profile, mapped_primary_profile,
-                upper_x16_profile, intel_profile, amd_profile,
+                intel_profile, amd_profile,
                 self.config.upper_flash_address, self.config.secondary_flash_address,
                 self.config.native_nand_profile, self.config.nand_image)),
         )
@@ -1933,7 +1937,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 f"file={upper_state},if=pflash,format=raw,unit={pflash_unit}",
             ))
         elif upper_x16_profile is not None:
-            _, upper_size, _ = upper_x16_profile
+            upper_base, upper_size, _ = upper_x16_profile
             upper_state = ((state_dir / "upper-x16.raw")
                            if state_dir is not None else
                            (temporary / "upper-x16.raw"))
@@ -1947,7 +1951,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 "upper x16 NOR admitted by bound catalog/program/erase consumers; "
                 "physical contents and ID remain unverified"
             )
-            machine += device_domain('storage.native_projection').upper_fragment(16)
+            machine += device_domain('storage.native_projection').upper_fragment(16, upper_base)
             storage_args.extend((
                 "-drive",
                 f"file={upper_state},if=pflash,format=raw,unit={pflash_unit}",
