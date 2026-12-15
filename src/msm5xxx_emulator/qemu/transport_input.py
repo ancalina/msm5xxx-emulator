@@ -165,6 +165,8 @@ class TransportInput:
         return self._set_board_input_level(status.default ^ (status.mask if pressed else 0))
 
     def _set_board_input_level(self, level: int, endpoint: int = 0) -> bool:
+        if not self._input_update_allowed():
+            return False
         try:
             self.input_socket.sendall(bytes((transport.HOST_BOARD_STATUS, level, endpoint, 0)))
         except OSError as error:
@@ -220,6 +222,8 @@ class TransportInput:
 
     def set_matrix_contact(self, row: int, column: int, pressed: bool) -> bool:
         """Close or open one raw matrix contact; same one-key rule as set_key."""
+        if not self._input_update_allowed():
+            return False
         grid = self.matrix_grid()
         if pressed:
             if grid is None or not (0 <= row < grid["rows"] and 0 <= column < grid["columns"]):
@@ -278,6 +282,8 @@ class TransportInput:
             return False
 
     def _set_input_contact(self, bit, pressed, position, sideband):
+        if not self._input_update_allowed():
+            return False
         profile = self.matrix_input_profile
         if profile is None and pressed:
             return False
@@ -325,4 +331,10 @@ class TransportInput:
             self.sideband_held.discard(bit)
             self.matrix_held.pop(bit, None)
         self.decoder.input_error = ""
+        return True
+
+    def _input_update_allowed(self):
+        if getattr(self, '_virtual_time', False) and not getattr(self, '_virtual_paused', False):
+            self.decoder.input_error = 'virtual input updates require a paused guest'
+            return False
         return True

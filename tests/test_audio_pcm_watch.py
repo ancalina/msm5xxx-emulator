@@ -50,6 +50,7 @@ typedef struct {
     int audio_synth_lock;
     unsigned audio_backend_pcm_length, audio_backend_pcm_offset;
     uint64_t audio_stream_reset_epoch;
+    uint64_t verification_stream_drops;
     MSM5xxxMA5PCMOutput ma5_pcm_output;
     MA5WTEngine *ma5_wt_engine;
 } MSM5xxxPOCMachineState;
@@ -58,6 +59,7 @@ static void qemu_mutex_lock(int *lock) { (void)lock; }
 static void qemu_mutex_unlock(int *lock) { (void)lock; }
 static void msm5xxx_poc_audio_pcm_cancel_watch(MSM5xxxPOCMachineState *s) { (void)s; }
 static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s) { (void)s; return 0; }
+static void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s) { (void)s; }
 static void AUD_set_active_out(void *voice, bool active) { (void)voice; (void)active; }
 static MA5WTStatus ma5_wt_engine_status(const MA5WTEngine *engine) {
     (void)engine; return (MA5WTStatus){0};
@@ -213,6 +215,7 @@ int main(void) {
             source, re.MULTILINE))
         harness = r'''
 #include <assert.h>
+#include <stdlib.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -246,6 +249,8 @@ typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
 ''' + constants + r'''
 typedef struct {
     void *sio_dte_source;
+    bool verification_lossless;
+    uint64_t verification_stream_drops;
     bool sio_dte_source_ref;
     MSM5xxxMAHwBridge *ma_hw;
     bool ma_hw_output_started, ma_hw_stream_source;
@@ -349,6 +354,7 @@ typedef struct {
     void *a80_timer;
     void *watchdog_timer;
     void *rex_fast_probe;
+    void *verification_pause_timer;
 } MSM5xxxPOCMachineState;
 static void msm5xxx_poc_ma_hw_translation_log(MSM5xxxPOCMachineState *s) { (void)s; }
 typedef MSM5xxxPOCMachineState Object;
@@ -422,6 +428,8 @@ static int qemu_chr_fe_write(CharFrontend *chr, const uint8_t *buf, int len) {
     written_length += result;
     return result;
 }
+#define qemu_chr_fe_write_all qemu_chr_fe_write
+#define error_report(...) ((void)0)
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *state) { (void)state; }
 #define LOG_GUEST_ERROR 1
 static void qemu_log_mask(int mask, const char *format, ...) { (void)mask; (void)format; }

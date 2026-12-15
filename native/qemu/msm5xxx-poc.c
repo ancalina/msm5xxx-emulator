@@ -621,7 +621,7 @@ static void msm5xxx_poc_reset(void *opaque)
     if (s->lcd_trace_backing) {
         memset(s->lcd_trace_backing, 0, MSM5XXX_POC_LCD_TRACE_SIZE);
     }
-    if (s->lcd_trace_buffer && !s->display_bridge) {
+    if (s->lcd_trace_buffer && !s->display_bridge && !s->verification_lossless) {
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
     s->ready_status_backing = 0;
@@ -4569,6 +4569,9 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
         if (block->finalize) {
             block->finalize(s);
         }
+    }
+    if (s->verification_pause_timer) {
+        timer_free(s->verification_pause_timer);
     }
     if (s->sio_dte_source_ref) {
         memory_region_unref(s->sio_dte_source);

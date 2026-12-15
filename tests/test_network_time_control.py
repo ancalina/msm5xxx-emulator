@@ -8,6 +8,45 @@ from msm5xxx_emulator.qemu.virtual_cell import host_sync_message_hex, _crc30
 
 
 class NetworkTimeControlTests(unittest.TestCase):
+    def test_peer_readback_is_validated(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(return_value='3000728:2:2')
+        self.assertEqual(monitor.board_status_peer(), (0x03000728, 2, 2))
+        monitor._command.return_value = '3000728:2:4'
+        with self.assertRaisesRegex(RuntimeError, 'invalid peer input'):
+            monitor.board_status_peer()
+
+    def test_virtual_clock_readback(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor._command = Mock(return_value='123456789')
+        self.assertEqual(monitor.virtual_time_ns(), 123456789)
+        monitor._command.assert_called_once_with(
+            'qom-get', {'path': '/machine', 'property': 'virtual-time-ns'})
+        for invalid in (None, -1, '-1', '', '1.0', '１２'):
+            monitor._command = Mock(return_value=invalid)
+            with self.assertRaises(RuntimeError):
+                monitor.virtual_time_ns()
+
+    def test_virtual_pause_waits_for_stop_event(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        monitor.events = []
+        process = Mock()
+        process.poll.return_value = None
+        def command(name, args=None):
+            if name == 'query-status':
+                monitor.events.append('STOP')
+                return {'running': False}
+            return {}
+        monitor._command = Mock(side_effect=command)
+        monitor.arm_virtual_pause(123)
+        monitor.wait_virtual_pause(process)
+        self.assertEqual(monitor.events, [])
+        with self.assertRaises(ValueError):
+            monitor.arm_virtual_pause(True)
+
     def test_explicit_timezone_survives_clock_refresh(self):
         message = replace_sync_time(host_sync_message_hex(1037837100), 1700000000, -16)
         value = int(message, 16)

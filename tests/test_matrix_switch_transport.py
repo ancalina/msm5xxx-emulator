@@ -8,6 +8,38 @@ from msm5xxx_emulator.qemu.transport import Transport
 
 
 class MatrixSwitchTransportTests(unittest.TestCase):
+    def test_virtual_input_is_rejected_while_guest_runs(self):
+        target = Transport.__new__(Transport)
+        target._virtual_time = True
+        target._virtual_paused = False
+        target.decoder = SimpleNamespace(input_error='')
+        target.input_socket = mock.Mock()
+        self.assertFalse(target._set_board_input_level(0, 1))
+        target.input_socket.sendall.assert_not_called()
+        target._virtual_paused = True
+        self.assertTrue(target._set_board_input_level(0, 1))
+        target.input_socket.sendall.assert_called_once()
+
+    def test_virtual_peer_is_read_before_resume_without_host_input(self):
+        target = Transport.__new__(Transport)
+        target._virtual_time = True
+        target.config = SimpleNamespace(board_status_input=SimpleNamespace(address=0x0300072c, mask=16))
+        target.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',
+            switch_input_native=True, switch_input_contract={'grammar': 'table-matrix-switch-v1'},
+            switch_input=dict(address=0x03000728, mask=2, default=2, active_level=1, width=1))
+        target._network_monitor = mock.Mock()
+        target._network_monitor.board_status_peer.return_value = (0x03000728, 2, 2)
+        target.input_socket = mock.Mock()
+        target._initialize_virtual_peer()
+        target._replay_record(bytes((10, 16, 16, 0)) + struct.pack('<III', 0x0300072c, 0, 0))
+        self.assertTrue(target.can_set_matrix_switch())
+        self.assertEqual(target.board_status_peer_snapshot['events'], 0)
+        target.input_socket.sendall.assert_not_called()
+        target.board_status_peer_snapshot = None
+        target._network_monitor.board_status_peer.return_value = (0x03000668, 2, 2)
+        target._initialize_virtual_peer()
+        self.assertFalse(target.can_set_matrix_switch())
+
     def test_default_low_peer_can_assert_a_separate_high_input(self):
         target = Transport.__new__(Transport)
         target.matrix_input_profile = dict(grammar='table-row-halfword-seven-v1',

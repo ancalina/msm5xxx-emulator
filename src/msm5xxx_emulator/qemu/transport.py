@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import select
+import shutil
 import socket
 import struct
 import subprocess
@@ -667,7 +668,33 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                  experimental_ma5_pcm_output: bool = False,
                  launcher=None,
                  ma_hw_backend: dict[str, str] | None = None,
-                 battery_level: int = -1) -> None:
+                 battery_level: int = -1,
+                 virtual_time: bool = False,
+                 virtual_first_ns: int = 5_000_000_000,
+                 verification_cache: Path | None = None) -> None:
+        if (type(virtual_time) is not bool or type(virtual_first_ns) is not int or
+                not 0 < virtual_first_ns <= 2**63 - 65):
+            raise ValueError("invalid virtual verification settings")
+        if virtual_time and (type(icount_shift) is not int or icount_shift != 6):
+            raise ValueError("virtual verification requires icount shift 6")
+        if virtual_time and (observe_rex_idle_candidate or rex_idle_fast_forward):
+            raise ValueError("virtual verification cannot use REX observers")
+        if virtual_time and battery_level != -1:
+            raise ValueError("virtual verification requires scheduled battery changes")
+        if virtual_time and ma_hw_backend:
+            raise ValueError("virtual verification cannot use host-timed audio hardware")
+        if virtual_time:
+            observe_uis_idle = False
+            if not audio_stream:
+                audio_pcm = False
+        self._virtual_time = virtual_time
+        self._virtual_deadline = virtual_first_ns if virtual_time else None
+        self._virtual_paused = False
+        self._virtual_activity = time.monotonic()
+        self._virtual_busy = False
+        self._virtual_audio_busy = False
+        self._virtual_audio_error = None
+        self._virtual_condition = threading.Condition()
         device_domain('sbi').validate_level(battery_level)
         if type(experimental_ma5_irq) is not bool:
             raise ValueError("invalid experimental MA5 IRQ setting")
@@ -714,6 +741,27 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 (not experimental_halfword or type(experimental_status_level) is not int
                  or experimental_status_level not in (0, 4, 16))):
             raise ValueError("status level requires halfword opt-in and integer 0, 4 or 16")
+        self.verification_cache_hit = False
+        cache_context = None
+        if verification_cache is not None:
+            if (not virtual_time or config is None or qemu_prefix or audio_stream or
+                    experimental_c80 or observe_rex_idle_candidate or rex_idle_fast_forward or
+                    experimental_halfword or experimental_status_level is not None or
+                    not experimental_audio_refill or experimental_low5 or not experimental_distributed or
+                    virtual_cell is not None or experimental_ma5_byte_ns is not None or
+                    experimental_ma5_clki_hz is not None or experimental_ma5_target_rate_hz is not None or
+                    experimental_ma5_irq or experimental_ma5_pcm_output or launcher is not None or
+                    ma_hw_backend or battery_level != -1):
+                raise ValueError("verification cache requires a fresh default headless launch")
+            if (state_dir is None or not all(Path(path).is_absolute() for path in
+                    (verification_cache, firmware, qemu, state_dir))):
+                raise ValueError("verification cache requires absolute paths")
+            from . import verification_cache as cache
+            if cache.fresh_inputs(config, state_dir):
+                cache_context = (Path(verification_cache), cache.cache_key(firmware, qemu, config))
+                resolved_state = qemu_state_directory(Path(state_dir), config)
+                if self._load_verification_cache(cache_context, firmware, qemu, resolved_state, virtual_first_ns):
+                    return
         self.config = config if config is not None else detect(firmware)
         self._network_monitor = None
         self._cpu_control_lock = threading.RLock()
@@ -903,9 +951,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         if getattr(self.config, "native_nand_profile", None) is not None:
             decoder_options["native_nand"] = True
         self.decoder = QemuDecoder(self.config, **decoder_options)
-        self.display_native = os.environ.get("MSM5XXX_DISPLAY_NATIVE", "0") == "1"
+        self.display_native = (not virtual_time and
+                               os.environ.get("MSM5XXX_DISPLAY_NATIVE", "0") == "1")
         self._display_local = None
-        if os.environ.get("MSM5XXX_DISPLAY_FAST_LIB"):
+        if not virtual_time and os.environ.get("MSM5XXX_DISPLAY_FAST_LIB"):
             from .display_fast import LocalDisplayFast
             self._display_local = LocalDisplayFast()
         if self.display_native:
@@ -965,6 +1014,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             "msm5xxx-poc,lcd-trace-chardev=lcd,input-chardev=input,"
             f"memory-profile={memory_profile}"
         )
+        if virtual_time:
+            machine += ",verification-lossless=on"
         if self.display_native:
             machine += ",display-native=on"
         secondary_gpio_property = device_domain('display.secondary_gpio_raster').loaded_property(
@@ -2169,7 +2220,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
                 machine += f":{profile['idle_layout']:x}"
             network_monitor_args = []
-            if self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
+            if virtual_time or self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
                 from .network_control import MachineMonitor
                 self._network_monitor = MachineMonitor()
                 network_monitor_args = self._network_monitor.arguments()
@@ -2326,8 +2377,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
             for block_property in block_machine_properties(detector_image, self.config):
                 machine += "," + block_property
-            self.process = launch_qemu(
-                [
+            if virtual_time and not audio_pcm and ',audio-pcm=off' not in machine:
+                machine += ',audio-pcm=off'
+            qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
                         "arm926" if high_stack_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
@@ -2372,11 +2424,15 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     *nand_monitor_args, *network_monitor_args,
                     "-nographic", "-monitor", "none", "-serial", "none",
                     "-S", "-gdb", "chardev:gdb",
-                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward
+                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward or virtual_time
                                 else f"shift={icount_shift},align=on,sleep=on"),
                     "-no-shutdown",
-                ],
-                launcher=launcher,
+                ]
+            if cache_context is not None and self._native_nand_listener is None and not getattr(self, "_w18_working", None):
+                self._save_verification_cache(cache_context, qemu_argv, temporary, state_dir,
+                                              firmware, qemu, lcd_port, input_port, gdb_port)
+            self.process = launch_qemu(
+                qemu_argv, launcher=launcher,
                 stdout=subprocess.DEVNULL,
                 stderr=self.stderr,
                 text=True,
@@ -2402,7 +2458,84 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise
+        self._connect_qemu(lcd_listener, input_listener, gdb_listener,
+                           audio_listener, audio_host_socket, virtual_time, virtual_first_ns)
+
+    def _save_verification_cache(self, context, argv, temporary, state_dir,
+                                 firmware, qemu, lcd_port, input_port, gdb_port):
+        from . import verification_cache as cache
+        excluded = {'temporary', 'stderr', '_network_monitor', '_virtual_condition',
+                    '_cpu_control_lock', '_battery_lock', '_uis_idle_lock',
+                    '_uis_idle_stop', '_rex_idle_candidate_lock',
+                    '_rex_idle_candidate_stop', '_audio_lock', '_audio_ready'}
+        snapshot = {key: value for key, value in vars(self).items() if key not in excluded}
+        ports = {'lcd': lcd_port, 'input': input_port, 'gdb': gdb_port,
+                 'networkqmp': self._network_monitor.listener.getsockname()[1]}
+        cache.save(*context, snapshot, argv, ports, temporary, state_dir, firmware, qemu)
+
+    def _load_verification_cache(self, context, firmware, qemu, state_dir, first_ns):
+        from . import verification_cache as cache
+        from .network_control import MachineMonitor
+        temporary = tempfile.TemporaryDirectory(prefix='msm5xxx-qemu-gui-')
         try:
+            saved = cache.load(*context, temporary.name, state_dir, firmware, qemu)
+        except BaseException:
+            temporary.cleanup()
+            raise
+        if saved is None:
+            temporary.cleanup()
+            return False
+        state, argv, ports = saved
+        self.__dict__.update(state)
+        self.verification_cache_hit = True
+        Path(state_dir).mkdir(parents=True, exist_ok=True)
+        self.temporary = temporary
+        self.stderr = tempfile.TemporaryFile(mode='w+t')
+        self._virtual_condition = threading.Condition()
+        self._virtual_activity = time.monotonic()
+        self._virtual_deadline = first_ns
+        self._cpu_control_lock = threading.RLock()
+        self._battery_lock = threading.Lock()
+        self._uis_idle_lock = threading.Lock()
+        self._uis_idle_stop = threading.Event()
+        self._rex_idle_candidate_lock = threading.Lock()
+        self._rex_idle_candidate_stop = threading.Event()
+        self._audio_lock = threading.RLock()
+        self._audio_ready = threading.Condition(self._audio_lock)
+        self._network_monitor = MachineMonitor()
+        os.environ['MSM5XXX_STATE_DIR'] = str(Path(temporary.name) / 'state')
+        os.environ['MSM5XXX_LOG_DIR'] = str(Path(temporary.name) / 'logs')
+        lcd_listener, input_listener, gdb_listener = (loopback_listener() for _ in range(3))
+        new_ports = {'lcd': lcd_listener.getsockname()[1],
+                     'input': input_listener.getsockname()[1],
+                     'gdb': gdb_listener.getsockname()[1],
+                     'networkqmp': self._network_monitor.listener.getsockname()[1]}
+        for name, old_port in ports.items():
+            prefix = f'socket,id={name},'
+            argv = [arg.replace(f'port={old_port},', f'port={new_ports[name]},')
+                    if arg.startswith(prefix) else arg for arg in argv]
+        try:
+            self.process = launch_qemu(argv, stdout=subprocess.DEVNULL,
+                                       stderr=self.stderr, text=True)
+        except BaseException:
+            for listener in (lcd_listener, input_listener, gdb_listener):
+                listener.close()
+            self._network_monitor.close()
+            self.stderr.close()
+            self.decoder.close()
+            self.temporary.cleanup()
+            raise
+        self._connect_qemu(lcd_listener, input_listener, gdb_listener, None, None, True, first_ns)
+        return True
+
+    def _connect_qemu(self, lcd_listener, input_listener, gdb_listener,
+                      audio_listener, audio_host_socket, virtual_time, virtual_first_ns):
+        try:
+            if virtual_time:
+                self._verification_audio_log = tempfile.TemporaryFile(mode='w+b')
+                self._verification_audio_hash = hashlib.sha256()
+                self._verification_audio_records = 0
+                self._verification_audio_rejections = 0
             try:
                 self.audio_socket = audio_host_socket
                 self.lcd_socket = self._accept_qemu(lcd_listener, 'LCD')
@@ -2427,7 +2560,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.input_socket.setsockopt(
                 socket.IPPROTO_TCP, socket.TCP_NODELAY, 1
             )
-            gdb_socket.settimeout(10)
+            gdb_socket.settimeout(None if virtual_time else 10)
             remote = Remote(gdb_socket)
             remote.control_lock = self._cpu_control_lock
             remote.command("qSupported:qXfer:features:read+")
@@ -2435,8 +2568,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._connect_native_nand_monitor()
             if self._network_monitor is not None:
                 self._network_monitor.connect()
+                if virtual_time:
+                    self._network_monitor.socket.settimeout(None)
+                    self._initialize_virtual_peer()
+                    self._network_monitor.arm_virtual_pause(virtual_first_ns)
             if (self._uis_idle_addresses is None
                     and self._rex_idle_candidate_address is None):
+                if virtual_time:
+                    self.virtual_wall_started = time.monotonic()
                 if remote.command("D") != "OK":
                     raise RuntimeError("QEMU GDB detach failed")
                 gdb_socket.close()
@@ -2463,16 +2602,32 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if hasattr(self, "audio_socket") and self.audio_socket is not None:
                 self.audio_socket.close()
             self._terminate_process()
+            if self._network_monitor is not None:
+                self._network_monitor.close()
             self.stderr.close()
+            if getattr(self, '_verification_audio_log', None) is not None:
+                self._verification_audio_log.close()
             self.decoder.close()
             self.temporary.cleanup()
             raise startup_error from error
+
+    def _initialize_virtual_peer(self):
+        switch = self._matrix_switch_profile()
+        if switch is None:
+            return
+        peer = self._network_monitor.board_status_peer()
+        if peer is not None and peer[:2] == (switch.address, switch.mask):
+            self.board_status_peer_snapshot = dict(address=peer[0], mask=peer[1],
+                                                   level=peer[2], events=0, rejections=0)
+
 
 
     def _accept_qemu(self, listener: socket.socket,
                      channel: str = 'transport') -> socket.socket:
         listener.settimeout(0.1)
-        for _ in range(50):
+        attempts = 0
+        while getattr(self, '_virtual_time', False) or attempts < 50:
+            attempts += 1
             try:
                 return listener.accept()[0]
             except socket.timeout:
@@ -2562,9 +2717,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.audio_stream_reject_reason = reason
                 callback_reason = reason
                 self.audio_native = False
-                self.native_audio_packets.clear()
+                if not getattr(self, '_virtual_time', False):
+                    self.native_audio_packets.clear()
                 self._audio_ready.notify_all()
             self.audio_stream_dropped = max(self.audio_stream_dropped, dropped)
+        if getattr(self, '_virtual_time', False):
+            with self._virtual_condition:
+                self._virtual_audio_error = reason
+                self._virtual_condition.notify_all()
         transport = getattr(self.decoder, "audio_transport", None)
         if transport is not None and first_rejection:
             transport.renderer_submission(False, callback_reason)
@@ -2650,7 +2810,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     (self.native_audio_epoch - reset_epoch)
                     & 0xFFFFFFFFFFFFFFFF
                 ) < 0x8000000000000000
-                if (self.native_audio_epoch == reset_epoch
+                if getattr(self, '_virtual_time', False):
+                    self.native_audio_reset_epoch = 0
+                elif (self.native_audio_epoch == reset_epoch
                         or current_is_newer):
                     self.native_audio_reset_epoch = 0
                 else:
@@ -2711,6 +2873,36 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             offset += RECORD_SIZE
 
     def _replay_record(self, record: bytes | bytearray) -> None:
+        if (getattr(self, '_virtual_time', False) and record[0] in
+                (AUDIO_WRITE, AUDIO_STATUS, AUDIO_PCM_TELEMETRY,
+                 AUDIO_TIMING_TELEMETRY, AUDIO_REJECT_TELEMETRY, AUDIO_DROP_TELEMETRY)):
+            if self._verification_audio_log.write(record) != len(record):
+                raise OSError('verification audio trace write failed')
+            if record[0] in (AUDIO_WRITE, AUDIO_REJECT_TELEMETRY):
+                self._verification_audio_hash.update(record)
+                self._verification_audio_records += 1
+            if record[0] == AUDIO_STATUS and record[1] == AUDIO_STATUS_REJECTED:
+                self._verification_audio_rejections += 1
+            if (getattr(self, 'audio_socket', None) is None and
+                    record[0] in (AUDIO_WRITE, AUDIO_STATUS, AUDIO_REJECT_TELEMETRY)):
+                if record[2:4] != b'\0\0':
+                    raise RuntimeError('invalid verification audio record')
+                if record[0] == AUDIO_WRITE and (record[1] != 1 or
+                        int.from_bytes(record[8:12], 'little') & 0xffff0000):
+                    raise RuntimeError('invalid verification audio write')
+                if record[0] == AUDIO_STATUS:
+                    if record[1] not in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_RESET,
+                                         AUDIO_STATUS_REJECTED, AUDIO_STATUS_NATIVE):
+                        raise RuntimeError('invalid verification audio status')
+                    order, dropped, detail = struct.unpack_from('<III', record, 4)
+                    if ((record[1] == AUDIO_STATUS_NATIVE and (order or dropped or detail)) or
+                            (record[1] == AUDIO_STATUS_OVERFLOW and not dropped) or
+                            (record[1] in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_RESET) and detail)):
+                        raise RuntimeError('invalid verification audio status')
+                    if record[1] in (AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_REJECTED) and \
+                            dropped:
+                        raise RuntimeError('verification audio stream dropped records')
+                return
         if record[0] == LCD_WRITE:
             _kind, size, address, value, _tail = _LCD_RECORD.unpack_from(record)
             self.decoder._lcd_write(
@@ -2756,7 +2948,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 else:
                     self.board_status_snapshot = snapshot
                     switch = self._matrix_switch_profile()
-                    if (switch is not None and getattr(self, 'board_status_peer_snapshot', None) is None
+                    if (not getattr(self, '_virtual_time', False) and switch is not None and
+                            getattr(self, 'board_status_peer_snapshot', None) is None
                             and not getattr(self, '_board_status_peer_initializing', False)):
                         self._board_status_peer_initializing = self._set_board_input_level(switch.default, 1)
         elif record[0] == AUDIO_WRITE:
@@ -2802,6 +2995,31 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     self.audio_pcm_overflow_frames,
                     self.audio_pcm_epoch)
 
+    def verification_audio_snapshot(self):
+        if not self._virtual_time or not self._virtual_paused:
+            raise RuntimeError('verification audio snapshot requires a paused guest')
+        with self._virtual_condition:
+            while self._virtual_busy:
+                self._virtual_condition.wait()
+            self._verification_audio_log.flush()
+            return {'audio_records': self._verification_audio_records,
+                    'audio_sha256': self._verification_audio_hash.hexdigest(),
+                    'audio_rejections': self._verification_audio_rejections}
+
+    def save_verification_audio(self, destination):
+        if not self._virtual_time or not self._virtual_paused:
+            raise RuntimeError('verification audio export requires a paused guest')
+        with self._virtual_condition:
+            while self._virtual_busy:
+                self._virtual_condition.wait()
+            self._verification_audio_log.flush()
+            self._verification_audio_log.seek(0)
+            try:
+                with Path(destination).open('xb') as output:
+                    shutil.copyfileobj(self._verification_audio_log, output)
+            finally:
+                self._verification_audio_log.seek(0, os.SEEK_END)
+
     def audio_timing_snapshot(self) -> tuple[int, int, int]:
         with self._audio_lock:
             return (self.audio_timing_late_events,
@@ -2829,6 +3047,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 record = bytes(pending[:1796])
                 del pending[:1796]
                 self._queue_native_audio(record)
+                if getattr(self, '_virtual_time', False):
+                    with self._virtual_condition:
+                        self._virtual_audio_busy = bool(pending)
+                        self._virtual_activity = time.monotonic()
+                        self._virtual_condition.notify_all()
                 continue
             try:
                 readable, _, _ = select.select((audio_socket,), (), (), 0.02)
@@ -2851,6 +3074,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     self._reject_audio_stream("qemu-audio-channel-closed")
                 return
             pending.extend(chunk)
+            if getattr(self, '_virtual_time', False):
+                with self._virtual_condition:
+                    self._virtual_audio_busy = True
+                    self._virtual_activity = time.monotonic()
+                    self._virtual_condition.notify_all()
 
     def _replay_batch(self, pending: bytearray, complete: int) -> None:
         # Bound continuous decoder ownership of the GIL even without audio.
@@ -2898,7 +3126,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         try:
             while not stop.is_set() and self.process.poll() is None:
                 # Firmware calibration can change at a fixed battery level.
-                if ((getattr(self, '_battery_pending', False) or
+                if (not getattr(self, '_virtual_time', False) and
+                    (getattr(self, '_battery_pending', False) or
                      getattr(self, '_battery_level', -1) >= 0) and
                         time.monotonic() >= self._battery_next_update):
                     self._battery_next_update = time.monotonic() + 0.5
@@ -2934,12 +3163,23 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                             )
                             self._terminate_process()
                         return
-                    pending.extend(chunk)
-                    if stream is self.lcd_socket and getattr(self, "display_native", False):
-                        self._display_wire.feed(pending)
-                    else:
-                        complete = len(pending) // RECORD_SIZE * RECORD_SIZE
-                        self._replay_batch(pending, complete)
+                    if getattr(self, "_virtual_time", False):
+                        with self._virtual_condition:
+                            self._virtual_activity = time.monotonic()
+                            self._virtual_busy = True
+                    try:
+                        pending.extend(chunk)
+                        if stream is self.lcd_socket and getattr(self, "display_native", False):
+                            self._display_wire.feed(pending)
+                        else:
+                            complete = len(pending) // RECORD_SIZE * RECORD_SIZE
+                            self._replay_batch(pending, complete)
+                    finally:
+                        if getattr(self, "_virtual_time", False):
+                            with self._virtual_condition:
+                                self._virtual_activity = time.monotonic()
+                                self._virtual_busy = False
+                                self._virtual_condition.notify_all()
         finally:
             stop.set()
             if audio_worker is not None:
@@ -2949,6 +3189,82 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 audio_worker.join(1)
         if audio_worker is not None and audio_worker.is_alive():
             self._reject_audio_stream("qemu-audio-worker-stuck")
+
+    def virtual_pause(self, deadline_ns: int, stop: threading.Event,
+                      inputs=()) -> int:
+        """Stop at a virtual deadline, drain streams, and inject scheduled keys."""
+        if not self._virtual_time or self._virtual_paused or deadline_ns != self._virtual_deadline:
+            raise ValueError('virtual deadline was not armed')
+        inputs = tuple(inputs)
+        for bit, pressed in inputs:
+            if type(bit) is not int or not 0 <= bit < 32 or type(pressed) is not bool:
+                raise ValueError('invalid scheduled key')
+        monitor = self._network_monitor
+        monitor.wait_virtual_pause(self.process)
+        with self._virtual_condition:
+            self._virtual_activity = time.monotonic()
+        actual = monitor.virtual_time_ns()
+        # shortcut: icount rounding and the idle-warp guard can add up to 64 ns;
+        # upgrade when sub-instruction virtual timing is modeled.
+        if not deadline_ns <= actual <= deadline_ns + 64:
+            raise RuntimeError(f'QEMU stopped at virtual {actual}, expected {deadline_ns}')
+        # shortcut: a 50 ms quiet interval assumes local sockets; use explicit
+        # stream markers if a remote transport or unusually delayed socket is added.
+        had_pending = False
+        while True:
+            pending = monitor.flush_virtual_lcd()
+            audio_full = (getattr(self, 'audio_socket', None) is not None and
+                          not self._native_audio_has_capacity())
+            with self._virtual_condition:
+                if had_pending and not pending:
+                    self._virtual_activity = time.monotonic()
+                had_pending = bool(pending)
+                elapsed = time.monotonic() - self._virtual_activity
+                if stop.is_set() or self.process.poll() is not None:
+                    raise RuntimeError('replay stopped during virtual checkpoint')
+                if getattr(self, '_virtual_audio_error', None):
+                    raise RuntimeError('virtual audio stream failed: ' + self._virtual_audio_error)
+                if (not pending and not audio_full and not self._virtual_busy and
+                        not getattr(self, '_virtual_audio_busy', False) and elapsed >= 0.05):
+                    break
+                self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
+        self._virtual_paused = True
+        for bit, pressed in inputs:
+            board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
+            already_held = bit in self.matrix_held or bit in self.sideband_held
+            if board_key and self.board_status_snapshot is None:
+                raise RuntimeError('board input readback unavailable')
+            before = self.board_status_snapshot if board_key else None
+            events = before['events'] if board_key else self.input_host_events
+            rejected = before['rejections'] if board_key else self.input_rejections
+            if not board_key and rejected == 0xffff and not (pressed and already_held):
+                raise RuntimeError('input rejection counter saturated')
+            if not self.set_key(bit, pressed):
+                raise RuntimeError('scheduled key was rejected')
+            if board_key or not (pressed and already_held):
+                with self._virtual_condition:
+                    while True:
+                        after = self.board_status_snapshot if board_key else None
+                        new_events = after['events'] if board_key else self.input_host_events
+                        new_rejected = after['rejections'] if board_key else self.input_rejections
+                        if new_rejected != rejected:
+                            raise RuntimeError('QEMU rejected scheduled key')
+                        if new_events != events:
+                            break
+                        if stop.is_set() or self.process.poll() is not None:
+                            raise RuntimeError('replay stopped before input acknowledgement')
+                        self._virtual_condition.wait(0.05)
+        return actual
+
+    def virtual_continue(self, deadline_ns: int) -> None:
+        if (not self._virtual_time or not self._virtual_paused or
+                self._virtual_deadline is None or type(deadline_ns) is not int or
+                deadline_ns <= self._virtual_deadline):
+            raise ValueError('invalid next virtual deadline')
+        self._network_monitor.arm_virtual_pause(deadline_ns)
+        self._virtual_deadline = deadline_ns
+        self._virtual_paused = False
+        self._network_monitor.resume_virtual()
 
     def _queue_native_audio(self, record: bytes) -> None:
         with self._audio_lock:
@@ -2962,7 +3278,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if not epoch or not sequence or end_frame > 0x7FFFFFFFFFFFFFFF:
                 self._reject_audio_stream("qemu-audio-pcm-shape")
                 return
-            if self.native_audio_reset_epoch:
+            if self.native_audio_reset_epoch and not getattr(self, '_virtual_time', False):
                 reset_is_newer = epoch != self.native_audio_reset_epoch and (
                     (epoch - self.native_audio_reset_epoch)
                     & 0xFFFFFFFFFFFFFFFF
@@ -2978,11 +3294,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 if self.native_audio_epoch and (
                     (self.native_audio_epoch - epoch) & 0xFFFFFFFFFFFFFFFF
                 ) < 0x8000000000000000:
+                    if getattr(self, '_virtual_time', False):
+                        self._reject_audio_stream("qemu-audio-pcm-epoch")
                     return
                 if sequence != 1:
                     self._reject_audio_stream("qemu-audio-pcm-sequence")
                     return
-                self.native_audio_packets.clear()
+                if not getattr(self, '_virtual_time', False):
+                    self.native_audio_packets.clear()
             elif (sequence != self.native_audio_sequence + 1
                   or start_frame != self.native_audio_end_frame):
                 self._reject_audio_stream("qemu-audio-pcm-sequence")
@@ -2998,7 +3317,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (not self.native_audio_packets and timeout > 0
                     and self.audio_stream_status != "rejected"):
                 self._audio_ready.wait(timeout)
-            if self.audio_stream_status == "rejected":
+            if (self.audio_stream_status == "rejected" and
+                    not (getattr(self, '_virtual_time', False) and self.native_audio_packets)):
                 return b""
             record = (self.native_audio_packets.popleft()
                       if self.native_audio_packets else b"")
@@ -3010,6 +3330,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
 
 
     def update_network_time(self, timestamp=None, refresh=False, ltm_off=None):
+        if getattr(self, '_virtual_time', False) and (not self._virtual_paused or timestamp is None or refresh):
+            raise ValueError("virtual network updates require a paused guest and explicit time")
         if self.virtual_cell_status != 'configured' or self._network_monitor is None or self.process.poll() is not None:
             raise RuntimeError("virtual network is not running")
         self._network_monitor.update(timestamp, refresh, self._network_ltm_off if ltm_off is None else ltm_off)
@@ -3020,6 +3342,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     'raw': self._battery_raw, 'pending': self._battery_pending, 'error': self._battery_error}
 
     def set_battery_level(self, level):
+        if getattr(self, '_virtual_time', False) and not self._virtual_paused:
+            raise ValueError("virtual battery updates require a paused guest")
         device_domain('sbi').validate_level(level)
         with self._battery_lock:
             self._battery_level = level
@@ -3088,6 +3412,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         self._close_audio_channel()
         self._terminate_process()
         self.stderr.close()
+        if getattr(self, '_verification_audio_log', None) is not None:
+            self._verification_audio_log.close()
         w18_working = getattr(self, '_w18_working', None)
         try:
             if w18_working is not None:

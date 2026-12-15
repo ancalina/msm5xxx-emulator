@@ -137,6 +137,37 @@ matrix/ready state, and bit-banged I2C transaction state while retaining RAM
 and persistent flash/EEPROM contents. A native reset smoke verifies those
 boundaries.
 
+Headless verification can opt in with `Transport(..., virtual_time=True,
+virtual_first_ns=deadline)`. This uses `-icount shift=6,align=off,sleep=off`.
+Start `replay()` in a thread, call `virtual_pause(deadline, stop, inputs)` to
+wait for the virtual deadline and drain the device streams, and call
+`virtual_continue(next_deadline)` to arm the next checkpoint and resume.
+`inputs` contains `(key_bit, pressed)` pairs injected while paused; choose the
+first deadline as the earliest input or sample. Deadlines are absolute virtual
+nanoseconds; the actual stop is returned, within one 64 ns instruction quantum.
+This mode is intended for headless verification.
+
+Verification disables the GDB idle observer, host audio output, and periodic
+wall-clock battery updates. Battery and explicit network-time changes require
+the guest to be paused. An audio stream, when requested, must be consumed
+concurrently; verification applies backpressure instead of discarding LCD or
+audio stream data. `MachineMonitor.verification_summary()` reports stream
+drops and the existing SBI and LCD access counters at a paused checkpoint.
+The separate fixed-size `lcd-trace` capture cannot be combined with
+verification; use the streamed LCD records instead.
+Audio sideband records are retained in a temporary stream for the run. When
+PCM is disabled, unsupported audio operations remain guest-device rejections
+and do not stop frame verification; their records remain available for the
+checkpoint event count and digest. `save_verification_audio(path)` exports the
+complete stream while paused and refuses to overwrite an existing file.
+
+Fresh default headless runs may supply `verification_cache=private_directory`.
+The cache records the prepared decoder, QEMU arguments, and initial device
+files, keyed by firmware bytes, source and QEMU fingerprints, configuration,
+and relevant environment. Existing persistent state or external media bypass
+the cache; cached seeds are copied into a fresh state directory. The directory
+must be private to the current user and contains firmware-derived data.
+
 The 24LC256 device implements 64-byte page wrapping. Write-cycle busy/NACK
 timing is intentionally still unmodeled until a firmware-visible timing class
 is proven.

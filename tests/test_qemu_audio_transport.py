@@ -6,10 +6,13 @@ from pathlib import Path
 import ast
 from collections import deque
 import importlib.util
+import hashlib
+import io
 import json
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -1157,6 +1160,71 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertEqual(recovered.take_native_audio(), fresh)
         self.assertEqual(recovered.audio_stream_status, "native")
         self.assertIsNone(recovered.audio_stream_reject_reason)
+
+    def test_virtual_audio_keeps_packets_across_reset_and_rejection(self) -> None:
+        transport = self.native_transport()
+        transport._virtual_time = True
+        transport._virtual_condition = threading.Condition()
+        transport.audio_socket = object()
+        transport._verification_audio_log = io.BytesIO()
+        transport._verification_audio_hash = hashlib.sha256()
+        transport._verification_audio_records = 0
+        transport._verification_audio_rejections = 0
+        first = self.pcm_packet(1, 1, 0)
+        second = self.pcm_packet(2, 1, 0)
+        transport._queue_native_audio(first)
+        transport._replay_record(struct.pack('<BB2xIII', AUDIO_STATUS, AUDIO_STATUS_RESET, 2, 0, 0))
+        transport._queue_native_audio(second)
+        self.assertEqual(list(transport.native_audio_packets), [first, second])
+        transport._reject_audio_stream('broken')
+        self.assertEqual(transport.take_native_audio(), first)
+        self.assertEqual(transport.take_native_audio(), second)
+        self.assertEqual(transport._virtual_audio_error, 'broken')
+
+    def test_virtual_headless_retains_rejected_audio_records(self) -> None:
+        transport = self.native_transport()
+        transport._virtual_time = transport._virtual_paused = True
+        transport._virtual_condition = threading.Condition()
+        transport._virtual_busy = False
+        transport.audio_socket = None
+        transport._verification_audio_log = io.BytesIO()
+        transport._verification_audio_hash = hashlib.sha256()
+        transport._verification_audio_records = 0
+        transport._verification_audio_rejections = 0
+        rejected = struct.pack('<BB2xIII', AUDIO_STATUS, AUDIO_STATUS_REJECTED, 1, 0, 0x100)
+        event = struct.pack('<BB2xIII', AUDIO_WRITE, 1, 0x1234, 0x1202, 1)
+        transport._replay_record(rejected)
+        transport._replay_record(event)
+        self.assertEqual(transport._verification_audio_log.getvalue(), rejected + event)
+        self.assertEqual(transport.verification_audio_snapshot(), {
+            'audio_records': 1, 'audio_sha256': hashlib.sha256(event).hexdigest(),
+            'audio_rejections': 1})
+        transport._virtual_busy = True
+        done = threading.Event()
+        thread = threading.Thread(target=lambda: (transport.verification_audio_snapshot(), done.set()), daemon=True)
+        thread.start()
+        try:
+            self.assertFalse(done.wait(0.05))
+            with transport._virtual_condition:
+                transport._virtual_busy = False
+                transport._virtual_condition.notify_all()
+            self.assertTrue(done.wait(2))
+        finally:
+            with transport._virtual_condition:
+                transport._virtual_busy = False
+                transport._virtual_condition.notify_all()
+            thread.join(2)
+        self.assertNotEqual(transport.audio_stream_status, 'rejected')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'audio.bin'
+            transport.save_verification_audio(output)
+            self.assertEqual(output.read_bytes(), rejected + event)
+            with self.assertRaises(FileExistsError):
+                transport.save_verification_audio(output)
+        invalid = bytearray(event)
+        invalid[1] = 2
+        with self.assertRaisesRegex(RuntimeError, 'invalid verification audio write'):
+            transport._replay_record(invalid)
 
     def test_native_ma5_desktop_status_preserves_strict_admission(self) -> None:
         def status(kind, order=0, dropped=0, detail=0):
