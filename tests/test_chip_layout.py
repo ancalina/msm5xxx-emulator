@@ -28,6 +28,16 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(image).family, 'MSM5000')
         self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
 
+    def test_external_uart_linked_transmit_loop(self):
+        image = bytearray(132)
+        instructions = (0x481f, 0x1d01, 0x9000, 0x9101, 0x9a01,
+                        0x7013, 0x9800, 0x7800, 0x0740, 0xd4f9)
+        struct.pack_into('<10H', image, 0, *instructions)
+        struct.pack_into('<I', image, 128, 0x03000b14)
+        self.assertEqual(chip_layout(bytes(image)).uart.variant, 'b0c')
+        struct.pack_into('<H', image, 10, 0x46c0)
+        self.assertEqual(chip_layout(bytes(image)).uart.variant, 'unknown')
+
     def test_literal_without_access_is_unknown(self):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')

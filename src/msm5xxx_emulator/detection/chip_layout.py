@@ -53,6 +53,46 @@ _REGISTERS = {
 _THUMB_LOAD = re.compile(b'(?=[\\x00-\\xff][\\x48-\\x4f])')
 
 
+def _b0c_transmit(image, root, status_reg):
+    """Recognize the linked Thumb status-bit-2 transmit loop."""
+    # shortcut: this compiler grammar uses stack slots and a backward branch;
+    # upgrade with bounded dataflow for other register allocation strategies.
+    status_slots = set()
+    data_slots = set()
+    data_regs = set()
+    for pc in range(root + 2, min(root + 0x48, len(image) - 1), 2):
+        op = struct.unpack_from('<H', image, pc)[0]
+        if op & 0xfe00 == 0x1c00 and (op >> 6) & 7 == 4 and (op >> 3) & 7 == status_reg:
+            data_regs.add(op & 7)
+        if op & 0xf800 == 0x9000:
+            reg, slot = (op >> 8) & 7, op & 255
+            if reg == status_reg:
+                status_slots.add(slot)
+            if reg in data_regs:
+                data_slots.add(slot)
+    if not status_slots or not data_slots:
+        return False
+    end = min(root + 0x300, len(image) - 8)
+    for pc in range(root + 2, end, 2):
+        load, read, shift, branch = struct.unpack_from('<HHHH', image, pc)
+        reg = (load >> 8) & 7
+        if (load & 0xf800 != 0x9800 or load & 255 not in status_slots or
+            read != 0x7800 | (reg << 3) | reg or
+            shift != (29 << 6) | (reg << 3) | reg or branch & 0xff00 != 0xd400):
+            continue
+        displacement = branch & 255
+        target = pc + 10 + (displacement if displacement < 128 else displacement - 256) * 2
+        if not root <= target < pc:
+            continue
+        for point in range(target, pc, 2):
+            op, store = struct.unpack_from('<HH', image, point)
+            reg = (op >> 8) & 7
+            if (op & 0xf800 == 0x9800 and op & 255 in data_slots and
+                store & 0xffc0 == 0x7000 and (store >> 3) & 7 == reg):
+                return True
+    return False
+
+
 def _scan(image):
     found = {name: {} for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog')}
     # shortcut: only adjacent Thumb literal loads and memory accesses, upgrade
@@ -66,6 +106,8 @@ def _scan(image):
         if literal + 4 > len(image):
             continue
         value = struct.unpack_from('<I', image, literal)[0]
+        if value == 0x03000b14 and _b0c_transmit(image, pc, (op >> 8) & 7):
+            found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
         width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
                  0x8000: 2, 0x8800: 2}.get(access & 0xf800)
         if width is None or (access >> 3) & 7 != (op >> 8) & 7:
