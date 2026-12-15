@@ -689,6 +689,45 @@ class DirectInputMatrixTests(unittest.TestCase):
                 self.assertNotEqual(rejected.get("sideband_detection_status"),
                                     "accepted")
 
+    def test_sideband_gate_accepts_both_branch_senses(self) -> None:
+        """BEQ over the event and BNE over a skipping branch are the same test."""
+        scanner, sense, sink = 0x100, 0x13C, 0x400
+
+        def build(gate):
+            image = bytearray(0x600)
+            def put(at, *words):
+                struct.pack_into(f"<{len(words)}H", image, at, *words)
+            def call(at):
+                delta = sink - at - 4
+                put(at, 0xF000 | delta >> 12 & 0x7FF, 0xF800 | delta >> 1 & 0x7FF)
+            struct.pack_into("<3I", image, 0x1C0, 0x03000690, 0x01001000, 0x01002000)
+            # Bit 4 low sets the active flag, high clears it.
+            put(0x100, 0x482F, 0x7900, 0x2210, 0x4002, 0x482E, 0xD102)
+            put(0x10C, 0x2201, 0x7302, 0xE001, 0x2200, 0x7302)
+            put(0x116, 0x7B01, 0x2900, *gate)
+            put(0x120, 0x2751, 0xE01D)
+            put(0x130, 0x20FF)
+            call(0x132)
+            put(0x136, *(0x46C0,) * 5)
+            # Candidate at +8 and state at +9 debounce the event before it is posted.
+            put(0x160, 0x4D19, 0x7A69, 0x2901, 0xD004, 0x2902, 0xD006, 0x2903, 0xD011, 0xE013)
+            put(0x172, 0x722F, 0x2202, 0x726A, 0xE00F)
+            put(0x17A, 0x7A28, 0x4287, 0xD105, 0x2203, 0x726A, 0x1C38)
+            call(0x186)
+            put(0x18A, 0xE006)
+            put(0x18C, 0x722F, 0x2201, 0x726A, 0xE002)
+            put(0x194, 0x20FF)
+            call(0x196)
+            put(0x19A, 0x46C0, 0xBDF0)
+            return bytes(image)
+
+        for name, gate, status in (("beq", (0xD009, 0x46C0, 0x46C0), "accepted"),
+                                   ("bne", (0xD100, 0xE008, 0x46C0), "accepted"),
+                                   ("inverted", (0xD109, 0x46C0, 0x46C0), "rejected")):
+            with self.subTest(name):
+                result = _samsung_sideband_51_family_metadata(build(gate), scanner, sense, sink, 0)
+                self.assertEqual(result["sideband_detection_status"], status, result)
+
     def test_samsung_sideband_family_closes_compiler_variants(self) -> None:
         expected = {
             "schx150.bin": (0x330C4, 0x33056, 0x32958),
