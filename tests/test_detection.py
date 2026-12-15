@@ -1131,6 +1131,39 @@ class DetectionTests(unittest.TestCase):
             find_embedded_fujitsu_x16_nor(bytes(image), len(image))
         )
 
+    def test_second_chip_partition_may_start_past_the_first_sectors(self) -> None:
+        base, size, start, sectors, writer = 0x800000, 0x800000, 0x880000, 112, 0x1000
+
+        def build():
+            image = bytearray(b"\xff" * (base + size))
+            image[0x2800:0x280D] = b"fs_fujitsu.c\0"
+            image[0x3000:0x3009] = b"Test NOR\0"
+            struct.pack_into(f"<{sectors + 2}I", image, 0x4000, 0x3000, sectors, *(0x10000,) * sectors)
+            info = 0x4008 + sectors * 4
+            struct.pack_into("<2H4I", image, info, 0x98, 0x9C, 0, 1, start, sectors * 0x10000)
+            struct.pack_into("<6I", image, info + 0x14, 0x2001, writer | 1, 0x2101, 0x2201, 0x2301, 0x2401)
+            boundaries = (*range(base, base + 0x10000, 0x2000), *range(base + 0x10000, base + size - 0x10000, 0x10000),
+                          *range(base + size - 0x10000, base + size, 0x2000), 0)
+            struct.pack_into(f"<{len(boundaries)}I", image, 0x6000, *boundaries)
+            return image, info
+
+        def find(image, program=writer):
+            with patch.object(storage_detection, "find_fujitsu_x16_bulk_write",
+                              side_effect=lambda _, address: program if address == base else None):
+                return find_embedded_fujitsu_x16_nor(bytes(image), len(image))
+
+        image, info = build()
+        self.assertEqual(find(image), (base, size, 0x0004, 0x005F))
+        self.assertIsNone(find(image, None))
+        self.assertIsNone(find(image, writer + 2))
+        self.assertIsNone(find(image[:base]))
+        for offset, value in ((0x4008, 0x20000), (0x6000, base + 1), (info + 0xC, base),
+                              (info + 0xC, base + size - sectors * 0x10000), (info + 0x14, 0x2000)):
+            with self.subTest(offset=offset, value=value):
+                image, _ = build()
+                struct.pack_into("<I", image, offset, value)
+                self.assertIsNone(find(image))
+
     def test_primary_fsd_amd_nor_requires_linked_writer_and_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x4000)
         writer = 0x400
