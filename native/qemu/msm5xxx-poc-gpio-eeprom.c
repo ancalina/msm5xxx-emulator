@@ -551,7 +551,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
 /* split-source: f3c3250c7416332c */
 
 
-/* Validate the code-linked GPIO route against the live guest tables. */
+/* Qualify the GPIO source from its live pin and parent-controller registers. */
 static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
 {
     const uint32_t *r = s->ma3_gpio_irq_route;
@@ -563,9 +563,6 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     uint32_t enable_cache, mask_cache;
     uint16_t cache_enable, cache_polarity, cache_trigger;
     uint16_t hw_enable, hw_polarity, hw_trigger;
-    uint32_t callback;
-    uint32_t pc = 0;
-    bool in_callback = false;
 
     if (!s->ma3_gpio_irq_configured || !s->audio_ma3 ||
         !s->audio_sites_enabled ||
@@ -585,7 +582,6 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         return 1;
     }
     if (!msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_TABLE], 72, 4) ||
-        !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_CALLBACKS], 48 * 4, 4) ||
         !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_PARENT_TABLE], (r[MA3G_PARENT_INDEX] + 1) * 28, 4)) {
         return 2;
     }
@@ -616,17 +612,6 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         msm5xxx_poc_guest_u32(s->rex_irq_handler_slot) !=
             (r[MA3G_PARENT_DISPATCH] | 1)) {
         return 5;
-    }
-    callback = msm5xxx_poc_guest_u32(r[MA3G_CALLBACKS] + r[MA3G_PIN] * 4);
-    if (qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu)) {
-        CPUClass *cc = CPU_GET_CLASS(current_cpu);
-        pc = cc->get_pc(current_cpu) & ~1U;
-    }
-    in_callback = pc >= (r[MA3G_CALLBACK] & ~1U) &&
-                  pc < (r[MA3G_CALLBACK] & ~1U) + 0x22;
-    if (callback != (r[MA3G_CALLBACK] | 1) &&
-        !(callback == 0 && in_callback)) {
-        return 6;
     }
     cache_enable = msm5xxx_poc_ma3_gpio_irq_guest16(row + 16);
     cache_polarity = msm5xxx_poc_ma3_gpio_irq_guest16(row + 18);

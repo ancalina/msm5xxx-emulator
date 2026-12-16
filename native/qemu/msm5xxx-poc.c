@@ -3039,7 +3039,7 @@ void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.ma3-gpio-trigger", 12);
         memory_region_add_subregion_overlap(get_system_memory(), 0x0300074c,
                                             &s->ma5_trigger_region, 1);
-        warn_report("MA3 GPIO parent IRQ: live callback and relocated descriptor gates");
+        warn_report("MA3 GPIO parent IRQ: live GPIO and parent descriptor gates");
     }
     if (s->board_revision_enabled) {
         memory_region_init_io(&s->board_revision, OBJECT(machine),
