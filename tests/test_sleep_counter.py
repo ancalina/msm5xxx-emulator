@@ -3,7 +3,7 @@ import unittest
 import struct
 from types import SimpleNamespace
 
-from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, machine_properties
+from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, has_existing_irq_owner, machine_properties
 from msm5xxx_emulator.detection.registry import device_domain
 
 from msm5xxx_emulator.detection.devices.rex.sleep_counter import find_sleep_counter_wait
@@ -64,6 +64,14 @@ class SleepCounterTests(unittest.TestCase):
         self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()),
                          ['chip-irq-controller=3000620:2'])
         config = SimpleNamespace(rex_static_controller_experimental=True)
+        self.assertEqual(machine_properties(bytes(firmware), config), [])
+        config = SimpleNamespace(
+            rex_static_controller_experimental=False, rex_tick_ms=5,
+            rex_irq_mask=0x0200, rex_irq_status_address=0x03000620,
+            rex_irq_enable_address=0x03000628,
+            rex_irq_arm_address=0x030006e0,
+        )
+        self.assertTrue(has_existing_irq_owner(config))
         self.assertEqual(machine_properties(bytes(firmware), config), [])
 
         config = SimpleNamespace(

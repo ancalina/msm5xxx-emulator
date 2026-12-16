@@ -98,6 +98,16 @@ def enabled_controller_layout(image):
     return layout
 
 
+def has_existing_irq_owner(config):
+    fields = (getattr(config, 'rex_irq_status_address', None),
+              getattr(config, 'rex_irq_enable_address', None),
+              getattr(config, 'rex_irq_arm_address', None))
+    return (getattr(config, 'rex_static_controller_experimental', False) or
+            (getattr(config, 'rex_tick_ms', None) == 5 and
+             getattr(config, 'rex_irq_mask', 0) and
+             all(isinstance(value, int) for value in fields)))
+
+
 def _has_620_timer_arm(image):
     """Require the source byte write that enables the 620-family timer."""
     facts = facts_for(image)
@@ -169,8 +179,7 @@ def machine_properties(image, config):
     properties = []
     layout = enabled_controller_layout(image)
     if (layout is not None and not (
-            layout[0] == 0x03000620 and
-            getattr(config, 'rex_static_controller_experimental', False))):
+            layout[0] == 0x03000620 and has_existing_irq_owner(config))):
         properties.append(f'chip-irq-controller={layout[0]:x}:{layout[1]}')
     if (getattr(config, 'board_revision_register', None) != 0x03000740
             and find_sleep_counter_wait(image) is not None

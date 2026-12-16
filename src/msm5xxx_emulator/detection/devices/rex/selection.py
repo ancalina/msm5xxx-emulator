@@ -1,6 +1,6 @@
 """Admission and resource arbitration for native device properties."""
 from __future__ import annotations
-from .block import enabled_controller_layout
+from .block import enabled_controller_layout, has_existing_irq_owner
 
 def select_controller(self, detector_image, experimental_c80, source_limit):
     self.rex_a80_plan = None
@@ -17,7 +17,8 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
         stack_candidate = qemu_stack_w1c_property(detector_image,self.config)
         self.rex_stack_w1c_profile = stack_candidate
     self.config.rex_static_controller_experimental = (
-        self.rex_c80_profile is not None or self.rex_w1c_profile is not None
+        self.rex_c80_profile is not None or self.rex_w1c_profile is not None or
+        self.rex_stack_w1c_profile is not None
     )
     return (controller,)
 
@@ -25,7 +26,8 @@ def project_controller(self, machine, detector_image):
     layout = enabled_controller_layout(detector_image)
     if (layout is not None and not (
             layout[0] == 0x03000620 and
-            (self.rex_w1c_profile is not None or self.rex_c80_profile is not None))):
+            (self.rex_w1c_profile is not None or self.rex_stack_w1c_profile is not None or
+             self.rex_c80_profile is not None or has_existing_irq_owner(self.config)))):
         return machine
     rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:
