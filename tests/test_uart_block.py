@@ -9,13 +9,22 @@ block = device_domain('uart_console.block')
 
 
 class UARTBlockSelectionTest(unittest.TestCase):
-    def test_ready_signature_does_not_depend_on_configuration(self):
+    def test_ready_signature_scanned_only_without_captured_evidence(self):
         image = poll_image()
         with patch.object(block, '_thumb_status_access', return_value=False):
-            for config in (None, SimpleNamespace(ready_poll=None, flash_size=1),
-                           SimpleNamespace(ready_poll={'status_address': 0x03000e94},
-                                           flash_size=0x10000000)):
+            for config in (None, SimpleNamespace(flash_size=1)):
                 self.assertEqual(block.machine_properties(image, config), ['uart-block=1'])
+            # Detection found no ready-poll class: trust it instead of rescanning the whole dump.
+            self.assertEqual(block.machine_properties(image, SimpleNamespace(ready_poll=None)), [])
+
+    def test_reuses_captured_ready_poll_profile(self):
+        image = poll_image()
+        profile = block._required_find_ready_poll_profile(image)
+        self.assertIsNotNone(profile)
+        config = SimpleNamespace(ready_poll=profile)
+        with patch.object(block, '_required_find_ready_poll_profile',
+                          side_effect=AssertionError('ready-poll profile rescanned')):
+            self.assertEqual(block.machine_properties(image, config), ['uart-block=1'])
 
     def test_literal_and_access(self):
         config = SimpleNamespace(ready_poll=None)
