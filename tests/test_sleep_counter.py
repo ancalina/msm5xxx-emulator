@@ -4,6 +4,7 @@ import struct
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, machine_properties
+from msm5xxx_emulator.detection.registry import device_domain
 
 from msm5xxx_emulator.detection.devices.rex.sleep_counter import find_sleep_counter_wait
 
@@ -62,6 +63,23 @@ class SleepCounterTests(unittest.TestCase):
         self.assertEqual(enabled_controller_layout(bytes(firmware)), (0x03000620, 2))
         self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()),
                          ['chip-irq-controller=3000620:2'])
+        config = SimpleNamespace(rex_static_controller_experimental=True)
+        self.assertEqual(machine_properties(bytes(firmware), config), [])
+
+        config = SimpleNamespace(
+            rex_irq_status_address=None, rex_irq_enable_address=None,
+            rex_irq_arm_address=None, rex_irq_mask=0, rex_tick_ms=None,
+            rex_basic_irq_profile=None, detection_notes=[],
+            rex_static_controller_experimental=True,
+        )
+        route = '3000620:3000628:30006e0:200:4c4b40'
+        host = SimpleNamespace(
+            config=config, rex_w1c_profile=route, rex_c80_profile=None,
+            rex_stack_w1c_profile=None, rex_a80_plan=None,
+        )
+        machine = device_domain('rex.selection').project_controller(
+            host, 'test-machine', bytes(firmware))
+        self.assertEqual(machine, 'test-machine,rex-irq=' + route)
 
         struct.pack_into('<H', firmware, 0x202, 0x2003)
         self.assertIsNone(enabled_controller_layout(bytes(firmware)))

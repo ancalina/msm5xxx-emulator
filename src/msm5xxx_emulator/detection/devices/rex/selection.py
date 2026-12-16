@@ -22,7 +22,10 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
     return (controller,)
 
 def project_controller(self, machine, detector_image):
-    if enabled_controller_layout(detector_image) is not None:
+    layout = enabled_controller_layout(detector_image)
+    if (layout is not None and not (
+            layout[0] == 0x03000620 and
+            (self.rex_w1c_profile is not None or self.rex_c80_profile is not None))):
         return machine
     rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:

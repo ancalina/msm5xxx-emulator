@@ -168,7 +168,9 @@ def _has_c80_controller(image):
 def machine_properties(image, config):
     properties = []
     layout = enabled_controller_layout(image)
-    if layout is not None:
+    if (layout is not None and not (
+            layout[0] == 0x03000620 and
+            getattr(config, 'rex_static_controller_experimental', False))):
         properties.append(f'chip-irq-controller={layout[0]:x}:{layout[1]}')
     if (getattr(config, 'board_revision_register', None) != 0x03000740
             and find_sleep_counter_wait(image) is not None
