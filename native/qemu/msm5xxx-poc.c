@@ -625,7 +625,6 @@ static void msm5xxx_poc_reset(void *opaque)
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
     s->ready_status_backing = 0;
-    s->ready_uart_csr = 0;
     s->ready_pulse_backing = 0;
     s->ready_control_backing = 0;
     s->ready_poll_status = s->ready_poll_enabled ?
@@ -3485,13 +3484,12 @@ void msm5xxx_poc_init(MachineState *machine)
                                                 &s->ready_control, 1);
         }
     }
-    msm5xxx_poc_uart_register_file_from_ready(s);
     s->uart_console_realized = true;
     if (s->uart_console_enabled) {
         memory_region_init_io(&s->uart_console_region, OBJECT(machine),
                               &msm5xxx_poc_uart_console_ops, s,
                               "msm5xxx-poc.uart-console",
-                              s->uart_console_register_file ? 0x38 : 0x24);
+                              0x24);
         memory_region_add_subregion_overlap(get_system_memory(),
                                             s->uart_console_base,
                                             &s->uart_console_region, 2);
@@ -4297,18 +4295,6 @@ void msm5xxx_poc_init(MachineState *machine)
     msm5xxx_poc_boot_contact_init(machine, s, &error_fatal);
     msm5xxx_poc_gpio_lcd_init(machine, s, &error_fatal);
     msm5xxx_poc_gpio728_raster_init(machine, s);
-    if (s->uart_console_rearm_enabled) {
-        if (!msm5xxx_poc_uart_rearm_valid(s)) {
-            error_report("uart-console-rearm requires FF/DD and an exclusive passive MSM RAM CR underlay");
-            exit(EXIT_FAILURE);
-        }
-        memory_region_init_io(&s->uart_console_rearm_region, OBJECT(machine),
-            &msm5xxx_poc_uart_rearm_ops, s, "msm5xxx-poc.uart-console-rearm", 4);
-        memory_region_set_enabled(&s->uart_console_rearm_region, false);
-        memory_region_add_subregion_overlap(get_system_memory(),
-            s->uart_console_base + 0x10, &s->uart_console_rearm_region, 3);
-        s->uart_console_rearm_mapped = true;
-    }
     if (s->dmd5100_enabled) {
         if (!msm5xxx_poc_dmd5100_topology(s)) {
             error_report("dmd5100-program requires readonly source metadata and exclusive passive MSM RAM ports");

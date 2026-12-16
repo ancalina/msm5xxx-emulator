@@ -9,33 +9,12 @@ static MemTxResult msm5xxx_poc_uart_console_mirror(
     MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value,
     unsigned size, MemTxAttrs attrs);
 static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s);
-static MemTxResult msm5xxx_poc_uart_register_file_read(void *opaque,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_register_file_write(void *opaque,
-    hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs);
 static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offset,
                                                 uint64_t *value, unsigned size,
                                                 MemTxAttrs attrs);
 static MemTxResult msm5xxx_poc_uart_console_write_fixed(void *opaque, hwaddr offset,
                                                  uint64_t value, unsigned size,
                                                  MemTxAttrs attrs);
-static bool msm5xxx_poc_uart_console_probe_next(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value, unsigned size,
-    uint8_t *stage, uint8_t *step, uint8_t *drains, bool *lf);
-static bool msm5xxx_poc_uart_rearm_guest(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_uart_rearm_context(MSM5xxxPOCMachineState *s,
-                                           unsigned index, uint32_t lr);
-static void msm5xxx_poc_uart_rearm_observe(MSM5xxxPOCMachineState *s,
-                                          hwaddr offset, uint64_t value,
-                                          unsigned size);
-static MemTxResult msm5xxx_poc_uart_rearm_read(void *opaque, hwaddr offset,
-                                              uint64_t *value, unsigned size,
-                                              MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_rearm_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size,
-                                               MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_pending_forward(MSM5xxxPOCMachineState *s,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs, bool write);
 static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
                                                 uint64_t *value, unsigned size,
                                                 MemTxAttrs attrs);
@@ -60,14 +39,6 @@ void msm5xxx_poc_uart_console_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
 
-    s->uart_console_rearm_step = s->uart_console_rearm_ready = 0;
-    s->uart_console_rearm_pending = false;
-    s->uart_console_rearms = 0;
-    if (s->uart_console_rearm_mapped) {
-        memory_region_set_enabled(&s->uart_console_rearm_region, false);
-    }
-    msm5xxx_uart_reset(&s->uart_registers);
-    s->uart_registers_last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     s->uart_console_rejected = false;
     s->uart_console_initialized = false;
     s->uart_console_tx_enabled = s->uart_console_rx_enabled = false;
@@ -79,12 +50,6 @@ void msm5xxx_poc_uart_console_reset(void *opaque)
     s->uart_console_accepted = 0;
     s->uart_console_last_byte = 0;
     s->uart_console_reject_reason = NULL;
-    if (s->uart_console_probe_enabled) {
-        s->uart_console_probe_stage = s->uart_console_probe_step = 0;
-        s->uart_console_probe_drains = 0;
-        s->uart_console_probe_lf = s->uart_console_probe_rx_empty = false;
-        s->uart_console_expected_csr = 0xff;
-    }
     if (s->uart_console_mapped) {
         memory_region_set_enabled(&s->uart_console_region, true);
     }
@@ -100,13 +65,6 @@ static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
     s->uart_console_reject_reason = reason;
     /* Disable only this overlay before replaying the original bus access. */
     memory_region_set_enabled(&s->uart_console_region, false);
-    if (s->uart_console_rearm_enabled) {
-        s->uart_console_rearm_step = s->uart_console_rearm_ready = 0;
-        s->uart_console_rearm_pending = false;
-        if (s->uart_console_rearm_mapped) {
-            memory_region_set_enabled(&s->uart_console_rearm_region, true);
-        }
-    }
 }
 /* split-source-end: 759758ed660af8e2 */
 /* split-source: 6df49b633eca69cd */
@@ -186,80 +144,14 @@ static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s)
 
 
 /* The register-file dialect owns occupancy and baud-clock transitions. */
-void msm5xxx_poc_uart_register_file_advance(MSM5xxxPOCMachineState *s)
-{
-    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    msm5xxx_uart_advance(&s->uart_registers, now - s->uart_registers_last_ns);
-    s->uart_registers_last_ns = now;
-    s->uart_console_empty = !s->uart_registers.tx_count && !s->uart_registers.tx_busy;
-    s->uart_console_tx_enabled = s->uart_registers.tx_enabled;
-    s->uart_console_rx_enabled = s->uart_registers.rx_enabled;
-    s->uart_console_initialized = s->uart_console_tx_enabled || s->uart_console_rx_enabled;
-    s->uart_console_csr = s->uart_registers.csr;
-    s->uart_console_ipr = s->uart_registers.ipr;
-}
 /* split-source-end: 8312cde253da2bd3 */
 /* split-source: ef273f2e324cd0af */
 
 
-static MemTxResult msm5xxx_poc_uart_register_file_read(void *opaque,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint16_t data;
-    if (s->uart_console_rejected) {
-        return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
-    }
-    if ((size != 1 && size != 2 && size != 4) || offset & 3 || offset > 0x34) {
-        goto reject;
-    }
-    msm5xxx_poc_uart_register_file_advance(s);
-    if (!msm5xxx_uart_read(&s->uart_registers, offset, &data)) {
-        goto reject;
-    }
-    *value = data & (size == 1 ? UINT8_MAX : UINT16_MAX);
-    return MEMTX_OK;
-reject:
-    msm5xxx_poc_uart_console_reject(s, "unsupported-register-file-read");
-    return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
-}
 /* split-source-end: ef273f2e324cd0af */
 /* split-source: 52750ffa69a32956 */
 
 
-static MemTxResult msm5xxx_poc_uart_register_file_write(void *opaque,
-    hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    MemTxResult result;
-    if (s->uart_console_rejected) {
-        return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
-    }
-    if ((size != 1 && size != 2 && size != 4) || offset & 3 || offset > 0x34 ||
-        value > UINT16_MAX || (size == 1 && value > UINT8_MAX)) {
-        goto reject;
-    }
-    msm5xxx_poc_uart_register_file_advance(s);
-    if (!msm5xxx_uart_write(&s->uart_registers, offset, value)) {
-        goto reject;
-    }
-    if (offset != 0x10 && offset != 0xc) {
-        result = msm5xxx_poc_uart_console_mirror(s, offset, value,
-            offset == 8 && size == 4 ? 1 : size, attrs);
-        if (result != MEMTX_OK || s->uart_console_rejected) {
-            return result;
-        }
-    }
-    if (offset == 0xc) {
-        s->uart_console_last_byte = value;
-        if (s->uart_console_accepted != UINT64_MAX) s->uart_console_accepted++;
-    }
-    msm5xxx_poc_uart_register_file_advance(s);
-    return MEMTX_OK;
-reject:
-    msm5xxx_poc_uart_console_reject(s, "unsupported-register-file-write");
-    return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
-}
 /* split-source-end: 52750ffa69a32956 */
 /* split-source: a5c3abb0775c3198 */
 
@@ -270,9 +162,6 @@ static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offs
 {
     MSM5xxxPOCMachineState *s = opaque;
 
-    if (s->uart_console_register_file) {
-        return msm5xxx_poc_uart_register_file_read(opaque, offset, value, size, attrs);
-    }
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
     }
@@ -316,9 +205,6 @@ static MemTxResult msm5xxx_poc_uart_console_write_fixed(void *opaque, hwaddr off
     unsigned config_bit = 0;
     unsigned control_width = s->uart_console_halfword_controls ? 2 : 1;
 
-    if (s->uart_console_register_file) {
-        return msm5xxx_poc_uart_register_file_write(opaque, offset, value, size, attrs);
-    }
     if (s->uart_console_rejected) {
         return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
     }
@@ -407,190 +293,34 @@ reject:
 
 
 
-/* Finite FF/DD or FF/CC/99 source initialization. Existing latches/readback
- * stay in the fixed core; this adds no RX source or physical timing. */
-static bool msm5xxx_poc_uart_console_probe_next(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value, unsigned size,
-    uint8_t *stage, uint8_t *step, uint8_t *drains, bool *lf)
-{
-    static const uint8_t offsets[] = {
-        0x14, 0x20, 0x1c, 0, 4, 8, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10
-    };
-    static const uint8_t widths[] = {1, 2, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1, 1};
-    static const uint8_t values[] = {0, 0, 30, 0, 0x34, 0, 0x30, 0x10, 0x10,
-                                    0x20, 0x20, 1, 4};
-    if (*stage == 0 || *stage == 3 || (s->uart_console_probe_ffcc && *stage == 6)) {
-        unsigned limit = *stage == 0 || (s->uart_console_probe_ffcc && *stage == 3) ? 4 : 2;
-        if (offset == 0x10 && size == 1 && value == 0x20 && *drains < limit) {
-            (*drains)++;
-            return true;
-        }
-        if (offset == 0x14 && size == 1 && value == 0 && *drains == limit) {
-            (*stage)++;
-            *step = 1;
-            return true;
-        }
-        return false;
-    }
-    if (*stage == 1 || *stage == 4 || (s->uart_console_probe_ffcc && *stage == 7)) {
-        unsigned expected;
-        if (*step >= sizeof(offsets)) {
-            return false;
-        }
-        expected = *step == 5 ? (*stage == 1 ? 0xff :
-            (*stage == 4 ? (s->uart_console_probe_ffcc ? 0xcc : 0xdd) : 0x99)) : values[*step];
-        if (offset != offsets[*step] || size != widths[*step] || value != expected) {
-            return false;
-        }
-        if (++*step == sizeof(offsets)) {
-            *stage = *stage == 1 ? 2 : (*stage == 4 ? 5 : 8);
-            *step = *drains = 0;
-        }
-        return true;
-    }
-    if (*stage == 2 || (s->uart_console_probe_ffcc && *stage == 5)) {
-        if (offset == 0x0c && size == 1 && value == 0x0a && !*lf) {
-            *lf = true;
-            return true;
-        }
-        if (offset == 0x10 && size == 1 && value == 0x20 &&
-            *lf && s->uart_console_probe_rx_empty) {
-            *stage = *stage == 2 ? 3 : 6;
-            *drains = 1;
-            return true;
-        }
-    }
-    return false;
-}
 /* split-source-end: a5e6ecddb3b815d2 */
 /* split-source: 352f91c6733a29c1 */
 
 
-static bool msm5xxx_poc_uart_rearm_guest(MSM5xxxPOCMachineState *s)
-{
-    return msm5xxx_poc_boot_storage_guest(s) && s->cpu->env.thumb &&
-           !(s->cpu->env.cp15.sctlr_el[1] & 1) &&
-           !s->cpu->env.cp15.fcseidr_ns && !s->cpu->env.cp15.fcseidr_s;
-}
 /* split-source-end: 352f91c6733a29c1 */
 /* split-source: b5bbe96aba1bf6d5 */
 
 
-static bool msm5xxx_poc_uart_rearm_context(MSM5xxxPOCMachineState *s,
-                                           unsigned index, uint32_t lr)
-{
-    return index < 2 && msm5xxx_poc_uart_rearm_guest(s) &&
-           s->cpu->env.regs[15] == s->uart_console_rearm_pc[index] &&
-           s->cpu->env.regs[14] == lr;
-}
 /* split-source-end: b5bbe96aba1bf6d5 */
 /* split-source: 26eb1c990dd9b311 */
 
 
-static void msm5xxx_poc_uart_rearm_observe(MSM5xxxPOCMachineState *s,
-                                          hwaddr offset, uint64_t value,
-                                          unsigned size)
-{
-    if (!msm5xxx_poc_boot_storage_guest(s)) {
-        return;
-    }
-    if (offset || size != 1 || value != 0x20) {
-        s->uart_console_rearm_step = 0;
-    } else if (msm5xxx_poc_uart_rearm_context(s, 0, s->uart_console_rearm_root_lr)) {
-        s->uart_console_rearm_step = 1;
-    } else if (s->uart_console_rearm_step == 1 &&
-               msm5xxx_poc_uart_rearm_context(s, 1, s->uart_console_rearm_root_lr)) {
-        s->uart_console_rearm_step = s->uart_console_rearm_ready = 0;
-        s->uart_console_rearm_pending = true;
-        s->uart_console_rejected = false;
-        s->uart_console_reject_reason = NULL;
-        s->uart_console_initialized = false;
-        s->uart_console_tx_enabled = s->uart_console_rx_enabled = false;
-        s->uart_console_empty = true;
-        s->uart_console_config = s->uart_console_cr_step = 0;
-        s->uart_console_expected_csr = 0xff;
-        s->uart_console_probe_stage = s->uart_console_probe_step = 0;
-        s->uart_console_probe_drains = 2;
-        s->uart_console_probe_lf = s->uart_console_probe_rx_empty = false;
-        if (s->uart_console_rearms != UINT64_MAX) {
-            s->uart_console_rearms++;
-        }
-        memory_region_set_enabled(&s->uart_console_rearm_region, false);
-        memory_region_set_enabled(&s->uart_console_region, true);
-    } else {
-        s->uart_console_rearm_step = 0;
-    }
-}
 /* split-source-end: 26eb1c990dd9b311 */
 /* split-source: 364f4525df7469dd */
 
 
-static MemTxResult msm5xxx_poc_uart_rearm_read(void *opaque, hwaddr offset,
-                                              uint64_t *value, unsigned size,
-                                              MemTxAttrs attrs)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint32_t at = s->uart_console_base + 0x10 - MSM5XXX_POC_MSM_BASE + offset;
-
-    if (!size || offset >= 4 || size > 4 - offset) {
-        if (msm5xxx_poc_boot_storage_guest(s)) {
-            s->uart_console_rearm_step = 0;
-        }
-        return MEMTX_ERROR;
-    }
-    *value = msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm), at, size);
-    if (msm5xxx_poc_boot_storage_guest(s)) {
-        s->uart_console_rearm_step = 0;
-    }
-    return MEMTX_OK;
-}
 /* split-source-end: 364f4525df7469dd */
 /* split-source: 12fcfa37e8dcf539 */
 
 
-static MemTxResult msm5xxx_poc_uart_rearm_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size,
-                                               MemTxAttrs attrs)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint32_t at = s->uart_console_base + 0x10 - MSM5XXX_POC_MSM_BASE + offset;
-
-    if (!size || offset >= 4 || size > 4 - offset) {
-        if (msm5xxx_poc_boot_storage_guest(s)) {
-            s->uart_console_rearm_step = 0;
-        }
-        return MEMTX_ERROR;
-    }
-    msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm), at, value, size);
-    memory_region_set_dirty(&s->msm, at, size);
-    msm5xxx_poc_uart_rearm_observe(s, offset, value, size);
-    return MEMTX_OK;
-}
 /* split-source-end: 12fcfa37e8dcf539 */
 /* split-source: 4076c486834fea80 */
 
 
-const MemoryRegionOps msm5xxx_poc_uart_rearm_ops = {
-    .read_with_attrs = msm5xxx_poc_uart_rearm_read,
-    .write_with_attrs = msm5xxx_poc_uart_rearm_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1, .valid.max_access_size = 4, .valid.unaligned = true,
-    .impl.min_access_size = 1, .impl.max_access_size = 4, .impl.unaligned = true,
-};
 /* split-source-end: 4076c486834fea80 */
 /* split-source: 869586ad312a7274 */
 
 
-static MemTxResult msm5xxx_poc_uart_pending_forward(MSM5xxxPOCMachineState *s,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs, bool write)
-{
-    MemTxResult result;
-
-    memory_region_set_enabled(&s->uart_console_region, false);
-    result = msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, write);
-    memory_region_set_enabled(&s->uart_console_region, true);
-    return result;
-}
 /* split-source-end: 869586ad312a7274 */
 /* split-source: 96992797d459a620 */
 
@@ -599,73 +329,7 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
                                                 uint64_t *value, unsigned size,
                                                 MemTxAttrs attrs)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    MemTxResult result;
-    uint8_t ready = 0;
-
-    if (s->uart_console_rearm_enabled) {
-        if (s->uart_console_rearm_pending) {
-            if (!msm5xxx_poc_boot_storage_guest(s)) {
-                return msm5xxx_poc_uart_pending_forward(s, offset, value, size, attrs, false);
-            }
-            if (msm5xxx_poc_uart_rearm_guest(s) && !s->uart_console_rejected &&
-                offset == 8 && size == 1 && s->uart_console_probe_stage == 0 &&
-                s->cpu->env.regs[15] == s->uart_console_rearm_sr) {
-                if (s->uart_console_probe_drains == 2 &&
-                    s->cpu->env.regs[14] == s->uart_console_rearm_root_lr) {
-                    ready = 1;
-                } else if (s->uart_console_probe_drains == 4 &&
-                           (s->uart_console_rearm_ready & 1) &&
-                           s->cpu->env.regs[14] == s->uart_console_rearm_config_lr) {
-                    ready = 2;
-                }
-            }
-            if (!ready) {
-                msm5xxx_poc_uart_console_reject(s, "unsupported-pending-source-read");
-            }
-        } else if (msm5xxx_poc_boot_storage_guest(s)) {
-            s->uart_console_rearm_step = 0;
-        }
-    }
-    /* Introspection may read fixed aliases but cannot grant or withdraw the
-     * finite permission, including after the DD profile has sealed. */
-    if (s->uart_console_probe_enabled && !msm5xxx_poc_boot_storage_guest(s)) {
-        bool readable = (offset == 0 || offset == 0x1c || offset == 0x20) ?
-            size == s->uart_console_register_width :
-            size == 1 && (offset == 4 || offset == 8 || offset == 0x0c ||
-                          offset == 0x10 || offset == 0x14);
-        return readable ?
-            msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs) :
-            MEMTX_ERROR;
-    }
-    if (!s->uart_console_probe_enabled || s->uart_console_rejected ||
-        s->uart_console_probe_stage == (s->uart_console_probe_ffcc ? 8 : 5)) {
-        return msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
-    }
-    if (size != 1 || (offset != 8 && offset != 0x14)) {
-        msm5xxx_poc_uart_console_reject(s, "unsupported-probe-read");
-        return msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
-    }
-    result = msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
-    if (ready) {
-        if (result != MEMTX_OK || s->uart_console_rejected) {
-            msm5xxx_poc_uart_console_reject(s, "pending-source-read-error");
-            return result;
-        }
-        if (!(*value & 8)) {
-            msm5xxx_poc_uart_console_reject(s, "pending-source-TX-not-empty");
-            return msm5xxx_poc_uart_console_forward(s, offset, value, size, attrs, false);
-        }
-        s->uart_console_rearm_ready |= ready;
-    }
-    if (result == MEMTX_OK && !s->uart_console_rejected && offset == 8 &&
-        (s->uart_console_probe_stage == 2 ||
-         (s->uart_console_probe_ffcc && s->uart_console_probe_stage == 5)) &&
-        s->uart_console_probe_lf &&
-        !(*value & 1)) {
-        s->uart_console_probe_rx_empty = true;
-    }
-    return result;
+    return msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
 }
 /* split-source-end: 96992797d459a620 */
 /* split-source: 5d24f0173b0b2788 */
@@ -675,75 +339,7 @@ static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
                                                  uint64_t value, unsigned size,
                                                  MemTxAttrs attrs)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint8_t stage = s->uart_console_probe_stage;
-    uint8_t step = s->uart_console_probe_step;
-    uint8_t drains = s->uart_console_probe_drains;
-    uint8_t previous_csr = s->uart_console_expected_csr;
-    bool lf = s->uart_console_probe_lf;
-    MemTxResult result;
-
-    if (s->uart_console_rearm_enabled) {
-        bool guest = msm5xxx_poc_boot_storage_guest(s);
-        if (s->uart_console_rearm_pending && !guest) {
-            return msm5xxx_poc_uart_pending_forward(s, offset, &value, size, attrs, true);
-        }
-        if (s->uart_console_rearm_pending &&
-            (!msm5xxx_poc_uart_rearm_guest(s) ||
-             !((stage == 0 && drains >= 2 && drains < 4 &&
-                (s->uart_console_rearm_ready & 1) &&
-                msm5xxx_poc_uart_rearm_context(s, drains - 2,
-                                              s->uart_console_rearm_config_lr)) ||
-               (((stage == 0 && drains == 4) || stage == 1) &&
-                s->uart_console_rearm_ready == 3)))) {
-            msm5xxx_poc_uart_console_reject(s, "unsupported-pending-source-write");
-        } else if (!s->uart_console_rearm_pending && guest && stage == 5 &&
-                   !s->uart_console_rejected) {
-            bool reset = offset == 0x10 && size == 1 && value == 0x20 &&
-                (msm5xxx_poc_uart_rearm_context(s, 0, s->uart_console_rearm_root_lr) ||
-                 msm5xxx_poc_uart_rearm_context(s, 1, s->uart_console_rearm_root_lr));
-            if (reset) {
-                result = msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
-                if (result == MEMTX_OK && !s->uart_console_rejected) {
-                    msm5xxx_poc_uart_rearm_observe(s, 0, value, size);
-                }
-                return result;
-            }
-            s->uart_console_rearm_step = 0;
-        }
-    }
-    if (!s->uart_console_probe_enabled || s->uart_console_rejected || stage == (s->uart_console_probe_ffcc ? 8 : 5)) {
-        return msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
-    }
-    if (!msm5xxx_poc_uart_console_probe_next(s, offset, value, size,
-                                          &stage, &step, &drains, &lf)) {
-        msm5xxx_poc_uart_console_reject(s, "unsupported-probe-write-sequence");
-        return msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
-    }
-    /* Only the source-declared second CSR event may change fixed permission. */
-    if (s->uart_console_probe_stage == 4 && s->uart_console_probe_step == 5) {
-        s->uart_console_expected_csr = s->uart_console_probe_ffcc ? 0xcc : 0xdd;
-    } else if (s->uart_console_probe_ffcc &&
-               s->uart_console_probe_stage == 7 && s->uart_console_probe_step == 5) {
-        s->uart_console_expected_csr = 0x99;
-    }
-    result = msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
-    if (result != MEMTX_OK || s->uart_console_rejected) {
-        s->uart_console_expected_csr = previous_csr;
-        return result;
-    }
-    if (s->uart_console_probe_ffcc && s->uart_console_probe_stage == 4 && stage == 5) {
-        lf = false;
-        s->uart_console_probe_rx_empty = false;
-    }
-    s->uart_console_probe_stage = stage;
-    s->uart_console_probe_step = step;
-    s->uart_console_probe_drains = drains;
-    s->uart_console_probe_lf = lf;
-    if (s->uart_console_rearm_pending && stage == 2) {
-        s->uart_console_rearm_pending = false;
-    }
-    return result;
+    return msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
 }
 /* split-source-end: 5d24f0173b0b2788 */
 /* split-source: 1de2712a72037304 */
@@ -851,226 +447,44 @@ malformed:
 /* split-source: 94f17b36b999f3c3 */
 
 
-char *msm5xxx_poc_get_uart_register_file(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->uart_console_register_file ? g_strdup_printf("%x", s->uart_console_base) : g_strdup("");
-}
 /* split-source-end: 94f17b36b999f3c3 */
 /* split-source: 39005b1c9a988306 */
 
 
-void msm5xxx_poc_set_uart_register_file(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    if ((strcmp(value, "30007ac") && strcmp(value, "3000f0c")) ||
-        s->uart_console_enabled || s->uart_console_realized) {
-        error_setg(errp, "experimental-uart-register-file requires 30007ac or 3000f0c before initialization");
-        return;
-    }
-    msm5xxx_poc_set_uart_console(obj, !strcmp(value, "30007ac") ? "30007ac:2:ff" : "3000f0c:2:ff", errp);
-    s->uart_console_register_file = true;
-}
 /* split-source-end: 39005b1c9a988306 */
 /* split-source: 6cb882d17ccb5023 */
 
 
 /* The source-qualified ready bridge already identifies these classic UART
  * aliases. Existing UART owners keep their admission and status semantics. */
-void msm5xxx_poc_uart_register_file_from_ready(MSM5xxxPOCMachineState *s)
-{
-    if (s->uart_console_enabled || s->uart2_tx_ready_enabled ||
-        !s->ready_poll_enabled ||
-        s->ready_poll_lcd_enabled || s->ready_status_mask != 8 ||
-        (s->ready_status_address != 0x030007b4 &&
-         s->ready_status_address != 0x03000f14)) {
-        return;
-    }
-    msm5xxx_poc_set_uart_register_file(OBJECT(s),
-        s->ready_status_address == 0x030007b4 ? "30007ac" : "3000f0c",
-        &error_fatal);
-}
 /* split-source-end: 6cb882d17ccb5023 */
 /* split-source: 09db89a721c20e87 */
 
 
-char *msm5xxx_poc_get_uart_console_probe(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->uart_console_probe_enabled ?
-        g_strdup_printf(s->uart_console_probe_ffcc ? "%x:ff:cc:99" : "%x:ff:dd",
-                        s->uart_console_base) : g_strdup("");
-}
 /* split-source-end: 09db89a721c20e87 */
 /* split-source: 7ec922fa09e65912 */
 
 
-void msm5xxx_poc_set_uart_console_probe(Object *obj, const char *value,
-                                               Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    const char *part = value, *end;
-    unsigned long values[4];
-    unsigned count = 0;
-
-    if (s->uart_console_realized || s->uart_console_enabled || !part) {
-        goto malformed;
-    }
-    while (count < 4) {
-        if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &values[count])) {
-            goto malformed;
-        }
-        count++;
-        if (!*end) {
-            break;
-        }
-        if (*end != ':' || count == 4) {
-            goto malformed;
-        }
-        part = end + 1;
-    }
-    if ((count != 3 && count != 4) || values[0] != 0x03000f0c || values[1] != 0xff ||
-        !((count == 3 && values[2] == 0xdd) ||
-          (count == 4 && values[2] == 0xcc && values[3] == 0x99))) {
-        goto malformed;
-    }
-    msm5xxx_poc_set_uart_console(obj, "3000f0c:2:ff", errp);
-    if (s->uart_console_enabled) {
-        s->uart_console_probe_enabled = true;
-        s->uart_console_probe_ffcc = count == 4;
-    }
-    return;
-malformed:
-    error_setg(errp, "uart-console-probe requires 3000f0c:ff:dd or 3000f0c:ff:cc:99 before any UART configuration");
-}
 /* split-source-end: 7ec922fa09e65912 */
 /* split-source: deb7845964b7d223 */
 
 
-char *msm5xxx_poc_get_uart_console_rearm(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->uart_console_rearm_enabled ? g_strdup_printf("%x:%x:%x:%x:%x",
-        s->uart_console_rearm_pc[0], s->uart_console_rearm_pc[1], s->uart_console_rearm_sr,
-        s->uart_console_rearm_root_lr, s->uart_console_rearm_config_lr) : g_strdup("");
-}
 /* split-source-end: deb7845964b7d223 */
 /* split-source: db180919ef82e38b */
 
 
-void msm5xxx_poc_set_uart_console_rearm(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t v[5];
-    const char *part = value, *end;
-    unsigned long parsed;
-
-    if (s->uart_console_realized || s->uart_console_rearm_enabled || !part) {
-        goto malformed;
-    }
-    for (unsigned i = 0; i < 5; i++) {
-        if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &parsed) ||
-            parsed > UINT32_MAX || (i < 4 ? *end != ':' : *end != '\0')) {
-            goto malformed;
-        }
-        v[i] = parsed;
-        part = end + (i < 4);
-    }
-    if (!v[0] || ((v[0] | v[1] | v[2]) & 1) ||
-        (uint64_t)v[0] + 2 != v[1] || (uint64_t)v[0] + 6 != v[2] ||
-        !(v[3] & 1) || !(v[4] & 1) || v[3] == v[4]) {
-        goto malformed;
-    }
-    memcpy(s->uart_console_rearm_pc, v, 2 * sizeof(v[0]));
-    s->uart_console_rearm_sr = v[2];
-    s->uart_console_rearm_root_lr = v[3];
-    s->uart_console_rearm_config_lr = v[4];
-    s->uart_console_rearm_enabled = true;
-    return;
-malformed:
-    error_setg(errp, "uart-console-rearm requires ordered bounded PCs and Thumb caller LRs before realization");
-}
 /* split-source-end: db180919ef82e38b */
 /* split-source: 6c47343d3037aaed */
 
 
-bool msm5xxx_poc_uart_rearm_valid(MSM5xxxPOCMachineState *s)
-{
-    MemoryRegionSection section;
-    bool valid;
-    uint32_t code[5];
-
-    if (!s->memory_profile_enabled || !s->uart_console_probe_enabled ||
-        s->uart_console_probe_ffcc || s->uart_console_base != 0x03000f0c ||
-        s->uart_console_register_width != 2 ||
-        (uint64_t)s->uart_console_rearm_sr + 2 > s->primary_nor_size ||
-        (s->uart_console_rearm_root_lr & ~1u) < 4 ||
-        (s->uart_console_rearm_config_lr & ~1u) < 4 ||
-        (s->uart_console_rearm_root_lr & ~1u) > s->primary_nor_size ||
-        (s->uart_console_rearm_config_lr & ~1u) > s->primary_nor_size) {
-        return false;
-    }
-    memory_region_set_enabled(&s->uart_console_region, false);
-    if (s->uart_console_rearm_mapped) {
-        memory_region_set_enabled(&s->uart_console_rearm_region, false);
-    }
-    code[0] = s->uart_console_rearm_pc[0];
-    code[1] = s->uart_console_rearm_pc[1];
-    code[2] = s->uart_console_rearm_sr;
-    code[3] = (s->uart_console_rearm_root_lr & ~1u) - 4;
-    code[4] = (s->uart_console_rearm_config_lr & ~1u) - 4;
-    valid = memory_region_is_rom(&s->nor);
-    for (unsigned i = 0; valid && i < 5; i++) {
-        unsigned width = i < 3 ? 2 : 4;
-        if ((uint64_t)code[i] + width > s->primary_nor_size) {
-            valid = false;
-            break;
-        }
-        section = memory_region_find(get_system_memory(), code[i], width);
-        valid = section.mr == &s->nor && section.offset_within_region == code[i] &&
-                int128_eq(section.size, int128_make64(width));
-        if (section.mr) {
-            memory_region_unref(section.mr);
-        }
-    }
-    if (valid) {
-        section = memory_region_find(get_system_memory(), s->uart_console_base + 0x10, 4);
-        valid = section.mr == &s->msm &&
-            section.offset_within_region == s->uart_console_base + 0x10 - MSM5XXX_POC_MSM_BASE &&
-            int128_eq(section.size, int128_make64(4));
-        if (section.mr) {
-            memory_region_unref(section.mr);
-        }
-    }
-    memory_region_set_enabled(&s->uart_console_region, !s->uart_console_rejected);
-    if (s->uart_console_rearm_mapped) {
-        memory_region_set_enabled(&s->uart_console_rearm_region, s->uart_console_rejected);
-    }
-    return valid;
-}
 /* split-source-end: 6c47343d3037aaed */
 /* split-source: dddeaee099c81a6d */
 
 
-char *msm5xxx_poc_get_uart_console_rearm_state(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return g_strdup_printf("configured=%u step=%u pending=%u ready=%u count=%" G_GUINT64_FORMAT,
-        s->uart_console_rearm_enabled, s->uart_console_rearm_step,
-        s->uart_console_rearm_pending, s->uart_console_rearm_ready, s->uart_console_rearms);
-}
 /* split-source-end: dddeaee099c81a6d */
 /* split-source: f62d9b5ecab3f828 */
 
 
-char *msm5xxx_poc_get_uart_console_probe_state(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return g_strdup_printf("configured=%u stage=%u step=%u drains=%u LF=%u RXempty=%u",
-        s->uart_console_probe_enabled, s->uart_console_probe_stage,
-        s->uart_console_probe_step, s->uart_console_probe_drains,
-        s->uart_console_probe_lf, s->uart_console_probe_rx_empty);
-}
 /* split-source-end: f62d9b5ecab3f828 */
 /* split-source: b08c62c3e70b9aac */
 
@@ -1078,38 +492,23 @@ char *msm5xxx_poc_get_uart_console_probe_state(Object *obj, Error **errp)
 char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->uart_console_register_file) {
-        msm5xxx_poc_uart_register_file_advance(s);
-    }
     return g_strdup_printf(
-        "{\"policy\":\"%s\","
+        "{\"policy\":\"provisional-uncalibrated-synchronous-null-tx-rx-empty\","
         "\"configured\":%s,\"initialized\":%s,\"rejected\":%s,"
-        "\"classwidth\":%u,\"expectedcsr\":%u,\"registerfile\":%s,\"csr\":%u,"
+        "\"classwidth\":%u,\"expectedcsr\":%u,\"registerfile\":false,\"csr\":%u,"
         "\"txenabled\":%s,\"rxenabled\":%s,\"empty\":%s,"
-        "\"rxcount\":%u,\"txcount\":%u,\"txbusy\":%s,\"irqlevel\":%s,"
-        "\"mr1\":%u,\"mr2\":%u,\"clock\":[%u,%u,%u,%u],"
-        "\"character_ns\":%" G_GUINT64_FORMAT ","
+        "\"rxcount\":0,\"txcount\":0,\"txbusy\":false,\"irqlevel\":false,"
+        "\"mr1\":0,\"mr2\":0,\"clock\":[0,0,0,0],\"character_ns\":0,"
         "\"acceptedcount\":%" G_GUINT64_FORMAT ",\"lastbyte\":%u,\"rejectreason\":\"%s\"}",
-        s->uart_console_register_file ? "clocked-null-tx-disconnected-rx" :
-            "provisional-uncalibrated-synchronous-null-tx-rx-empty",
         s->uart_console_enabled ? "true" : "false",
         s->uart_console_initialized ? "true" : "false",
         s->uart_console_rejected ? "true" : "false",
         s->uart_console_register_width, s->uart_console_expected_csr,
-        s->uart_console_register_file ? "true" : "false", s->uart_console_csr,
+        s->uart_console_csr,
         s->uart_console_tx_enabled ? "true" : "false",
         s->uart_console_rx_enabled ? "true" : "false",
-        s->uart_console_empty ? "true" : "false",
-        s->uart_registers.rx_count, s->uart_registers.tx_count,
-        s->uart_registers.tx_busy ? "true" : "false",
-        msm5xxx_uart_irq(&s->uart_registers) ? "true" : "false",
-        s->uart_registers.mr1, s->uart_registers.mr2,
-        s->uart_registers.clock[0], s->uart_registers.clock[1],
-        s->uart_registers.clock[2], s->uart_registers.clock[3],
-        msm5xxx_uart_character_ns(&s->uart_registers), s->uart_console_accepted,
-        s->uart_console_last_byte,
-        s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
+        s->uart_console_empty ? "true" : "false", s->uart_console_accepted,
+        s->uart_console_last_byte, s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
 }
 /* split-source-end: b08c62c3e70b9aac */
 /* split-source: 2c0463b2f8a94391 */
@@ -1284,3 +683,180 @@ void msm5xxx_poc_set_uart2_tx_ready(Object *obj, const char *value,
 }
 /* split-source-end: 50f15ec65d6f26a1 */
 
+
+/* Independently clocked UART instances selected by source-proven layouts. */
+typedef struct POCUARTBlock {
+    MemoryRegion region;
+    QEMUTimer *timer;
+    MSM5xxxPOCMachineState *machine;
+    MSM5xxxUART registers;
+    uint64_t last_ns, accepted;
+    uint8_t last_byte;
+    bool enabled, irq;
+} POCUARTBlock;
+
+static POCUARTBlock poc_uart_blocks[2];
+static const hwaddr poc_uart_bases[2] = { 0x030007ac, 0x03000f0c };
+
+static void poc_uart_update_irq(POCUARTBlock *u)
+{
+    bool irq = msm5xxx_uart_irq(&u->registers);
+    MSM5xxxPOCMachineState *s = u->machine;
+
+    if (u->irq == irq) {
+        return;
+    }
+    u->irq = irq;
+    if (u == &poc_uart_blocks[0] && s->rex_irq_enabled &&
+        s->rex_irq_status_address == 0x03000620) {
+        if (irq) {
+            s->rex_irq_pending[0] |= 1U << 10;
+        } else {
+            s->rex_irq_pending[0] &= ~(1U << 10);
+        }
+        msm5xxx_poc_rex_irq_update(s);
+    }
+}
+
+static void poc_uart_tick(POCUARTBlock *u)
+{
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    msm5xxx_uart_advance(&u->registers, now - u->last_ns);
+    u->last_ns = now;
+    poc_uart_update_irq(u);
+    if (u->registers.tx_busy && u->registers.tx_enabled &&
+        !(u->registers.mr1 & 0x40)) {
+        timer_mod_ns(u->timer, now + u->registers.remaining_ns);
+    } else {
+        timer_del(u->timer);
+    }
+}
+
+static void poc_uart_timer(void *opaque)
+{
+    poc_uart_tick(opaque);
+}
+
+static uint64_t poc_uart_read(void *opaque, hwaddr offset, unsigned size)
+{
+    POCUARTBlock *u = opaque;
+    uint16_t value = 0;
+    poc_uart_tick(u);
+    msm5xxx_uart_read(&u->registers, offset, &value);
+    poc_uart_update_irq(u);
+    return size == 1 ? value & 0xff : value;
+}
+
+static void poc_uart_write(void *opaque, hwaddr offset, uint64_t value,
+                           unsigned size)
+{
+    POCUARTBlock *u = opaque;
+    poc_uart_tick(u);
+    if (offset != 0 && offset != 24 && offset != 28 && offset != 32 &&
+        offset != 36) {
+        value &= 0xff;
+    }
+    if (msm5xxx_uart_write(&u->registers, offset,
+                           value & (size == 1 ? 0xff : 0xffff)) && offset == 12) {
+        if (u->accepted != UINT64_MAX) {
+            u->accepted++;
+        }
+        u->last_byte = value;
+    }
+    poc_uart_tick(u);
+}
+
+static const MemoryRegionOps poc_uart_ops = {
+    .read = poc_uart_read,
+    .write = poc_uart_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+};
+
+static char *poc_uart_get_layouts(Object *obj, Error **errp)
+{
+    return g_strdup_printf("%u", (unsigned)poc_uart_blocks[0].enabled |
+                                 ((unsigned)poc_uart_blocks[1].enabled << 1));
+}
+
+static char *poc_uart_get_state(Object *obj, Error **errp)
+{
+    GString *state = g_string_new("[");
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
+        if (state->len > 1) {
+            g_string_append_c(state, ',');
+        }
+        g_string_append_printf(state,
+            "{\"base\":%u,\"txcount\":%u,\"rxcount\":%u,"
+            "\"txbusy\":%s,\"irqlevel\":%s,\"acceptedcount\":%" G_GUINT64_FORMAT
+            ",\"lastbyte\":%u}", (unsigned)poc_uart_bases[i], u->registers.tx_count,
+            u->registers.rx_count, u->registers.tx_busy ? "true" : "false",
+            u->irq ? "true" : "false", u->accepted, u->last_byte);
+    }
+    g_string_append_c(state, ']');
+    return g_string_free(state, false);
+}
+
+static void poc_uart_set_layouts(Object *obj, const char *value, Error **errp)
+{
+    if (strlen(value) != 1 || value[0] < '0' || value[0] > '3') {
+        error_setg(errp, "uart-block requires a layout mask from 0 to 3");
+        return;
+    }
+    poc_uart_blocks[0].enabled = (value[0] - '0') & 1;
+    poc_uart_blocks[1].enabled = (value[0] - '0') & 2;
+}
+
+static void poc_uart_block_class_init(ObjectClass *oc)
+{
+    object_class_property_add_str(oc, "uart-block", poc_uart_get_layouts,
+                                  poc_uart_set_layouts);
+    object_class_property_add_str(oc, "uart-block-state", poc_uart_get_state,
+                                  NULL);
+}
+
+static void poc_uart_block_init(MSM5xxxPOCMachineState *s)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
+        u->machine = s;
+        u->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, poc_uart_timer, u);
+        memory_region_init_io(&u->region, OBJECT(s), &poc_uart_ops, u,
+                              "msm5xxx-poc.uart-block", 0x38);
+        memory_region_add_subregion_overlap(get_system_memory(), poc_uart_bases[i],
+                                            &u->region, 4);
+    }
+}
+
+static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
+{
+    for (unsigned i = 0; i < ARRAY_SIZE(poc_uart_blocks); i++) {
+        POCUARTBlock *u = &poc_uart_blocks[i];
+        if (u->enabled) {
+            timer_del(u->timer);
+            msm5xxx_uart_reset(&u->registers);
+            poc_uart_update_irq(u);
+            u->accepted = 0;
+            u->last_byte = 0;
+            u->last_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+        }
+    }
+}
+
+static MSM5xxxPOCBlock poc_uart_block = {
+    .name = "uart",
+    .class_init = poc_uart_block_class_init,
+    .init = poc_uart_block_init,
+    .reset = poc_uart_block_reset,
+};
+MSM5XXX_POC_BLOCK(poc_uart_block)

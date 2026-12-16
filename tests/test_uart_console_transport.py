@@ -18,7 +18,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
         profile.update(signature="thumb-uart-byte-tfwr16-sync-console-v1",
                        register_width=1, csr_value=0xff)
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
-                         ("uart-console=3000f0c:1:ff:2", None))
+                         (None, None))
         profile['register_width'] = 2
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
                          (None, "unsupported-register-wire"))
@@ -28,7 +28,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
         profile.update(signature="thumb-uart-byte-sync-console-v1", layout="register-and",
                        policy="clocked-null-console", register_width=1, csr_value=0xff)
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
-                         ("experimental-uart-register-file=3000f0c", None))
+                         (None, None))
         profile['layout'] = 'lsr-ready'
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
                          (None, "unsupported-contract"))
@@ -36,7 +36,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
     def test_contract_and_alias_boundaries(self):
         self.assertEqual(qemu_uart_console_property(None, 0), (None, None))
         self.assertEqual(qemu_uart_console_property(self.profile(), 0x400),
-                         ("uart-console=3000f0c", None))
+                         (None, None))
         cases = (("signature", "unknown"), ("admission", "accepted"),
                  ("policy", "physical-serial"), ("base", True),
                  ("base", 0x03000F0D), ("base", 0x04000000),
@@ -63,7 +63,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
                        fifo_address=0x030007B8, control_address=0x030007BC,
                        isr_address=0x030007C0, pulse_address=0x03000600)
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
-                         ("uart-console=30007ac:1:ff", None))
+                         (None, None))
         for field, value in (("register_width", True), ("register_width", 2),
                              ("csr_value", 0x99), ("csr_value", 255.0)):
             bad = dict(profile); bad[field] = value
@@ -74,7 +74,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
         modern = self.profile()
         modern.update(register_width=2, csr_value=0x99)
         self.assertEqual(qemu_uart_console_property(modern, 0x400),
-                         ("uart-console=3000f0c", None))
+                         (None, None))
         modern.update(register_width=1, csr_value=0xFF)
         self.assertEqual(qemu_uart_console_property(modern, 0x400),
                          (None, "unsupported-register-wire"))
@@ -84,7 +84,7 @@ class UARTConsoleTransportTests(unittest.TestCase):
         profile.update(signature="thumb-uart-sync-console-dd-v1", register_width=2,
                        csr_value=0xDD)
         self.assertEqual(qemu_uart_console_property(profile, 0x400),
-                         ("uart-console=3000f0c:2:dd", None))
+                         (None, None))
         for field, value in (("register_width", 1), ("register_width", True),
                              ("csr_value", 0x99), ("csr_value", 221.0),
                              ("signature", "thumb-uart-sync-console-v1"),

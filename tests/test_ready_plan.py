@@ -38,7 +38,10 @@ class ReadyPlanTests(unittest.TestCase):
         resolution = ready_poll_plan(image, cfg)
         self.assertEqual(resolution.plan.properties, (('ready-poll', '30007b4:8:3000600:20'),))
         self.assertEqual(runtime_ready_poll_property(image, cfg),
-                         ('ready-poll=30007b4:8:3000600:20', None, None))
+                         (None, None, None))
+        other = poll_image(status=0x03000e94)
+        self.assertEqual(runtime_ready_poll_property(other, config(other)),
+                         ('ready-poll=3000e94:8:3000600:20', None, None))
         self.assertEqual({(claim.start, claim.end) for claim in resolution.plan.claims},
                          {(0x030007B4, 0x030007B5), (0x03000600, 0x03000601)})
         self.assertTrue(all(fact.locations for fact in resolution.plan.evidence))

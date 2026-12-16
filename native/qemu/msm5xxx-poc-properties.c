@@ -1253,26 +1253,12 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_ram_reserved);
     object_class_property_set_description(
         oc, "ram-reserved", "Unmapped interior RAM aperture BASE:SIZE in hexadecimal");
-    object_class_property_add_str(oc, "experimental-uart-register-file",
-        msm5xxx_poc_get_uart_register_file, msm5xxx_poc_set_uart_register_file);
     object_class_property_add_str(oc, "experimental-uart-halfword-console",
         msm5xxx_poc_get_uart_halfword_console, msm5xxx_poc_set_uart_halfword_console);
     object_class_property_add_str(oc, "uart-console", msm5xxx_poc_get_uart_console,
                                   msm5xxx_poc_set_uart_console);
     object_class_property_set_description(oc, "uart-console",
         "Provisional null TX BASE[:WIDTH:CSR], classes 2:99 or 1:ff (default off)");
-    object_class_property_add_str(oc, "uart-console-probe",
-                                  msm5xxx_poc_get_uart_console_probe,
-                                  msm5xxx_poc_set_uart_console_probe);
-    object_class_property_set_description(oc, "uart-console-probe",
-        "Source-qualified finite mixed-width null console BASE:ff:dd or BASE:ff:cc:99");
-    object_class_property_add_str(oc, "uart-console-rearm",
-                                  msm5xxx_poc_get_uart_console_rearm,
-                                  msm5xxx_poc_set_uart_console_rearm);
-    object_class_property_add_str(oc, "uart-console-rearm-state",
-                                  msm5xxx_poc_get_uart_console_rearm_state, NULL);
-    object_class_property_add_str(oc, "uart-console-probe-state",
-                                  msm5xxx_poc_get_uart_console_probe_state, NULL);
     object_class_property_add_str(oc, "uart-console-status",
                                   msm5xxx_poc_get_uart_console_status, NULL);
     object_class_property_add(oc, "watchdog-register", "uint32",

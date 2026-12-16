@@ -141,7 +141,7 @@ class SourceClassTransportTests(unittest.TestCase):
         profile = dict(old, signature='thumb-byte-uart-finite-ff-cc-99-console-v1',
                        csr_sequence=[0xff, 0xcc, 0x99],
                        iram_intervals=[[0x3800000, 0x3800100]])
-        expected = ('uart-console-probe=3000f0c:ff:cc:99', None)
+        expected = (None, None)
         self.assertEqual(qemu_uart_console_property(profile, len(image)), expected)
         for values in ([0xff, 0xdd], [0xff, 0x99, 0xcc], [0xff, 0xcc], []):
             self.assertEqual(qemu_uart_console_property(dict(profile, csr_sequence=values), len(image)),
@@ -154,47 +154,16 @@ class SourceClassTransportTests(unittest.TestCase):
                              image, image, config(len(image))),
                              (None, 'console-loaded-iram_intervals-unverified'))
 
-    def test_reset_reentry_wire_binds_exact_consumers_and_loaded_code(self):
+    def test_reset_reentry_metadata_is_not_projected(self):
         image, profile = probe_console_fixture()
-        profile.update(console_root=0x80, code_intervals=[
-            [0x80, 0x90], [0x100, 0x130], [0x200, 0x230]])
-        descriptor = dict(write_pcs=[0x104, 0x106], status_read_pc=0x10a,
-                          root_lr=0x87, config_lr=0x21b, address=0x3000f1c,
-                          width=1, value=0x20, status_address=0x3000f14, status_mask=8)
-        profile['reset_reentry'] = descriptor
-        expected = ('uart-console-probe=3000f0c:ff:dd,'
-                    'uart-console-rearm=104:106:10a:87:21b', None)
-        self.assertEqual(qemu_uart_console_property(profile, len(image)), expected)
-        target = 'msm5xxx_emulator.detection.devices.uart_console.find_uart_console_profile'
-        with patch(target, return_value=(profile, 'accepted')):
-            self.assertEqual(qemu_loaded_uart_console_property(profile, image, image, config(len(image))),
-                             expected)
-            for address in (0x82, 0x104, 0x106, 0x10a, 0x216):
-                changed = bytearray(image); changed[address] = 1
-                self.assertEqual(qemu_loaded_uart_console_property(profile, image, bytes(changed),
-                                 config(len(image))), (None, 'console-loaded-source-mismatch'))
-            changed = deepcopy(profile)
-            changed['console_root'] += 2
-            changed['reset_reentry']['root_lr'] += 2
-            self.assertEqual(qemu_loaded_uart_console_property(changed, image, image, config(len(image))),
-                             (None, 'console-loaded-owner-mismatch'))
-        for field, value in (('write_pcs', [0x104, 0x108]), ('root_lr', 0x86),
-                             ('status_mask', 4), ('width', True), ('address', 0x3000f18)):
-            changed = deepcopy(profile); changed['reset_reentry'][field] = value
-            self.assertEqual(qemu_uart_console_property(changed, len(image)),
-                             (None, 'inconsistent-reset-reentry-sites'), field)
-        for intervals in (None, [], [[0x100, 0x130]], [[0x80, 0x90], [0x100, 0x130], [0x200, 0x218]]):
-            self.assertEqual(qemu_uart_console_property(dict(profile, code_intervals=intervals), len(image)),
-                             (None, 'reset-reentry-code-owner-unclosed'))
-        changed = dict(profile, signature='thumb-byte-uart-finite-ff-cc-99-console-v1',
-                       csr_sequence=[0xff, 0xcc, 0x99])
-        self.assertEqual(qemu_uart_console_property(changed, len(image)),
-                         (None, 'unsupported-reset-reentry-contract'))
+        profile['reset_reentry'] = {'write_pcs': [0x104, 0x106]}
+        self.assertEqual(qemu_uart_console_property(profile, len(image)),
+                         (None, None))
 
     def test_finite_console_wire_does_not_admit_other_probe_dialects(self):
         image, profile = probe_console_fixture()
         self.assertEqual(qemu_uart_console_property(profile, len(image)),
-                         ('uart-console-probe=3000f0c:ff:dd', None))
+                         (None, None))
         for fields in ({'csr_sequence': [0xff, 0xcc, 0x99]},
                        {'csr_sequence': [0xdd, 0xff]},
                        {'csr_sequence': []}, {'csr_value': 0xdd},
@@ -213,7 +182,7 @@ class SourceClassTransportTests(unittest.TestCase):
         c = config(len(image))
         target = 'msm5xxx_emulator.detection.devices.uart_console.find_uart_console_profile'
         with patch(target, return_value=(profile, 'accepted')):
-            expected = ('uart-console-probe=3000f0c:ff:dd', None)
+            expected = (None, None)
             self.assertEqual(qemu_loaded_uart_console_property(profile, image, image, c), expected)
             for address in (0, 0x100, 0x400, 0x500):
                 changed = bytearray(image); changed[address] ^= 1
@@ -291,7 +260,7 @@ class SourceClassTransportTests(unittest.TestCase):
                        iram_intervals=[[0x03800000, 0x03800040]])
         target = 'msm5xxx_emulator.detection.devices.uart_console.find_uart_console_profile'
         with patch(target, return_value=(profile, 'accepted')):
-            expected = ('uart-console=3000f0c:2:ff', None)
+            expected = (None, None)
             self.assertEqual(qemu_loaded_uart_console_property(profile, image, image, c), expected)
             self.assertEqual(qemu_loaded_uart_console_property(profile, image, image, c, ram_claimed=True),
                              (None, 'console-loaded-memory-owner-unclosed'))

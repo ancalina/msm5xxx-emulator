@@ -108,13 +108,6 @@ static uint64_t msm5xxx_poc_ready_status_read(void *opaque, hwaddr offset,
     if (offset || size != 1) {
         return 0;
     }
-    if (s->uart_console_register_file &&
-        s->ready_status_address == s->uart_console_base + 8) {
-        uint16_t status;
-        msm5xxx_poc_uart_register_file_advance(s);
-        msm5xxx_uart_read(&s->uart_registers, 8, &status);
-        return status;
-    }
     pc = cc->get_pc(CPU(s->cpu));
     primary_read = msm5xxx_poc_ready_site_for_pc(
         s, pc, &entry, &set_offset, &clear_offset
@@ -186,15 +179,6 @@ static void msm5xxx_poc_ready_status_write(void *opaque, hwaddr offset,
 
     if (offset || size != 1) {
         msm5xxx_poc_ready_reject(s);
-        return;
-    }
-    if (s->ready_status_mask == 8 &&
-        (s->ready_status_address == 0x030007b4 ||
-         s->ready_status_address == 0x03000f14)) {
-        /* Observed UART layouts: write CSR and read SR are distinct aliases.
-         * Keep the provisional ready protocol, but never turn baud selection
-         * bits into receive-ready/error status at another caller PC. */
-        s->ready_uart_csr = value;
         return;
     }
     s->ready_status_backing = value;

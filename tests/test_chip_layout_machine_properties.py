@@ -42,6 +42,7 @@ class ChipLayoutMachinePropertiesTests(unittest.TestCase):
                 "chip-layout-timer=pause:04800020",
                 "chip-layout-gpio=660:03000660",
                 "chip-layout-sbi=780:03000780",
+                "uart-block=2",
             ],
         )
 
