@@ -1,0 +1,346 @@
+"""Offline sharded key-grid audit over an inventory and prior input selection."""
+from __future__ import annotations
+
+import argparse
+import ctypes
+import gc
+import hashlib
+import json
+from pathlib import Path
+
+from msm5xxx_emulator.detection import detect
+from msm5xxx_emulator.detection.fact_cache import _cache, _cache_lock
+from msm5xxx_emulator.detection.facts import CodeAddress, bind_facts, fact_scope, facts_for
+from msm5xxx_emulator.detection.firmware_image import load_firmware_image
+from msm5xxx_emulator.detection.registry import device_domain
+from msm5xxx_emulator.detection.devices.input.byte_rows import _PORTS
+from msm5xxx_emulator.detection.devices.input.generic_table import _ring_queue, extract_key_table
+from msm5xxx_emulator.detection.devices.input.key_table_index import (
+    discover_scanner_entries, indexed_grid_candidates, indexed_table_references,
+    input_path_evidence, scanner_grid_candidates,
+)
+from msm5xxx_emulator.detection.devices.input.rules import detect_input_profile
+from msm5xxx_emulator.qemu.transport import Transport, detector_firmware_image
+
+
+REFERENCE_FIELDS = ('address', 'rows', 'columns', 'width', 'stride', 'column_major', 'geometry_source')
+
+
+def parse_shard(value):
+    try:
+        index_text, count_text = value.split('/', 1)
+        index, count = int(index_text), int(count_text)
+    except (ValueError, TypeError):
+        raise argparse.ArgumentTypeError('shard must be I/N') from None
+    if count < 1 or index < 0 or index >= count:
+        raise argparse.ArgumentTypeError('shard must satisfy 0 <= I < N')
+    return index, count
+
+
+def file_sha256(path):
+    # Resume bookkeeping only; the digest is never passed into firmware detection.
+    digest = hashlib.sha256()
+    with Path(path).open('rb') as source:
+        for block in iter(lambda: source.read(1024 * 1024), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def compact_row(row, index, digest):
+    """Keep only confidence, grouping, and ambiguity fields in audit JSONL."""
+    compact = {
+        'index': index,
+        'path': row['path'],
+        'sha256': digest,
+        'references': [{key: reference[key] for key in REFERENCE_FIELDS}
+                       for reference in row.get('references', ())],
+        'profile': row.get('profile'),
+        'selected_matrix': bool(row.get('selected_matrix')),
+        'proven': bool(row.get('proven')),
+        'data_candidates': row.get('data_candidates',
+                                   sum(end - start + 1 for start, end in row.get('data_ranges', ()))),
+    }
+    if row.get('selection_error'):
+        compact['selection_error'] = row['selection_error']
+    if row.get('error'):
+        compact['error'] = row['error']
+    return compact
+
+
+def completed_entries(path, hash_legacy=True):
+    if not path.exists():
+        return set(), set()
+    completed = set()
+    completed_paths = set()
+    with path.open() as source:
+        for line in source:
+            row = json.loads(line)
+            error = row.get('error')
+            if error and not error.startswith('MemoryError:'):
+                continue
+            if row.get('path'):
+                completed_paths.add(row['path'])
+            digest = row.get('sha256')
+            if digest is None and hash_legacy and row.get('path'):
+                digest = file_sha256(row['path'])
+            if digest:
+                completed.add(digest)
+    return completed, completed_paths
+
+
+def completed_hashes(path):
+    return completed_entries(path)[0]
+
+
+def record_memory_error(row):
+    row['references'] = []
+    row['data_candidates'] = 0
+    row['error'] = 'MemoryError: per-image analysis reached the 3 GiB address-space limit'
+    return row
+
+
+def ranges_from_bitmap(bitmap, base=0):
+    """Compress exactly the set bits into inclusive address intervals."""
+    ranges = []
+    start = None
+    for index, value in enumerate(bitmap):
+        if value and start is None:
+            start = base + index
+        elif not value and start is not None:
+            ranges.append((start, base + index - 1))
+            start = None
+    if start is not None:
+        ranges.append((start, base + len(bitmap) - 1))
+    return ranges
+
+
+class _SelectionCaptured(Exception):
+    pass
+
+
+def select_input_profiles(path, config, state):
+    """Run the existing static selector without launching a guest."""
+    config.flash_state = str(state / 'primary.json')
+    config.secondary_flash_state = str(state / 'secondary.json')
+    if config.upper_flash_state is not None:
+        config.upper_flash_state = str(state / 'upper.json')
+    module = device_domain('input.machine')
+    original = module.select_inputs
+    captured = {}
+
+    def select(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        captured['selected_profile'] = self.matrix_input_profile
+        captured['direct_profile'] = self.decoder.direct_input_profile
+        captured['input_profile'] = self.decoder.input_profile
+        raise _SelectionCaptured()
+
+    module.select_inputs = select
+    try:
+        try:
+            Transport(Path('/nonexistent'), path, config=config, audio_pcm=False)
+        except _SelectionCaptured:
+            pass
+    finally:
+        module.select_inputs = original
+    if 'selected_profile' not in captured:
+        raise ValueError('input selection did not complete')
+    return captured
+
+
+def scan_data(view, native, chunk_size=64 * 1024 * 1024):
+    """Chunk scans to cap memory; overlap prevents grids crossing chunk edges."""
+    if chunk_size < 1 or chunk_size % 128:
+        raise ValueError('chunk size must be a positive multiple of 128')
+    # shortcut: 512 bytes covers the 384-byte halfword window and 240-byte max grid;
+    # widen if the supported grid span or native search window grows.
+    overlap = 512
+    result = {'dmss-byte': [], 'dmss-halfword': [], 'consecutive-halfword-unverified': []}
+    for start, end in view.contiguous_ranges(phase='reset', bank='primary'):
+        core_start = start
+        while core_start < end:
+            core_end = min(core_start + chunk_size, end)
+            scan_start = max(start, core_start - overlap)
+            scan_end = min(end, core_end + overlap)
+            data = view.read(scan_start, scan_end - scan_start, phase='reset', bank='primary')
+            if data:
+                for mode, name in enumerate(result):
+                    bitmap = ctypes.create_string_buffer(len(data))
+                    if native(data, len(data), mode, bitmap) != 0:
+                        raise ValueError('native grid scan failed')
+                    for low, high in ranges_from_bitmap(memoryview(bitmap).cast('B'), scan_start):
+                        low, high = max(low, core_start), min(high, core_end - 1)
+                        if low <= high:
+                            result[name].append((low, high))
+            data = None
+            core_start = core_end
+    return result
+
+
+def merge_ranges(ranges):
+    """Merge inclusive intervals without filling gaps."""
+    merged = []
+    for start, end in sorted(ranges):
+        if merged and start <= merged[-1][1] + 1:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def grid_record(grid):
+    return {'address': grid.address, 'rows': grid.rows, 'columns': grid.columns, 'width': grid.width,
+            'stride': grid.stride, 'column_major': grid.column_major,
+            'geometry_source': grid.geometry_source}
+
+
+def independent_references(image, config):
+    """Close direct GPIO loops or calls into a verified input queue."""
+    base = getattr(config, 'load_address', 0) if config is not None else 0
+    targets = ()
+    if config is not None:
+        profile = detect_input_profile(image, base)
+        if profile is not None:
+            target = profile[1] - base
+            # shortcut: only the closed byte-ring consumer is supported;
+            # add other consumers when their argument path is proved.
+            if _ring_queue(image, target, config):
+                targets = (target,)
+    dimensions = tuple((rows, columns) for rows in range(4, 9) for columns in range(3, 9))
+    found = []
+    facts = facts_for(image)
+    for isa in ('thumb', 'arm'):
+        for entry in discover_scanner_entries(image, isa, base):
+            with fact_scope():
+                with _cache_lock:
+                    _cache.clear()
+                bind_facts(image, facts.view)
+                function = facts_for(image).function(CodeAddress(entry, isa), budget=2048)
+                reads = any(access.operation == 'read' and access.address in (0x03000694, 0x0300066c, 0x0300072c)
+                            for access in function.accesses)
+                writes = any(access.operation == 'write' and access.address in _PORTS
+                             for access in function.accesses)
+                calls = any(target.isa == 'thumb' and target.address in targets for _, target in function.calls)
+                if not (calls or (function.back_edges and reads and writes)):
+                    continue
+                refs = indexed_table_references(image, entry, isa, runtime_base=base)
+                proof = input_path_evidence(image, entry, refs, targets, isa)
+                if not any(proof.values()):
+                    continue
+                for site, grid in indexed_grid_candidates(image, entry, dimensions, config, isa):
+                    evidence = proof.get((site, grid.runtime_address), ())
+                    if evidence:
+                        found.append(grid_record(grid))
+    return found
+
+
+def main():
+    import resource
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('inventory', type=Path)
+    parser.add_argument('grid_library', type=Path)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--shard', type=parse_shard, default=(0, 1), metavar='I/N')
+    parser.add_argument('--resume', type=Path, action='append', default=[])
+    args = parser.parse_args()
+    resource.setrlimit(resource.RLIMIT_AS, (3 * 1024 * 1024 * 1024, 3 * 1024 * 1024 * 1024))
+    native = ctypes.CDLL(str(args.grid_library.resolve())).key_grid_addresses
+    native.argtypes = (ctypes.c_char_p, ctypes.c_size_t, ctypes.c_int, ctypes.c_void_p)
+    native.restype = ctypes.c_int
+    entries = json.loads(args.inventory.read_text())['unique']
+    shard_index, shard_count = args.shard
+    completed, completed_paths = completed_entries(args.output)
+    for resume_path in args.resume:
+        resume_hashes, resume_paths = completed_entries(resume_path, hash_legacy=False)
+        completed.update(resume_hashes)
+        completed_paths.update(resume_paths)
+    with args.output.open('a') as output:
+        for index, entry in enumerate(entries):
+            number = index + 1
+            if index % shard_count != shard_index:
+                continue
+            path = next((Path(path) for path in entry['paths'] if Path(path).is_file()), None)
+            if path is None:
+                row = {'path': entry['paths'][0], 'error': 'FileNotFoundError: no inventory path exists'}
+                output.write(json.dumps(compact_row(row, index, '')) + '\n')
+                output.flush()
+                continue
+            path_key = str(path)
+            if path_key in completed_paths:
+                print(f'{number}/{len(entries)} skipped path-complete', flush=True)
+                continue
+            row = {'path': path_key, 'references': [], 'data_candidates': 0}
+            try:
+                digest = file_sha256(path)
+            except MemoryError:
+                record_memory_error(row)
+                output.write(json.dumps(compact_row(row, index, '')) + '\n')
+                output.flush()
+                continue
+            if digest in completed:
+                print(f'{number}/{len(entries)} skipped sha256-complete', flush=True)
+                continue
+            image = loaded = view = config = None
+            selection = scanner = strict = data_encodings = data_ranges = None
+            try:
+                try:
+                    config = detect(path)
+                    selection = select_input_profiles(path, config, args.output.parent / 'audit-state' / str(number))
+                except ValueError as exc:
+                    if str(exc) != ('input has no ARM exception vector table; it appears to be '
+                                    'EFS/data rather than executable firmware'):
+                        raise
+                    row['selection_error'] = f'ValueError: {exc}'
+                    config = None
+                    selection = {}
+                scanner = selection.get('selected_profile') or selection.get('direct_profile')
+                row['profile'] = scanner.get('grammar') if isinstance(scanner, dict) else None
+                row['selected_matrix'] = isinstance(selection.get('selected_profile'), dict)
+                with _cache_lock:
+                    _cache.clear()
+                gc.collect()
+                loaded = load_firmware_image(path)
+                with fact_scope():
+                    if config is None:
+                        image = loaded.image
+                        bind_facts(image, loaded.image_view)
+                    else:
+                        image = detector_firmware_image(loaded.image, config.image_offset,
+                                                        supplied=loaded.image_view)
+                    view = facts_for(image).view
+                    if isinstance(scanner, dict):
+                        row['references'].extend(grid_record(grid) for _, grid in
+                                                 scanner_grid_candidates(image, scanner, config))
+                    row['references'].extend(independent_references(image, config))
+                    strict = extract_key_table(image, scanner, config) if scanner is not None and config is not None else None
+                    row['proven'] = strict is not None
+                    data_encodings = scan_data(loaded.image_view, native)
+                    data_ranges = merge_ranges(interval for values in data_encodings.values()
+                                              for interval in values)
+                    row['data_candidates'] = sum(end - start + 1 for start, end in data_ranges)
+            except MemoryError:
+                record_memory_error(row)
+            except Exception as exc:
+                row['error'] = f'{type(exc).__name__}: {exc}'
+            image = loaded = view = config = selection = scanner = strict = None
+            data_encodings = data_ranges = None
+            with _cache_lock:
+                _cache.clear()
+            gc.collect()
+            try:
+                encoded = json.dumps(compact_row(row, index, digest), separators=(',', ':')) + '\n'
+            except MemoryError:
+                record_memory_error(row)
+                encoded = json.dumps(compact_row(row, index, digest), separators=(',', ':')) + '\n'
+            output.write(encoded)
+            output.flush()
+            if 'error' not in row:
+                completed.add(digest)
+                completed_paths.add(path_key)
+            print(f'{number}/{len(entries)} refs={len(row["references"])} '
+                  f'error={"error" in row} maxrss={resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}', flush=True)
+
+
+if __name__ == '__main__':
+    main()
