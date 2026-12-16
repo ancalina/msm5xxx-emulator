@@ -23,9 +23,11 @@ def _thumb_status_access(image, status):
 
 def layouts(image, config):
     mask = 0
-    profile = _required_find_ready_poll_profile(image)
+    # Detection already scanned the primary image; rescanning the whole dump costs gigabytes on large images.
+    profile = (config.ready_poll if hasattr(config, 'ready_poll')
+               else _required_find_ready_poll_profile(image))
+    wire = _required_ready_poll_property(profile)[0] if isinstance(profile, dict) else None
     if isinstance(profile, dict):
-        wire, _ = _required_ready_poll_property(profile)
         if wire and wire.startswith(('ready-poll=', 'ready-poll-sites=', 'ready-poll-control=')):
             status = int(wire.split('=', 1)[1].split(':', 1)[0], 16)
             mask |= {0x030007b4: 1, 0x03000f14: 2}.get(status, 0)
