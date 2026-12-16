@@ -16,6 +16,8 @@ from .indexed1c import Indexed1C
 from .padded_gray import PaddedGray
 from .register_window import RegisterWindow
 from .companion_indexed import CompanionIndexed
+from .companion_window import CompanionWindow
+from .format_window import FormatWindow
 from .byte_register import ByteRegisterPanel
 from .cursor_raster import CursorRaster
 from .packed_pair import PackedPair
@@ -57,6 +59,10 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = ByteDcsWindow(*choices['byte_dcs'])
     elif choices.get('companion'):
         decoder._lcd_b0_source_page = CompanionIndexed(*choices['companion'])
+    elif choices.get('companion_window'):
+        decoder._lcd_b0_source_page = CompanionWindow(*choices['companion_window'])
+    elif choices.get('format_window'):
+        decoder._lcd_b0_source_page = FormatWindow(*choices['format_window'])
     elif choices.get('byte_register'):
         decoder._lcd_b0_source_page = ByteRegisterPanel(*choices['byte_register'])
     elif choices.get('cursor_raster'):

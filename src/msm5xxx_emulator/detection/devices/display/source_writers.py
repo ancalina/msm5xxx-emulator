@@ -25,6 +25,8 @@ from .indexed44_writer import find_indexed44, find_indexed44_boot, find_indexed4
 from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
 from .register_window_writer import has_register_window_writer, register_window_geometry
+from .companion_window import find_companion_window
+from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 
 
@@ -47,6 +49,40 @@ def _companion(original, loaded, cfg):
                      for port in (panel['command_port'], panel['data_port'])))
 
 
+def _companion_window(original, loaded, cfg):
+    """Admit the panel pair on a companion processor's chip select."""
+    panel = find_companion_window(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') not in ('auto-default', 'framebuffer-descriptor')
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    ports = (panel['port'], panel['secondary_port'])
+    geometry = (panel['width'], panel['height'], ports[0], *panel['secondary'], ports[1], *panel['secondary_origin'])
+    evidence = Evidence('display-writer', ('companion-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('companion_window', geometry),),
+        properties=(('companion-lcd', f"{ports[0]:x}:{ports[1]:x}"),),
+        claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + 4) for port in ports))
+
+
+def _format_window(original, loaded, cfg):
+    """Admit the byte-wide window panel with its selected pixel format."""
+    panel = find_format_window(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = tuple(panel[key] for key in ('width', 'height', 'port', 'x_origin'))
+    evidence = Evidence('display-writer', ('format-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('format_window', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 4),))
+
+
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -57,7 +93,8 @@ def _decision(ctx):
                    getattr(cfg, 'entry', None)) == (0, 0, 0)
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
-    companion = _companion(original, loaded, cfg) if layout else None
+    companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
+                 or _format_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
     cursor = bool(layout and len(original) >= 0x10000 and len(loaded) >= 0x10000
@@ -369,7 +406,7 @@ def machine_properties(plan):
                     port, port + 1) for port in (0x40000000, 0x401e0004))):
             raise ValueError('unsupported byte DCS display contract')
         return ',byte-dcs-lcd=on'
-    if dict(choice.parameters).get('companion') is not None:
+    if dict(choice.parameters).keys() & {'companion', 'companion_window'}:
         (name, value), = choice.properties
         return f',{name}={value}'
     panel = dict(choice.parameters).get('indexed44')

@@ -301,6 +301,10 @@ static uint64_t msm5xxx_poc_board_status_input_read(void *opaque,
         return 0;
     }
     value = s->board_status_input_backing;
+    if (msm5xxx_poc_sv130_fold_level(s)) {
+        value = msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
+                                         address - MSM5XXX_POC_MSM_BASE, size);
+    }
     if (s->matrix_input_wires) {
         for (unsigned i = 0; i < 3; i++) {
             uint32_t port = s->matrix_input_wire_port[i];
@@ -347,7 +351,8 @@ void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = opaque;
 
     if (!offset && size == 1) {
-        bool matrix_wire_port = false;
+        /* The scanner drives its last row through the fold's GPIO byte. */
+        bool matrix_wire_port = msm5xxx_poc_sv130_fold_level(s);
         uint32_t address = s->board_status_input_address;
 
         s->board_status_input_backing =

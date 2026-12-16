@@ -7,6 +7,7 @@ from io import BytesIO
 from pathlib import Path
 import struct
 import zipfile
+from .compact_image import compact_segments, flash_image
 from .image_view import ImageView
 
 MAX_LOGICAL_IMAGE_SIZE = 64 * 1024 * 1024
@@ -213,6 +214,11 @@ def load_firmware_image(path: Path) -> LoadedFirmwareImage:
         start_addresses = decoded.start_addresses
         image = _materialize_intel_hex_view(image_view)
         format_name = "hxb-intel-hex"
+    elif (segments := compact_segments(raw)) is not None:
+        image = flash_image(segments)
+        image_view = ImageView.sparse(segments, origin=0)
+        start_addresses = ()
+        format_name = "compact-nor"
     else:
         image = raw
         image_view = ImageView.raw(raw, base=0)

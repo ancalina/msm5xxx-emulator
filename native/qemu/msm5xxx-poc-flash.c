@@ -2700,6 +2700,14 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_boot_nand_reset, s);
 }
 /* split-source-end: fdbb4aab78d7d7d3 */
+/* split-source: b94b6d1b7edd5a6d */
+
+
+uint32_t msm5xxx_poc_upper_nor_base(const MSM5xxxPOCMachineState *s)
+{
+    return s->upper_nor_base ? s->upper_nor_base : MSM5XXX_POC_UPPER_NOR_BASE;
+}
+/* split-source-end: b94b6d1b7edd5a6d */
 /* split-source: b73020b0cbbd8e3e */
 
 
@@ -2717,6 +2725,38 @@ void msm5xxx_poc_set_upper_x8_nor(Object *obj, bool value,
     MSM5XXX_POC_MACHINE(obj)->upper_x8_nor_enabled = value;
 }
 /* split-source-end: 14c14def672a66cd */
+/* split-source: dfa40e3327dee757 */
+
+
+char *msm5xxx_poc_get_upper_nor_base(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    return s->upper_nor_base ? g_strdup_printf("%x", s->upper_nor_base) :
+                               g_strdup("");
+}
+/* split-source-end: dfa40e3327dee757 */
+/* split-source: c8983004f2a20550 */
+
+
+void msm5xxx_poc_set_upper_nor_base(Object *obj, const char *value,
+                                           Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    unsigned long base;
+    const char *end;
+
+    /* The 8 MiB part decodes on its own chip select below the MSM block. */
+    if (qemu_strtoul(value, &end, 16, &base) < 0 || *end ||
+            base < 0x02000000 || base & (MSM5XXX_POC_UPPER_NOR_SIZE - 1) ||
+            base + MSM5XXX_POC_UPPER_NOR_SIZE > 0x03000000) {
+        error_setg(errp, "upper-nor-base must be an 8 MiB aligned window "
+                   "from 0x2000000 below 0x3000000");
+        return;
+    }
+    s->upper_nor_base = base;
+}
+/* split-source-end: c8983004f2a20550 */
 /* split-source: f6d4ccf11351aba3 */
 
 

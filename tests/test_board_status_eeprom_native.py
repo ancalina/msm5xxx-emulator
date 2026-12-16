@@ -30,6 +30,8 @@ struct State {
     uint8_t pins[32]; unsigned reads, writes;
 };
 typedef struct State MSM5xxxPOCMachineState;
+static bool fold_level;
+static bool msm5xxx_poc_sv130_fold_level(MSM5xxxPOCMachineState *s) { (void)s; return fold_level; }
 static uint8_t *memory_region_get_ram_ptr(MemoryRegion *region) { return region->bytes; }
 static uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset, unsigned size) {
     MSM5xxxPOCMachineState *s=opaque; assert(size==1 && offset<32);
@@ -68,5 +70,14 @@ int main(void) {
     assert(msm5xxx_poc_board_status_input_read(&s,1,1)==0);
     msm5xxx_poc_board_status_input_write(&s,1,0,1);
     assert(s.board_status_input_backing==0x21);
+    /* A fold bit beside a keypad row drive: the row stays visible to the scanner. */
+    fold_level=true;
+    s.board_status_input_address=0x03000720;
+    msm5xxx_poc_board_status_input_write(&s,0,0x10,1);
+    assert((s.msm.bytes[0x720]&0xfe)==0x10);
+    s.msm.bytes[0x720]=0x40;
+    assert(msm5xxx_poc_board_status_input_read(&s,0,1)==0x41);
+    msm5xxx_poc_board_status_input_write(&s,0,0,1);
+    assert(!(s.msm.bytes[0x720]&0xfe) && msm5xxx_poc_board_status_input_read(&s,0,1)==1);
 }
 ''')

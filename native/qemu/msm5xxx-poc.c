@@ -1497,7 +1497,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: d532feb9a3e85a28 */
+/* split-source: 255cf78962a8852e */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -1704,6 +1704,7 @@ void msm5xxx_poc_init(MachineState *machine)
                  (uint64_t)s->board_revision_address + 4 > address) ||
                 (s->board_status_input_enabled &&
                  !msm5xxx_poc_loop_status_matches(s) &&
+                 !msm5xxx_poc_sv130_fold_level(s) &&
                  (uint64_t)s->board_status_input_address < address + 2 &&
                  (uint64_t)s->board_status_input_address +
                     (s->board_status_input_descriptor ? 2 : 1) > address) ||
@@ -1736,6 +1737,10 @@ void msm5xxx_poc_init(MachineState *machine)
             error_report("experimental-matrix-contact requires an exclusive "
                          "mapped halfword read site and unowned bit 0x10");
             exit(EXIT_FAILURE);
+        }
+        if (s->matrix_input_wires) {
+            /* That read also senses the host-operated contact beside the rows. */
+            s->matrix_input_sideband_mask = 0x10;
         }
     }
     /* Status diagnostic requires this EEPROM owner and an unowned input bit. */
@@ -1905,7 +1910,7 @@ void msm5xxx_poc_init(MachineState *machine)
         }
     }
     if ((s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) &&
-        s->board_status_input_enabled) {
+        s->board_status_input_enabled && !msm5xxx_poc_sv130_fold_level(s)) {
         error_report("matrix-kp-low5 conflicts with board-status-input");
         exit(EXIT_FAILURE);
     }
@@ -2498,7 +2503,7 @@ void msm5xxx_poc_init(MachineState *machine)
         qdev_prop_set_string(dev, "name", "msm5xxx-poc.upper-nor");
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0,
-                        MSM5XXX_POC_UPPER_NOR_BASE);
+                        msm5xxx_poc_upper_nor_base(s));
     }
     if (s->ram_reserved_size) {
         uint64_t low_size = s->ram_reserved_base - s->ram_base;
@@ -3406,7 +3411,9 @@ void msm5xxx_poc_init(MachineState *machine)
     );
     for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
         if ((upper_nor_enabled &&
-             msm5xxx_poc_lcd_bases[i] >= MSM5XXX_POC_UPPER_NOR_BASE) ||
+             msm5xxx_poc_lcd_bases[i] >= msm5xxx_poc_upper_nor_base(s) &&
+             msm5xxx_poc_lcd_bases[i] < msm5xxx_poc_upper_nor_base(s) +
+                 MSM5XXX_POC_UPPER_NOR_SIZE) ||
             (direct_x16_nor_enabled &&
              msm5xxx_poc_lcd_bases[i] >= s->intel_x16_nor_base &&
              msm5xxx_poc_lcd_bases[i] <
@@ -3947,10 +3954,10 @@ void msm5xxx_poc_init(MachineState *machine)
         }
         if (!s->audio_ma2 && !s->audio_shared_lcd) {
             if (upper_nor_enabled &&
-                s->audio_base < MSM5XXX_POC_UPPER_NOR_BASE +
+                s->audio_base < msm5xxx_poc_upper_nor_base(s) +
                                 MSM5XXX_POC_UPPER_NOR_SIZE &&
                 (uint64_t)s->audio_base + s->audio_data_offset + 1 >
-                    MSM5XXX_POC_UPPER_NOR_BASE) {
+                    msm5xxx_poc_upper_nor_base(s)) {
                 error_report("opaque audio-aperture overlaps upper NOR");
                 exit(EXIT_FAILURE);
             }
@@ -4579,7 +4586,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: d532feb9a3e85a28 */
+/* split-source-end: 255cf78962a8852e */
 /* split-source: 36d4378908be96cc */
 
 

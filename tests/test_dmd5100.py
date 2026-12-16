@@ -6,7 +6,7 @@ import unittest
 
 from msm5xxx_emulator.detection.registry import device_domain
 DMD_DOWNLOAD_SIGNATURE = device_domain('dmd.boot_rules').DMD_DOWNLOAD_SIGNATURE
-from msm5xxx_emulator.detection.devices.dmd import find_dmd5100_profile
+from msm5xxx_emulator.detection.devices.dmd import detector, find_dmd5100_profile
 from corpus import FIRMWARE_ROOT
 
 _FIRMWARE_ROOT = FIRMWARE_ROOT
@@ -95,6 +95,50 @@ class DMD5100DetectorTests(unittest.TestCase):
         self.assertEqual(profile["admission"], "temporary-evidence-gated")
         self.assertEqual(profile["callee_entries"], (0x1000, 0x1018, 0x1100, 0x1200, 0x1300))
         self.assertEqual(len(profile["source_intervals"]), len(set(profile["source_intervals"])))
+
+    def test_halfword_odd_reset_and_adr_filename_variant(self):
+        image = _relocated_fixture()
+        entry = 0x100
+        # STRH/LDRH odd-lane reset, and an ADR to the string ending the driver.
+        image[entry + 0x8E:entry + 0x92] = bytes.fromhex("90811089")
+        struct.pack_into("<H", image, entry + 0xD4, 0xA100 | (entry + 0xF0 - ((entry + 0xD8) & ~3)) // 4)
+        image[entry + 0xF0:entry + 0xFF] = b"dmddown_5500.c\0"
+        profile, reason = find_dmd5100_profile(bytes(image))
+        self.assertEqual(reason, "accepted")
+        self.assertEqual(profile["filename_file_interval"], (entry + 0xF0, entry + 0xFF))
+        self.assertIn((entry, entry + 0xF0), profile["source_intervals"])
+        struct.pack_into("<H", image, entry + 0xD4, 0xA100 | ((entry + 0xF4 - ((entry + 0xD8) & ~3)) // 4))
+        self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-readonly-reference-unlinked")
+        image[entry + 0x8E:entry + 0x92] = bytes.fromhex("90811088")
+        self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-typed-driver-not-found")
+
+    @staticmethod
+    def _indexed_fixture():
+        """Synthetic links around the module's own code mask of this variant."""
+        entry, caller, descriptor, payload = 0x100, 0x800, 0x4000, 0x1800
+        image = bytearray(0x6000)
+        image[entry:entry + detector._INDEXED_SIZE] = detector._INDEXED_DRIVER
+        image[entry + 0xD8] = 0x55
+        for offset, target in zip(detector._INDEXED_CALLS, (0x1000, 0x1100, 0x1100, 0x1018, 0x1200, 0x1300)):
+            _put_bl(image, entry + offset, target)
+        struct.pack_into("<5I", image, entry + 0xE4, 0x01000100, 0x03000050, descriptor, 0x030007E0, descriptor + 8)
+        struct.pack_into("<IHH", image, descriptor, payload, 0, 0x1400)
+        image[descriptor + 8:descriptor + 23] = b"dmddown_5500.c\0"
+        for helper in (0x1000, 0x1018, 0x1100, 0x1200, 0x1300):
+            struct.pack_into("<H", image, helper, 0x4770)
+        _put_bl(image, caller, entry)
+        return image
+
+    def test_indexed_odd_pass_variant(self):
+        profile, reason = find_dmd5100_profile(bytes(self._indexed_fixture()))
+        self.assertEqual(reason, "accepted")
+        self.assertEqual(profile["signature"], "dmd5100-paired-program-readback-indexed-v1")
+        self.assertEqual((profile["entry_file_offset"], profile["pair_count"], profile["failure_report_code"]), (0x100, 0xA00, 0x55))
+        for offset, reason in ((0x8B, "dmd5100-typed-driver-not-found"), (0xF0, "dmd5100-linked-literals-unclosed")):
+            image = self._indexed_fixture()
+            image[0x100 + offset] ^= 4
+            self.assertEqual(find_dmd5100_profile(bytes(image)), (None, reason))
+        self.assertIsNone(find_dmd5100_profile(bytes(self._indexed_fixture()[:0x180]))[0])
 
     def test_callee_entries_and_required_literals_are_guarded(self):
         image = _relocated_fixture()

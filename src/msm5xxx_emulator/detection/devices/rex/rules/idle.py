@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_to_runtime=lambda position: position, runtime_to_file=lambda address: address, *,
     allow_b590_registrar: bool = False,) -> dict[str, object] | None:
     """Close one old-LG controller descriptor route for a legacy timer bridge.
@@ -69,18 +71,18 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
         default_callback = facts_for(image).thumb_literal_value(registrar + 10, 1)
         global_slot = facts_for(image).thumb_literal_value(registrar + 30, 3)
     else:
-        if not (words[:3] == (0xB5F0, 0x1C04, 0x1C0F) and words[5:14] == (0x1C05, 0x2F00, words[7], 0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C00 | (0x1F if index ==
+        if not (words[0] in (0xB5F0, 0xB5F8) and words[1:3] == (0x1C04, 0x1C0F) and words[5:14] == (0x1C05, 0x2F00, words[7], 0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C00 | (0x1F if index ==
             0x1E else 0x2C), words[13],)):
             return None
         store = 0x630F if index == 0x1E else 0x620F
-        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26), (28, 58, 35),) if words[multiply:multiply +
+        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26), (24, 50, 31), (28, 58, 35),) if words[multiply:multiply +
             4] == (0x201C, words[multiply + 1], 0x4360, 0x1840) and words[stores:stores + 3] == (store, 0xE000, 0x6147)]
         if len(layouts) != 1:
             return None
         descriptor_base = facts_for(image).thumb_literal_value(registrar + layouts[0][1], 1)
         default_callback = facts_for(image).thumb_literal_value(registrar + 14, 6)
         # The longer range-assert block shifts the descriptor arithmetic.
-        long_guard = layouts[0][0] == 28
+        long_guard = layouts[0][0] in (24, 28)
     if descriptor_base is None or default_callback is None:
         return None
     seed_prefix = struct.pack("<3I", 0x03000C80, 0x03000C94, 0x200)
@@ -130,19 +132,34 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
         return None
     handler = handlers[0]
     wrapper_prefix = struct.pack("<4I", 0xE24EE004, 0xE92D540F, 0xE14F0000, 0xE92D0001)
-    wrappers: list[tuple[int, int]] = []
+    # A stack-limit test ahead of the nesting counter moves the slot load:
+    # ldr sl,=limit; cmp sp,sl; bhs +1; bl overflow; ...; ldr sl,=limit.
+    stack_check = re.compile(rb"..\x9f\xe5\x0a\x00\x5d\xe1\x00\x00\x00\x2a...\xeb.{24}..\x9f\xe5", re.DOTALL)
+    wrappers: list[tuple[int, int, int]] = []
     position = 0
     while (position := image.find(wrapper_prefix, position)) >= 0:
         if position + REX_IRQ_WRAPPER_RUNTIME_SIZE <= len(image):
-            instruction = struct.unpack_from("<I", image, position + 0x28)[0]
+            load = 0x3C if stack_check.match(image, position + 0x10) else 0x28
+            instruction = struct.unpack_from("<I", image, position + load)[0]
             if instruction & 0xFFFFF000 == 0xE59F3000:
-                literal = position + 0x30 + (instruction & 0xFFF)
+                literal = position + load + 8 + (instruction & 0xFFF)
                 if literal + 4 <= len(image) and runtime(position) is not None:
-                    wrappers.append((position, struct.unpack_from("<I", image, literal)[0]))
+                    wrappers.append((position, struct.unpack_from("<I", image, literal)[0], literal))
         position += 4
+    vector = (struct.unpack_from("<I", image, 0x18)[0] if len(image) >= 0x1C else 0)
+    if len(wrappers) > 1:
+        # A boot loader in the same image brings its own copy. Keep the one
+        # behind the RAM branch that the reset vector finally reaches.
+        branch, reached = 0x18, set()
+        while branch is not None and branch not in reached and 0 <= branch <= len(image) - 4:
+            reached.add(branch)
+            address = runtime(branch)
+            target = arm_b_word_target(struct.unpack_from("<I", image, branch)[0], address) if address is not None else None
+            branch = runtime_to_file(target) if target is not None else None
+        wrappers = [item for item in wrappers if item[0] in reached]
     if len(wrappers) != 1:
         return None
-    wrapper, callback_slot = wrappers[0]
+    wrapper, callback_slot, wrapper_literal = wrappers[0]
     if callback_slot < 0x01000000:
         return None
     setters: list[tuple[int, int]] = []
@@ -163,12 +180,16 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
             setters.append((position, setter))
     if len(setters) != 1:
         return None
-    vector = (struct.unpack_from("<I", image, 0x18)[0] if len(image) >= 0x1C else 0)
     vector_address = runtime(0x18)
     vector_target = (arm_b_word_target(vector, vector_address) if vector_address is not None else None)
+    # The vector may first branch to a veneer in NOR that jumps to the RAM copy.
+    if (vector_target is not None and vector_target < min(0x01000000, len(image) - 4) and vector_target & 3 == 0
+            and runtime(vector_target) == vector_target):
+        copied = arm_b_word_target(struct.unpack_from("<I", image, vector_target)[0], vector_target)
+        if copied is not None and copied >= 0x01000000:
+            vector_target = copied
     if vector_target is None:
         return None
-    wrapper_literal = wrapper + 0x30 + (struct.unpack_from("<I", image, wrapper + 0x28)[0] & 0xFFF)
     wrapper_validation_size = wrapper_literal + 4 - wrapper
     handler_validation_size = loop - handler + 8
     return { "signature": "legacy-rex-5ms-irq-route-v1", "controller_class": ("legacy-c80-two-bank-group10-v1" if index == 0x1E else
