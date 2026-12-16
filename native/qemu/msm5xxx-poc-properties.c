@@ -1147,12 +1147,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(oc,
         "experimental-contract-gpio-pmic-serial",
         "Experimental contract: serial GPIO register readback through the existing GPIO bank");
-    object_class_property_add_str(oc, "rex-idle-fast-forward",
-        msm5xxx_poc_get_rex_fast, msm5xxx_poc_set_rex_fast);
-    object_class_property_set_description(oc, "rex-idle-fast-forward",
-        "Opt-in code-qualified intrusive REX idle warp current:head:idle:pc:layout");
-    object_class_property_add_str(oc, "rex-idle-state",
-        msm5xxx_poc_get_rex_fast_state, NULL);
     object_class_property_add_bool(oc, "direct-lcd",
                                   msm5xxx_poc_get_direct_lcd,
                                   msm5xxx_poc_set_direct_lcd);

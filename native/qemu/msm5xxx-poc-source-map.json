@@ -1600,21 +1600,6 @@
     "6b430b88c6fb2dd0",
     "static "
   ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "e99ad60a824cec35",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "1c220b025432c7f0",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "97cab04f77b3693f",
-    "static "
-  ],
   "\n\nstatic void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);",
   [
     "msm5xxx-poc-audio.c",
@@ -5633,21 +5618,6 @@
   [
     "msm5xxx-poc-flash.c",
     "16c5fe5b26f843bf",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "74d4a4c5bb29f68d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "73bdd3d0c86f5998",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "0081409432d0bfa2",
     "static "
   ],
   [

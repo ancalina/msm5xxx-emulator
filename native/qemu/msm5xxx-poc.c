@@ -477,12 +477,6 @@ static void msm5xxx_poc_reset(void *opaque)
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     CPUClass *cc = CPU_GET_CLASS(s->cpu);
 
-    s->rex_fast_parked = false;
-    s->rex_fast_parks = s->rex_fast_wakes = 0;
-    if (s->rex_fast_probe) {
-        timer_mod(s->rex_fast_probe,
-                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100000);
-    }
     s->reset_callbacks++;
     s->last_reset_callback_pc = cc->get_pc(CPU(s->cpu));
     if (s->rex_irq_timer) {
@@ -3194,7 +3188,6 @@ void msm5xxx_poc_init(MachineState *machine)
             if (conflict || !s->memory_profile_enabled ||
                 s->rex_irq_wrapper_rom + (uint64_t)s->rex_irq_wrapper_size > s->primary_nor_size ||
                 s->rex_irq_vector_rom + (uint64_t)16 > s->primary_nor_size ||
-                s->rex_irq_halfword_arm_pc + (uint64_t)2 > s->primary_nor_size ||
                 s->rex_irq_handler_address + (uint64_t)s->rex_irq_handler_size > s->primary_nor_size ||
                 s->rex_irq_callback_address + (uint64_t)2 > s->primary_nor_size ||
                 s->rex_irq_vector_target < s->ram_base ||
@@ -4516,14 +4509,6 @@ void msm5xxx_poc_init(MachineState *machine)
                 s->sio_dte_address, &s->sio_dte_region, 100);
         }
     }
-    if (s->rex_fast_pc) {
-        if (icount_enabled() != ICOUNT_PRECISE) {
-            error_report("rex-idle-fast-forward requires fixed-shift icount");
-            exit(1);
-        }
-        s->rex_fast_probe = timer_new_ns(QEMU_CLOCK_VIRTUAL,
-                                         msm5xxx_poc_rex_fast_probe, s);
-    }
     MSM5XXX_POC_FOR_EACH_BLOCK(block) {
         if (block->init) {
             block->init(s);
@@ -4577,9 +4562,6 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
         memory_region_unref(s->sio_dte_source);
     }
     qemu_unregister_reset(msm5xxx_poc_reset, s);
-    if (s->rex_fast_probe) {
-        timer_free(s->rex_fast_probe);
-    }
     if (s->ma_hw && (s->audio_ma2 || s->audio_ma3)) {
         msm5xxx_poc_ma_hw_translation_log(s);
     }

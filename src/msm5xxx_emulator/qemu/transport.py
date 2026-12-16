@@ -654,7 +654,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                  icount_shift: int = 6,
                  observe_uis_idle: bool = True,
                  observe_rex_idle_candidate: bool = False,
-                 rex_idle_fast_forward: bool = False,
                  experimental_halfword: bool = False,
                  experimental_status_level: int | None = None,
                  experimental_audio_refill: bool = True,
@@ -677,7 +676,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raise ValueError("invalid virtual verification settings")
         if virtual_time and (type(icount_shift) is not int or icount_shift != 6):
             raise ValueError("virtual verification requires icount shift 6")
-        if virtual_time and (observe_rex_idle_candidate or rex_idle_fast_forward):
+        if virtual_time and observe_rex_idle_candidate:
             raise ValueError("virtual verification cannot use REX observers")
         if virtual_time and battery_level != -1:
             raise ValueError("virtual verification requires scheduled battery changes")
@@ -725,8 +724,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raise ValueError("invalid experimental audio refill setting")
         if not 0 <= icount_shift <= 10:
             raise ValueError("invalid QEMU icount shift")
-        if type(rex_idle_fast_forward) is not bool:
-            raise ValueError("invalid REX idle fast-forward setting")
         if type(observe_uis_idle) is not bool:
             raise ValueError("invalid UI-idle observer setting")
         if type(observe_rex_idle_candidate) is not bool:
@@ -745,7 +742,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         cache_context = None
         if verification_cache is not None:
             if (not virtual_time or config is None or qemu_prefix or audio_stream or
-                    experimental_c80 or observe_rex_idle_candidate or rex_idle_fast_forward or
+                    experimental_c80 or observe_rex_idle_candidate or
                     experimental_halfword or experimental_status_level is not None or
                     not experimental_audio_refill or experimental_low5 or not experimental_distributed or
                     virtual_cell is not None or experimental_ma5_byte_ns is not None or
@@ -793,8 +790,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             supplied=getattr(loaded_firmware, 'image_view', None)
         )
         self._rex_tasks = device_domain('rex.tasks').find_task_profile(detector_image)
-        self._rex_fast_forward = bool(rex_idle_fast_forward and self._rex_tasks is not None and
-            self._rex_tasks.get('idle_layout') is not None)
         from ..devices.storage.descriptor_state import load_truncated_nor_state
         original_flash_size = self.config.flash_size
         truncated_bank_profile = truncated_legacy_state = None
@@ -2214,11 +2209,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     "-drive", f"file={self._native_nand_working},if=none,format=raw,"
                     "id=msm5xxx-small-page-nand,cache=writeback",
                 ))
-            if self._rex_fast_forward:
-                profile = self._rex_tasks
-                machine += ",rex-idle-fast-forward=" + ":".join(
-                    f"{profile[key]:x}" for key in ("current", "task_head", "idle_tcb", "idle_pc"))
-                machine += f":{profile['idle_layout']:x}"
             network_monitor_args = []
             if virtual_time or self.virtual_cell_status == "configured" or self._rex_tasks is not None or self._battery_profile is not None:
                 from .network_control import MachineMonitor
@@ -2449,7 +2439,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     *nand_monitor_args, *network_monitor_args,
                     "-nographic", "-monitor", "none", "-serial", "none",
                     "-S", "-gdb", "chardev:gdb",
-                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if self._rex_fast_forward or virtual_time
+                    "-icount", (f"shift={icount_shift},align=off,sleep=off" if virtual_time
                                 else f"shift={icount_shift},align=on,sleep=on"),
                     "-no-shutdown",
                 ]
