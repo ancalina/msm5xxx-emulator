@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from .bypass_fs_nor import find_bypass_fs_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
@@ -9,6 +10,8 @@ from .page_primary import find_page_primary_profile
 
 def select_primary(self, detector_image):
     primary_profile = find_primary_fsd_amd_x16_nor(detector_image[:self.config.flash_size], self.config.flash_id_address, self.config.flash_size,)
+    if primary_profile is None and self.config.load_address == 0:
+        primary_profile = find_bypass_fs_nor(detector_image[:self.config.flash_size], self.config.flash_size, self.config.ram_base, self.config.ram_size)
     intel_profile, intel_reject = direct_intel_x16_nor_profile(detector_image, self.config.primary_flash_probe_address, self.config.load_address, self.config.flash_size,
         0, self.config.ram_base, self.config.ram_size,)
     sharp_intel = None

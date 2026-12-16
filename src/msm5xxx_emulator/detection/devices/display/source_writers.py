@@ -26,6 +26,7 @@ from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
 from .register_window_writer import has_register_window_writer, register_window_geometry
 from .companion_window import find_companion_window
+from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .page_clock_writer import find_page_clock_panel
@@ -118,6 +119,22 @@ def _companion_window(original, loaded, cfg):
         claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + 4) for port in ports))
 
 
+def _format_window(original, loaded, cfg):
+    """Admit the byte-wide window panel with its selected pixel format."""
+    panel = find_format_window(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = tuple(panel[key] for key in ('width', 'height', 'port', 'x_origin'))
+    evidence = Evidence('display-writer', ('format-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('format_window', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 4),))
+
+
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -128,7 +145,8 @@ def _decision(ctx):
                    getattr(cfg, 'entry', None)) == (0, 0, 0)
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
-    companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)) if layout else None
+    companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
+                 or _format_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
     gram_window = _gram_window(original, loaded, cfg) if layout else None
