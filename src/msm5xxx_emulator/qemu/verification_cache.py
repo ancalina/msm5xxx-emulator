@@ -162,8 +162,27 @@ def save(root, key, state, argv, ports, temp_dir, state_dir, firmware, qemu):
                 os.rename(staging, target)
             except FileExistsError:
                 pass
+            prune(root)
         except (OSError, TypeError, pickle.PickleError, ValueError):
             return
+
+
+def prune(root, budget=None):
+    """Delete least recently used entries until the cache fits its byte budget."""
+    if budget is None:
+        budget = int(os.environ.get('MSM5XXX_VERIFY_CACHE_MB', '4096')) << 20
+    entries = []
+    for entry in Path(root).iterdir():
+        if entry.name.startswith('.') or entry.is_symlink() or not entry.is_dir():
+            continue
+        size = sum(path.stat().st_size for path in entry.rglob('*') if path.is_file())
+        entries.append((entry.stat().st_mtime, size, entry))
+    total = sum(size for _, size, _ in entries)
+    for _, size, entry in sorted(entries):
+        if total <= budget:
+            break
+        shutil.rmtree(entry, ignore_errors=True)
+        total -= size
 
 
 def load(root, key, temp_dir, state_dir, firmware, qemu):
@@ -171,6 +190,7 @@ def load(root, key, temp_dir, state_dir, firmware, qemu):
     source = root / key
     if not source.exists():
         return None
+    os.utime(source)
     if source.is_symlink() or not source.is_dir():
         raise ValueError('invalid verification cache entry')
     manifest_path = source / 'manifest.json'

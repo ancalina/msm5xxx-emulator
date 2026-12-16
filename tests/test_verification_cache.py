@@ -9,6 +9,18 @@ from msm5xxx_emulator.qemu import verification_cache as cache
 
 
 class VerificationCacheTests(unittest.TestCase):
+    def test_prune_removes_least_recently_used_entries_over_budget(self):
+        import os
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for age, name in enumerate(('old', 'mid', 'new')):
+                (root / name).mkdir()
+                (root / name / 'snapshot.gz').write_bytes(b'x' * 100)
+                os.utime(root / name, (age, age))
+            (root / '.launch-staging').mkdir()
+            cache.prune(root, budget=200)
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ['.launch-staging', 'mid', 'new'])
+
     def test_content_and_configuration_are_part_of_cache_key(self):
         @dataclass
         class Config:
