@@ -4,7 +4,8 @@ from unittest import mock
 import struct
 from types import SimpleNamespace
 
-from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, machine_properties
+from msm5xxx_emulator.detection.devices.rex.block import (detect_controller_layout,
+    enabled_controller_layout, has_620_timer_counter_reads, machine_properties)
 from msm5xxx_emulator.detection.registry import device_domain
 
 from msm5xxx_emulator.detection.devices.rex.sleep_counter import find_sleep_counter_wait
@@ -62,6 +63,7 @@ class SleepCounterTests(unittest.TestCase):
         struct.pack_into('<4H', firmware, 0x200, 0x4f07, 0x2002, 0x7038, 0x4770)
         struct.pack_into('<I', firmware, 0x220, 0x030006e0)
         self.assertEqual(enabled_controller_layout(bytes(firmware)), (0x03000620, 2))
+        self.assertFalse(has_620_timer_counter_reads(bytes(firmware)))
         self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()), [])
         config = SimpleNamespace(rex_static_controller_experimental=True)
         self.assertEqual(machine_properties(bytes(firmware), config), [])
@@ -88,6 +90,26 @@ class SleepCounterTests(unittest.TestCase):
             host, 'test-machine', bytes(firmware))
         self.assertEqual(machine, 'test-machine,rex-irq=' + route)
 
+        # A code-linked repeated byte read uses the physical timer counter.
+        struct.pack_into('<4H', firmware, 0x240,
+                         0x4b03, 0x7818, 0x7819, 0x4770)
+        struct.pack_into('<I', firmware, 0x250, 0x030006e0)
+        self.assertTrue(has_620_timer_counter_reads(bytes(firmware)))
+        single_read = bytearray(firmware)
+        struct.pack_into('<H', single_read, 0x244, 0x7019)
+        self.assertFalse(has_620_timer_counter_reads(bytes(single_read)))
+        machine = device_domain('rex.selection').project_controller(
+            host, 'test-machine', bytes(firmware))
+        self.assertEqual(machine, 'test-machine,chip-irq-controller=3000620:2')
+        selection = device_domain('rex.selection')
+        self.assertTrue(selection.loaded_controller_matches(
+            host, bytes(firmware), len(firmware), None))
+        changed_loaded = bytearray(firmware)
+        struct.pack_into('<H', changed_loaded, 0x244, 0x7019)
+        self.assertFalse(selection.loaded_controller_matches(
+            host, bytes(changed_loaded), len(changed_loaded), None))
+
+        struct.pack_into('<H', firmware, 0x240, 0x46c0)
         config = SimpleNamespace(
             rex_irq_status_address=None, rex_irq_enable_address=None,
             rex_irq_arm_address=None, rex_irq_mask=0, rex_tick_ms=None,
@@ -97,7 +119,6 @@ class SleepCounterTests(unittest.TestCase):
             config=config, rex_w1c_profile=None, rex_c80_profile=None,
             rex_stack_w1c_profile=None, rex_a80_plan=None,
         )
-        selection = device_domain('rex.selection')
         with mock.patch.object(selection, 'a80_machine_plan', return_value=object()), \
                 mock.patch.object(selection, 'a80_machine_properties', return_value=''):
             machine = selection.project_controller(

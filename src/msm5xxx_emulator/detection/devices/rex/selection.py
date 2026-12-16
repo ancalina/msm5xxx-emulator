@@ -1,6 +1,6 @@
 """Admission and resource arbitration for native device properties."""
 from __future__ import annotations
-from .block import enabled_controller_layout
+from .block import enabled_controller_layout, has_620_timer_counter_reads
 
 def select_controller(self, detector_image, experimental_c80, source_limit):
     self.rex_a80_plan = None
@@ -26,6 +26,12 @@ def project_controller(self, machine, detector_image):
     layout = enabled_controller_layout(detector_image)
     if layout is not None and layout[0] != 0x03000620:
         return machine
+    self.rex_620_timer_counter_reads = (
+        layout == (0x03000620, 2) and
+        has_620_timer_counter_reads(detector_image)
+    )
+    if self.rex_620_timer_counter_reads:
+        return machine + ',chip-irq-controller=3000620:2'
     irq_route_selected = False
     rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:
@@ -75,6 +81,13 @@ def project_controller(self, machine, detector_image):
     return machine
 
 def loaded_controller_matches(self, loaded, limit, controller):
+    if getattr(self, "rex_620_timer_counter_reads", False):
+        if type(limit) is not int or not 0 < limit <= len(loaded):
+            return False
+        source = loaded[:limit]
+        return (enabled_controller_layout(source) == (0x03000620, 2) and
+                has_620_timer_counter_reads(source) and
+                loaded_row_timer_matches(self, loaded, limit))
     if enabled_controller_layout(loaded) is not None:
         return loaded_row_timer_matches(self, loaded, limit)
     return loaded_row_timer_matches(self, loaded, limit) and not (self.rex_c80_profile is not None and isinstance(controller, dict) and (controller.get('vector_source_chain') is not None or
