@@ -1738,6 +1738,10 @@ void msm5xxx_poc_init(MachineState *machine)
                          "mapped halfword read site and unowned bit 0x10");
             exit(EXIT_FAILURE);
         }
+        if (s->matrix_input_wires) {
+            /* That read also senses the host-operated contact beside the rows. */
+            s->matrix_input_sideband_mask = 0x10;
+        }
     }
     /* Status diagnostic requires this EEPROM owner and an unowned input bit. */
     if (s->experimental_matrix_status_enabled) {

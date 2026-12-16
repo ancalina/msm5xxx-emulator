@@ -19,6 +19,7 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     if profile is None:
         return None, None if reason == "dmd5100-typed-driver-not-found" else reason
     read_760 = profile.get("signature") == "dmd5100-paired-program-readback-760-v1"
+    indexed = profile.get("signature") == "dmd5100-paired-program-readback-indexed-v1"
     if read_760 and getattr(config, "chipset", None) not in ("MSM5100", "MSM5105"):
         return None, "dmd5100-760-chipset-scope-unclosed"
     if read_760 and not allow_read_760:
@@ -45,7 +46,8 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     expected = (original[:limit].ljust(limit, b"\xff") if (read_760 or padded_console_source or padded_indirect_source) else original[:limit])
     if expected != loaded[:limit]:
         return None, "dmd5100-loaded-immutable-source-changed"
-    if (profile.get("signature") != ("dmd5100-paired-program-readback-760-v1" if read_760 else "dmd5100-paired-program-readback-v1") or (read_760 and (profile.get("read_base")
+    if (profile.get("signature") != ("dmd5100-paired-program-readback-760-v1" if read_760 else
+        "dmd5100-paired-program-readback-indexed-v1" if indexed else "dmd5100-paired-program-readback-v1") or (read_760 and (profile.get("read_base")
         != read_base or profile.get("halfword_count") != 0x1000)) or profile.get("admission") != "temporary-evidence-gated" or profile.get("mode") != 0 or any(not
         0 <= start < end <= limit for start, end in profile["source_intervals"]) or (read_760 and any(end > len(original) for _, end in profile["source_intervals"]))
         or getattr(config, "dmd_download_address", None) not in (profile["entry_file_offset"], detect_dmd_download_5500(original[:limit])) or not config.ram_base <= profile["completion_byte_address"] < config.ram_base
@@ -55,7 +57,7 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     if current != profile:
         return None, "dmd5100-loaded-profile-changed"
     values = (profile["entry_file_offset"], profile["descriptor_file_offset"], profile["payload_file_offset"], profile["pair_count"])
-    name = "dmd5100-program-760=" if read_760 else "dmd5100-program="
+    name = "dmd5100-program-760=" if read_760 else "dmd5100-program-indexed=" if indexed else "dmd5100-program="
     return name + ":".join(f"{value:x}" for value in values), None
 
 def owner_conflict(config, input_profile, eeprom_window, uart_windows, ports):

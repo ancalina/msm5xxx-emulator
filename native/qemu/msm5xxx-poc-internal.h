@@ -1846,6 +1846,7 @@ void msm5xxx_poc_dmd5100_reset(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_dmd5100_ops;
 char *msm5xxx_poc_get_dmd5100(Object *obj, Error **errp);
 void msm5xxx_poc_set_dmd5100(Object *obj, const char *value, Error **errp);
+void msm5xxx_poc_set_dmd5100_indexed(Object *obj, const char *value, Error **errp);
 void msm5xxx_poc_set_dmd5100_760(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_dmd5100_760_layout(Object *obj, Error **errp);
 void msm5xxx_poc_set_dmd5100_760_layout(Object *obj, const char *value, Error **errp);

@@ -215,6 +215,39 @@ class LegacyTimerRegistrationTests(unittest.TestCase):
                 FullAddressSpaceImage(guarded), bridge)
         self.assertTrue(long_guard["registrar_long_guard"])
 
+        # A range assert with a stack argument shifts the same arithmetic again.
+        stacked = bytearray(image)
+        stacked_words = list(words)
+        stacked_words[0] = 0xB5F8
+        stacked_words[21:25] = (0, 0, 0, 0)
+        stacked_words[24:28] = (0x201C, 0x4916, 0x4360, 0x1840)
+        stacked_words[28:34] = (0, 0, 0, 0x630F, 0xE000, 0x6147)
+        struct.pack_into("<56H", stacked, registrar, *stacked_words)
+
+        def stacked_literals(_image, position, register):
+            if register == 1 and position == registrar + 50:
+                return base
+            if register == 1 and position == registrar + 44:
+                return None
+            return literals(_image, position, register)
+
+        # A second wrapper with a stack-limit test; only the vector's is used.
+        checked = 0x2200
+        struct.pack_into("<4I", stacked, checked, 0xE24EE004, 0xE92D540F, 0xE14F0000, 0xE92D0001)
+        struct.pack_into("<4I", stacked, checked + 0x10, 0xE59FA330, 0xE15D000A, 0x2A000000, 0xEB0000AC)
+        struct.pack_into("<I", stacked, checked + 0x38, 0xE59FA310)
+        struct.pack_into("<I", stacked, checked + 0x3C, 0xE59F3000)
+        struct.pack_into("<I", stacked, checked + 0x44, slot)
+        with (_patch_literal_values(stacked_literals),
+              _patch_call_targets(targets)):
+            self.assertIsNone(find_rex_legacy_5ms_irq_route(
+                FullAddressSpaceImage(stacked), bridge))
+            struct.pack_into("<I", stacked, 0x20, 0xEA000000 | (checked - 0x28) >> 2)
+            route = find_rex_legacy_5ms_irq_route(
+                FullAddressSpaceImage(stacked), bridge)
+        self.assertTrue(route["registrar_long_guard"])
+        self.assertEqual((route["wrapper"], route["handler_slot"], route["vector_target"]), (checked, slot, 0x20))
+
         compact = bytearray(image)
         compact_words = list(struct.unpack_from("<56H", compact, registrar))
         compact_words[20:25] = (0x201C, 0x4916, 0x4360, 0x1840, 0)
