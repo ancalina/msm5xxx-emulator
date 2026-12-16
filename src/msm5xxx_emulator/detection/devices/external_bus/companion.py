@@ -20,8 +20,9 @@ from __future__ import annotations
 import re
 import struct
 
-from msm5xxx_emulator.detection.devices.input.descriptor import _descriptor_mmio_provenance
 from msm5xxx_emulator.detection.facts import facts_for
+
+REQUIRES = {"_descriptor_mmio_provenance": ("input.descriptor", "descriptor_mmio_provenance")}
 
 WINDOW = 0x40000
 _BUS = (0x02800000, 0x03000000)
