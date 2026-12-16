@@ -2719,31 +2719,6 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "7527fde5a9cdb4ca",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "665be7ac09ca6c9d",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "f6f755633d9f98d3",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "c66e34889ce100c1",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "3cb00f6104bcc24b",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
     "8aff64f8c073861a",
     "static "
   ],
@@ -4873,16 +4848,6 @@
   [
     "msm5xxx-poc-audio.c",
     "443ec7d14adbfc59",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "1a0427a65be955a8",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "067110e28aa952df",
     "static "
   ],
   [

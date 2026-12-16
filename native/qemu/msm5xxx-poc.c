@@ -3922,10 +3922,6 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
     }
-    if (!msm5xxx_poc_tone_source_sites_valid(s)) {
-        error_report("tone-write-sites requires distinct mapped Thumb stores and tone");
-        exit(EXIT_FAILURE);
-    }
     if (s->tone_enabled) {
         if (!s->audio_synth_lock_initialized) {
             qemu_mutex_init(&s->audio_synth_lock);
@@ -3962,8 +3958,6 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
         memory_region_init_io(&s->tone_region, OBJECT(machine),
-                              s->tone_source_site_count ?
-                              &msm5xxx_poc_tone_source_ops :
                               &msm5xxx_poc_tone_ops, s,
                               "msm5xxx-poc.tone", MSM5XXX_TONE_REGISTER_BYTES);
         memory_region_add_subregion_overlap(get_system_memory(), 0x030006b8,

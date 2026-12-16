@@ -1220,11 +1220,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                    msm5xxx_poc_set_tone);
     object_class_property_set_description(
         oc, "tone", "Enable the register-level MSM5xxx two-channel tone block");
-    object_class_property_add_str(oc, "tone-write-sites",
-                                  msm5xxx_poc_get_tone_write_sites,
-                                  msm5xxx_poc_set_tone_write_sites);
-    object_class_property_set_description(
-        oc, "tone-write-sites", "Source-owned tone byte stores; other register accesses retain backing");
     object_class_property_add_bool(oc, "tone-log",
                                    msm5xxx_poc_get_tone_log,
                                    msm5xxx_poc_set_tone_log);

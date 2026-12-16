@@ -1474,8 +1474,6 @@ struct MSM5xxxPOCMachineState {
     bool audio_enabled;
     bool tone_enabled;
     bool tone_log_enabled;
-    unsigned tone_source_site_count;
-    uint32_t tone_source_sites[12];
     MemoryRegion tone_region;
     MSM5xxxTone tone;
     QEMUTimer *tone_timer;
@@ -1969,8 +1967,6 @@ void msm5xxx_poc_tx_init_cancel(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_tx_fifo_ops;
 void msm5xxx_poc_tx_init_fire(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_tone_ops;
-bool msm5xxx_poc_tone_source_sites_valid(MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_tone_source_ops;
 void msm5xxx_poc_tone_tick(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_combiner_position_ops;
 extern const MemoryRegionOps msm5xxx_poc_decoder_output_ops;
@@ -2197,9 +2193,6 @@ bool msm5xxx_poc_get_sbi(Object *obj, Error **errp);
 bool msm5xxx_poc_get_audio_pcm(Object *obj, Error **errp);
 bool msm5xxx_poc_get_tone(Object *obj, Error **errp);
 void msm5xxx_poc_set_tone(Object *obj, bool value, Error **errp);
-char *msm5xxx_poc_get_tone_write_sites(Object *obj, Error **errp);
-void msm5xxx_poc_set_tone_write_sites(Object *obj, const char *value,
-                                           Error **errp);
 bool msm5xxx_poc_get_tone_log(Object *obj, Error **errp);
 void msm5xxx_poc_set_tone_log(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_audio_pcm(Object *obj, bool value, Error **errp);
