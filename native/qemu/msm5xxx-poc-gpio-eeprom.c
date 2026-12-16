@@ -1107,22 +1107,14 @@ static void msm5xxx_poc_gpio_lcd_write(void *opaque, hwaddr offset,
                                       uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc;
-    unsigned i;
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                              0x660 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x660 + offset, size);
-    if (offset || size != 2 || !s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) || !msm5xxx_poc_mmio_access_pc(s, &pc)) {
+    if (offset || size != 2) {
         return;
     }
-    for (i = 0; i < s->gpio_lcd_pc_count; i++) {
-        if (pc == s->gpio_lcd_pcs[i]) {
-            s->gpio_lcd_captures++;
-            msm5xxx_poc_lcd_trace_write(s, 0x03000660, value & UINT16_MAX, size);
-            return;
-        }
-    }
+    s->gpio_lcd_captures++;
+    msm5xxx_poc_lcd_trace_write(s, 0x03000660, value & UINT16_MAX, size);
 }
 /* split-source-end: f0aef7d01cafb459 */
 /* split-source: 68d98740c7ed23ea */
