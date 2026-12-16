@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 import struct
 
-from msm5xxx_emulator.detection.devices.external_bus.companion import WINDOW, arm_immediate, find_companion_link
 from .rules import FRAMEBUFFER_DESCRIPTOR_PATTERN, find_framebuffer_layout
+
+REQUIRES = {name: ('external_bus.companion', name) for name in ('WINDOW', 'arm_immediate', 'find_companion_link')}
 
 # STR lr; MOV lr, #first command; MOV ip, #port. The rest stores the four bounds.
 _MAIN_SETTER = re.compile(rb'\x04\xe0\x2d\xe5\x54\xed\xa0\xe3(?P<port>..\xa0\xe3)' + re.escape(bytes.fromhex(
