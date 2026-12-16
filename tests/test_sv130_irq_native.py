@@ -78,7 +78,8 @@ int main(void) {
     }
     callback=0;assert(!msm5xxx_poc_rex_static_gate(&s));callback=0xe3a5;
     msm5xxx_poc_sv130_arm_write(&s,1,2,1);assert(!scheduled);
-    msm5xxx_poc_sv130_arm_write(&s,0,2,2);assert(scheduled==1 && s.rex_irq_next==5000100);
+    msm5xxx_poc_sv130_arm_write(&s,0,2,2);assert(!scheduled);
+    msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==1 && s.rex_irq_next==5000100);
     msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==2);
     msm5xxx_poc_sv130_arm_write(&s,0,1,1);assert(cancelled==1 && !s.rex_irq_armed);
     msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==3 && s.rex_irq_armed);

@@ -89,7 +89,7 @@ static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                              0x7a0 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x7a0 + offset, size);
-    if (offset) {
+    if (offset || size != 1) {
         return;
     }
     if ((uint8_t)value != 2) {
