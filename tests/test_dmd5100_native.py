@@ -13,7 +13,7 @@ class DMD5100NativeTests(unittest.TestCase):
         repo=Path(__file__).resolve().parents[1]
         source=read_native_source(repo/'native/qemu/msm5xxx-poc.c')
         def function(name):
-            match=re.search(r'^static [^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
+            match=re.search(r'^(?:static |void )[^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
             self.assertIsNotNone(match,name)
             start=source.index('{',match.end());end=start+1;depth=1
             while depth:
@@ -110,7 +110,7 @@ static MemTxResult address_space_read(AddressSpace *as,uint64_t at,MemTxAttrs at
  if(bus_error){return MEMTX_ERROR;}memcpy(bytes,backing+at-MSM5XXX_POC_MSM_BASE,size);return MEMTX_OK;
 }
 '''
-        names=('backing_read','backing_write','dmd5100_read_base','dmd5100_port_address','dmd5100_active','dmd5100_regions','dmd5100_record_rejection','dmd5100_reject','dmd5100_reset','dmd5100_pc','dmd5100_forward','dmd5000_descriptors_valid','dmd5000_write_next','dmd5000_read_context','dmd5100_write_next','dmd5100_write','dmd5100_read','get_dmd5100','set_dmd5100','set_dmd5100_760','get_dmd5100_760_layout','set_dmd5100_760_layout','set_dmd5000','get_dmd5100_stats','get_dmd5100_rejection','dmd5100_topology')
+        names=('backing_read','backing_write','dmd5100_read_base','dmd5100_port_address','dmd5100_active','dmd5100_regions','dmd5100_record_rejection','dmd5100_reject','dmd5100_reset','dmd5100_pc','dmd5100_forward','dmd5000_descriptors_valid','dmd5000_write_next','dmd5000_read_context','dmd5100_write_next','dmd5100_write','dmd5100_read','get_dmd5100','set_dmd5100','set_dmd5100_indexed','set_dmd5100_760','get_dmd5100_760_layout','set_dmd5100_760_layout','set_dmd5000','get_dmd5100_stats','get_dmd5100_rejection','dmd5100_topology')
         code+='''
 static uint32_t ldl_le_p(const uint8_t *p){return p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24);}
 static uint16_t lduw_le_p(const uint8_t *p){return p[0]|((uint16_t)p[1]<<8);}
@@ -459,6 +459,30 @@ int main(void){
    wr(&s,3,0xb8,0,1);wr(&s,2,0xc8,1,1);
   }
   assert(s.dmd5100_phase==DMD5100_CLOSED && s.dmd5100_pairs==3 && s.dmd5100_even_reads==3 && s.dmd5100_odd_reads==3 && !s.dmd5100_rejections);
+ }
+ /* The odd pass keeps the port base in r0, the index in r1 and the offset in r2. */
+ {
+  MSM5xxxPOCMachineState typed={0};err=NULL;
+  msm5xxx_poc_set_dmd5100_indexed(&typed,"1000:2000:3000:3",&err);
+  assert(!err && typed.dmd5100_layout==4 && msm5xxx_poc_dmd5100_read_base(&typed)==0x030007e0);
+  saved=typed;msm5xxx_poc_set_dmd5100_indexed(&typed,"1000:2000:3000:3",&err);assert(err && !memcmp(&saved,&typed,sizeof(typed)));
+  s=fresh();s.dmd5100_layout=4;
+  cpu.env.regs[7]=0;wr(&s,2,0x1a,0,1);cpu.env.regs[0]=0;wr(&s,0,0x24,0,2);assert(s.dmd5100_phase==DMD5100_PROGRAM);
+  for(unsigned i=0;i<3;i++){
+   cpu.env.regs[3]=s.dmd5100_descriptor;cpu.env.regs[7]=2*i;wr(&s,1,0x3c,odd(i),2);
+   cpu.env.regs[2]=s.dmd5100_payload;wr(&s,1,0x42,even(i),2);
+  }
+  mode_rewind(&s);even_pass(&s);
+  cpu.env.regs[7]=s.dmd5100_descriptor;cpu.env.regs[4]=6;cpu.env.regs[0]=0x030007e0;cpu.env.regs[2]=s.dmd5100_payload;
+  wr(&s,4,0x8e,0,2);rd(&s,3,0x90,2);
+  for(unsigned i=0;i<3;i++){
+   cpu.env.regs[7]=3;cpu.env.regs[4]=s.dmd5100_payload;cpu.env.regs[0]=0x030007e0;cpu.env.regs[1]=i;cpu.env.regs[2]=2*i;
+   assert(rd(&s,4,0xa4,2)==odd(i));
+  }
+  cpu.env.regs[7]=0;cpu.env.regs[1]=3;cpu.env.regs[2]=6;
+  saved=s;cpu.env.regs[2]=4;wr(&s,3,0xb8,0,1);assert(s.dmd5100_phase==DMD5100_REJECTED);
+  s=saved;cpu.env.regs[2]=6;wr(&s,3,0xb8,0,1);wr(&s,2,0xc8,1,1);
+  assert(s.dmd5100_phase==DMD5100_CLOSED && s.dmd5100_odd_reads==3 && !s.dmd5100_rejections);
  }
  const char *invalid_layouts[]={NULL,"","1000:2000:3000:3","1000:2000:3000:3:4","1000:2000:3000:3:100000000","1000:2000:3000:3:1:","1001:2000:3000:3:1"};
  for(unsigned i=0;i<sizeof(invalid_layouts)/sizeof(*invalid_layouts);i++){

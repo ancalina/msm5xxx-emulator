@@ -1322,6 +1322,8 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_board_revision);
     object_class_property_set_description(
         oc, "board-revision", "Detector-provided fixed revision readback");
+    object_class_property_add_str(oc, "dmd5100-program-indexed",
+        msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100_indexed);
     object_class_property_add_str(oc, "dmd5100-program-760",
         msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100_760);
     object_class_property_add_str(oc, "dmd5100-program-760-layout",

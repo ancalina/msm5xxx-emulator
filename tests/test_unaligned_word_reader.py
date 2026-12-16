@@ -2,6 +2,7 @@
 import struct
 import unittest
 
+from msm5xxx_emulator.detection.devices.memory import unaligned_word as reader
 from msm5xxx_emulator.detection.devices.memory.unaligned_word import find_unaligned_word_reader
 
 HEADER = bytes.fromhex('131d009317680368b2689342')
@@ -20,7 +21,27 @@ def image(separate=False):
     return bytes(data)
 
 
+def lz_image():
+    """The decoder's fixed code, with its refills spread through the body."""
+    body = bytearray(reader._LZ_HEAD.ljust(reader._LZ_SIZE - len(reader._LZ_TAIL), b'\xc0') + reader._LZ_TAIL)
+    for index in range(reader._LZ_REFILLS):
+        body[0x40 + index * 8:0x44 + index * 8] = b'\x04\x37\x3a\x68'
+    data = bytearray(image()[:0x100].ljust(0x400, b'\0'))
+    struct.pack_into('<3I', data, 0x80, 0x100, 0x03800000, 0x200)
+    data[0x120:0x120 + len(body)] = body
+    return data
+
+
 class UnalignedWordReaderTests(unittest.TestCase):
+    def test_lz_decoder_range(self):
+        self.assertEqual(find_unaligned_word_reader(bytes(lz_image())), (0x03800020, 0x03800020 + reader._LZ_SIZE))
+        for at in (0x122, 0x163, 0x120 + reader._LZ_SIZE - 1):
+            changed = lz_image()
+            changed[at] ^= 1
+            with self.subTest(at=hex(at)):
+                self.assertIsNone(find_unaligned_word_reader(bytes(changed)))
+        self.assertIsNone(find_unaligned_word_reader(bytes(lz_image()[:0x200])))
+
     def test_reader_range_follows_the_startup_copy(self):
         self.assertEqual(find_unaligned_word_reader(image()), (0x02000006, 0x02000024))
         changed = bytearray(image())

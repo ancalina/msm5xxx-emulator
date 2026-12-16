@@ -37,6 +37,7 @@ def _referenced_flash_extent(image: bytes, load_address: int, facts) -> int:
 def find_overlays(image: bytes, load_address: int = 0) -> list[CopyLayout]:
     """Find boot tables that relocate MSM internal-RAM executable overlays."""
     from . import CopyLayout, PAGE, _image_offset, layout_facts_for
+    from ..startup_word_copy import thumb_word_copy_rows
     facts = layout_facts_for(image)
     seen: set[tuple[int, int]] = set()
     def accept(row: tuple[int, ...]) -> bool:
@@ -50,6 +51,8 @@ def find_overlays(image: bytes, load_address: int = 0) -> list[CopyLayout]:
             return True
         return False
     rows = facts.select_rows("overlays", 3, 0x20000, (load_address,), accept)
+    # A table past the scanned prefix needs the startup loop that reads it.
+    rows += tuple(row for row in thumb_word_copy_rows(image) if load_address == 0 and row[0] > 0x20000 and accept(row))
     return [CopyLayout(row[0], _image_offset(row[1], len(image), load_address), row[2], row[3]) for row in rows]
 
 def find_missing_overlays(image: bytes, flash_size: int, load_address: int = 0) -> list[CopyLayout]:

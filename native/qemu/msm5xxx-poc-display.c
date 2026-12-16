@@ -523,10 +523,15 @@ static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
         s->dmd5100_barrier = false;
     } else if (port == 4 && (size == 1 || size == 2) && value == 0 && p == DMD5100_EVEN_DONE &&
                msm5xxx_poc_dmd5100_pc(s, 0x8e) && r[7] == s->dmd5100_descriptor &&
-               r[4] == 2 * n && r[2] == msm5xxx_poc_dmd5100_read_base(s)) {
+               r[4] == 2 * n && r[s->dmd5100_layout == 4 ? 0 : 2] == msm5xxx_poc_dmd5100_read_base(s)) {
         s->dmd5100_phase = DMD5100_ODD;
         s->dmd5100_barrier = false;
-    } else if (port == 3 && size == 1 && value == 0 && p == DMD5100_ODD_DONE &&
+    } else if (s->dmd5100_layout == 4 && port == 3 && size == 1 && value == 0 &&
+               p == DMD5100_ODD_DONE && msm5xxx_poc_dmd5100_pc(s, 0xb8) && !r[7] &&
+               r[4] == s->dmd5100_payload && r[1] == n && r[2] == 2 * n &&
+               r[0] == msm5xxx_poc_dmd5100_read_base(s)) {
+        s->dmd5100_phase = DMD5100_CLOSED;
+    } else if (s->dmd5100_layout != 4 && port == 3 && size == 1 && value == 0 && p == DMD5100_ODD_DONE &&
                msm5xxx_poc_dmd5100_pc(s, 0xb8) && r[7] == n &&
                r[4] == s->dmd5100_payload && r[1] == 2 * n &&
                (s->dmd5100_layout == 2 ? (!r[3] && r[0] == n) : !r[0]) &&
@@ -534,7 +539,8 @@ static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
         s->dmd5100_phase = DMD5100_CLOSED;
     } else if (!(port == 2 && size == 1 && value == 1 && p == DMD5100_CLOSED &&
                  s->dmd5100_layout != 1 && s->dmd5100_layout != 2 &&
-                 msm5xxx_poc_dmd5100_pc(s, 0xc8) && r[7] == n && r[4] == s->dmd5100_payload)) {
+                 msm5xxx_poc_dmd5100_pc(s, 0xc8) &&
+                 r[7] == (s->dmd5100_layout == 4 ? 0 : n) && r[4] == s->dmd5100_payload)) {
         return false;
     }
     return true;
@@ -586,7 +592,10 @@ static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
              (!s->dmd5000_dual && ((even && msm5xxx_poc_dmd5100_pc(s, 0x78) && r[7] == s->dmd5100_descriptor &&
               r[2] == s->dmd5100_payload && r[4] == 2 * i && r[0] == i && r[3] == s->dmd5100_count) ||
              (odd && msm5xxx_poc_dmd5100_pc(s, 0xa4) && r[7] == s->dmd5100_count &&
-              r[4] == s->dmd5100_payload && r[1] == 2 * j && r[0] == j && r[2] == msm5xxx_poc_dmd5100_read_base(s)))))) {
+              r[4] == s->dmd5100_payload &&
+              (s->dmd5100_layout == 4 ?
+               r[2] == 2 * j && r[1] == j && r[0] == msm5xxx_poc_dmd5100_read_base(s) :
+               r[1] == 2 * j && r[0] == j && r[2] == msm5xxx_poc_dmd5100_read_base(s))))))) {
             *value = even ? s->dmd5100_even[i++] : s->dmd5100_odd[j++];
             s->dmd5100_even_reads = i;
             s->dmd5100_odd_reads = j;
@@ -609,7 +618,8 @@ static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
              (!s->dmd5000_dual && ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x64) &&
               r[7] == 2 * s->dmd5100_count && r[6] == msm5xxx_poc_dmd5100_read_base(s)) ||
              (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0x90) &&
-              r[7] == s->dmd5100_descriptor && r[2] == msm5xxx_poc_dmd5100_read_base(s)))));
+              r[7] == s->dmd5100_descriptor &&
+              r[s->dmd5100_layout == 4 ? 0 : 2] == msm5xxx_poc_dmd5100_read_base(s)))));
         if (result == MEMTX_OK && barrier) {
             s->dmd5100_barrier = true;
         } else {
@@ -672,6 +682,16 @@ malformed:
     error_setg(errp, "dmd5100-program requires bounded ENTRY:DESCRIPTOR:PAYLOAD:PAIR_COUNT before realization");
 }
 /* split-source-end: 72e2f8fdaff04d0e */
+void msm5xxx_poc_set_dmd5100_indexed(Object *obj, const char *value, Error **errp)
+{
+    Error *local_error = NULL;
+    msm5xxx_poc_set_dmd5100(obj, value, &local_error);
+    if (local_error) {
+        error_propagate(errp, local_error);
+        return;
+    }
+    MSM5XXX_POC_MACHINE(obj)->dmd5100_layout = 4;
+}
 /* split-source: 402d7167ef114bc8 */
 
 

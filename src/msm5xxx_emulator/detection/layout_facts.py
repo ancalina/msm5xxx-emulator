@@ -7,6 +7,7 @@ from collections.abc import Iterator
 import struct
 from typing import Callable, Hashable, TypeVar
 from .facts import FirmwareFacts, facts_for
+from .startup_word_copy import thumb_word_copy_rows
 
 _INDEX_LIMIT = 0x40000
 _T = TypeVar("_T")
@@ -132,6 +133,11 @@ def find_linker_layout(image: bytes, load_address: int = 0, *, required_span: tu
             ordered_rows = chain((preferred,), (row for row in rows if row[0] != 0x10028))
         else:
             ordered_rows = rows
+        # Past the scanned prefix, only a record read by the startup copy loop.
+        ordered_rows = chain(ordered_rows, (
+            (at, *struct.unpack_from("<5I", image, at))
+            for at, *_ in sorted(thumb_word_copy_rows(image), key=lambda row: -row[3])
+            if load_address == 0 and limit < at <= len(image) - 20))
         for row in ordered_rows:
             offset, source_address, target, size, bss, bss_size = row
             source = _image_offset(source_address, len(image), load_address)
