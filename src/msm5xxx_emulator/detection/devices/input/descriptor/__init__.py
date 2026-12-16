@@ -11,3 +11,4 @@ from .scanners import (LG_DESCRIPTOR_RAW, LG_DESCRIPTOR_RAW_FINGERPRINT, RAW_CON
     find_lg_descriptor_scan_anchors, _last_literal, _descriptor_pointer, _observed_lg_mappings, _raw_consumer_metadata, _descriptor_mmio_provenance,
     _low5_senses, _descriptor_senses, _row_bounds, _descending_row_register, find_descriptor_ram_scan_shapes, _table_base, _event_table, _row_order)
 from .provenance import _row_state, _sense_roles, _row_register, find_lg_descriptor_keypad_candidates, resolve_lg_descriptor_input
+descriptor_mmio_provenance = _descriptor_mmio_provenance
