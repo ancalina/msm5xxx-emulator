@@ -6,6 +6,7 @@ class GpioSerial89Panel:
     def __init__(self):
         self.clock = None
         self.active = False
+        self.discard_transfer = False
         self.mode = None
         self.bits = self.value = 0
         self.page = -1
@@ -50,8 +51,6 @@ class GpioSerial89Panel:
             return
         self.data_bytes += 1
         if self.page < 0 or self.column is None or self.column >= 89:
-            if self.qualified:
-                self.rejection = 'data-without-source-page-column'
             return
         at = self.page*89+self.column
         if not self.seen[at]:
@@ -74,30 +73,33 @@ class GpioSerial89Panel:
         self.qualified = self.coverage == 89*8
 
     def write(self, address, size, value):
-        if address != 0x03000660 or self.rejection:
+        if address != 0x03000660:
             return False
         if size != 2 or not 0 <= value <= 0xffff:
             self.rejection = 'source-halfword-required'
             return False
+        self.rejection = None
         clock, active, data = bool(value & 0x40), not bool(value & 0x20), bool(value & 0x100)
         if not active:
-            if self.bits:
-                self.rejection = 'incomplete-byte-at-chip-select'
-                return False
             self._publish()
             self.active = False
+            self.discard_transfer = False
+            self.bits = self.value = 0
             self.clock = clock
             self.mode = None
             return self.qualified
         if not self.active:
             self.bits = self.value = 0
+            self.discard_transfer = False
             self.mode = data
+        elif self.discard_transfer:
+            pass
         elif self.bits and self.mode != data:
-            self.rejection = 'mode-changed-within-byte'
-            return False
+            self.bits = self.value = 0
+            self.discard_transfer = True
         if not self.bits:
             self.mode = data
-        if self.clock is False and clock:
+        if not self.discard_transfer and self.clock is False and clock:
             bit = (value >> 7) & 1
             if data:
                 self.value |= bit << self.bits
