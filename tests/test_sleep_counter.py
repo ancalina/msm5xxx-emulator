@@ -1,9 +1,10 @@
 """Synthetic sleep routine that waits on the 0x03000740 counter."""
 import unittest
+from unittest import mock
 import struct
 from types import SimpleNamespace
 
-from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, has_existing_irq_owner, machine_properties
+from msm5xxx_emulator.detection.devices.rex.block import detect_controller_layout, enabled_controller_layout, machine_properties
 from msm5xxx_emulator.detection.registry import device_domain
 
 from msm5xxx_emulator.detection.devices.rex.sleep_counter import find_sleep_counter_wait
@@ -61,8 +62,7 @@ class SleepCounterTests(unittest.TestCase):
         struct.pack_into('<4H', firmware, 0x200, 0x4f07, 0x2002, 0x7038, 0x4770)
         struct.pack_into('<I', firmware, 0x220, 0x030006e0)
         self.assertEqual(enabled_controller_layout(bytes(firmware)), (0x03000620, 2))
-        self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()),
-                         ['chip-irq-controller=3000620:2'])
+        self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()), [])
         config = SimpleNamespace(rex_static_controller_experimental=True)
         self.assertEqual(machine_properties(bytes(firmware), config), [])
         config = SimpleNamespace(
@@ -71,7 +71,6 @@ class SleepCounterTests(unittest.TestCase):
             rex_irq_enable_address=0x03000628,
             rex_irq_arm_address=0x030006e0,
         )
-        self.assertTrue(has_existing_irq_owner(config))
         self.assertEqual(machine_properties(bytes(firmware), config), [])
 
         config = SimpleNamespace(
@@ -88,6 +87,23 @@ class SleepCounterTests(unittest.TestCase):
         machine = device_domain('rex.selection').project_controller(
             host, 'test-machine', bytes(firmware))
         self.assertEqual(machine, 'test-machine,rex-irq=' + route)
+
+        config = SimpleNamespace(
+            rex_irq_status_address=None, rex_irq_enable_address=None,
+            rex_irq_arm_address=None, rex_irq_mask=0, rex_tick_ms=None,
+            rex_basic_irq_profile=None, detection_notes=[],
+        )
+        host = SimpleNamespace(
+            config=config, rex_w1c_profile=None, rex_c80_profile=None,
+            rex_stack_w1c_profile=None, rex_a80_plan=None,
+        )
+        selection = device_domain('rex.selection')
+        with mock.patch.object(selection, 'a80_machine_plan', return_value=object()), \
+                mock.patch.object(selection, 'a80_machine_properties', return_value=''):
+            machine = selection.project_controller(
+                host, 'test-machine', bytes(firmware))
+        self.assertEqual(
+            machine, 'test-machine,rex-irq=3000620:3000628:30006e0:200:4c4b40')
 
         struct.pack_into('<H', firmware, 0x202, 0x2003)
         self.assertIsNone(enabled_controller_layout(bytes(firmware)))
