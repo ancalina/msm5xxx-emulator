@@ -26,7 +26,7 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
 def project_controller(self, machine, detector_image):
     if enabled_controller_layout(detector_image) is not None:
         return machine
-    rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address, self.config.rex_idle_address,)
+    rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:
         basic_property, basic_reject = qemu_basic_row0_property(self.config, detector_image)
         if self.rex_c80_profile is not None or self.rex_read_consume_profile is not None:
@@ -38,11 +38,11 @@ def project_controller(self, machine, detector_image):
                 f"QEMU row0 IRQ rejected: {basic_reject}; native fallback retained"
             )
     elif (self.config.rex_tick_ms == 5 and self.config.rex_irq_mask and all(isinstance(value, int) for value in rex_fields)):
-        status, enable, arm, idle = rex_fields
+        status, enable, arm = rex_fields
         machine += (
             f",rex-irq={status:x}:{enable:x}:{arm:x}:"
             f"{self.config.rex_irq_mask:x}:"
-            f"{self.config.rex_tick_ms * 1_000_000:x}:{idle:x}"
+            f"{self.config.rex_tick_ms * 1_000_000:x}"
         )
     if self.rex_c80_profile is not None:
         machine += f",rex-static-c80={self.rex_c80_profile}"

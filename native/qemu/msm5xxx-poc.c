@@ -650,8 +650,6 @@ static void msm5xxx_poc_reset(void *opaque)
                         !s->rex_irq_read_consume && !s->rex_irq_arm_address);
     s->rex_irq_level = false;
     s->rex_irq_route_active = false;
-    s->rex_idle_seen = false;
-    s->rex_idle_gate_pc = 0;
     s->rex_irq_gate_status = s->rex_irq_c80 ?
         MSM5XXX_POC_REX_GATE_VECTOR_WAIT : MSM5XXX_POC_REX_GATE_DISABLED;
     s->rex_irq_next = 0;

@@ -167,9 +167,8 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x54:
         return s->rex_irq_assertions;
     case 0x58:
-        return s->rex_idle_gate_pc;
     case 0x5c:
-        return s->rex_idle_seen;
+        return 0;
     case 0x60:
         return s->rex_irq_gate_status;
     case 0x64:

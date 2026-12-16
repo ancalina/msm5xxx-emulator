@@ -625,7 +625,6 @@ void msm5xxx_poc_rex_irq_tick(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint32_t pc;
 
     if (!s->rex_irq_armed || s->rex_irq_pending[0] & s->rex_irq_mask) {
         return;
@@ -635,16 +634,6 @@ void msm5xxx_poc_rex_irq_tick(void *opaque)
         s->rex_irq_next = now + s->rex_irq_interval;
         msm5xxx_poc_rex_irq_schedule(s);
         return;
-    }
-    if (s->rex_idle_address && !s->rex_idle_seen) {
-        pc = s->cpu->env.regs[15];
-        s->rex_idle_gate_pc = pc;
-        if (pc != s->rex_idle_address) {
-            s->rex_irq_next = now + s->rex_irq_interval;
-            msm5xxx_poc_rex_irq_schedule(s);
-            return;
-        }
-        s->rex_idle_seen = true;
     }
     s->rex_irq_pending[0] |= s->rex_irq_mask;
     s->rex_irq_ticks++;
@@ -1593,13 +1582,6 @@ char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp)
     if (!s->rex_irq_enabled) {
         return g_strdup("");
     }
-    if (s->rex_idle_address) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x",
-                               s->rex_irq_status_address,
-                               s->rex_irq_enable_address,
-                               s->rex_irq_arm_address, s->rex_irq_mask,
-                               s->rex_irq_interval, s->rex_idle_address);
-    }
     return g_strdup_printf("%x:%x:%x:%x:%x", s->rex_irq_status_address,
                            s->rex_irq_enable_address, s->rex_irq_arm_address,
                            s->rex_irq_mask, s->rex_irq_interval);
@@ -1612,18 +1594,12 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
                                      Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, enable, arm, mask, interval, idle;
+    unsigned status, enable, arm, mask, interval;
     char trailing;
-    int fields;
 
-    fields = sscanf(value, "%x:%x:%x:%x:%x:%x%c", &status, &enable, &arm,
-                    &mask, &interval, &idle, &trailing);
-    if (fields != 6) {
-        idle = 0;
-        fields = sscanf(value, "%x:%x:%x:%x:%x%c", &status, &enable, &arm,
-                        &mask, &interval, &trailing);
-    }
-    if (s->rex_irq_enabled || (fields != 5 && fields != 6) ||
+    if (s->rex_irq_enabled ||
+            sscanf(value, "%x:%x:%x:%x:%x%c", &status, &enable, &arm,
+                   &mask, &interval, &trailing) != 5 ||
             status < MSM5XXX_POC_MSM_BASE || status & 3 ||
             status + MSM5XXX_POC_REX_CONTROLLER_SIZE >
                 MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
@@ -1631,10 +1607,9 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
                 status + MSM5XXX_POC_REX_CONTROLLER_SIZE ||
             arm < MSM5XXX_POC_MSM_BASE ||
             arm >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            !mask || mask > UINT16_MAX || mask & (mask - 1) || !interval ||
-            (idle && idle < 46)) {
+            !mask || mask > UINT16_MAX || mask & (mask - 1) || !interval) {
         error_setg(errp,
-                   "rex-irq must be STATUS:ENABLE:ARM:MASK:INTERVAL[:IDLE]");
+                   "rex-irq must be STATUS:ENABLE:ARM:MASK:INTERVAL");
         return;
     }
     s->rex_irq_status_address = status;
@@ -1642,7 +1617,6 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
     s->rex_irq_arm_address = arm;
     s->rex_irq_mask = mask;
     s->rex_irq_interval = interval;
-    s->rex_idle_address = idle;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;
     s->rex_irq_enabled = true;

@@ -109,7 +109,7 @@ class BootStorageTransportTests(unittest.TestCase):
             config.rex_tick_ms = 5
             config.rex_tick_address = profile['callback_file_offset']
             config.rex_irq_arm_address = profile['arm_address']
-            expected = 'rex-irq=3000620:3000628:30006e0:200:4c4b40:0'
+            expected = 'rex-irq=3000620:3000628:30006e0:200:4c4b40'
             self.assertEqual(qemu_basic_row0_property(config, image), (expected, None))
             self.assertIsNone(config.rex_idle_address)
             for field, value in (('rex_idle_address', 0), ('rex_tick_ms', 1),

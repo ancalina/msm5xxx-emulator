@@ -1626,7 +1626,6 @@ struct MSM5xxxPOCMachineState {
     uint32_t rex_irq_arm_address;
     uint16_t rex_irq_mask;
     uint32_t rex_irq_interval;
-    uint32_t rex_idle_address;
 
     uint32_t rex_irq_controller_size;
     uint8_t rex_irq_bank_count;
@@ -1645,8 +1644,6 @@ struct MSM5xxxPOCMachineState {
     bool rex_irq_armed;
     bool rex_irq_level;
     bool rex_irq_route_active;
-    bool rex_idle_seen;
-    uint32_t rex_idle_gate_pc;
     MSM5xxxPOCRexGateStatus rex_irq_gate_status;
     int64_t rex_irq_next;
     QEMUTimer *rex_irq_timer;

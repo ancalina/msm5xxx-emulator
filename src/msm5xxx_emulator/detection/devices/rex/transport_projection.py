@@ -31,9 +31,8 @@ def qemu_basic_row0_property(config: object, image: bytes):
     if (config.rex_idle_address is not None or config.rex_tick_ms != 5 or actual != tuple(profile["route"]) or config.rex_tick_address != profile["callback_file_offset"]
         or config.rex_irq_arm_address != profile["arm_address"]):
         return None, "row0-configuration-source-mismatch"
-    # Zero disables the optional native observer; config idle remains None.
     return (f"rex-irq={actual[4]:x}:{actual[5]:x}:"
-            f"{profile['arm_address']:x}:{actual[6]:x}:4c4b40:0"), None
+            f"{profile['arm_address']:x}:{actual[6]:x}:4c4b40"), None
 
 def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
     """Encode the proven exact class or an explicitly enabled experiment."""
