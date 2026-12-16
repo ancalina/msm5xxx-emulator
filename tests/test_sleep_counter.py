@@ -45,6 +45,27 @@ class SleepCounterTests(unittest.TestCase):
                 struct.pack_into('<H', firmware, 0x108, 0x46c0)
                 self.assertIsNone(detect_controller_layout(bytes(firmware)))
 
+    def test_620_irq_layout_requires_the_timer_arm_sequence(self):
+        firmware = bytearray(0x300)
+        mask = 8
+        words = [0x4f07, 0x8838, 0x88b8, 0x8038, 0x80b8,
+                 0x8000 | (mask // 2 << 6) | 0x38,
+                 0x8000 | ((mask + 4) // 2 << 6) | 0x38, 0x4770]
+        struct.pack_into('<8H', firmware, 0x100, *words)
+        struct.pack_into('<I', firmware, 0x120, 0x03000620)
+        self.assertEqual(detect_controller_layout(bytes(firmware)), (0x03000620, 2))
+        self.assertIsNone(enabled_controller_layout(bytes(firmware)))
+
+        # LDR r7, =0x030006e0; MOVS r0, #2; STRB r0, [r7].
+        struct.pack_into('<4H', firmware, 0x200, 0x4f07, 0x2002, 0x7038, 0x4770)
+        struct.pack_into('<I', firmware, 0x220, 0x030006e0)
+        self.assertEqual(enabled_controller_layout(bytes(firmware)), (0x03000620, 2))
+        self.assertEqual(machine_properties(bytes(firmware), SimpleNamespace()),
+                         ['chip-irq-controller=3000620:2'])
+
+        struct.pack_into('<H', firmware, 0x202, 0x2003)
+        self.assertIsNone(enabled_controller_layout(bytes(firmware)))
+
     def test_irq_layout_from_rebased_driver_and_descriptors(self):
         firmware = bytearray(0x300)
         base = 0x03000fb0

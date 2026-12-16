@@ -93,8 +93,37 @@ def detect_controller_layout(image):
 
 def enabled_controller_layout(image):
     layout = detect_controller_layout(image)
-    # shortcut: 620 timing remains incomplete, enable after its changing-screen gate passes.
-    return None if layout is not None and layout[0] == 0x03000620 else layout
+    if layout is not None and layout[0] == 0x03000620 and not _has_620_timer_arm(image):
+        return None
+    return layout
+
+
+def _has_620_timer_arm(image):
+    """Require the source byte write that enables the 620-family timer."""
+    facts = facts_for(image)
+    literal = struct.pack('<I', 0x030006e0)
+    cursor = 0
+    while (pool := image.find(literal, cursor)) >= 0:
+        cursor = pool + 1
+        if pool & 3:
+            continue
+        for site in range(max(0, pool - 1024) & ~1, pool, 2):
+            load = struct.unpack_from('<H', image, site)[0]
+            if (load & 0xf800 != 0x4800 or
+                    facts.thumb_literal_value(site, load >> 8 & 7) != 0x030006e0):
+                continue
+            if any(facts.decode(CodeAddress(at, 'thumb')) is None
+                   for at in (site, site + 2, site + 4)):
+                continue
+            move, store = struct.unpack_from('<2H', image, site + 2)
+            value_register = move >> 8 & 7
+            if (move & 0xf800 == 0x2000 and move & 0xff == 2 and
+                    store & 0xf800 == 0x7000 and
+                    (store >> 6 & 0x1f) == 0 and
+                    (store >> 3 & 7) == (load >> 8 & 7) and
+                    (store & 7) == value_register):
+                return True
+    return False
 
 
 def _has_third_bank_accesses(image):
