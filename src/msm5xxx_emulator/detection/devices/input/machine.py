@@ -150,7 +150,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         direct = qemu_sd840_numeric_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-        machine += ",matrix-sv130=on,rex-sv130=on"
+        # The chip interrupt controller owns the IRQ when its layout is present; the overlay would collide with it.
+        machine += ",matrix-sv130=on" + (",rex-sv130=on" if enabled_controller_layout(detector_image) is None else "")
         self.matrix_input_profile = direct
     if experimental_low5 or sd810_status or sd840_source_closed or sd9210_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
