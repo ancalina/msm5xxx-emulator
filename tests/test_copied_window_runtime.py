@@ -201,7 +201,7 @@ class GpioSerialRuntimeTests(unittest.TestCase):
 
     def test_complete_source_raster_retains_snapshot_and_geometry(self):
         h=Harness();h.config.chipset='MSM5100'
-        self.assertEqual(self.bind(h),'experimental-gpio660-lcd=100:102')
+        self.assertEqual(self.bind(h),'experimental-gpio660-lcd=on')
         for page in range(8):
             self.send(h,False,[0x40+page,0,0x80])
             self.send(h,True,[0xff]*89)

@@ -1684,8 +1684,6 @@ struct MSM5xxxPOCMachineState {
     uint64_t boot_contact_reads, boot_contact_releases;
     MemoryRegion boot_contact_region;
     bool gpio_lcd_enabled, gpio_lcd_realized;
-    uint32_t gpio_lcd_pcs[64];
-    unsigned gpio_lcd_pc_count;
     uint64_t gpio_lcd_captures;
     MemoryRegion gpio_lcd_region;
     bool gpio728_raster_enabled;

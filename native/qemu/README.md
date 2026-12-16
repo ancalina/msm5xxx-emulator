@@ -136,8 +136,7 @@ sequence, source PCs, descriptor/payload registers, and readback counters.
 Automatic selection of the new bank also requires the matching reset-linked
 boot-contact source class. Live guest validation is required for each family.
 
-`experimental-gpio660-lcd=PC[:PC...]` is a disabled passive GPIO observer. It
-accepts up to 64 unique even source PCs in primary NOR for source admission.
+`experimental-gpio660-lcd=on` enables a passive GPIO observer.
 Halfword writes to 0x03000660 enter the existing LCD trace stream regardless
 of the writer. All access widths and reads retain the actual backing bytes.
 The whole four-byte register must have exclusive MSM backing at its correct offset;

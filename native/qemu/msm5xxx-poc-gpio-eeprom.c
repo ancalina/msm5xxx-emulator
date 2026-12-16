@@ -1136,18 +1136,12 @@ void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
 {
     MemoryRegionSection section;
     bool conflict;
-    unsigned i;
     s->gpio_lcd_realized = true;
     if (!s->gpio_lcd_enabled) {
         return;
     }
-    if (!s->memory_profile_enabled || s->primary_nor_size < 2) {
+    if (!s->memory_profile_enabled) {
         goto invalid;
-    }
-    for (i = 0; i < s->gpio_lcd_pc_count; i++) {
-        if (s->gpio_lcd_pcs[i] > s->primary_nor_size - 2) {
-            goto invalid;
-        }
     }
     section = memory_region_find(get_system_memory(), 0x03000660, 4);
     conflict = section.mr != &s->msm ||
@@ -1165,7 +1159,7 @@ void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
                                        &s->gpio_lcd_region, 1);
     return;
 invalid:
-    error_setg(errp, "GPIO LCD observer requires primary NOR PCs and exclusive GPIO660 backing");
+    error_setg(errp, "GPIO LCD observer requires exclusive GPIO660 backing");
 }
 /* split-source-end: 8f9e20646812d6b0 */
 /* split-source: 5ae6d1e053e2c944 */
@@ -1174,11 +1168,7 @@ invalid:
 char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *value = g_string_new("");
-    for (unsigned i = 0; i < s->gpio_lcd_pc_count; i++) {
-        g_string_append_printf(value, "%s%x", i ? ":" : "", s->gpio_lcd_pcs[i]);
-    }
-    return g_string_free(value, false);
+    return g_strdup(s->gpio_lcd_enabled ? "on" : "");
 }
 /* split-source-end: 5ae6d1e053e2c944 */
 /* split-source: 3bfe34d07ea4eec1 */
@@ -1187,41 +1177,12 @@ char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
 void msm5xxx_poc_set_gpio_lcd(Object *obj, const char *value, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t pcs[64];
-    unsigned count = 0, i;
-    const char *cursor = value, *end;
-    unsigned long parsed;
-    if (s->gpio_lcd_realized || s->gpio_lcd_enabled || !cursor) {
-        goto invalid;
+    if (s->gpio_lcd_realized || s->gpio_lcd_enabled || !value ||
+        strcmp(value, "on")) {
+        error_setg(errp, "experimental-gpio660-lcd requires on before init");
+        return;
     }
-    while (*cursor) {
-        if (count == ARRAY_SIZE(pcs) || !g_ascii_isxdigit(*cursor) ||
-            qemu_strtoul(cursor, &end, 16, &parsed) || parsed > UINT32_MAX || (parsed & 1)) {
-            goto invalid;
-        }
-        for (i = 0; i < count; i++) {
-            if (pcs[i] == parsed) {
-                goto invalid;
-            }
-        }
-        pcs[count++] = parsed;
-        if (!*end) {
-            break;
-        }
-        if (*end != ':' || !end[1]) {
-            goto invalid;
-        }
-        cursor = end + 1;
-    }
-    if (!count) {
-        goto invalid;
-    }
-    memcpy(s->gpio_lcd_pcs, pcs, count * sizeof(pcs[0]));
-    s->gpio_lcd_pc_count = count;
     s->gpio_lcd_enabled = true;
-    return;
-invalid:
-    error_setg(errp, "experimental-gpio660-lcd requires 1..64 unique even hexadecimal source PCs before init");
 }
 /* split-source-end: 3bfe34d07ea4eec1 */
 /* split-source: 2fda81ac5d820457 */
