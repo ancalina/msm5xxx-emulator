@@ -17,6 +17,7 @@ class SV130KeypadTest(unittest.TestCase):
             'msm5xxx-poc,chip-irq-controller=3000c80:3'))
         self.assertIsNone(sv130_rex_property(
             'msm5xxx-poc,rex-irq=3000620:3000628:30006e0:200:4c4b40'))
+        self.assertIsNone(sv130_rex_property('msm5xxx-poc', (0x03000c80, 3)))
         self.assertEqual(sv130_rex_property('msm5xxx-poc'), 'rex-sv130=on')
 
     def test_scanner_timer_and_overlay_source(self):

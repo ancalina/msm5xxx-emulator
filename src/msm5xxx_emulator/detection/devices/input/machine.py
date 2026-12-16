@@ -21,9 +21,9 @@ from .stack_contact import stack_contact_property
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_property
 
-def sv130_rex_property(machine):
+def sv130_rex_property(machine, controller_layout=None):
     owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-sv130=')
-    if any(part.startswith(owners) for part in machine.split(',')):
+    if controller_layout is not None or any(part.startswith(owners) for part in machine.split(',')):
         return None
     return 'rex-sv130=on'
 
@@ -157,7 +157,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         machine += ",matrix-sv130=on"
-        rex_property = sv130_rex_property(machine)
+        rex_property = sv130_rex_property(machine, enabled_controller_layout(detector_image))
         if rex_property is not None:
             machine += "," + rex_property
         self.matrix_input_profile = direct
