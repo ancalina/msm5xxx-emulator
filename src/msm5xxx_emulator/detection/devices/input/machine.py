@@ -21,6 +21,12 @@ from .stack_contact import stack_contact_property
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_property
 
+def sv130_rex_property(machine):
+    owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-sv130=')
+    if any(part.startswith(owners) for part in machine.split(',')):
+        return None
+    return 'rex-sv130=on'
+
 def select_inputs(self, detector_image, legacy_keypad, machine, experimental_distributed, experimental_halfword, experimental_low5, experimental_ma5_irq,
     experimental_status_level, temporary):
     immutable_size=getattr(self.config,'flash_size',None)
@@ -150,7 +156,10 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         direct = qemu_sd840_numeric_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-        machine += ",matrix-sv130=on,rex-sv130=on"
+        machine += ",matrix-sv130=on"
+        rex_property = sv130_rex_property(machine)
+        if rex_property is not None:
+            machine += "," + rex_property
         self.matrix_input_profile = direct
     if experimental_low5 or sd810_status or sd840_source_closed or sd9210_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
