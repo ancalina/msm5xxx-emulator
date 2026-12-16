@@ -160,7 +160,7 @@ class NewParentClass(unittest.TestCase):
                 with self.assertRaises(candidate._Reject):
                     _span(image, entry, role)
                 image[entry+offset:entry+offset+4] = original
-        # Mutations in graph/descriptor/read-consumer operands cannot become candidates.
+        # Mutations in graph/descriptor/status-read operands cannot become candidates.
         for address in (0x3ED220, 0x48482E, 0x4529A2, 0x8ED178, 0x8ED188, 0x8ED1C9, 0x3D5CB4, 0x3D5CBC):
             image[address] ^= 1
             result = detect(image)

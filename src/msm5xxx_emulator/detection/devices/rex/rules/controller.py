@@ -38,7 +38,7 @@ def _find_rex_620_static_controller_callback_candidate(image: bytes, *, ram_base
         offset += 1
     if not seeds:
         return None
-    semantic_limit = ("static topology only; native pending read-consume cadence and idle " "remain unproven")
+    semantic_limit = ("static topology only; native timer cadence remains unproven")
     def rejected(reason: str) -> dict[str, object]:
         return { "signature": "static-msm5000-620-controller-callback-v1", "accepted": False, "active": False, "promotion": "experimental-only",
             "semantic_limit": semantic_limit, "reject_reason": reason, }
@@ -60,22 +60,22 @@ def _find_rex_620_static_controller_callback_candidate(image: bytes, *, ram_base
             "9744e7fc7fa096c976f16773d8cd66e80a64fd42d0ac9621be8ae6e7ef21cf1e",
             (0x30, 0x90, 0xD4, 0xFE, 0x13A, 0x140, 0x152),
         ): (
-            "legacy-msm5000-620-two-bank-read-consume-v1", 12,
+            "legacy-msm5000-620-two-bank-w1c-group12-v1", 12,
             0x72,
             ("ccae3c22bdad57f1592f7712387f3fcbf0c2ec820f612347d95d577bfd7a910b",
              (0x06, 0x22, 0x68)),
-            0x28, "consume-on-read", "temporary-evidence-gated",
+            0x28, "latched-read", "temporary-evidence-gated",
         ),
         (
             "4a21a10a9d44e4f1edf1bfe706aed5fe31b180ca271feacc5eeffe34bb4f7644",
             (0x30, 0x90, 0xD4, 0xFE, 0x13A, 0x140, 0x152),
         ): (
-            "legacy-msm5000-620-two-bank-read-consume-group10-v1", 10,
+            "legacy-msm5000-620-two-bank-w1c-group10-v1", 10,
             # End at BX r3; the following default-handler literal is checked below.
             0x70,
             ("ed69c76589103931751b1e00818205148bf4438831add7bd61dbb82fa787eb37",
              (0x06, 0x20, 0x66)),
-            0x26, "consume-on-read", "temporary-evidence-gated",
+            0x26, "latched-read", "temporary-evidence-gated",
         ),
         (
             "6b60312309feaba3b622488c656ee3318fa6cd5e41c547d782cabcdf18cf21bf",
@@ -159,9 +159,18 @@ def _find_rex_620_static_controller_callback_candidate(image: bytes, *, ram_base
             (0x6C, 0))):
             return rejected("two-bank-w1c-state-outside-ram")
     if profile is None:
-        return rejected("two-bank-read-consume-handler-not-closed")
+        return rejected("two-bank-controller-handler-not-closed")
     (controller_class, group_row_size, registrar_size, registrar_expected, table_at, pending_read_semantics, promotion) = profile
-    if pending_read_semantics == "latched-read":
+    legacy_w1c_group = controller_class in (
+        "legacy-msm5000-620-two-bank-w1c-group10-v1",
+        "legacy-msm5000-620-two-bank-w1c-group12-v1",
+    )
+    if legacy_w1c_group:
+        semantic_limit = ("latched status reads and callback-then-W1C service; "
+                          "physical tick source remains approximated")
+        literal_checks = ((0x00, 2, masks), (0x0E, 7, status), (0x12, 2, masks), (0x6C, 2, masks), (0x70, 7, status), (0x9C, 1, masks), (0xA4, 3, status), (0xBA,
+            1, status), (0xCA, 1, status), (0xE6, 1, status), (0xEC, 3, status), (0x110, 1, status), (0x148, 7, masks), (0x15C, 1, status),)
+    elif pending_read_semantics == "latched-read":
         semantic_limit = ("two-peer clear/write route with a 5-unit service callback; " "physical tick source remains approximated")
         if handler_size == 0x15A:
             semantic_limit = ("closed callback-then-W1C route with a 5-unit service callback; " "physical tick source remains approximated; idle unproven")
@@ -178,7 +187,7 @@ def _find_rex_620_static_controller_callback_candidate(image: bytes, *, ram_base
         literal_checks = ((0x00, 2, masks), (0x0E, 7, status), (0x12, 2, masks), (0x6C, 2, masks), (0x70, 7, status), (0x9C, 1, masks), (0xA4, 3, status), (0xBA,
             1, status), (0xCA, 1, status), (0xE6, 1, status), (0xEC, 3, status), (0x110, 1, status), (0x148, 7, masks), (0x15C, 1, status),)
     if any(facts_for(image).thumb_literal_value(handler + relative, register) != value for relative, register, value in literal_checks):
-        return rejected("two-bank-read-consume-literals-not-closed")
+        return rejected("two-bank-controller-literals-not-closed")
     if handler_size == 0x15A:
         # The dispatcher walks three groups of the proven stride. Source 28 must be
         # reachable in the bank-0 timer group, with no competing membership.

@@ -10,17 +10,15 @@ def select_controller(self, detector_image, experimental_c80, source_limit):
         find_rex_static_controller_callback_candidate(detector_image[:source_limit], ram_base=self.config.ram_base, ram_size=self.config.ram_size) != controller)):
         self.rex_c80_profile = None
         self.config.detection_notes.append("REX NOR veneer/copy closure differs from source image")
-    self.rex_read_consume_profile = read_consume_rex_irq_profile(self.config, experimental_c80)
     self.rex_w1c_profile = w1c_rex_irq_profile(self.config)
     self.rex_stack_w1c_profile = None
     self.rex_stack_corrected_automatic = False
     if self.rex_c80_profile is None and self.rex_w1c_profile is None:
         stack_candidate = qemu_stack_w1c_property(detector_image,self.config)
-        if self.rex_read_consume_profile is None:
-            self.rex_stack_w1c_profile = stack_candidate
-        # A closed consume-on-read handler keeps that ACK. Stack W1C on the
-        # same 0x620 aperture does not change pending-read semantics.
-    self.config.rex_static_controller_experimental = (self.rex_c80_profile is not None or self.rex_read_consume_profile is not None)
+        self.rex_stack_w1c_profile = stack_candidate
+    self.config.rex_static_controller_experimental = (
+        self.rex_c80_profile is not None or self.rex_w1c_profile is not None
+    )
     return (controller,)
 
 def project_controller(self, machine, detector_image):
@@ -29,7 +27,7 @@ def project_controller(self, machine, detector_image):
     rex_fields = (self.config.rex_irq_status_address, self.config.rex_irq_enable_address, self.config.rex_irq_arm_address,)
     if getattr(self.config, "rex_basic_irq_profile", None) is not None:
         basic_property, basic_reject = qemu_basic_row0_property(self.config, detector_image)
-        if self.rex_c80_profile is not None or self.rex_read_consume_profile is not None:
+        if self.rex_c80_profile is not None or self.rex_w1c_profile is not None:
             basic_property, basic_reject = None, "row0-controller-owner-conflict"
         if basic_property is not None:
             machine += "," + basic_property
@@ -46,19 +44,14 @@ def project_controller(self, machine, detector_image):
         )
     if self.rex_c80_profile is not None:
         machine += f",rex-static-c80={self.rex_c80_profile}"
-    if self.rex_read_consume_profile is not None:
-        machine += (
-            ",rex-static-read-consume="
-            f"{self.rex_read_consume_profile}"
-        )
     if self.rex_w1c_profile is not None:
         machine += f",rex-irq={self.rex_w1c_profile}"
     elif self.rex_stack_w1c_profile is not None:
         machine += f",rex-irq={self.rex_stack_w1c_profile}"
         self.config.detection_notes.append("QEMU source-closed stack W1C timer route enabled; "
             "firmware enable/acknowledgement retained, physical cadence approximated at 5 ms")
-    if (self.rex_c80_profile is None and self.rex_read_consume_profile is None
-            and self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None):
+    if (self.rex_c80_profile is None and self.rex_w1c_profile is None
+            and self.rex_stack_w1c_profile is None):
         a80_plan = a80_machine_plan(detector_image, detector_image, self.config)
         a80_property = a80_machine_properties(a80_plan)
         if a80_property:
@@ -97,5 +90,4 @@ def revalidate_loaded_stack(self, machine, original, loaded):
 REQUIRES = {'loaded_row_timer_matches': ('input.row_timer', 'loaded_row_timer_matches'), 'a80_machine_plan': ('rex.a80_plan', 'machine_plan'),
     'a80_machine_properties': ('rex.a80_plan', 'machine_properties'), 'c80_rex_irq_profile': ('rex.transport_projection', 'c80_rex_irq_profile'), 'find_rex_static_controller_callback_candidate': ('rex.rules',
     'find_rex_static_controller_callback_candidate'), 'qemu_stack_w1c_property': ('rex.transport_projection', 'qemu_stack_w1c_property'),
-    'read_consume_rex_irq_profile': ('rex.transport_projection', 'read_consume_rex_irq_profile'), 'w1c_rex_irq_profile': ('rex.transport_projection',
-    'w1c_rex_irq_profile'), 'qemu_basic_row0_property': ('rex.transport_projection', 'qemu_basic_row0_property')}
+    'w1c_rex_irq_profile': ('rex.transport_projection', 'w1c_rex_irq_profile'), 'qemu_basic_row0_property': ('rex.transport_projection', 'qemu_basic_row0_property')}

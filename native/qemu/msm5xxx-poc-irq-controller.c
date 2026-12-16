@@ -44,7 +44,6 @@ static void chip_irq_set_layout(Object *obj, const char *value, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     s->rex_irq_enabled = true;
     s->rex_irq_c80 = base != 0x03000620;
-    s->rex_irq_read_consume = false;
     s->rex_irq_status_address = base;
     s->rex_irq_enable_address = base + (base == 0x03000620 ? 8 : 0x14);
     s->rex_irq_arm_address = chip_irq.timer_address;

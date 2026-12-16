@@ -1620,7 +1620,6 @@ struct MSM5xxxPOCMachineState {
     bool rex_irq_sv130_overlay;
     uint32_t rex_irq_wrapper_rom, rex_irq_wrapper_size;
     uint32_t rex_irq_vector_rom;
-    bool rex_irq_read_consume;
     uint32_t rex_irq_status_address;
     uint32_t rex_irq_enable_address;
     uint32_t rex_irq_arm_address;
@@ -2394,10 +2393,6 @@ void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
                                           Error **errp);
-char *msm5xxx_poc_get_rex_static_read_consume(Object *obj,
-                                                      Error **errp);
-void msm5xxx_poc_set_rex_static_read_consume(
-    Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_raw_nand_main(Object *obj, Error **errp);
 void msm5xxx_poc_set_raw_nand_main(Object *obj, const char *value,
                                            Error **errp);

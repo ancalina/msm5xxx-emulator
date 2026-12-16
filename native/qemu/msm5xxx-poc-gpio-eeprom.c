@@ -570,7 +570,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     if (!s->ma3_gpio_irq_configured || !s->audio_ma3 ||
         !s->audio_sites_enabled ||
         !s->rex_irq_enabled ||
-        !s->rex_irq_route_active || s->rex_irq_read_consume ||
+        !s->rex_irq_route_active ||
         (!msm5xxx_poc_chip_irq_active() &&
          !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
             s->rex_irq_c80, s->rex_irq_copied,

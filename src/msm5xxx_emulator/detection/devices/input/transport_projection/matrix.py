@@ -37,8 +37,8 @@ def qemu_kp2600_matrix_property(image: bytes, config: object, profile: dict[str,
         return None
     return 'matrix-low5=19462c4:6d5e4:6d712:6d574:6d5d2'
 
-def qemu_kp2600_irq_compatible(c80: str | None, read_consume: object, w1c: object, stack_w1c: object, experimental_ma5_irq: bool) -> bool:
-    return (c80 == '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604' and read_consume is None and w1c is None and stack_w1c is None and
+def qemu_kp2600_irq_compatible(c80: str | None, w1c: object, stack_w1c: object, experimental_ma5_irq: bool) -> bool:
+    return (c80 == '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604' and w1c is None and stack_w1c is None and
         not experimental_ma5_irq)
 
 def qemu_sd810_sxs_menu_selection(image: bytes, config: object, profile: dict[str, object]) -> dict[str, object] | None:

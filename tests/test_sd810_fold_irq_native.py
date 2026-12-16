@@ -22,7 +22,7 @@ class SD810FoldIRQNativeTests(unittest.TestCase):
 #include <stdint.h>
 typedef struct {
     bool sd810_fold_irq_enabled, rex_irq_c80, rex_irq_route_active;
-    bool rex_irq_read_consume, ma5_irq_configured;
+    bool ma5_irq_configured;
     uint32_t sd810_fold_group, sd810_fold_vector, sd810_fold_callback;
     uint32_t sd810_fold_parent_slot, sd810_fold_parent_handler;
     uint8_t msm[0x1000], rex_irq_backing[0x60];

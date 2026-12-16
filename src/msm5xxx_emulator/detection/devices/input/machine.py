@@ -48,8 +48,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     self._sd840_status_source_closed = bool(board_status is None and direct is not None and qemu_sd840_status_source(detector_image, self.config, direct))
     self._kp2100_status_source_closed = bool(board_status is None and direct is not None and qemu_kp2100_low5_property(detector_image, self.config, direct) is
         not None and qemu_kp2100_status_source(detector_image, self.config, direct) and qemu_lg_matrix_irq_property(self.config, direct) is not None and (self.rex_c80_profile
-        is None or qemu_matching_lg_irq(self.rex_c80_profile, qemu_lg_matrix_irq_property(self.config, direct))) and self.rex_read_consume_profile is None and
-        self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None and not experimental_ma5_irq)
+        is None or qemu_matching_lg_irq(self.rex_c80_profile, qemu_lg_matrix_irq_property(self.config, direct))) and self.rex_w1c_profile is None and
+        self.rex_stack_w1c_profile is None and not experimental_ma5_irq)
     if self._sd840_status_source_closed or self._kp2100_status_source_closed:
         # The scanner's admission gate consumes this active-high status.
         board_status = BoardStatusInput(0x03000720, 1, 1)
@@ -118,8 +118,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 machine = append_row_contact_properties(machine, direct, self.config)
     sd840_source_closed = (direct is not None and qemu_sd840_low5_contacts(detector_image, self.config, direct) is not None)
     matrix_irq = qemu_lg_matrix_irq_property(self.config, direct)
-    matrix_irq_available = bool(qemu_matching_lg_irq(self.rex_c80_profile, matrix_irq) or (self.rex_c80_profile is None and matrix_irq is not None and self.rex_read_consume_profile
-        is None and self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None and not experimental_ma5_irq))
+    matrix_irq_available = bool(qemu_matching_lg_irq(self.rex_c80_profile, matrix_irq) or (self.rex_c80_profile is None and matrix_irq is not None and
+        self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None and not experimental_ma5_irq))
     sd9210_source_closed = (direct is not None and qemu_sd9210_low5_contacts(detector_image, self.config, direct) is not None and matrix_irq_available)
     if sd840_source_closed or sd9210_source_closed:
         # The table proves digit identities, but not the nonnumeric
@@ -131,7 +131,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     if kp_property is not None:
         machine += f",{kp_property}"
         self.matrix_input_profile = direct
-    kp2600_property = (qemu_kp2600_matrix_property(detector_image, self.config, direct) if qemu_kp2600_irq_compatible(self.rex_c80_profile, self.rex_read_consume_profile,
+    kp2600_property = (qemu_kp2600_matrix_property(detector_image, self.config, direct) if qemu_kp2600_irq_compatible(self.rex_c80_profile,
         self.rex_w1c_profile, self.rex_stack_w1c_profile, experimental_ma5_irq) else None)
     if kp2600_property is not None:
         machine += f",{kp2600_property}"
@@ -143,7 +143,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         machine += f",{kp2100_property}"
         self.matrix_input_profile = direct
-    sv130_source_closed = bool(direct is not None and self.rex_c80_profile is None and self.rex_read_consume_profile is None and self.rex_w1c_profile is None
+    sv130_source_closed = bool(direct is not None and self.rex_c80_profile is None and self.rex_w1c_profile is None
         and self.rex_stack_w1c_profile is None and not experimental_ma5_irq and self.config.rex_irq_arm_address is None and sv130_keypad_source(detector_image,
         self.config, direct) and _rex_legacy_irq_route_metadata_valid(direct['timer_bridge']['irq_route']))
     if sv130_source_closed:
@@ -167,7 +167,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 # The pre-scan active-low contact emits the KEYEMUL E event.
                 direct["sd810_end_contact"] = True
             self.config.detection_notes.append("QEMU five-column matrix temporary: descriptor/selector-gated electrical input")
-            if (self.rex_c80_profile is None and self.rex_read_consume_profile is None and self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None):
+            if (self.rex_c80_profile is None and self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None):
                 input_rex_property, input_rex_reject = (qemu_low5_rex_c80_property(self.config, direct))
                 if input_rex_property is not None:
                     self.rex_c80_profile = input_rex_property.split("=", 1)[1]
@@ -355,7 +355,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             released_contact=contact_profile)
         self.config.detection_notes.append("Independent active-low matrix contact released at its linked debounce read")
     if (self.matrix_input_profile is not None and self.rex_c80_profile is None
-            and self.rex_read_consume_profile is None and self.rex_w1c_profile is None
+            and self.rex_w1c_profile is None
             and self.rex_stack_w1c_profile is None and not experimental_ma5_irq):
         timer_property, timer_profile = row_timer_profile(
             detector_image, self.config, self.matrix_input_profile)
@@ -488,8 +488,8 @@ def project_five_column_fallback(self, machine, detector_image, *,
     self.config.detection_notes.append(
         "Five-column keypad: static candidate matched to reset-owned electrical row wiring")
     machine += "," + property_value
-    irq_owners = ("rex_c80_profile", "rex_read_consume_profile",
-                  "rex_w1c_profile", "rex_stack_w1c_profile")
+    irq_owners = ("rex_c80_profile", "rex_w1c_profile",
+                  "rex_stack_w1c_profile")
     if (isinstance(loaded_image, bytes) and not timer_claimed
             and enabled_controller_layout(detector_image) is None
             and not any(getattr(self, name, None) is not None for name in irq_owners)

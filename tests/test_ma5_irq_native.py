@@ -62,7 +62,7 @@ typedef struct {
     bool ma3_gpio_irq_configured, ma3_gpio_irq_qualified;
     uint16_t ma5_gpio_pending[3], ma5_parent_pending;
     uint32_t ma5_irq_gate_status, ma5_irq_assertions, ma5_gpio_acks, ma5_parent_acks;
-    bool rex_irq_enabled, rex_irq_c80, rex_irq_read_consume, rex_irq_route_active;
+    bool rex_irq_enabled, rex_irq_c80, rex_irq_route_active;
     uint32_t rex_irq_status_address, rex_irq_enable_address, rex_irq_handler_address;
     uint32_t rex_irq_handler_slot, rex_irq_bank_count, rex_irq_mask, rex_irq_acks;
     uint16_t rex_irq_pending[3];

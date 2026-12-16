@@ -1679,7 +1679,7 @@ static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
 
     if (!s->sd810_fold_irq_enabled || old_level == new_level ||
         !s->rex_irq_c80 || !s->rex_irq_route_active ||
-        s->rex_irq_read_consume || s->ma5_irq_configured ||
+        s->ma5_irq_configured ||
         msm5xxx_poc_guest_u32(s->sd810_fold_group) != 0x03000c88 ||
         msm5xxx_poc_guest_u32(s->sd810_fold_group + 4) != 0x03000ca4 ||
         msm5xxx_poc_guest_u32(s->sd810_fold_group + 8) != 0x03000cb0 ||

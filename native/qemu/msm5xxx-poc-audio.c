@@ -196,7 +196,7 @@ static bool msm5xxx_poc_ma2_irq_gate(MSM5xxxPOCMachineState *s)
 
     s->audio_irq_gate_status = 1;
     if (!s->audio_irq_configured || !s->audio_ma2 || !s->audio_enabled ||
-        s->rex_irq_c80 || s->rex_irq_read_consume ||
+        s->rex_irq_c80 ||
         s->rex_irq_bank_count != 2 || s->rex_irq_status_address != 0x03000620 ||
         s->rex_irq_enable_address != 0x03000628 || s->audio_stream_rejected ||
         s->ma2_audio.soft_reset_mask ||
@@ -341,7 +341,7 @@ static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s)
 
     if (!s->ma5_irq_configured || r[MA5R_PIN] >= 48 ||
         !s->ma5_byte_ns || (!s->ma5_clki_hz && !s->ma5_device.clki_hz) ||
-        !s->rex_irq_enabled || !s->rex_irq_c80 || s->rex_irq_read_consume ||
+        !s->rex_irq_enabled || !s->rex_irq_c80 ||
         s->rex_irq_status_address != 0x03000c80 ||
         s->rex_irq_enable_address != 0x03000c94 ||
         (!msm5xxx_poc_chip_irq_active() &&

@@ -620,9 +620,6 @@ c80_rex_irq_profile = device_domain('rex.transport_projection').c80_rex_irq_prof
 _legacy_620_rex_irq_profile = device_domain('rex.transport_projection')._legacy_620_rex_irq_profile
 
 
-read_consume_rex_irq_profile = device_domain('rex.transport_projection').read_consume_rex_irq_profile
-
-
 w1c_rex_irq_profile = device_domain('rex.transport_projection').w1c_rex_irq_profile
 
 

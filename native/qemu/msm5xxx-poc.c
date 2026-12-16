@@ -647,7 +647,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->rex_irq_arm_backing = 0;
     memset(s->rex_irq_pending, 0, sizeof(s->rex_irq_pending));
     s->rex_irq_armed = (s->rex_irq_enabled && s->rex_irq_c80 &&
-                        !s->rex_irq_read_consume && !s->rex_irq_arm_address);
+                        !s->rex_irq_arm_address);
     s->rex_irq_level = false;
     s->rex_irq_route_active = false;
     s->rex_irq_gate_status = s->rex_irq_c80 ?
@@ -1956,7 +1956,7 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->matrix_key_irq_mask &&
         (!s->matrix_input_wires || !s->experimental_matrix_contact_enabled ||
-         !s->rex_irq_c80 || s->rex_irq_read_consume ||
+         !s->rex_irq_c80 ||
          s->rex_irq_status_address != MSM5XXX_POC_MSM_BASE + 0xc80 ||
          (s->matrix_key_irq_mask & s->rex_irq_mask) ||
          s->matrix_key_irq_slot < s->ram_base ||
@@ -1972,7 +1972,7 @@ void msm5xxx_poc_init(MachineState *machine)
             s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720 ||
             s->board_status_input_mask != 1 ||
             s->board_status_input_descriptor != 0x01816618 ||
-            !s->rex_irq_c80 || s->rex_irq_read_consume ||
+            !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
             s->rex_irq_bank_count != 2 ||
@@ -2996,7 +2996,7 @@ void msm5xxx_poc_init(MachineState *machine)
         /* Target-rate clocks qualify only after guest PLL writes infer CLKI. */
         if (!s->ma5_byte_ns || (!s->ma5_clki_hz && !s->ma5_target_rate_hz) ||
             !s->rex_irq_enabled ||
-            !s->rex_irq_c80 || s->rex_irq_read_consume ||
+            !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
             (!msm5xxx_poc_chip_irq_configured() &&
@@ -3018,7 +3018,6 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->ma3_gpio_irq_configured) {
         if (s->ma5_irq_configured || !s->audio_ma3 || !s->rex_irq_enabled ||
-            s->rex_irq_read_consume ||
             (!msm5xxx_poc_chip_irq_configured() &&
              !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
                 s->rex_irq_c80, s->rex_irq_copied,
@@ -3149,8 +3148,7 @@ void msm5xxx_poc_init(MachineState *machine)
                 exit(EXIT_FAILURE);
             }
         }
-        if (!s->rex_irq_read_consume &&
-            s->rex_irq_status_address == 0x03000620 &&
+        if (s->rex_irq_status_address == 0x03000620 &&
             s->rex_irq_enable_address == 0x03000628) {
             /* Include the source-backed FIQ mask halfwords at 638/63c. */
             s->rex_irq_controller_size = MAX(s->rex_irq_controller_size, 0x1e);
@@ -3165,8 +3163,7 @@ void msm5xxx_poc_init(MachineState *machine)
             get_system_memory(), s->rex_irq_status_address,
             &s->rex_irq_controller, 1
         );
-        if (s->rex_irq_c80 && !s->rex_irq_read_consume &&
-            !s->rex_irq_arm_address) {
+        if (s->rex_irq_c80 && !s->rex_irq_arm_address) {
             s->rex_irq_armed = true;
             s->rex_irq_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                               s->rex_irq_interval;
@@ -4023,7 +4020,7 @@ void msm5xxx_poc_init(MachineState *machine)
         const unsigned code_sizes[] = {36, 22, 0x32, 0x80, 0x174, 0x260};
 
         if (!s->memory_profile_enabled || !s->rex_irq_enabled ||
-            s->rex_irq_c80 || s->rex_irq_read_consume ||
+            s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000620 ||
             s->rex_irq_enable_address != 0x03000628) {
             error_report("search2-probe requires the legacy native W1C controller");

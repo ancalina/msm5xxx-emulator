@@ -95,7 +95,7 @@ typedef struct {
 } MachineState;
 typedef struct {
     MachineState parent;
-    bool rex_irq_enabled,rex_irq_c80,rex_irq_read_consume;
+    bool rex_irq_enabled,rex_irq_c80;
     unsigned rex_irq_bank_count;
     uint32_t rex_irq_status_address,rex_irq_enable_address;
     uint16_t rex_irq_pending[2];
@@ -290,7 +290,7 @@ int main(void) {
     initialize(&s,&timer);rom[0x100]^=1;
     assert(!msm5xxx_poc_search2_gate(&s));
     backing[0x808]=0x73;assert(msm5xxx_poc_search2_ops.read(&s,8,1)==0x73);
-    initialize(&s,&timer);s.rex_irq_read_consume=true;
+    initialize(&s,&timer);s.rex_irq_c80=true;
     assert(!msm5xxx_poc_search2_gate(&s));
 
     initialize(&s,&timer);s.search2_virtual=true;

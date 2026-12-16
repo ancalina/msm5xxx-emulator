@@ -2209,16 +2209,6 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "0e79f83c019a8fe4",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "b2887a27aa3dd589",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
     "8babd957b5f880aa",
     "static "
   ],
@@ -5623,16 +5613,6 @@
   [
     "msm5xxx-poc-timers-irq.c",
     "bc1ab762ec704fcc",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "ba1a8a3fb95dc13a",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "428f824f81b00f99",
     "static "
   ],
   [

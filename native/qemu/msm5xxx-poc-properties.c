@@ -1610,13 +1610,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_rex_sv130);
     object_class_property_set_description(
         oc, "rex-sv130", "Source-qualified byte-armed overlay IRQ route");
-    object_class_property_add_str(
-        oc, "rex-static-read-consume",
-        msm5xxx_poc_get_rex_static_read_consume,
-        msm5xxx_poc_set_rex_static_read_consume);
-    object_class_property_set_description(
-        oc, "rex-static-read-consume",
-        "Explicit detector-, arm-, and runtime-gated read-consume IRQ route");
     object_class_property_add_str(oc, "experimental-small-page-nand-state",
                                   msm5xxx_poc_get_small_nand_state, NULL);
     object_class_property_add_str(oc, "experimental-small-page-nand",
