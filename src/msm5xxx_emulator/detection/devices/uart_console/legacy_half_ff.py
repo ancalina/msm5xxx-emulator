@@ -5,7 +5,7 @@ import re
 import struct
 from ...arm import arm_b_target
 from ...contracts import BodySpec
-from ...facts import facts_for
+from ...facts import CodeAddress, facts_for
 from .legacy_dd import _find_prior_uart_console_profile
 from .legacy_simple import _byte_writes, _word
 
@@ -47,6 +47,20 @@ def _ff_need(condition, reason):
 def _ff_u32(image, at):
     _ff_need(type(at) is int and 0 <= at <= len(image)-4, 'source-bounds')
     return struct.unpack_from('<I', image, at)[0]
+
+def _ff_header_address(image, entry):
+    """Recover the ROM word addressed by the flag routine's first load."""
+    facts = facts_for(image)
+    use = CodeAddress(entry + 4)
+    region = facts.function_region(CodeAddress(entry), stop_before=(CodeAddress(entry + 6),), budget=4)
+    loads = [access for access in region.accesses
+             if access.instruction == use and access.operation == 'read' and access.width == 4]
+    _ff_need(region.complete and not region.unresolved and len(loads) == 1,
+             'wordflag-source-unclosed')
+    address = loads[0].address
+    _ff_need(not address & 3 and 0 <= address <= len(image) - 4, 'wordflag-source-alignment')
+    return address
+
 
 def _ff_shape(image, at, role):
     mask,calls,literals = _FF_SPECS[role]
@@ -109,7 +123,7 @@ def _ff_reset_copy(image):
     _ff_need(_ff_u32(image,failure_pool)!=0,'ram-test-failure-return')
     test_pools.append((failure_pool,failure_pool+4))
     tag=literal(reset+0x98)-1;_,tag_values=_ff_shape(image,tag,'tag')
-    _ff_need(tag_values[0]==0x24 and tag_values[4]==0x2c and tag_values[16]!=0 and _word(image,0x24)==_word(image,0x2c),'header-pair-normal-path')
+    _ff_need(tag_values[0]==0x24 and tag_values[4]==0x2c and tag_values[16]!=0 and _word(image,tag_values[0])==_word(image,tag_values[4]),'header-pair-normal-path')
     copy=literal(reset+0x80)-1;_,values=_ff_shape(image,copy,'copy')
     _ff_need(all(values[o]==0x03000700 for o in (2,0x3a,0x68,0xa0,0xd0,0xdc,0x114)),'copy-pulse')
     copies= [];zeros= [];tables= []
@@ -149,7 +163,9 @@ def _ff_profile_at(image,console,console_shape,context,all_calls):
     _ff_need(_ff_ram(word_flag,4) and not word_flag&3,'word-flag-range')
     word_entry=literal(root+0xb8)-1;entries['wordflag']=word_entry
     shapes['wordflag']=_ff_shape(image,word_entry,'wordflag');wv=shapes['wordflag'][1]
-    _ff_need(wv[14]+4==word_flag and _ff_u32(image,0x20)!=wv[6],'header-normal-path')
+    header_source = _ff_header_address(image, word_entry)
+    header_value = _ff_u32(image, header_source)
+    _ff_need(wv[14]+4==word_flag and header_value!=wv[6],'header-normal-path')
     aux=literal(root+0xd0)-1;entries['aux']=aux;shapes['aux']=_ff_shape(image,aux,'aux')
     ac,av=shapes['aux'];_ff_need(av[2]==word_flag and av[16]==av[36]==0x03000720 and ac[42]==root+0x10c,'aux-root-link')
     entries['delay']=ac[10];shapes['delay']=_ff_shape(image,ac[10],'delay')
@@ -233,7 +249,10 @@ def _ff_profile_at(image,console,console_shape,context,all_calls):
     # pools must not alias known instruction bodies.
     ordinary=pools[:len(pools)-4]
     _ff_need(all(0<=a<b<=len(image) and not any(_ff_overlap((a,b),c)for c in code)for a,b in ordinary),'literal-owner')
-    data=context['tables']+[(context['test_table'],context['test_table']+28),(0x24,0x26),(0x2c,0x2e)]+[(c['source'],c['source']+c['size'])for c in copies]+[(0x20,0x24),(0x44,0x4c),(response_table,response_table+4)]
+    tag_values = shapes['tag'][1]
+    header_guards = [(header_source, header_source + 4),
+                     (tag_values[0], tag_values[0] + 2), (tag_values[4], tag_values[4] + 2)]
+    data=context['tables']+[(context['test_table'],context['test_table']+28)]+header_guards+[(c['source'],c['source']+c['size'])for c in copies]+[(bf[0],bf[0]+8),(response_table,response_table+4)]
     _ff_need(all(0<=a<b<=len(image)for a,b in data) and not any(a<=app<b for a,b in pools+data), 'application-data-owner')
     guards=sorted(set(code+pools+data+[(root,root+len(_FF_RESET))]))
     ram_intervals= [context['test_ram']]+[(c['target'],c['target']+c['size'])for c in copies[:2]]+context['zeros']+ram_fields+[(sp-56,sp)for sp in context['stacks']]
@@ -241,9 +260,9 @@ def _ff_profile_at(image,console,console_shape,context,all_calls):
         base=base,status_address= base+8,control_address=base+0x10,isr_address=base+0x14,fifo_address=base+0xc, pulse_address=pulse, primary_entry=primary,primary_status_pc=primary+10,primary_control_pc=None,
         init_entry=init,tx_entry=tx, console_root=console,rx_drain_pc=init+0x72,receive_entry=rx,receive_wrapper=wrapper, tx_callers=sorted(owned[tx]),tx_isr_pc=tx+2,tx_fifo_pc=tx+24,init_writes=writes,clock_setup=(0xc0,0xb2,0x7d,0x1c),
         code_intervals= [list(x)for x in sorted(set(code))],literal_intervals= [list(x)for x in sorted(set(pools))], data_intervals= [list(x)for x in sorted(set(data))],boot_guard_intervals=
-        [list(x)for x in sorted(((root,root+len(_FF_RESET)),(0x20,0x24),(0x24,0x26),(0x2c,0x2e)))], guard_intervals= [list(x)for x in guards],ram_intervals= [list(x)for
+        [list(x)for x in sorted([(root,root+len(_FF_RESET)), *header_guards])], guard_intervals= [list(x)for x in guards],ram_intervals= [list(x)for
         x in sorted(set(ram_intervals))], iram_intervals= [list(x)for x in sorted(set(irq_entries+[(iram['target'],iram['target']+iram['size'])]))], word_flag=word_flag,
-        word_flag_producer=word_entry,header_marker=wv[6],header_value=_ff_u32(image,0x20), receive_timeout_flag =timeout,receive_timeout_source=timeout_source,copy_layouts=copies,
+        word_flag_producer=word_entry,header_marker=wv[6],header_value=header_value, receive_timeout_flag =timeout,receive_timeout_source=timeout_source,copy_layouts=copies,
         reset_entry=root,copy_entry=context['copy'],stack_predecrement_bytes=56,packet_buffer=packet_buffer, runtime_source_policy=
         'defer-until-postpatch-primary-reparse-and-immutable-byte-match')
 

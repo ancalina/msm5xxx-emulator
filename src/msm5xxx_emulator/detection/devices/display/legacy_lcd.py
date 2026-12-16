@@ -68,17 +68,8 @@ def find_legacy_lcd_profile(image: bytes, ram_base: int, ram_size: int) -> str |
     if (not isinstance(image, bytes) or type(ram_base) is not int or type(ram_size) is not int or ram_size <= 0 or ram_base < 0 or ram_base + ram_size >
         0x100000000):
         return None
-    # Exact immutable source identity: the byte-pair boot canvas is currently
-    # closed for one supplied image only. Both raw and FF-padded loader images
-    # must preserve every byte; the guest stream supplies all displayed pixels.
-    raw_size = 0x7ffff0
-    byte565_boot = (ram_base == 0x1000000 and ram_size == 0x800000 and len(image) in (raw_size, raw_size + 16) and (len(image) == raw_size or image[raw_size:]
-        == b"\xff" * 16) and hashlib.sha256(image[0x97590: 0x9760c]).hexdigest() == "baca6df280c63bba679ad60d3c828af8ac0e99ca63b2d64552a9699ce3cd08ef" and
-        hashlib.sha256(image[:raw_size]).hexdigest() == "ab2e08c6bd92324e662b97741222f4a2fb5f9aec6870243cecd529af49fe74d2")
     matches = []
     for protocol, rows in _SPECS.items():
-        if protocol == "byte565_boot" and not byte565_boot:
-            continue
         valid = True
         for at, size, digest, calls, literals in rows:
             if (not 0 <= at <= len(image) - size or hashlib.sha256(image[at:at+size]).hexdigest() != digest or any(facts_for(image).thumb_call_target(at+off) !=

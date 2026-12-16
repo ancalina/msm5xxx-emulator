@@ -45,21 +45,36 @@ class SevenRowBootTests(unittest.TestCase):
         self.assertIsNone(find_seven_row_board_status(self.image[:0x1000]))
 
     def test_instruction_and_descriptor_mutations_reject(self):
-        from msm5xxx_emulator.detection.registry import device_domain
-        _CODE = device_domain('storage.boot_format_nor')._CODE
+        from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
         from msm5xxx_emulator.detection.registry import device_domain
         _SCANNER_CODE = device_domain('input.seven_row')._SCANNER_CODE
         _SCANNER = device_domain('input.seven_row')._SCANNER
         _shape = device_domain('input.seven_row')._shape
-        for at, _ in _CODE:
-            with self.subTest(nor=hex(at)):
+        profile = find_boot_format_nor(self.image, 0x1000000, 0x800000)
+        self.assertIsNotNone(profile)
+        formatter = profile['overlay_source'] + profile['formatter'] - profile['overlay_target']
+        erase = profile['overlay_source'] + profile['erase'] - profile['overlay_target']
+        service = profile['watchdog_service']
+        for at in (formatter + 6, formatter + 0x10, formatter + 0xd2,
+                   erase + 2, erase + 0x1a, service + 0xa):
+            with self.subTest(code=hex(at)):
                 image = bytearray(self.image)
                 image[at] ^= 1
                 self.assertIsNone(find_boot_format_nor(image, 0x1000000, 0x800000))
-        for at in (0x3f61cc, 0x3f61d0, 0x3f6408, 0x3f6418, 0x7224d8, 0x83dfc):
-            image = bytearray(self.image)
-            image[at] ^= 1
-            self.assertIsNone(find_boot_format_nor(image, 0x1000000, 0x800000))
+        part = profile['part_descriptor']
+        count = sum(count for count, _ in profile['erase_regions'])
+        descriptor = part + 8 + count * 4
+        facts = facts_for(self.image)
+        service_literal = facts.literal(CodeAddress(service + 8))
+        boundary_literal = facts.literal(CodeAddress(formatter + 0x14))
+        self.assertIsNotNone(service_literal)
+        self.assertIsNotNone(boundary_literal)
+        for at in (part + 4, part + 8, descriptor, descriptor + 0x10,
+                   service_literal.pool, boundary_literal.pool):
+            with self.subTest(data=hex(at)):
+                image = bytearray(self.image)
+                image[at] ^= 1
+                self.assertIsNone(find_boot_format_nor(image, 0x1000000, 0x800000))
         for offset, _ in _SCANNER_CODE:
             image = bytearray(self.image)
             image[0x91090 + offset] ^= 1

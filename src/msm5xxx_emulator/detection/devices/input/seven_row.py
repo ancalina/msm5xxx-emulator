@@ -107,17 +107,58 @@ def find_seven_row_board_status(image: bytes) -> BoardStatusInput | None:
     keys. This describes a GPIO input only; it never writes that guest flag.
     """
     scanners = find_seven_row_scanners(image)
-    if (len(scanners) != 1 or scanners[0]["function"] != 0x91090 or scanners[0]["descriptor"] != 0x15F4810 or scanners[0]["queue_sink"] != "0x90ca8"):
+    if len(scanners) != 1:
         return None
-    # Lid reader: load the GPIO halfword, test bit 2 and produce the
-    # corresponding open/closed input before notifying the consumer.
-    if not match(image, ((0x90d66, halfword(True, 0, 0)), (0x90d68, mov(3, 4)), (0x90d70, mov(1, 0)), (0x90d74, mov(1, 1)), (0x90d76, mov(0, 2)), (0x90cac,
-        cmp_imm(0, 0xff)), (0x90cb0, cmp_imm(7, 0x60)), (0x91e3a, mov(2, 1)))):
+    scanner = scanners[0]
+    descriptor = scanner["descriptor"]
+    sink = int(scanner["queue_sink"], 16)
+    if not 0 <= sink <= len(image) - 0x12:
         return None
-    if any(facts_for(image).thumb_literal_value(at, reg) != value for at, reg, value in ((0x91E9A, 7, 0x15F4810), (0x91F06, 5, 0x10020E0), (0x91F42, 2, 0x90D61),
-        (0x90D60, 0, 0x15F4810), (0x90D6C, 2, 0x90D61), (0x90CB8, 0, 0x10020E0))):
+    facts = facts_for(image)
+    state = facts.thumb_literal_value(sink + 0x10, 0)
+    if (state is None or not match(image, ((sink + 4, cmp_imm(0, 0xff)),
+                                          (sink + 8, cmp_imm(7, 0x60))))):
         return None
-    # descriptor + 4 was independently resolved to this GPIO by the scanner.
+    # Both the callback and initializer read descriptor+4 bit 2. They report
+    # the same callback pointer through the same notification function; the
+    # initializer also stores its result in the queue consumer's state.
+    anchor = struct.pack('<3H', halfword(True, 0, 0), mov(3, 4), 0x4018)
+    sites = list(find_all(image, anchor))
+    readers = []
+    for site in sites:
+        reader = site - 6
+        if reader < 0 or reader & 1 or reader + 0x20 > len(image):
+            continue
+        if (facts.thumb_literal_value(reader, 0) != descriptor
+                or facts.thumb_literal_value(reader + 0xc, 2) != reader | 1
+                or not match(image, ((reader + 2, 0xb500), (reader + 4, 0x6840),
+                    (reader + 0xe, 0xd001), (reader + 0x10, mov(1, 0)),
+                    (reader + 0x12, 0xe000), (reader + 0x14, mov(1, 1)),
+                    (reader + 0x16, mov(0, 2)), (reader + 0x1c, 0xbc08),
+                    (reader + 0x1e, 0x4718)))):
+            continue
+        notify = facts.thumb_call_target(reader + 0x18)
+        if notify is None or not 0 <= notify <= len(image) - 2:
+            continue
+        initializers = []
+        for initial_site in sites:
+            init = initial_site - 0x108
+            if init < 0 or init & 1 or init + 0x124 > len(image):
+                continue
+            if (facts.thumb_literal_value(init + 0x66, 7) == descriptor
+                    and facts.thumb_literal_value(init + 0xd2, 5) == state
+                    and facts.thumb_literal_value(init + 0x10e, 2) == reader | 1
+                    and facts.thumb_call_target(init + 0x120) == notify
+                    and match(image, ((init, 0xb5f0), (init + 6, mov(2, 1)),
+                        (init + 0x106, 0x6878), (init + 0x112, 0x75ac),
+                        (init + 0x114, mov(1, 0)), (init + 0x118, mov(0, 1)),
+                        (init + 0x11a, 0x75a8), (init + 0x11c, mov(1, 1)), (init + 0x11e, mov(0, 2))))):
+                initializers.append(init)
+        if len(initializers) == 1:
+            readers.append(reader)
+    if len(readers) != 1:
+        return None
+    # Descriptor+4 was independently resolved to this GPIO by the scanner.
     return BoardStatusInput(0x03000720, 4, 4)
 
 # Required evidence providers are bound by registry discovery.
