@@ -1521,6 +1521,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_protected_bank, msm5xxx_poc_set_protected_bank);
     object_class_property_add_str(oc, "protected-nor-stats",
         msm5xxx_poc_get_protected_stats, NULL);
+    object_class_property_add_str(oc, "dinor-part",
+        msm5xxx_poc_get_dinor_part, msm5xxx_poc_set_dinor_part);
+    object_class_property_set_description(
+        oc, "dinor-part",
+        "Generic DINOR flash bank BANK_BASE:BANK_SIZE:SECTOR_SIZE[:ID[:ERASE_NS]]");
     object_class_property_add_str(oc, "experimental-whole-primary-x16-nor",
                                   msm5xxx_poc_get_whole_primary_x16,
                                   msm5xxx_poc_set_whole_primary_x16);

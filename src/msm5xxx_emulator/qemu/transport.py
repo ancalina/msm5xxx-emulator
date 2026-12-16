@@ -2401,6 +2401,22 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 if (block_property.startswith('boot-shadow=') and
                         'signal-memory=ffff0000:' in machine):
                     continue
+                if block_property.startswith('dinor-part='):
+                    if ('experimental-protected-nor=' in machine or
+                            'protected-nor-bank=' in machine or
+                            any('id=msm5xxx-protected-nor-state' in arg for arg in storage_args)):
+                        continue
+                    from types import SimpleNamespace
+                    from ..devices.storage.secondary_media import prepare_secondary_media
+                    parts = [int(item, 16) for item in block_property.split('=', 1)[1].split(':')]
+                    seed_profile = device_domain('storage.secondary_nor_seed').find_secondary_seed(
+                        primary_seed, parts[0], parts[1], code_limit=len(detector_image))
+                    if seed_profile is not None and 0 < parts[1] <= 0x800000 and parts[1] % 0x10000 == 0:
+                        storage_args.extend(prepare_secondary_media(
+                            SimpleNamespace(raw_size=parts[1],
+                                            source_offset=seed_profile['source_offset'],
+                                            firmware_size=len(primary_seed)),
+                            temporary, source_image=primary_seed))
                 machine += "," + block_property
             if virtual_time and not audio_pcm and ',audio-pcm=off' not in machine:
                 machine += ',audio-pcm=off'

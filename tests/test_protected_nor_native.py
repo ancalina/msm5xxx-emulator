@@ -335,6 +335,139 @@ int main(void) {
                             str(native / "msm5xxx-protected-nor.c"), "-o", str(path / "check")], check=True)
             subprocess.run([str(path / "check")], check=True)
 
+    def test_dinor_part_property_and_erased_bank(self):
+        root = Path(__file__).resolve().parents[1]
+        native = root / "native/qemu"
+        flash_src = (native / "msm5xxx-poc-flash.c").read_text()
+
+        def any_function(name):
+            match = re.search(r"^(?:static )?[^{\n]*\b" + re.escape(name) + r"\(", flash_src, re.M)
+            assert match, name
+            opening = flash_src.index("{", match.start())
+            depth, end = 1, opening + 1
+            while depth:
+                depth += (flash_src[end] == "{") - (flash_src[end] == "}")
+                end += 1
+            return flash_src[match.start():end] + "\n"
+
+        parser_src = "\n".join(any_function(n) for n in (
+            "msm5xxx_poc_dinor_parse",
+            "msm5xxx_poc_get_dinor_part",
+            "msm5xxx_poc_set_dinor_part",
+        ))
+        code = r'''
+#include <assert.h>
+#include <ctype.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "msm5xxx-protected-nor.h"
+
+#define g_malloc malloc
+static char *g_strdup(const char *s) { size_t n = strlen(s) + 1; char *p = malloc(n); memcpy(p, s, n); return p; }
+#define g_ascii_isxdigit(c) isxdigit((unsigned char)(c))
+typedef char Error;
+typedef struct {
+    bool protected_nor_enabled, protected_nor_realized, protected_nor_source_enabled;
+    bool dinor_part_enabled;
+    uint32_t protected_nor_bank_base, protected_nor_bank_id;
+    uint32_t protected_nor_base, protected_nor_length, msm5xxx_protected_nor_sector, protected_nor_ticks;
+} MSM5xxxPOCMachineState;
+typedef MSM5xxxPOCMachineState Object;
+#define MSM5XXX_POC_MACHINE(s) (s)
+static void error_setg(Error **errp, const char *fmt, ...) { (void)fmt; if (errp) { *errp = "err"; } }
+static void g_strfreev_cleanup(char ***p) {
+    if (p && *p) {
+        for (size_t i = 0; (*p)[i]; i++) free((*p)[i]);
+        free(*p);
+    }
+}
+#define g_auto(T) __attribute__((cleanup(g_strfreev_cleanup))) T
+typedef char **GStrv;
+static char **g_strsplit(const char *s, const char *sep, int max) {
+    (void)max;
+    if (!s) return NULL;
+    size_t cap = 8, n = 0;
+    char **out = calloc(cap, sizeof(char *));
+    const char *p = s;
+    for (;;) {
+        const char *q = strstr(p, sep);
+        size_t len = q ? (size_t)(q - p) : strlen(p);
+        out[n] = malloc(len + 1);
+        memcpy(out[n], p, len);
+        out[n][len] = 0;
+        n++;
+        if (!q) break;
+        p = q + strlen(sep);
+    }
+    return out;
+}
+static unsigned g_strv_length(char **v) { unsigned n = 0; while (v && v[n]) n++; return n; }
+static char *g_strdup_printf(const char *fmt, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) {
+    char *buf = malloc(128);
+    snprintf(buf, 128, fmt, a, b, c, d, e);
+    return buf;
+}
+static int qemu_strtou64(const char *s, const char **end, int base, uint64_t *out) {
+    char *ep = NULL;
+    errno = 0;
+    unsigned long long val = strtoull(s, &ep, base);
+    if (end) *end = ep;
+    if (errno || ep == s) return -EINVAL;
+    *out = (uint64_t)val;
+    return 0;
+}
+''' + parser_src + r'''
+int main(void) {
+    MSM5xxxPOCMachineState s;
+    Error *err = NULL;
+
+    memset(&s, 0, sizeof(s));
+    msm5xxx_poc_set_dinor_part(&s, "12000000:800000:10000", &err);
+    assert(!err && s.dinor_part_enabled && s.protected_nor_enabled);
+    assert(s.protected_nor_bank_base == 0x12000000u && s.protected_nor_length == 0x800000u);
+    assert(s.msm5xxx_protected_nor_sector == 0x10000u && s.protected_nor_bank_id == 0u);
+    assert(s.protected_nor_ticks == 0xf4240u);
+    char *got = msm5xxx_poc_get_dinor_part(&s, &err);
+    assert(strcmp(got, "12000000:800000:10000:0:f4240") == 0);
+    free(got);
+
+    /* Reject double configuration and already-realized state. */
+    msm5xxx_poc_set_dinor_part(&s, "12000000:800000:10000", &err);
+    assert(err);
+
+    memset(&s, 0, sizeof(s)); err = NULL;
+    msm5xxx_poc_set_dinor_part(&s, "12000000:400000:20000:39001c:1234", &err);
+    assert(!err && s.protected_nor_bank_id == 0x39001cu && s.protected_nor_ticks == 0x1234u);
+
+    const char *bad[] = {
+        "", "12000000:800000", "800000:800000:10000",
+        "12000000:800000:18000", "12010000:400000:20000",
+        "12000000:800000:1000:0", "12000000:800000:10000:0:0",
+        "ff000000:2000000:10000", "12000000:800000:10000:0:1:2",
+    };
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); i++) {
+        memset(&s, 0, sizeof(s));
+        MSM5xxxPOCMachineState before = s;
+        err = NULL;
+        msm5xxx_poc_set_dinor_part(&s, bad[i], &err);
+        assert(err && memcmp(&before, &s, sizeof(s)) == 0);
+    }
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "check.c").write_text(code)
+            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                            native_sanitizers(), "-fno-sanitize-recover=all",
+                            "-I", str(native), str(path / "check.c"),
+                            "-o", str(path / "check")], check=True)
+            subprocess.run([str(path / "check")], check=True)
+
 
 if __name__ == "__main__":
     unittest.main()

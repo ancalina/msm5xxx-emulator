@@ -2527,28 +2527,32 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
         exit(EXIT_FAILURE);
     }
     s->protected_nor_blk = blk_by_name("msm5xxx-protected-nor-state");
-    if (!s->protected_nor_blk) {
-        error_report("protected NOR requires named private raw backend");
-        exit(EXIT_FAILURE);
-    }
-    blk_ref(s->protected_nor_blk);
-    if (blk_set_perm(s->protected_nor_blk,
-        BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE, 0, &error_fatal) < 0 ||
-        blk_getlength(s->protected_nor_blk) != s->protected_nor_length) {
-        error_report("protected NOR backend length/permission mismatch");
-        exit(EXIT_FAILURE);
-    }
     seed = g_malloc(s->protected_nor_length);
-    ret = blk_pread(s->protected_nor_blk, 0, s->protected_nor_length, seed, 0);
-    if (ret < 0) {
-        error_report("protected NOR seed read failed: %s", strerror(-ret));
-        exit(EXIT_FAILURE);
-    }
-    /* Establish the initial backend baseline before eliding identical programs. */
-    ret = blk_flush(s->protected_nor_blk);
-    if (ret < 0) {
-        error_report("protected NOR initial state flush failed: %s", strerror(-ret));
-        exit(EXIT_FAILURE);
+    if (!s->protected_nor_blk) {
+        if (!s->protected_nor_bank_base || s->protected_nor_source_enabled) {
+            error_report("protected NOR requires named private raw backend");
+            exit(EXIT_FAILURE);
+        }
+        memset(seed, 0xff, s->protected_nor_length);
+    } else {
+        blk_ref(s->protected_nor_blk);
+        if (blk_set_perm(s->protected_nor_blk,
+            BLK_PERM_CONSISTENT_READ | BLK_PERM_WRITE, 0, &error_fatal) < 0 ||
+            blk_getlength(s->protected_nor_blk) != s->protected_nor_length) {
+            error_report("protected NOR backend length/permission mismatch");
+            exit(EXIT_FAILURE);
+        }
+        ret = blk_pread(s->protected_nor_blk, 0, s->protected_nor_length, seed, 0);
+        if (ret < 0) {
+            error_report("protected NOR seed read failed: %s", strerror(-ret));
+            exit(EXIT_FAILURE);
+        }
+        /* Establish the initial backend baseline before eliding identical programs. */
+        ret = blk_flush(s->protected_nor_blk);
+        if (ret < 0) {
+            error_report("protected NOR initial state flush failed: %s", strerror(-ret));
+            exit(EXIT_FAILURE);
+        }
     }
     count = s->protected_nor_length / s->msm5xxx_protected_nor_sector;
     for (i = 0; i < count; i++) {
@@ -2561,10 +2565,18 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
         error_report("protected NOR initialization failed");
         exit(EXIT_FAILURE);
     }
-    if (s->protected_nor_bank_base &&
-        s->msm5xxx_protected_nor_sector == 0x10000 &&
-        (count == 64 || count == 128)) {
+    if (s->protected_nor_bank_base && count > 1 && (count & (count - 1)) == 0) {
         s->protected_nor.sector_mask = count - 1;
+    }
+    if (s->dinor_part_enabled) {
+        uint32_t size = s->msm5xxx_protected_nor_sector;
+        unsigned shift = 0;
+
+        while (size > 1) {
+            size >>= 1;
+            shift++;
+        }
+        s->protected_nor.sector_shift = shift ? shift : 16;
     }
     s->protected_nor.idle_status_reads = s->protected_nor_bank_base != 0;
     s->protected_nor_clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -3801,4 +3813,78 @@ void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
     s->ram_reserved_size = values[1];
 }
 /* split-source-end: f690c0e2377c7525 */
+
+static bool msm5xxx_poc_dinor_parse(const char *value, uint32_t out[5],
+                                    unsigned *out_count)
+{
+    g_auto(GStrv) fields = value ? g_strsplit(value, ":", -1) : NULL;
+    unsigned count, i;
+
+    if (!fields) {
+        return false;
+    }
+    count = g_strv_length(fields);
+    if (count < 3 || count > 5) {
+        return false;
+    }
+    for (i = 0; i < count; i++) {
+        const char *end;
+        uint64_t parsed;
+
+        if (!g_ascii_isxdigit(fields[i][0]) ||
+            qemu_strtou64(fields[i], &end, 16, &parsed) ||
+            *end || parsed > UINT32_MAX) {
+            return false;
+        }
+        out[i] = parsed;
+    }
+    *out_count = count;
+    return true;
+}
+
+char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    (void)errp;
+    return s->dinor_part_enabled ?
+        g_strdup_printf("%x:%x:%x:%x:%x", s->protected_nor_bank_base,
+                        s->protected_nor_length, s->msm5xxx_protected_nor_sector,
+                        s->protected_nor_bank_id, s->protected_nor_ticks) :
+        g_strdup("");
+}
+
+void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t v[5] = {0};
+    unsigned count = 0;
+    uint32_t sectors;
+
+    if (s->protected_nor_realized || s->protected_nor_enabled ||
+        s->protected_nor_bank_base || !msm5xxx_poc_dinor_parse(value, v, &count) ||
+        v[0] < 0x01000000 || !v[1] || !v[2] ||
+        (v[2] & 255) || (v[2] & (v[2] - 1)) ||
+        (v[0] & (v[2] - 1)) || (v[1] & 255) || v[1] % v[2] ||
+        (uint64_t)v[0] + v[1] > UINT32_MAX) {
+        error_setg(errp,
+            "dinor-part requires BANK_BASE:BANK_SIZE:SECTOR_SIZE[:ID[:ERASE_NS]] before realization");
+        return;
+    }
+    sectors = v[1] / v[2];
+    if (!sectors || sectors > MSM5XXX_PROTECTED_NOR_MAX_SECTORS ||
+        (count >= 5 && !v[4])) {
+        error_setg(errp,
+            "dinor-part sector count must be 1..%u with nonzero ERASE_NS",
+            MSM5XXX_PROTECTED_NOR_MAX_SECTORS);
+        return;
+    }
+    s->protected_nor_bank_base = v[0];
+    s->protected_nor_bank_id = count >= 4 ? v[3] : 0;
+    s->protected_nor_base = v[0];
+    s->protected_nor_length = v[1];
+    s->msm5xxx_protected_nor_sector = v[2];
+    s->protected_nor_ticks = count >= 5 ? v[4] : 0xf4240;
+    s->protected_nor_enabled = true;
+    s->dinor_part_enabled = true;
+}
 
