@@ -6,6 +6,8 @@ required separately; this finder does not modify memory or input state.
 """
 from __future__ import annotations
 import struct
+from capstone.arm import ARM_REG_R2
+from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 
 _ROOT = bytes.fromhex('24429fe5010014e320e29f1520e29f0514ff2fe17847000018429fe5010014e314e29f1514e29f0514ff2fe1784700000c429fe5010014e308e29f1508e29f0514ff2fe178470000d7f021e3a4d19fe5dbf021e3f4d19fe5d3f021e3f0d19fe5f0419fe5010014e3ece19f15ece19f0514ff2fe178470000e4419fe5010014e3e0e19f15e0e19f0514ff2fe178470000d8419fe5010014e3d4e19f15d4e19f0514ff2fe178470000000050e30300001ac63f00ead3f021e394d19fe578470000d3f021e388d19fe5ac419fe5010014e3a8e19f15a8e19f0514ff2fe1784700001eff2fe1')
 _ROOT_EXTRA = bytes.fromhex('f4419fe5010014e3f0e19f15f0e19f0514ff2fe178470000e8419fe5010014e3e4e19f15e4e19f0514ff2fe178470000dc419fe5010014e3d8e19f15d8e19f0514ff2fe178470000d7f021e390d19fe5dbf021e3c4d19fe5d3f021e3c0d19fe5c0419fe5010014e3bce19f15bce19f0514ff2fe178470000b4419fe5010014e3b0e19f15b0e19f0514ff2fe178470000a8419fe5010014e3a4e19f15a4e19f0514ff2fe1784700009c419fe5010014e398e19f1598e19f0514ff2fe178470000000050e30300001ad73f00ead3f021e34cd19fe578470000d3f021e340d19fe570419fe5010014e36ce19f156ce19f0514ff2fe1784700001eff2fe1')
@@ -23,6 +25,19 @@ def _bytes(image, at, length):
 def _u32(image, at):
     data = _bytes(image, at, 4)
     return None if data is None else struct.unpack('<I', data)[0]
+
+def _marker_source(image, helper):
+    """Recover the flash address constructed before the marker byte loop."""
+    facts = facts_for(image)
+    use = CodeAddress(helper + 0xe)
+    region = facts.function_region(CodeAddress(helper + 0xa), stop_before=(use,), budget=3)
+    if not region.complete or region.unresolved:
+        return None
+    value = facts.register_value(region, use, ARM_REG_R2)
+    if value is None or value.kind != 'const' or not 0 <= value.value <= len(image) - 6:
+        return None
+    return value.value
+
 
 def _branch(image, pc):
     op = _u32(image, pc)
@@ -115,13 +130,14 @@ def find_boot_contact_profile(image: bytes) -> tuple[dict | None, str]:
         expected = _literal(image,helper+2,1)
         marker = _bytes(image,expected,8)
         cache = _literal(image,at+8,1)
-        if (marker is None or marker[:6] != bytes.fromhex('6d6f64656c20') or _bytes(image,0x10000,6) != marker[: 6] or cache != _literal(image,at+12,0) or cache
+        marker_source = _marker_source(image, helper)
+        if (marker_source is None or marker is None or marker[:6] != bytes.fromhex('6d6f64656c20') or _bytes(image,marker_source,6) != marker[: 6] or cache != _literal(image,at+12,0) or cache
             & 3 or not 0x01000000 <= cache < 0x02000000):
             continue
-        candidates.append((at,helper,expected,marker,cache))
+        candidates.append((at,helper,expected,marker,cache,marker_source))
     if len(candidates) != 1:
         return None, 'predicate-ambiguous' if len(candidates)>1 else 'marker-predicate-unclosed'
-    entry,helper,expected,marker,cache = candidates[0]
+    entry,helper,expected,marker,cache,marker_source = candidates[0]
     if _arm_literal(image,root+predicate_gate) != entry|1:
         return None, 'predicate-root-link-unclosed'
     service = _arm_literal(image,root+service_gate)-1
@@ -134,7 +150,7 @@ def find_boot_contact_profile(image: bytes) -> tuple[dict | None, str]:
         target = _arm_literal(image,root+offset)-1
         if any(a <= target < a+length for a,length in spans):
             return None, 'foreign-callee-in-owned-code'
-    guards = [(a,length) for a,length in spans]+[(init_table,len(_INIT_TABLE)),(expected,8),(0x10000,6)]
+    guards = [(a,length) for a,length in spans]+[(init_table,len(_INIT_TABLE)),(expected,8),(marker_source,6)]
     # Include every dereferenced code literal, not only the fixed MMIO values.
     for at,pattern,step in ((root,root_code,4),(normal,_NORMAL,4),(setup,_SETUP,2), (entry,_PREDICATE,2),(helper,_MARKER,2)):
         for offset in range(0,len(pattern),step):
@@ -153,7 +169,7 @@ def find_boot_contact_profile(image: bytes) -> tuple[dict | None, str]:
     return {'signature':'arm-thumb-first-boot-contact-v1', 'admission':'temporary-evidence-gated','candidate': True, 'address':0x0300072c,'width':2,'mask':0x1f,'inactive':0x1f,
         'read_pc':entry+0x44,'predicate_entry':entry,'root':root, 'layout':layout,'root_call_pc':root+predicate_gate,'return_pc':root+predicate_gate+ 0x18,
         'initialization_entry':setup,'initialization_call_pc':root+0x30, 'normal_entry':normal, 'service_entry':service, 'normal_result':0,'service_result':1,
-        'marker':{'helper':helper,'source': 0x10000,'expected':expected, 'compared_bytes':6,'expected_hex':marker[:6].hex(),'cache':cache}, 'precontrol':{'pc':setup+0x68,'address':0x0300072c,'width':2,'value':0x2000},
+        'marker':{'helper':helper,'source': marker_source,'expected':expected, 'compared_bytes':6,'expected_hex':marker[:6].hex(),'cache':cache}, 'precontrol':{'pc':setup+0x68,'address':0x0300072c,'width':2,'value':0x2000},
         'setup':[{'pc':entry+0x20, 'address':0x03000728,'width':2,'value':0}, {'pc':entry+0x3a,'address':0x03000734,'width':2,'value':0x1f}, {'pc':entry+0x40,'address':0x04800020,'width':2,'value':6}],
         'expected_code':[{'address':a,'hex':image[a:a+n].hex()} for a,n in sorted(set(guards))], 'runtime_contract':{'once_after_setup_per_reset':True,
         'preserve_upper_bits':True, 'preserve_all_writes_and_foreign_reads':True, 'require_native_halfword_owner':True,

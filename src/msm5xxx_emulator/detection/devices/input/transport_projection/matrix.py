@@ -35,7 +35,9 @@ def qemu_kp2600_matrix_property(image: bytes, config: object, profile: dict[str,
     source = find_kp2600_scanner(image, config)
     if (source is None or profile != source or getattr(config, 'board_status_input', None) is not None):
         return None
-    return 'matrix-low5=19462c4:6d5e4:6d712:6d574:6d5d2'
+    scanner = source['function']
+    return (f"matrix-low5={source['descriptor_pointer']:x}:"
+            f"{scanner + 0x94:x}:{scanner + 0x1c2:x}:{scanner + 0x24:x}:{scanner + 0x82:x}")
 
 def qemu_kp2600_irq_compatible(c80: str | None, read_consume: object, w1c: object, stack_w1c: object, experimental_ma5_irq: bool) -> bool:
     return (c80 == '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604' and read_consume is None and w1c is None and stack_w1c is None and
@@ -91,8 +93,11 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
         return None, "ambiguous-sense-roles"
     # The paired-site form is confined to the verified scanner layout whose
     # second read rechecks the same port for its row-zero special case.
-    if len(row_sites) == 2 and (profile.get("function") != 0x8216c or profile.get("prologue") != 0x8216e or global_sites !=[0x82192] or row_sites !=[0x822b8,
-        0x822d4]):
+    scanner = profile.get("function")
+    if len(row_sites) == 2 and (type(scanner) is not int
+            or profile.get("prologue") != scanner + 2
+            or global_sites != [scanner + 0x26]
+            or row_sites != [scanner + 0x14c, scanner + 0x168]):
         return None, "ambiguous-sense-roles"
     role_sites = [global_sites[0], *row_sites]
     if any(type(site) is not int or site & 1 for site in role_sites):
@@ -155,7 +160,8 @@ def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, ob
     status = getattr(config, "board_status_input", None)
     if (status is not None and (getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) != (0x03000720, 1, 1)):
         return None
-    if profile.get("descriptor_pointer") != 0x0181661c:
+    descriptor = profile.get("descriptor_pointer")
+    if type(descriptor) is not int:
         return None
     scanner = profile.get("function")
     bridge = profile.get("timer_bridge")
@@ -168,7 +174,7 @@ def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, ob
         return None
     load = config.load_address
     start, call = scanner - load, registration - load
-    if (start < 0 or start + 0x88 > len(image) or call < 0x15c or call + 4 > len(image) or facts_for(image).thumb_literal_value(call - 0x15c, 7) != 0x0181661c):
+    if (start < 0 or start + 0x88 > len(image) or call < 0x15c or call + 4 > len(image) or facts_for(image).thumb_literal_value(call - 0x15c, 7) != descriptor):
         return None
     # The precheck isolates all five row drives before re-reading bit 4.
     if struct.unpack_from("<7H", image, start + 0x68) != (0x231f, 0x8d91, 0x4319, 0x8591, 0x8d91, 0x6a12, 0x8011):
@@ -179,7 +185,7 @@ def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, ob
         pointer, read, shift, branch = struct.unpack_from("<4H", image, pos)
         reg = pointer & 7
         if (pointer & 0xf800 != 0x6800 or (pointer >> 6 & 31) != 13 or read != 0x8800 | reg << 3 | reg or shift != 0x0800 | 5 << 6 | reg << 3 | reg or branch &
-            0xff00 != 0xd200 or facts_for(image).thumb_literal_value(pos - 2, (pointer >> 3) & 7) != 0x0181661c):
+            0xff00 != 0xd200 or facts_for(image).thumb_literal_value(pos - 2, (pointer >> 3) & 7) != descriptor):
             return None
         contacts.append(load + pos + 2)
     init = call - 0xc2
@@ -193,7 +199,8 @@ def qemu_sd9210_low5_contacts(image: bytes, config: object, profile: dict[str, o
     from . import ASCII_KEY_EVENTS, _rex_legacy_irq_route_metadata_valid, facts_for, struct
     bridge = profile.get("timer_bridge")
     scanner = profile.get("function")
-    if (getattr(config, "board_status_input", None) is not None or profile.get("descriptor_pointer") != 0x01816618 or profile.get("row_order") !=[4, 0, 1, 2, 3,
+    descriptor = profile.get("descriptor_pointer")
+    if (getattr(config, "board_status_input", None) is not None or type(descriptor) is not int or profile.get("row_order") !=[4, 0, 1, 2, 3,
         5] or type(scanner) is not int or not isinstance(bridge, dict) or bridge.get("scanner") != scanner or bridge.get("initial") != 25 or bridge.get("reload")
         != 25 or not isinstance(bridge.get("irq_route"), dict) or not _rex_legacy_irq_route_metadata_valid(bridge["irq_route"])):
         return None
@@ -216,7 +223,7 @@ def qemu_sd9210_low5_contacts(image: bytes, config: object, profile: dict[str, o
         pointer, read, shift, branch = struct.unpack_from("<4H", image, pos)
         reg = pointer & 7
         if (pointer & 0xf800 != 0x6800 or (pointer >> 6 & 31) != 13 or read != 0x8800 | reg << 3 | reg or shift != 0x0800 | 5 << 6 | reg << 3 | reg or branch &
-            0xff00 != 0xd200 or facts_for(image).thumb_literal_value(pos - 2, (pointer >> 3) & 7) != 0x01816618):
+            0xff00 != 0xd200 or facts_for(image).thumb_literal_value(pos - 2, (pointer >> 3) & 7) != descriptor):
             return None
         contacts.append(config.load_address + pos + 2)
     return contacts[0], contacts[1]
@@ -264,10 +271,13 @@ def qemu_kp2100_low5_property(image: bytes, config: object, profile: dict[str, o
     from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, _rex_legacy_irq_route_metadata_valid, facts_for, matrix_senses, qemu_kp2100_status_source, struct
     status = getattr(config, "board_status_input", None)
     if (profile is None or (status is not None and ((status.address, status.mask, status.default) != (50333472, 1, 1) or not qemu_kp2100_status_source(image,
-        config, profile))) or (not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'), ('descriptor_pointer', 17839748), ('event_sink_validation',
+        config, profile))) or (not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'), ('event_sink_validation',
         'validated-raw-enqueue-callsites'), ('row_order',[0, 1, 2, 3, 4, 5])))) or (not profile.get('descriptor_mmio_provenance'))):
         return None
-    provenance = _descriptor_mmio_provenance(image, 0x01103684)
+    descriptor = profile.get("descriptor_pointer")
+    if type(descriptor) is not int:
+        return None
+    provenance = _descriptor_mmio_provenance(image, descriptor)
     if provenance is None or provenance["kind"] != profile["descriptor_mmio_provenance"]:
         return None
     scanner = profile.get("function")
@@ -288,40 +298,82 @@ def qemu_kp2100_low5_property(image: bytes, config: object, profile: dict[str, o
     except (KeyError, TypeError, ValueError):
         return None
     start = scanner - config.load_address
-    if (start < 0 or start + 0x14c > len(image) or facts_for(image).thumb_literal_value(start + 0x1a, 4) != 0x01103684):
+    if (start < 0 or start + 0x14c > len(image) or facts_for(image).thumb_literal_value(start + 0x1a, 4) != descriptor):
         return None
     operations = { 0x02: 0xb5f0, 0x04: 0x7908, 0x06: 0x2800, 0x80: 0x6b60, 0x82: 0x8800, 0x84: 0x0940, 0x86: 0xd201, 0x88: 0x2751, 0x90: 0x6b60, 0x92: 0x1c26,
         0x94: 0x8800, 0x96: 0x06c0, 0x98: 0x0ec0, 0x9a: 0x281f, 0x134: 0x6b70, 0x136: 0x8800, 0x138: 0x06c0, 0x13a: 0x0ec0, 0x13c: 0x281f, 0x144: 0x6b71, 0x146:
         0x8809, 0x148: 0x0949, 0x14a: 0xd201, }
     if any(struct.unpack_from("<H", image, start + off)[0] != word for off, word in operations.items()):
         return None
-    return (f"matrix-low5=1103684:{scanner + 0x94:x}:{scanner + 0x136:x}:"
+    return (f"matrix-low5={descriptor:x}:{scanner + 0x94:x}:{scanner + 0x136:x}:"
             f"{scanner + 0x82:x}:{scanner + 0x146:x}")
 
 def qemu_kp2100_status_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
-    """Link GPIO720 bit 0 to this scanner's ordinary-key admission flag."""
+    """Link the scanner's GPIO720 bit 0 to its ordinary-key admission flag."""
     from . import _descriptor_mmio_provenance, facts_for, struct
-    if (profile is None or profile.get("descriptor_pointer") != 0x01103684 or profile.get("raw_enqueue") != 0x6f794 or getattr(config, "load_address", None) !=
-        0 or len(image) < 0x173844):
+    from msm5xxx_emulator.detection.signatures import find_all
+    if profile is None or getattr(config, "load_address", None) != 0:
         return False
-    provenance = _descriptor_mmio_provenance(image, 0x01103684)
-    if (provenance is None or provenance["source"] + 8 > len(image) or struct.unpack_from("<I", image, provenance["source"] + 4)[0] != 0x03000720):
+    descriptor = profile.get("descriptor_pointer")
+    sink = profile.get("raw_enqueue")
+    if (any(type(value) is not int for value in (descriptor, sink))
+            or not 0 <= sink <= len(image) - 0x78):
         return False
-    reader, sink = 0x1737ec, 0x6f794
+    provenance = _descriptor_mmio_provenance(image, descriptor)
+    if (provenance is None or not 0 <= provenance["source"] <= len(image) - 8
+            or struct.unpack_from("<I", image, provenance["source"] + 4)[0] != 0x03000720):
+        return False
+    facts = facts_for(image)
+    state = facts.thumb_literal_value(sink + 6, 0)
+    if (state is None or tuple(struct.unpack_from("<H", image, sink + off)[0]
+                     for off in (4, 8, 10, 12, 14)) != (0x2121, 0x0189, 0x1841, 0x7a49, 0x2900)):
+        return False
+    scanners = []
+    scanner_anchor = struct.pack("<6H", 0x6860, 0x8800, 0x07c1, 0x0fc9, 0x2221, 0x0192)
+    for site in find_all(image, scanner_anchor):
+        scanner = site - 0x20
+        if scanner < 0 or scanner & 1 or scanner + 0x5c > len(image):
+            continue
+        if (facts.thumb_literal_value(scanner + 0x1e, 4) != descriptor
+                or facts.thumb_literal_value(scanner + 0x2c, 0) != state
+                or tuple(struct.unpack_from("<H", image, scanner + off)[0] for off in
+                    (0x32, 0x34, 0x3a, 0x3c, 0x42, 0x4e, 0x50, 0x56)) !=
+                    (0x1810, 0x2900, 0x7247, 0x2006, 0x20ff, 0x7245, 0x2008, 0x20ff)
+                or any(facts.thumb_call_target(scanner + off) != sink
+                       for off in (0x3e, 0x44, 0x52, 0x58))):
+            continue
+        # The auxiliary scanner is installed through a code literal, rather
+        # than through an assumed timer-table position.
+        if facts.literal_references(scanner | 1):
+            scanners.append(scanner)
+    if len(scanners) != 1:
+        return False
+    compares = {struct.unpack_from("<H", image, pos)[0]
+                for pos in range(sink + 0x12, sink + 0x78, 2)}
+    if not all((0x2f00 | value) in compares for value in b"1234567890"):
+        return False
     operations = { 0x06: 0x2001, 0x0a: 0x6849, 0x0c: 0x8809, 0x0e: 0x0849, 0x10: 0xd200, 0x12: 0x2000, 0x16: 0x6208, 0x1a: 0x69c0, 0x1c: 0x6a09, 0x1e: 0x4288,
         0x20: 0xd010, 0x24: 0x6a00, 0x28: 0x61c8, 0x2c: 0x69c0, 0x30: 0x2221, 0x32: 0x0192, 0x34: 0x1889, 0x36: 0x7248, }
-    if (any(struct.unpack_from("<H", image, reader + off)[0] != word for off, word in operations.items()) or facts_for(image).thumb_literal_value(reader + 8, 1)
-        != 0x01103684 or any(facts_for(image).thumb_literal_value(reader + off, reg) != 0x0146aa14 for off, reg in ((0x14, 1), (0x18, 0), (0x22, 0), (0x26, 1),
-        (0x2a, 0))) or facts_for(image).thumb_literal_value(reader + 0x2e, 1) != 0x011abaa8 or struct.unpack_from("<I", image, 0x1f35c)[0] != 0x70cc1 or
-        facts_for(image).thumb_literal_value(0x70cde, 4) != 0x01103684 or facts_for(image).thumb_literal_value(0x70cec, 0) != 0x011abaa8 or tuple(struct.unpack_from
-        ("<H", image, pos)[0] for pos in (0x70ce0, 0x70ce2, 0x70ce4, 0x70ce6, 0x70ce8, 0x70cea, 0x70cf2, 0x70cf4, 0x70cfa, 0x70cfc, 0x70d02, 0x70d0e, 0x70d10,
-        0x70d16)) != (0x6860, 0x8800, 0x07c1, 0x0fc9, 0x2221, 0x0192, 0x1810, 0x2900, 0x7247, 0x2006, 0x20ff, 0x7245, 0x2008, 0x20ff) or any(facts_for(image).thumb_call_target(pos)
-        != sink for pos in (0x70cfe, 0x70d04, 0x70d12, 0x70d18)) or struct.unpack_from("<4H", image, 0x173622) != (0x2f1a, 0xd001, 0x2f1b, 0xd1e7) or facts_for(image).thumb_call_target(0x17362a)
-        != reader or facts_for(image).thumb_literal_value(sink + 6, 0) != 0x011abaa8 or tuple(struct.unpack_from("<H", image, sink + off)[0] for off in (4, 8,
-        10, 12, 14)) != (0x2121, 0x0189, 0x1841, 0x7a49, 0x2900)):
-        return False
-    compares = {struct.unpack_from("<H", image, pos)[0] for pos in range(sink + 0x12, sink + 0x78, 2)}
-    return all((0x2f00 | value) in compares for value in b"1234567890")
+    callers = list(find_all(image, struct.pack("<4H", 0x2f1a, 0xd001, 0x2f1b, 0xd1e7)))
+    readers = []
+    anchor = struct.pack("<5H", 0x6849, 0x8809, 0x0849, 0xd200, 0x2000)
+    for site in find_all(image, anchor):
+        reader = site - 0xa
+        if reader < 0 or reader & 1 or reader + 0x38 > len(image):
+            continue
+        if any(struct.unpack_from("<H", image, reader + off)[0] != word
+               for off, word in operations.items()):
+            continue
+        queue = facts.thumb_literal_value(reader + 0x14, 1)
+        if (queue is None or facts.thumb_literal_value(reader + 8, 1) != descriptor
+                or any(facts.thumb_literal_value(reader + off, reg) != queue
+                       for off, reg in ((0x18, 0), (0x22, 0), (0x26, 1), (0x2a, 0)))
+                or facts.thumb_literal_value(reader + 0x2e, 1) != state):
+            continue
+        if sum(not caller & 1 and facts.thumb_call_target(caller + 8) == reader
+               for caller in callers) == 1:
+            readers.append(reader)
+    return len(readers) == 1
 
 def qemu_lg_matrix_irq_property(config: object, profile: dict[str, object] | None) -> str | None:
     """Promote a detector-closed LG scan timer to the native C80 route."""

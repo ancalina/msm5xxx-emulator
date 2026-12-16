@@ -3,17 +3,16 @@
 from __future__ import annotations
 import struct
 from msm5xxx_emulator.detection.contracts import BodySpec
+from msm5xxx_emulator.detection.fact_patterns import INHIBITED_BYTE_PULSE as _SERVICE_SPEC
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.devices.watchdog.rules import _ram, _WAIT_SPEC, DEFAULT_TIMEOUT_MS
 
-_SERVICE = {2: 30720, 4: 10240, 6: 53508, 10: 8193, 12: 28680, 14: 8192, 16: 28680, 18: 18288}
 _TASK = { 0: 0xB5F0, 6: 0x2501, 10: 0x036D, 12: 0x2700, 14: 0x2264, 16: 0x200D, 18: 0x02C0, 26: 0x1C04, 32: 0x0BE0, 34: 0xD301, 40: 0x0BA0, 42: 0xD307, 44:
     0x2108, 46: 0x1C30, 52: 0x1C29, 60: 0x3701, 62: 0x043F, 64: 0x0C3F, 66: 0x2F0A, 68: 0xDBE3, 72: 0x2700, 76: 0x22FF, 78: 0x311C, 80: 0x5DC8, 82: 0x3801, 84:
     0x0600, 86: 0x0E00, 88: 0x55C8, 90: 0xD110, 92: 0x00F8, 94: 0x1BC0, 96: 0x1900, 98: 0x7980, 100: 0x2800, 102: 0xDD09, 108: 0x00F8, 112: 0x1BC0, 114: 0x1901,
     116: 0x2000, 122: 0xE7C7, 124: 0x55CA, 126: 0x3701, 128: 0x043F, 130: 0x0C3F, 132: 0x2F27, 134: 0xD3E3, 136: 0xE7C0, }
 _LITERALS = {8: 6, 20: 1, 54: 0, 70: 1, 74: 4, 110: 4}
 _CALLS = (2, 22, 28, 36, 48, 56, 104, 118)
-_SERVICE_SPEC = BodySpec.thumb(20, _SERVICE, {0: 0, 8: 1})
 _TASK_SPEC = BodySpec.thumb(138, _TASK, _LITERALS, _CALLS)
 _INIT_SPEC = BodySpec.thumb(0x6C, { 0: 0xB5F0, 4: 0x2201, 6: 0x02D2, 8: 0x1C30, 16: 0x2108, 24: 0x2000, 26: 0x22FF, 30: 0x1DF4, 32: 0x3415, 34: 0x1C11, 36:
     0x00C3, 38: 0x1A1B, 40: 0x19DB, 42: 0x799B, 44: 0x2B00, 46: 0xD000, 48: 0x1C19, 50: 0x5421, 52: 0x3001, 54: 0x0400, 56: 0x0C00, 58: 0x2827, 60: 0xD3F1, 62:

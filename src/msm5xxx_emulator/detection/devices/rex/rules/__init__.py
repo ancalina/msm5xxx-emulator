@@ -25,3 +25,7 @@ from .idle import (find_rex_legacy_5ms_irq_route, find_rex_static_overlay_contro
     _uis_idle_draw_prefix_at, _uis_idle_draw_pair, find_uis_idle_pair)
 from .row0 import find_rex_idle_address, _ROW0_BODIES, _row0_thumb, _row0_arm_literal, _row0_positions, find_rex_legacy_row0_profile
 REQUIRES = {'find_static_middle_nand_profile': ('storage.static_middle_nand', 'find_static_middle_nand_profile')}
+
+# Shared code evidence for scanner timer and copied-vector ownership.
+legacy_timer_registration_at = _legacy_timer_registration_at
+legacy_vector_copy = _legacy_620_vector_copy

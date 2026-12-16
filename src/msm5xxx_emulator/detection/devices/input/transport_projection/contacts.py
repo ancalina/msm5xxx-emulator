@@ -6,8 +6,9 @@ def qemu_sd840_status_source(image: bytes, config: object, profile: dict[str, ob
     from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, facts_for, qemu_sd840_low5_contacts, struct
     if qemu_sd840_low5_contacts(image, config, profile) is None:
         return False
-    provenance = _descriptor_mmio_provenance(image, 0x0181661c)
-    if (provenance is None or provenance["source"] + 8 > len(image) or struct.unpack_from("<I", image, provenance["source"] + 4)[0] != 0x03000720):
+    descriptor = profile["descriptor_pointer"]
+    provenance = _descriptor_mmio_provenance(image, descriptor)
+    if (provenance is None or not 0 <= provenance["source"] <= len(image) - 8 or struct.unpack_from("<I", image, provenance["source"] + 4)[0] != 0x03000720):
         return False
     load = config.load_address
     scanner = profile["function"] - load
@@ -16,7 +17,7 @@ def qemu_sd840_status_source(image: bytes, config: object, profile: dict[str, ob
     if type(sink) is not int or reader < 0 or reader + 0x46 > len(image):
         return False
     sink -= load
-    if (facts_for(image).thumb_literal_value(reader, 0) != 0x0181661c or tuple(struct.unpack_from("<H", image, reader + off)[0] for off in (2, 4, 6, 8, 10, 14,
+    if (facts_for(image).thumb_literal_value(reader, 0) != descriptor or tuple(struct.unpack_from("<H", image, reader + off)[0] for off in (2, 4, 6, 8, 10, 14,
         16, 18, 22, 24, 26, 32, 54, 56, 58, 64)) != (0x6840, 0x8800, 0x07c0, 0x0fc0, 0x227f, 0x0112, 0x1851, 0x2800, 0xd10e, 0x7148, 0x2008, 0x20ff, 0x2001,
         0x7148, 0x2006, 0x20ff) or any(facts_for(image).thumb_call_target(reader + off) != sink for off in (28, 34, 60, 66))):
         return False
@@ -34,8 +35,13 @@ def qemu_sd840_status_source(image: bytes, config: object, profile: dict[str, ob
 def qemu_low5_rex_c80_property(config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Encode the paired scanner's independently validated 5 ms parent route."""
     from . import _rex_legacy_irq_route_metadata_valid
-    if profile is None or not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'), ('function', 532844), ('prologue', 532846), ('descriptor_pointer',
-        25396212), ('global_sense_sites',[532882]), ('row_sense_sites',[533176, 533204]), ('event_sink_validation', 'validated-raw-enqueue-callsites'))):
+    if profile is None or not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'),
+            ('event_sink_validation', 'validated-raw-enqueue-callsites'))):
+        return None, None
+    scanner = profile.get('function')
+    if (type(scanner) is not int or profile.get('prologue') != scanner + 2
+            or profile.get('global_sense_sites') != [scanner + 0x26]
+            or profile.get('row_sense_sites') != [scanner + 0x14c, scanner + 0x168]):
         return None, None
     bridge = profile.get("timer_bridge")
     if not isinstance(bridge, dict) or (bridge.get("signature") != "legacy-rex-5ms-scanner-timer-v1" or bridge.get("tick_ms") != 5 or bridge.get("scanner") !=
@@ -57,7 +63,9 @@ def qemu_low5_rex_c80_property(config: object, profile: dict[str, object] | None
     handler_file = int(route["handler_file_offset"])
     handler_size = int(route["handler_validation_size"])
     wrapper_size = int(route["wrapper_validation_size"])
-    if (getattr(config, "load_address", None) != 0 or ram_base != 0x01800000 or ram_size != 0x00800000 or type(flash_size) is not int or flash_size <= 0 or
+    if (getattr(config, "load_address", None) != 0 or type(ram_base) is not int or type(ram_size) is not int
+        or ram_base < 0 or ram_size <= 0 or ram_base + ram_size > 0x100000000
+        or type(flash_size) is not int or flash_size <= 0 or
         route["vector_target"] != ram_base or not 0 <= int(route["handler_slot"]) <= 0xFFFFFFFF - 4 or not ram_base <= int(route["handler_slot"]) <= ram_base +
         ram_size - 4 or not ram_base <= int(route["callback_slot"]) <= ram_base + ram_size - 4 or route["callback_slot"] & 3 or route["handler_slot"] & 3 or not
         0 <= handler_file <= flash_size - handler_size or not 0 <= int(route["wrapper_file_offset"]) <= flash_size - wrapper_size or not 0 <= int(bridge.get("outer_callback_file_offset",
@@ -83,24 +91,28 @@ def qemu_sv130_initial_ram_seed(image: bytes, config: object, profile: dict[str,
     from . import qemu_low5_matrix_property, qemu_low5_rex_c80_property, struct, sv130_keypad_source
     if type(enabled) is not bool or not enabled or profile is None:
         return None
-    if (not sv130_keypad_source(image, config, profile) or getattr(config, "load_address", None) != 0 or getattr (config, "image_offset", None) != 0 or getattr(config,
-        "entry", None) != 0 or getattr(config, "flash_size", None) != 0x01800000 or getattr(config, "ram_base", None) != 0x01800000 or getattr(config,
-        "ram_size", None) != 0x00800000 or getattr(config, "ram_image_offset", None) != 0x01800000 or getattr(config, "ram_image_size", None) != 0x00800000 or
-        len(image) != 0x02000000):
+    if (not sv130_keypad_source(image, config, profile)
+            or getattr(config, 'image_offset', None) != 0 or getattr(config, 'entry', None) != 0
+            or any(type(getattr(config, field, None)) is not int for field in
+                   ('flash_size', 'ram_base', 'ram_size', 'ram_image_offset', 'ram_image_size'))
+            or config.ram_image_offset != config.flash_size
+            or config.ram_image_size != config.ram_size):
         return None
     low5_property, _ = qemu_low5_matrix_property(image, config, profile)
     expected_rex, _ = qemu_low5_rex_c80_property(config, profile)
-    if (low5_property != "matrix-low5=18383f4:82194:822ba:822d6" or expected_rex is None or rex_property != expected_rex):
+    if low5_property is None or expected_rex is None or rex_property != expected_rex:
         return None
     fields = expected_rex.partition("=")[2].split(":")
     try:
         values = tuple(int(field, 16) for field in fields)
     except ValueError:
         return None
-    if (len(values) != 12 or values[0:6] != (0x03000c80, 0x03000c94, 0x0200, 5_000_000, 0x01800000, 0x3460) or values[-1] != 3):
+    route = profile['timer_bridge']['irq_route']
+    if (len(values) != 12 or values[0:6] != (0x03000c80, 0x03000c94, 0x0200,
+            5_000_000, route['vector_target'], route['wrapper']) or values[-1] != 3):
         return None
     seed_offset, seed_size, seed_base = (config.ram_image_offset, config.ram_image_size, config.ram_base)
-    if (not 0 <= seed_offset <= len(image) - seed_size or seed_offset + seed_size != len(image) or seed_base + seed_size > 0x02000000):
+    if (not 0 <= seed_offset <= len(image) - seed_size or seed_offset + seed_size != len(image) or seed_base + seed_size > 0x100000000):
         return None
     word = struct.unpack_from("<I", image, seed_offset)[0]
     if word & 0xff000000 != 0xea000000:
