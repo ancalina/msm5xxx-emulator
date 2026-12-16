@@ -85,5 +85,8 @@ def nand_fragment(profile):
 def legacy_fragment(profile, properties):
     return f",amd-adjacent-nv={properties['amd-adjacent-nv']}" if profile is not None and profile[0] == 'word-offset-uniform' else ''
 
-def upper_fragment(width):
-    return f',upper-x{width}-nor=on'
+def upper_fragment(width, base=None):
+    fragment = f',upper-x{width}-nor=on'
+    if base is not None and base != 0x02800000:
+        fragment += f',upper-nor-base={base:x}'
+    return fragment

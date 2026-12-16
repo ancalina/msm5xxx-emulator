@@ -73,6 +73,7 @@ static void *memory_region_get_ram_ptr(MemoryRegion *region) { return region->by
     uint32_t matrix_input_wire_port[3];
     uint16_t matrix_input_wire_mask[3];
 } MSM5xxxPOCMachineState;
+static bool msm5xxx_poc_sv130_fold_level(MSM5xxxPOCMachineState *s) { (void)s; return false; }
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
 static uint64_t msm5xxx_poc_eeprom_gpio_read(

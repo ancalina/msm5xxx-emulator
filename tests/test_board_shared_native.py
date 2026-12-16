@@ -37,6 +37,7 @@ typedef struct {
   uint8_t board_status_input_backing, board_status_input_mask, raw_nand_ready_mask, raw_nand_status;
   uint32_t board_status_peer_address; uint8_t board_status_peer_mask, board_status_peer_level;
 } MSM5xxxPOCMachineState;
+static bool msm5xxx_poc_sv130_fold_level(MSM5xxxPOCMachineState *s) { (void)s; return false; }
 static uint8_t *memory_region_get_ram_ptr(MemoryRegion *r) { return r->bytes; }
 static uint64_t msm5xxx_poc_eeprom_gpio_read(void *p, hwaddr a, unsigned n) { (void)p; (void)a; (void)n; return 0; }
 static void msm5xxx_poc_eeprom_gpio_write(void *p, hwaddr a, uint64_t v, unsigned n) { (void)p; (void)a; (void)v; (void)n; }

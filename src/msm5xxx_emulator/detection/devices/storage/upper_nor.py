@@ -137,10 +137,87 @@ def _legacy_upper_amd_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
         return None
     return UPPER_FLASH_ADDRESS, UPPER_FLASH_SIZE, UPPER_FLASH_SECTOR_SIZE
 
+_BANK_SETUP = "b0b592b0????????051c281c????????????????????????281c????????"
+_BANK_MAP_HEAD = "80b5??4f02203968????????"
+_BANK_MAP_TAIL = bytes.fromhex("80bc08bc01201847")
+
+
+def _thumb_bank_args(raw: bytes, start: int, end: int) -> tuple[int, int] | None:
+    """Evaluate the MOVS/LSLS immediates that load r0 (base) and r1 (size)."""
+    regs: dict[int, int] = {}
+    for at in range(start, end, 2):
+        op = int.from_bytes(raw[at:at + 2], "little")
+        if op & 0xF800 == 0x2000 and (op >> 8) & 7 < 2:
+            regs[(op >> 8) & 7] = op & 0xFF
+        elif op & 0xF800 == 0x0000 and op & 7 < 2 and (op >> 3) & 7 < 2 and (op >> 3) & 7 in regs:
+            regs[op & 7] = (regs[(op >> 3) & 7] << ((op >> 6) & 31)) & 0xFFFFFFFF
+        else:
+            return None
+    return (regs[0], regs[1]) if len(regs) == 2 else None
+
+
+def _bank_map_upper_amd_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
+    """Return the single external bank a closed EFS bank-map board file registers."""
+    helpers = {}
+    for name in ("init", "translate", "material", "lookup"):
+        mask = _MAPPED_UPPER_X16[name][0]
+        anchor = bytes.fromhex(mask.split("??", 1)[0])
+        found = [at for at in _all(raw, anchor) if not at & 1 and _mask(raw, at, mask)]
+        if len(found) != 1:
+            return None
+        helpers[name] = found[0]
+    if _bl(raw, helpers["material"] + 0x54) != helpers["translate"]:
+        return None
+    setups = [at for at in _all(raw, bytes.fromhex("b0b592b0")) if _mask(raw, at, _BANK_SETUP)
+              and all(_bl(raw, at + off) is not None for off in (4, 0xC, 0x14, 0x1A))]
+    if len(setups) != 1:
+        return None
+    setup = setups[0]
+    facts = facts_for(raw)
+    count_fn, create, register, mapper = (_bl(raw, setup + off) for off in (4, 0xC, 0x14, 0x1A))
+    # Bank count, allocator/initializer callbacks and the shared callback table must all agree.
+    if (raw[count_fn + 1:count_fn + 4] != bytes.fromhex("207047") or facts.thumb_literal_value(setup + 0x10, 1) != helpers["init"] | 1
+            or facts.thumb_literal_value(setup + 0x12, 0) != create | 1 or raw[register + 2:register + 6] != bytes.fromhex("03c27047")
+            or not _mask(raw, mapper, _BANK_MAP_HEAD)):
+        return None
+    table = facts.thumb_literal_value(register, 2)
+    if table is None or facts.thumb_literal_value(mapper + 2, 7) != table:
+        return None
+    end = raw.find(_BANK_MAP_TAIL, mapper, mapper + 0x80)
+    if end < 0:
+        return None
+    banks, start, call_target = [], mapper + 0xC, None
+    while start < end:
+        load = raw.find(bytes.fromhex("7a68"), start, end)
+        target = _bl(raw, load + 2) if load >= 0 else None
+        if target is None or call_target not in (None, target):
+            return None
+        call_target = target
+        bank = _thumb_bank_args(raw, start, load)
+        if bank is None:
+            return None
+        banks.append(bank)
+        start = load + 6
+    if start != end or len(banks) != raw[count_fn]:
+        return None
+    external = [(base, size) for base, size in banks if base + size > len(raw)]
+    internal = [(base, size) for base, size in banks if base + size <= len(raw)]
+    if (len(external) != 1 or not internal
+            or external[0] != (external[0][0], UPPER_FLASH_SIZE) or external[0][0] < 0x02000000
+            or external[0][0] % UPPER_FLASH_SIZE or external[0][0] + UPPER_FLASH_SIZE > 0x03000000):
+        return None
+    return external[0][0], UPPER_FLASH_SIZE, UPPER_FLASH_SECTOR_SIZE
+
+
 def find_upper_amd_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
     """Admit one closed compiler grammar, rejecting conflicting ownership."""
     legacy = _legacy_upper_amd_x16_nor(raw)
     mapped = _mapped_upper_amd_x16_at(raw)
+    bank_map = _bank_map_upper_amd_x16_nor(raw)
+    if sum(value is not None and value is not False for value in (legacy, mapped, bank_map)) > 1:
+        return None
     if legacy is not None:
-        return None if mapped else legacy
+        return legacy
+    if bank_map is not None:
+        return bank_map
     return ((UPPER_FLASH_ADDRESS, UPPER_FLASH_SIZE, UPPER_FLASH_SECTOR_SIZE) if mapped else None)
