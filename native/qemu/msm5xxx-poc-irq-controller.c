@@ -191,9 +191,10 @@ static uint64_t chip_irq_timer_read(void *opaque, hwaddr offset, unsigned size)
 {
     if (chip_irq.timer_address == 0x030006e0 && offset == 0) {
         uint64_t elapsed = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - chip_irq.epoch;
-        /* Firmware converts this count to a fraction of the 5 ms tick. */
+        uint64_t count = elapsed / NANOSECONDS_PER_SECOND * 19220 +
+            elapsed % NANOSECONDS_PER_SECOND * 19220 / NANOSECONDS_PER_SECOND;
         /* shortcut: 19220 Hz follows firmware conversion; upgrade when measured. */
-        return (elapsed % 5000000ULL) * 19220 / NANOSECONDS_PER_SECOND;
+        return count & UINT8_MAX;
     }
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&chip_irq.machine->msm),
                                     chip_irq.timer_address - 0x03000000 + offset,

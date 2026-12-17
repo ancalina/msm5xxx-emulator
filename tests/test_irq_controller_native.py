@@ -67,12 +67,18 @@ int main(int argc, char **argv) {
     assert(timer.deadline == 5000000);
     if (chip_irq.timer_address == 0x030006e0) {
         now=2500000; assert(chip_irq_timer_read(NULL, 0, 1) == 48);
-        now=5000000; assert(chip_irq_timer_read(NULL, 0, 1) == 0);
+        now=5000000; assert(chip_irq_timer_read(NULL, 0, 1) == 96);
     }
     now=5000000; timer.cb(NULL);
     assert(timer.deadline == 10000000);
     assert(chip_irq_read(NULL, 0, 2) == 0x200 && !irq);
     assert(chip_irq_read(NULL, 0, 2) == 0x200);
+    if (chip_irq.timer_address == 0x030006e0) {
+        now=10000000; assert(chip_irq_timer_read(NULL, 0, 1) == 192);
+        timer.cb(NULL); assert(timer.deadline == 15000000);
+        now=15000000; assert(chip_irq_timer_read(NULL, 0, 1) == 32);
+        timer.cb(NULL); assert(timer.deadline == 20000000);
+    }
     if (chip_irq.base == 0x03000620) {
         chip_irq_write(NULL, 0x18, 0x200, 2); assert(fiq);
         chip_irq_write(NULL, 0x18, 0, 2); assert(!fiq);
