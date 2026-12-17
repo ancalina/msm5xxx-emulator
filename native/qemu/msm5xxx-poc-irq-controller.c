@@ -250,7 +250,8 @@ static void chip_irq_init(MSM5xxxPOCMachineState *s)
     s->rex_irq_route_active = true;
     chip_irq.tick = timer_new_ns(QEMU_CLOCK_VIRTUAL, chip_irq_tick, NULL);
     memory_region_init_io(&chip_irq.registers, OBJECT(s), &chip_irq_ops, NULL,
-                          "msm5xxx-poc.chip-irq-controller", 0x50);
+                          "msm5xxx-poc.chip-irq-controller",
+                          s->rex_irq_controller_size);
     memory_region_add_subregion_overlap(get_system_memory(), chip_irq.base,
                                         &chip_irq.registers, 2);
     memory_region_init_io(&chip_irq.timer_register, OBJECT(s), &chip_irq_timer_ops,

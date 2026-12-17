@@ -29,7 +29,7 @@ typedef uint64_t hwaddr;
 typedef struct {} Object;
 typedef struct {} ObjectClass;
 typedef struct {} Error;
-typedef struct { uint8_t bytes[0x1000]; } MemoryRegion;
+typedef struct { uint8_t bytes[0x1000]; int size; } MemoryRegion;
 typedef struct { void *cpu; MemoryRegion msm; int *cpu_irq, *cpu_fiq; bool irq_level, rex_irq_level, a80_irq_level, boot_events_irq_level; uint16_t rex_irq_pending[3], rex_irq_mask; uint8_t rex_irq_backing[0x50], rex_irq_bank_count; uint32_t rex_irq_status_address, rex_irq_enable_address, rex_irq_arm_address, rex_irq_controller_size; bool rex_irq_enabled, rex_irq_c80; struct QEMUTimer *rex_irq_timer; bool rex_irq_armed, rex_irq_route_active, ma3_gpio_irq_configured, ma5_irq_configured, ma5_irq_qualified, ma5_irq_level, sd810_fold_irq_enabled; } MSM5xxxPOCMachineState;
 typedef struct QEMUTimer { int64_t deadline; void (*cb)(void *); } QEMUTimer;
 typedef struct { uint64_t (*read)(void *, hwaddr, unsigned); void (*write)(void *, hwaddr, uint64_t, unsigned); int endianness; struct { int min_access_size, max_access_size; } valid, impl; } MemoryRegionOps;
@@ -47,7 +47,7 @@ static void timer_del(QEMUTimer *t) { t->deadline = -1; }
 static void timer_free(QEMUTimer *t) { t->deadline = -2; }
 static void *get_system_memory(void) { return NULL; }
 static void *memory_region_get_ram_ptr(MemoryRegion *m) { return m->bytes; }
-static void memory_region_init_io(MemoryRegion *m, void *o, const MemoryRegionOps *ops, void *opaque, const char *name, int size) {}
+static void memory_region_init_io(MemoryRegion *m, void *o, const MemoryRegionOps *ops, void *opaque, const char *name, int size) { m->size=size; }
 static void memory_region_add_subregion_overlap(void *m, uint64_t address, MemoryRegion *region, int priority) {}
 static void object_class_property_add_str(ObjectClass *oc, const char *name, char *(*get)(Object *, Error **), void (*set)(Object *, const char *, Error **)) {}
 static uint64_t msm5xxx_poc_ma3_gpio_irq_read(MSM5xxxPOCMachineState *s, hwaddr a, unsigned n) { abort(); }
@@ -62,6 +62,9 @@ int main(int argc, char **argv) {
     MSM5xxxPOCMachineState m={.cpu_irq=&irq, .cpu_fiq=&fiq};
     chip_irq_set_layout(OBJECT(&m), argv[1], &error);
     assert(!error); chip_irq_init(&m); chip_irq_reset(&m);
+    assert(chip_irq.registers.size == m.rex_irq_controller_size);
+    if (chip_irq.base == 0x03000620)
+        assert(chip_irq.base + chip_irq.registers.size <= 0x03000660);
     unsigned enable = chip_irq.base == 0x03000620 ? 8 : 0x14;
     chip_irq_timer_write(NULL, 0, 2, 1);
     assert(timer.deadline == 5000000);
