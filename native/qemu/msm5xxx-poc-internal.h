@@ -21,6 +21,7 @@
 /* split-source-end: 61682c1654b2345b */
 /* split-source: 8e6aa72b94e80815 */
 #include "msm5xxx-boot-upload.h"
+#include "msm5xxx-gpio-raster.h"
 
 /* split-source-end: 8e6aa72b94e80815 */
 /* split-source: 3c762fa6241403b0 */
@@ -1675,6 +1676,7 @@ struct MSM5xxxPOCMachineState {
     uint64_t gpio_lcd_captures;
     MemoryRegion gpio_lcd_region;
     bool gpio728_raster_enabled;
+    MSM5xxxGPIO728Raster gpio728_raster;
     MemoryRegion gpio728_raster_region;
     uint32_t spi_nv_source_geometry;
     bool spi_nv_geometry_ready;

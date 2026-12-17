@@ -1183,8 +1183,7 @@ char *msm5xxx_poc_get_gpio_lcd_state(Object *obj, Error **errp)
 /* split-source: f088d6c5e27202b4 */
 
 
-/* Observe clock edges belonging to the copied secondary raster producer.
- * The data latch remains owned by the normal GPIO/input mapping. */
+/* Observe the active-low chip select and serial clock from the GPIO pins. */
 static uint64_t msm5xxx_poc_gpio728_raster_read(void *opaque, hwaddr offset,
                                                 unsigned size)
 {
@@ -1200,33 +1199,38 @@ static void msm5xxx_poc_gpio728_raster_write(void *opaque, hwaddr offset,
                                              uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc, column, row, bit, sample;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t bit, lines;
+
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                               0x728 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x728 + offset, size);
-    if (offset || size != 2 || !(value & 0x200) || s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) ||
-        !msm5xxx_poc_mmio_access_pc(s, &pc) || pc != 0x0380c930 ||
-        msm5xxx_poc_guest_u32(s->cpu->env.regs[13] + 8) != 0x0380c3a0) {
+    if (offset + size > 2) {
         return;
     }
-    column = msm5xxx_poc_guest_u32(s->cpu->env.regs[13]);
-    row = s->cpu->env.regs[8];
-    bit = s->cpu->env.regs[4];
-    if (column >= 50 || row >= 32 || bit >= 8) {
-        return;
+    lines = msm5xxx_poc_backing_read(msm, 0x728, 2);
+    if (msm5xxx_gpio728_raster_clock(&s->gpio728_raster,
+                                      lines & 0x200,
+                                      msm5xxx_poc_backing_read(msm, 0x724, 2) &
+                                          0x1000,
+                                      &bit)) {
+        msm5xxx_poc_lcd_trace_write(s, 0x03000728, bit, 2);
     }
-    sample = !!(msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
-                                         0x724, 2) & 0x1000);
-    if (!column && !row && !bit) {
-        sample |= 0x8000;
-    }
-    if (column == 49 && row == 31 && bit == 7) {
-        sample |= 0x4000;
-    }
-    msm5xxx_poc_lcd_trace_write(s, 0x03000728, sample, 2);
 }
 /* split-source-end: 8621d7a77ac8d4b0 */
+
+static void msm5xxx_poc_gpio728_raster_select_update(
+    MSM5xxxPOCMachineState *s)
+{
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t marker;
+    bool selected = !(msm5xxx_poc_backing_read(msm, 0x720, 2) & 0x800);
+
+    if (msm5xxx_gpio728_raster_select(&s->gpio728_raster, selected,
+                                      &marker)) {
+        msm5xxx_poc_lcd_trace_write(s, 0x03000728, marker, 2);
+    }
+}
 /* split-source: e84e8180b771e140 */
 
 
@@ -1256,6 +1260,13 @@ void msm5xxx_poc_set_gpio728_raster(Object *obj, bool value, Error **errp)
 /* split-source: a1c57037f9c93363 */
 
 
+static void msm5xxx_poc_gpio728_raster_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
+}
+
+
 void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
                                            MSM5xxxPOCMachineState *s)
 {
@@ -1278,6 +1289,8 @@ void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
                           "msm5xxx-poc.gpio728-raster", 2);
     memory_region_add_subregion_overlap(get_system_memory(), 0x03000728,
                                         &s->gpio728_raster_region, 1);
+    msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
+    qemu_register_reset(msm5xxx_poc_gpio728_raster_reset, s);
 }
 /* split-source-end: a1c57037f9c93363 */
 /* split-source: 343c759490c841c8 */
@@ -1469,6 +1482,9 @@ void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(msm, 0x720 + offset,
         (msm5xxx_poc_backing_read(msm, 0x720 + offset, size) & ~writable) |
         (value & writable), size);
+    if (s->gpio728_raster_enabled && offset < 2 && offset + size > 0) {
+        msm5xxx_poc_gpio728_raster_select_update(s);
+    }
     if (!offset && size == 2) {
         msm5xxx_poc_legacy_rf_gpio_write(s, rf_old,
             msm5xxx_poc_backing_read(msm, 0x720, 2));
