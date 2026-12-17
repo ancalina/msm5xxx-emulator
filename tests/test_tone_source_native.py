@@ -1,8 +1,7 @@
-"""Synthetic source ownership and backing tests for the tone aperture."""
+"""Synthetic register ownership tests for the native tone block."""
 from native_source import read_native_source
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
@@ -13,95 +12,79 @@ from test_matrix_wires_native import _function
 
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "C compiler unavailable")
 class ToneSourceNativeTests(unittest.TestCase):
-    def test_owned_byte_stores_preserve_other_accesses_and_widths(self):
-        source = read_native_source(Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c")
-        functions = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
-            "tone_source_sites_valid", "tone_source_owns_write",
-            "tone_source_read", "tone_source_write"))
-        fields = sorted(set(re.findall(r"s->(\w+)", functions)))
-        declarations = "\n".join(
-            ("CPUState *" if field == "cpu" else "uint32_t ") + field +
-            ("[12]" if field == "tone_source_sites" else "") + ";" for field in fields)
+    def test_register_writes_are_selected_by_address_width_and_tone_state(self):
+        source = read_native_source(Path(__file__).resolve().parents[1] /
+                                   "native/qemu/msm5xxx-poc.c")
+        function = _function(source, "msm5xxx_poc_tone_write")
         program = r"""
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <string.h>
-#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
-typedef uint32_t hwaddr;
-typedef struct { bool running; struct { bool can_do_io; } neg;
-                 struct { bool thumb; } env; } CPUState;
+#include <inttypes.h>
+#define QEMU_CLOCK_VIRTUAL 0
+#define LOG_GUEST_ERROR 0
+#define MSM5XXX_TONE_REGISTER_BYTES 40u
+typedef uint64_t hwaddr;
+typedef struct { int unused; } QemuMutex;
+typedef struct QEMUTimer QEMUTimer;
+typedef struct { bool enabled; uint32_t period, clock_hz; } MSM5xxxToneChannel;
 typedef struct {
-""" + declarations + r"""
+    MSM5xxxToneChannel channel[2];
+    uint8_t registers[40];
+    unsigned ring_count;
+} MSM5xxxTone;
+typedef struct {
+    bool tone_enabled, tone_log_enabled, audio_output_started;
+    bool audio_pcm_enabled;
+    QemuMutex audio_synth_lock;
+    MSM5xxxTone tone;
+    QEMUTimer *tone_timer;
+    void *audio_voice;
+    uint64_t tone_register_writes;
 } MSM5xxxPOCMachineState;
-static CPUState active_cpu, other_cpu;
-static CPUState *current_cpu = &active_cpu;
-static bool vcpu_thread = true;
-static uint32_t current_pc;
-static uint8_t backing[0x1000];
-static unsigned forwarded;
-static uint64_t get_pc(CPUState *cpu) { (void)cpu; return current_pc; }
-static struct { uint64_t (*get_pc)(CPUState *); } cpu_class = {get_pc};
-#define CPU_GET_CLASS(cpu) (&cpu_class)
-#define CPU(cpu) (cpu)
-static bool qemu_in_vcpu_thread(void) { return vcpu_thread; }
-static uint64_t msm5xxx_poc_halfword_backing_read(
-    MSM5xxxPOCMachineState *s, unsigned offset, unsigned size)
+static unsigned writes;
+static uint64_t qemu_clock_get_ns(int clock) { (void)clock; return 10; }
+static void qemu_mutex_lock(QemuMutex *lock) { (void)lock; }
+static void qemu_mutex_unlock(QemuMutex *lock) { (void)lock; }
+static void msm5xxx_tone_advance(MSM5xxxTone *tone, uint64_t now)
+{ (void)tone; (void)now; }
+static bool msm5xxx_tone_active(const MSM5xxxTone *tone)
+{ return tone->channel[0].enabled || tone->channel[1].enabled; }
+static void msm5xxx_tone_resync(MSM5xxxTone *tone) { (void)tone; }
+static bool msm5xxx_tone_write(MSM5xxxTone *tone, unsigned offset,
+                               unsigned size, uint8_t value)
 {
-    uint64_t result = 0;
-    (void)s;
-    for (unsigned i = 0; i < size; i++) { result |= (uint64_t)backing[offset+i] << (8*i); }
-    return result;
+    assert(size == 1 && offset < sizeof(tone->registers));
+    tone->registers[offset] = value;
+    tone->channel[offset >= 20].enabled = value != 0;
+    tone->channel[offset >= 20].period = 100;
+    tone->channel[offset >= 20].clock_hz = 1000;
+    writes++;
+    return true;
 }
-static void msm5xxx_poc_halfword_backing_write(
-    MSM5xxxPOCMachineState *s, unsigned offset, uint64_t value, unsigned size)
-{
-    (void)s;
-    for (unsigned i = 0; i < size; i++) { backing[offset+i] = value >> (8*i); }
-}
-static void msm5xxx_poc_tone_write(void *opaque, hwaddr offset,
-                                  uint64_t value, unsigned size)
-{ (void)opaque; (void)value; assert(size == 1 && offset == 0x18); forwarded++; }
-""" + functions + r"""
+static void AUD_set_active_out(void *voice, bool active)
+{ (void)voice; (void)active; }
+static void timer_mod(QEMUTimer *timer, uint64_t deadline)
+{ (void)timer; (void)deadline; }
+static void qemu_log_mask(int mask, const char *format, ...)
+{ (void)mask; (void)format; }
+""" + function + r"""
 int main(void)
 {
     MSM5xxxPOCMachineState s = {0};
-    assert(msm5xxx_poc_tone_source_sites_valid(&s));
+    msm5xxx_poc_tone_write(&s, 16, 0x31, 1);
+    assert(!writes && !s.tone_register_writes);
     s.tone_enabled = true;
-    s.primary_nor_size = 0x200;
-    s.tone_source_site_count = 12;
-    for (unsigned i = 0; i < 12; i++) { s.tone_source_sites[i] = 0x100 + i*2; }
-    assert(msm5xxx_poc_tone_source_sites_valid(&s));
-    s.tone_source_sites[11] = 0x100;
-    assert(!msm5xxx_poc_tone_source_sites_valid(&s));
-    s.tone_source_sites[11] = 0x201;
-    assert(!msm5xxx_poc_tone_source_sites_valid(&s));
-    s.tone_source_sites[11] = 0x200;
-    assert(!msm5xxx_poc_tone_source_sites_valid(&s));
-    s.tone_source_sites[11] = 0x116;
-    s.cpu = &active_cpu;
-    active_cpu.running = active_cpu.neg.can_do_io = active_cpu.env.thumb = true;
-    current_pc = 0x180;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0xfedcba98, 4);
-    assert(msm5xxx_poc_tone_source_read(&s, 0x18, 4) == 0xfedcba98);
-    assert(!forwarded);
-    current_pc = 0x100;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0x1234, 2);
-    assert(msm5xxx_poc_tone_source_read(&s, 0x18, 2) == 0x1234 && !forwarded);
-    active_cpu.env.thumb = false;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0xaa, 1);
-    assert(msm5xxx_poc_tone_source_read(&s, 0x18, 1) == 0xaa && !forwarded);
-    active_cpu.env.thumb = true;
-    current_cpu = &other_cpu;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0xbb, 1);
-    assert(!forwarded);
-    current_cpu = &active_cpu;
-    vcpu_thread = false;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0xcc, 1);
-    assert(!forwarded);
-    vcpu_thread = true;
-    msm5xxx_poc_tone_source_write(&s, 0x18, 0x55, 1);
-    assert(forwarded == 1 && msm5xxx_poc_tone_source_read(&s, 0x18, 1) == 0x55);
+    msm5xxx_poc_tone_write(&s, 16, 0x3131, 2);
+    assert(!writes && !s.tone_register_writes);
+    msm5xxx_poc_tone_write(&s, 16, 0x31, 1);
+    assert(writes == 1 && s.tone_register_writes == 1);
+    assert(s.tone.registers[16] == 0x31 && s.audio_output_started);
+    msm5xxx_poc_tone_write(&s, 17, 0x32, 1);
+    msm5xxx_poc_tone_write(&s, 40, 0x33, 1);
+    assert(writes == 1 && s.tone_register_writes == 1);
+    msm5xxx_poc_tone_write(&s, 36, 0x41, 1);
+    assert(writes == 2 && s.tone_register_writes == 2);
     return 0;
 }
 """

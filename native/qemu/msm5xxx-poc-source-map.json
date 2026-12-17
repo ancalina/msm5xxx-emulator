@@ -1600,21 +1600,6 @@
     "6b430b88c6fb2dd0",
     "static "
   ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "e99ad60a824cec35",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "1c220b025432c7f0",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "97cab04f77b3693f",
-    "static "
-  ],
   "\n\nstatic void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);",
   [
     "msm5xxx-poc-audio.c",
@@ -2224,16 +2209,6 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "0e79f83c019a8fe4",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "b2887a27aa3dd589",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
     "8babd957b5f880aa",
     "static "
   ],
@@ -2730,31 +2705,6 @@
   [
     "msm5xxx-poc-audio.c",
     "b1223a6f94b191f0",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "7527fde5a9cdb4ca",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "665be7ac09ca6c9d",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "f6f755633d9f98d3",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "c66e34889ce100c1",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "3cb00f6104bcc24b",
     "static "
   ],
   [
@@ -4892,16 +4842,6 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "1a0427a65be955a8",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "067110e28aa952df",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
     "9c57ab26646d4bbd",
     "static "
   ],
@@ -5637,21 +5577,6 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "74d4a4c5bb29f68d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "73bdd3d0c86f5998",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "0081409432d0bfa2",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
     "a0d0a6d57676bca8",
     "static "
   ],
@@ -5688,16 +5613,6 @@
   [
     "msm5xxx-poc-timers-irq.c",
     "bc1ab762ec704fcc",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "ba1a8a3fb95dc13a",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "428f824f81b00f99",
     "static "
   ],
   [

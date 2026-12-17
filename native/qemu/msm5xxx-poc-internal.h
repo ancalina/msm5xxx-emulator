@@ -21,6 +21,7 @@
 /* split-source-end: 61682c1654b2345b */
 /* split-source: 8e6aa72b94e80815 */
 #include "msm5xxx-boot-upload.h"
+#include "msm5xxx-poc-gpio-raster.h"
 
 /* split-source-end: 8e6aa72b94e80815 */
 /* split-source: 3c762fa6241403b0 */
@@ -204,7 +205,6 @@
 
 /* split-source-end: 3ab1f47e1b134318 */
 /* split-source: 0b96023cf9a6fa80 */
-#include "msm5xxx-rex-idle.h"
 
 /* split-source-end: 0b96023cf9a6fa80 */
 /* split-source: 31060315f66f1a77 */
@@ -1461,8 +1461,6 @@ struct MSM5xxxPOCMachineState {
     bool audio_enabled;
     bool tone_enabled;
     bool tone_log_enabled;
-    unsigned tone_source_site_count;
-    uint32_t tone_source_sites[12];
     MemoryRegion tone_region;
     MSM5xxxTone tone;
     QEMUTimer *tone_timer;
@@ -1608,19 +1606,12 @@ struct MSM5xxxPOCMachineState {
     bool rex_irq_copied;
     bool rex_irq_sv130_overlay;
     uint32_t rex_irq_wrapper_rom, rex_irq_wrapper_size;
-    uint32_t rex_irq_vector_rom, rex_irq_halfword_arm_pc;
-    bool rex_irq_read_consume;
+    uint32_t rex_irq_vector_rom;
     uint32_t rex_irq_status_address;
     uint32_t rex_irq_enable_address;
     uint32_t rex_irq_arm_address;
     uint16_t rex_irq_mask;
     uint32_t rex_irq_interval;
-    uint32_t rex_idle_address;
-    uint32_t rex_fast_current, rex_fast_head, rex_fast_idle, rex_fast_pc;
-    QEMUTimer *rex_fast_probe;
-    bool rex_fast_parked;
-    uint32_t rex_fast_layout;
-    uint64_t rex_fast_parks, rex_fast_wakes;
 
     uint32_t rex_irq_controller_size;
     uint8_t rex_irq_bank_count;
@@ -1639,8 +1630,6 @@ struct MSM5xxxPOCMachineState {
     bool rex_irq_armed;
     bool rex_irq_level;
     bool rex_irq_route_active;
-    bool rex_idle_seen;
-    uint32_t rex_idle_gate_pc;
     MSM5xxxPOCRexGateStatus rex_irq_gate_status;
     int64_t rex_irq_next;
     QEMUTimer *rex_irq_timer;
@@ -1670,11 +1659,10 @@ struct MSM5xxxPOCMachineState {
     uint64_t boot_contact_reads, boot_contact_releases;
     MemoryRegion boot_contact_region;
     bool gpio_lcd_enabled, gpio_lcd_realized;
-    uint32_t gpio_lcd_pcs[64];
-    unsigned gpio_lcd_pc_count;
     uint64_t gpio_lcd_captures;
     MemoryRegion gpio_lcd_region;
     bool gpio728_raster_enabled;
+    MSM5xxxGPIO728Raster gpio728_raster;
     MemoryRegion gpio728_raster_region;
     uint32_t spi_nv_source_geometry;
     bool spi_nv_geometry_ready;
@@ -1840,7 +1828,6 @@ void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
 extern const MemoryRegionOps msm5xxx_poc_board_status_input_ops;
 bool msm5xxx_poc_board_status_peer_eeprom_shared(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_board_status_peer_ops;
-void msm5xxx_poc_rex_fast_probe(void *opaque);
 uint8_t msm5xxx_poc_ma2_fifo_flags(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_ma2_irq_update(MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
@@ -1952,8 +1939,6 @@ void msm5xxx_poc_tx_init_cancel(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_tx_fifo_ops;
 void msm5xxx_poc_tx_init_fire(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_tone_ops;
-bool msm5xxx_poc_tone_source_sites_valid(MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_tone_source_ops;
 void msm5xxx_poc_tone_tick(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_combiner_position_ops;
 extern const MemoryRegionOps msm5xxx_poc_decoder_output_ops;
@@ -2182,9 +2167,6 @@ bool msm5xxx_poc_get_sbi(Object *obj, Error **errp);
 bool msm5xxx_poc_get_audio_pcm(Object *obj, Error **errp);
 bool msm5xxx_poc_get_tone(Object *obj, Error **errp);
 void msm5xxx_poc_set_tone(Object *obj, bool value, Error **errp);
-char *msm5xxx_poc_get_tone_write_sites(Object *obj, Error **errp);
-void msm5xxx_poc_set_tone_write_sites(Object *obj, const char *value,
-                                           Error **errp);
 bool msm5xxx_poc_get_tone_log(Object *obj, Error **errp);
 void msm5xxx_poc_set_tone_log(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_audio_pcm(Object *obj, bool value, Error **errp);
@@ -2378,9 +2360,6 @@ void msm5xxx_poc_set_amd_x16_nor(Object *obj, const char *value,
 void msm5xxx_poc_set_mapped_primary_x16_nor(Object *obj,
                                                     const char *value,
                                                     Error **errp);
-char *msm5xxx_poc_get_rex_fast(Object *obj, Error **errp);
-void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **errp);
-char *msm5xxx_poc_get_rex_fast_state(Object *obj, Error **errp);
 char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
                                      Error **errp);
@@ -2392,10 +2371,6 @@ void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
                                           Error **errp);
-char *msm5xxx_poc_get_rex_static_read_consume(Object *obj,
-                                                      Error **errp);
-void msm5xxx_poc_set_rex_static_read_consume(
-    Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_raw_nand_main(Object *obj, Error **errp);
 void msm5xxx_poc_set_raw_nand_main(Object *obj, const char *value,
                                            Error **errp);

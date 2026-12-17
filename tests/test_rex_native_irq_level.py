@@ -24,7 +24,7 @@ typedef struct {
     uint32_t rex_irq_enable_address, rex_irq_status_address;
     uint8_t rex_irq_backing[0x60], rex_irq_bank_count;
     uint16_t rex_irq_pending[3];
-    bool rex_irq_c80, rex_irq_read_consume, rex_irq_route_active;
+    bool rex_irq_c80, rex_irq_route_active;
     bool a80_irq_level, boot_events_irq_level;
     bool rex_irq_level, irq_level;
     bool ma5_irq_configured, ma5_irq_qualified, ma5_irq_level;
@@ -66,9 +66,9 @@ int main(void) {
     msm5xxx_poc_rex_irq_update(&s); assert(!fiq);
     s.rex_irq_pending[1] = 2;
     s.rex_irq_backing[0x1c] = 0;
-    s.rex_irq_backing[12] = 2; s.rex_irq_read_consume = true;
-    msm5xxx_poc_rex_irq_update(&s); assert(!cpu);
-    s.rex_irq_read_consume = false; s.rex_irq_c80 = true;
+    s.rex_irq_backing[12] = 2;
+    msm5xxx_poc_rex_irq_update(&s); assert(cpu);
+    s.rex_irq_c80 = true;
     msm5xxx_poc_rex_irq_update(&s); assert(cpu); /* Layout owns bank eligibility. */
     s.rex_irq_c80 = false; s.rex_irq_status_address = 0x03000c80;
     s.rex_irq_enable_address = 0x03000c88;

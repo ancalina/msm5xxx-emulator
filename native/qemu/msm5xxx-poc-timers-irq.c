@@ -23,12 +23,7 @@ static uint64_t msm5xxx_poc_ready_control_read(void *opaque, hwaddr offset,
                                                unsigned size);
 static void msm5xxx_poc_ready_control_write(void *opaque, hwaddr offset,
                                             uint64_t value, unsigned size);
-static bool msm5xxx_poc_rex_fast_read(void *opaque, uint32_t address,
-                                     uint32_t *value);
-static void msm5xxx_poc_rex_fast_probe_cpu(CPUState *cpu, run_on_cpu_data data);
 static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_rex_irq_handler_pc(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s);
 static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
                                          unsigned size);
 static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
@@ -426,101 +421,7 @@ const MemoryRegionOps msm5xxx_poc_ready_control_ops = {
 /* split-source: e17f0f6659ea4b54 */
 
 /* split-source-end: e17f0f6659ea4b54 */
-/* split-source: e99ad60a824cec35 */
-
-/* Reuse QEMU's all-timer icount warp. Never move a single device's clock. */
-static bool msm5xxx_poc_rex_fast_read(void *opaque, uint32_t address,
-                                     uint32_t *value)
-{
-    (void)opaque;
-
-    if (address & 3) {
-        return false;
-    }
-    MemoryRegionSection section = memory_region_find(get_system_memory(), address, 4);
-    bool valid = section.mr && memory_region_is_ram(section.mr) &&
-        !memory_region_is_rom(section.mr) &&
-        int128_eq(section.size, int128_make64(4));
-    if (valid) {
-        memcpy(value, (uint8_t *)memory_region_get_ram_ptr(section.mr) +
-               section.offset_within_region, 4);
-        *value = le32_to_cpu(*value);
-    }
-    if (section.mr) {
-        memory_region_unref(section.mr);
-    }
-    return valid;
-}
-/* split-source-end: e99ad60a824cec35 */
-/* split-source: 1c220b025432c7f0 */
-
-
-static void msm5xxx_poc_rex_fast_probe_cpu(CPUState *cpu, run_on_cpu_data data)
-{
-    MSM5xxxPOCMachineState *s = data.host_ptr;
-    CPUARMState *env = &s->cpu->env;
-    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    int64_t delta;
-    uint16_t instruction;
-
-    if (s->rex_fast_parked) {
-        /* Preserve a later guest WFI if an interrupt already resumed the CPU. */
-        if (cpu->halted && env->regs[15] == s->rex_fast_pc) {
-            cpu->halted = 0;
-            qemu_cpu_kick(cpu);
-        }
-        s->rex_fast_parked = false;
-        s->rex_fast_wakes++;
-    } else if (!cpu->halted && !cpu->interrupt_request &&
-               !s->irq_level && !s->rex_irq_level && !s->a80_irq_level &&
-               !s->boot_events_irq_level &&
-               env->regs[15] == s->rex_fast_pc &&
-               (cpsr_read(env) & (CPSR_T | CPSR_I | CPSR_F)) == CPSR_T &&
-               msm5xxx_rex_all_blocked(msm5xxx_poc_rex_fast_read, s,
-                   s->rex_fast_current, s->rex_fast_head, s->rex_fast_idle,
-                   s->rex_fast_layout)) {
-        MemoryRegionSection section = memory_region_find(get_system_memory(),
-                                                          s->rex_fast_pc, 2);
-        bool code_valid = section.mr &&
-            (memory_region_is_ram(section.mr) || memory_region_is_romd(section.mr)) &&
-            int128_eq(section.size, int128_make64(2));
-        if (code_valid) {
-            memcpy(&instruction, (uint8_t *)memory_region_get_ram_ptr(section.mr) +
-                   section.offset_within_region, 2);
-        }
-        if (section.mr) {
-            memory_region_unref(section.mr);
-        }
-        delta = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
-                                          QEMU_TIMER_ATTR_ALL);
-        if (code_valid && le16_to_cpu(instruction) == 0xe7fe && delta > 0 &&
-            delta <= INT64_MAX - now) {
-            s->rex_fast_parked = true;
-            s->rex_fast_parks++;
-            cpu->halted = 1;
-            timer_mod(s->rex_fast_probe, now + delta);
-            cpu_exit(cpu);
-            return;
-        }
-    }
-    if (now <= INT64_MAX - 100000) {
-        timer_mod(s->rex_fast_probe, now + 100000);
-    }
-}
-/* split-source-end: 1c220b025432c7f0 */
-/* split-source: 97cab04f77b3693f */
-
-
-void msm5xxx_poc_rex_fast_probe(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    run_on_cpu(CPU(s->cpu), msm5xxx_poc_rex_fast_probe_cpu,
-               RUN_ON_CPU_HOST_PTR(s));
-}
-/* split-source-end: 97cab04f77b3693f */
 /* split-source: 3711e45daac9d560 */
-
 
 static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s)
 {
@@ -604,42 +505,6 @@ static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s)
     return true;
 }
 /* split-source-end: 3711e45daac9d560 */
-/* split-source: 0e79f83c019a8fe4 */
-
-
-static bool msm5xxx_poc_rex_irq_handler_pc(MSM5xxxPOCMachineState *s)
-{
-    CPUState *cpu = current_cpu;
-    CPUClass *cc;
-    uint32_t pc;
-
-    if (!s->rex_irq_handler_size || !qemu_in_vcpu_thread() ||
-        cpu != CPU(s->cpu) || !cpu->running || !cpu->neg.can_do_io) {
-        return false;
-    }
-    cc = CPU_GET_CLASS(cpu);
-    pc = cc->get_pc(cpu) & ~1U;
-    return pc >= s->rex_irq_handler_address &&
-           pc < s->rex_irq_handler_address + s->rex_irq_handler_size;
-}
-/* split-source-end: 0e79f83c019a8fe4 */
-/* split-source: b2887a27aa3dd589 */
-
-
-static bool msm5xxx_poc_rex_irq_shadow_active(MSM5xxxPOCMachineState *s)
-{
-    /* W1C status/ACK semantics belong to the configured controller, not the
-     * caller's PC or installed route; read-consume keeps its admission rules. */
-    if (!s->rex_irq_read_consume || !s->rex_irq_c80 ||
-        (s->legacy_cdma && msm5xxx_poc_legacy_gate(s))) {
-        return true;
-    }
-    if (!s->rex_irq_route_active) {
-        return false;
-    }
-    return msm5xxx_poc_rex_irq_handler_pc(s);
-}
-/* split-source-end: b2887a27aa3dd589 */
 /* split-source: 8babd957b5f880aa */
 
 
@@ -657,9 +522,9 @@ void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
                  enabled & s->rex_irq_pending[0];
 
     unsigned family_enable;
-    bool family = !s->rex_irq_read_consume &&
-        msm5xxx_irq_layout(s->rex_irq_status_address, s->rex_irq_bank_count,
-                           &family_enable) && family_enable == offset;
+    bool family = msm5xxx_irq_layout(s->rex_irq_status_address,
+                                     s->rex_irq_bank_count,
+                                     &family_enable) && family_enable == offset;
 
     if (family) {
         level = msm5xxx_irq_level(s->rex_irq_status_address,
@@ -706,7 +571,6 @@ void msm5xxx_poc_rex_irq_tick(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    uint32_t pc;
 
     if (!s->rex_irq_armed || s->rex_irq_pending[0] & s->rex_irq_mask) {
         return;
@@ -716,16 +580,6 @@ void msm5xxx_poc_rex_irq_tick(void *opaque)
         s->rex_irq_next = now + s->rex_irq_interval;
         msm5xxx_poc_rex_irq_schedule(s);
         return;
-    }
-    if (s->rex_idle_address && !s->rex_idle_seen) {
-        pc = s->cpu->env.regs[15];
-        s->rex_idle_gate_pc = pc;
-        if (pc != s->rex_idle_address) {
-            s->rex_irq_next = now + s->rex_irq_interval;
-            msm5xxx_poc_rex_irq_schedule(s);
-            return;
-        }
-        s->rex_idle_seen = true;
     }
     s->rex_irq_pending[0] |= s->rex_irq_mask;
     s->rex_irq_ticks++;
@@ -748,10 +602,6 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
                                          unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint64_t value;
-    bool shadow;
-    bool touched = false;
-    bool consumed = false;
     unsigned i;
 
     if (offset + size > s->rex_irq_controller_size) {
@@ -763,75 +613,13 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
     if (s->ma5_irq_configured) {
         return msm5xxx_poc_ma5_irq_read(s, offset, size);
     }
-    shadow = msm5xxx_poc_rex_irq_shadow_active(s);
-    value = msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
-    if (!shadow) {
-        return value;
-    }
-    if (!s->rex_irq_read_consume) {
-        for (i = 0; i < s->rex_irq_bank_count; i++) {
-            msm5xxx_poc_backing_write(
-                s->rex_irq_backing, msm5xxx_poc_rex_irq_status_offsets[i],
-                s->rex_irq_pending[i], 2
-            );
-        }
-        return msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
-    }
-    /* Consume-on-read ACK is the handler LDRH. Other PCs peek pending. */
-    if (s->rex_irq_handler_size && !msm5xxx_poc_rex_irq_handler_pc(s)) {
-        for (i = 0; i < size; i++) {
-            hwaddr byte = offset + i;
-            unsigned bank;
-
-            for (bank = 0; bank < s->rex_irq_bank_count; bank++) {
-                hwaddr status = msm5xxx_poc_rex_irq_status_offsets[bank];
-
-                if (byte >= status && byte < status + 2) {
-                    uint8_t pending =
-                        s->rex_irq_pending[bank] >> ((byte - status) * 8);
-
-                    value &= ~(UINT64_C(0xff) << (i * 8));
-                    value |= (uint64_t)pending << (i * 8);
-                    break;
-                }
-            }
-        }
-        return value;
-    }
-    for (i = 0; i < size; i++) {
-        hwaddr byte = offset + i;
-        unsigned bank;
-
-        for (bank = 0; bank < s->rex_irq_bank_count; bank++) {
-            hwaddr status = msm5xxx_poc_rex_irq_status_offsets[bank];
-
-            if (byte >= status && byte < status + 2) {
-                uint8_t pending =
-                    s->rex_irq_pending[bank] >> ((byte - status) * 8);
-
-                value &= ~(UINT64_C(0xff) << (i * 8));
-                value |= (uint64_t)pending << (i * 8);
-                break;
-            }
-        }
-    }
     for (i = 0; i < s->rex_irq_bank_count; i++) {
-        hwaddr status = msm5xxx_poc_rex_irq_status_offsets[i];
-
-        if (offset < status + 2 && offset + size > status) {
-            touched = true;
-            consumed |= s->rex_irq_pending[i] != 0;
-            s->rex_irq_pending[i] = 0;
-        }
+        msm5xxx_poc_backing_write(
+            s->rex_irq_backing, msm5xxx_poc_rex_irq_status_offsets[i],
+            s->rex_irq_pending[i], 2
+        );
     }
-    if (consumed) {
-        s->rex_irq_acks++;
-    }
-    if (touched) {
-        msm5xxx_poc_rex_irq_update(s);
-        msm5xxx_poc_rex_irq_schedule(s);
-    }
-    return value;
+    return msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
 }
 /* split-source-end: ae12d28bf610d303 */
 /* split-source: c5d5e44abdb4f258 */
@@ -858,11 +646,6 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
     if (s->sd810_fold_irq_enabled && offset == 8 && size == 2) {
         /* GPIO0 status is W1C; preserve the other bits' existing behavior. */
         value = msm5xxx_poc_fold_gpio_ack(s->rex_irq_backing[8], value);
-    }
-    if (!msm5xxx_poc_rex_irq_shadow_active(s) || s->rex_irq_read_consume) {
-        msm5xxx_poc_backing_write(s->rex_irq_backing, offset, value, size);
-        msm5xxx_poc_rex_irq_update(s);
-        return;
     }
     for (i = 0; i < size; i++) {
         hwaddr byte = offset + i;
@@ -930,22 +713,11 @@ static void msm5xxx_poc_rex_copied_arm_write(void *opaque, hwaddr offset,
                                            uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc;
-    uint8_t opcode[2];
 
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                              0x7a0 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x7a0 + offset, size);
-    if (offset || size != 2 || value != 2 || !s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) ||
-        !msm5xxx_poc_mmio_access_pc(s, &pc) ||
-        pc != s->rex_irq_halfword_arm_pc ||
-        s->cpu->env.regs[1] != 0x030007a0 ||
-        (s->cpu->env.regs[0] & UINT16_MAX) != 2 || s->rex_irq_armed) {
-        return;
-    }
-    cpu_physical_memory_read(pc, opcode, 2);
-    if (lduw_le_p(opcode) != 0x8008) { /* STRH r0, [r1] */
+    if (offset || size != 2 || value != 2 || s->rex_irq_armed) {
         return;
     }
     s->rex_irq_armed = true;
@@ -997,7 +769,7 @@ bool msm5xxx_poc_radio_irq_gate(MSM5xxxPOCMachineState *s)
     uint32_t target;
     uint64_t ram_size = MACHINE(s)->ram_size;
 
-    if (!s->rex_irq_enabled || s->rex_irq_c80 || s->rex_irq_read_consume ||
+    if (!s->rex_irq_enabled || s->rex_irq_c80 ||
         s->rex_irq_bank_count != 2 || s->rex_irq_status_address != 0x03000620 ||
         s->rex_irq_enable_address != 0x03000628 ||
         msm5xxx_poc_guest_u32(s->search2_route[5]) != (s->search2_route[6] | 1) ||
@@ -1675,58 +1447,6 @@ void msm5xxx_poc_set_ready_poll_control(Object *obj, const char *value,
 /* split-source: 72bead85badbe014 */
 
 /* split-source-end: 72bead85badbe014 */
-/* split-source: 74d4a4c5bb29f68d */
-
-
-char *msm5xxx_poc_get_rex_fast(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->rex_fast_pc) {
-        return g_strdup("");
-    }
-    return g_strdup_printf("%x:%x:%x:%x:%x", s->rex_fast_current,
-        s->rex_fast_head, s->rex_fast_idle, s->rex_fast_pc, s->rex_fast_layout);
-}
-/* split-source-end: 74d4a4c5bb29f68d */
-/* split-source: 73bdd3d0c86f5998 */
-
-
-void msm5xxx_poc_set_rex_fast(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned current, head, idle, pc, layout;
-    char trailing;
-
-    if (s->cpu || sscanf(value, "%x:%x:%x:%x:%x%c", &current, &head, &idle,
-                         &pc, &layout, &trailing) != 5 ||
-        current < 4 || current > UINT32_MAX - 16 ||
-        (current & 3) || layout > 5 || head != current + ((layout < 2 || layout == 5) ? 8 : 16) ||
-        !idle || (idle & 3) ||
-        !pc || (pc & 1)) {
-        error_setg(errp, "rex-idle-fast-forward requires current:head:idle:pc:layout before realization");
-        return;
-    }
-    s->rex_fast_current = current;
-    s->rex_fast_head = head;
-    s->rex_fast_idle = idle;
-    s->rex_fast_pc = pc;
-    s->rex_fast_layout = layout;
-}
-/* split-source-end: 73bdd3d0c86f5998 */
-/* split-source: 0081409432d0bfa2 */
-
-
-char *msm5xxx_poc_get_rex_fast_state(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    return g_strdup_printf("{\"enabled\":%s,\"parked\":%s,"
-        "\"parks\":%" PRIu64 ",\"wakes\":%" PRIu64 "}",
-        s->rex_fast_pc ? "true" : "false", s->rex_fast_parked ? "true" : "false",
-        s->rex_fast_parks, s->rex_fast_wakes);
-}
-/* split-source-end: 0081409432d0bfa2 */
 /* split-source: a0d0a6d57676bca8 */
 
 
@@ -1736,13 +1456,6 @@ char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp)
 
     if (!s->rex_irq_enabled) {
         return g_strdup("");
-    }
-    if (s->rex_idle_address) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x",
-                               s->rex_irq_status_address,
-                               s->rex_irq_enable_address,
-                               s->rex_irq_arm_address, s->rex_irq_mask,
-                               s->rex_irq_interval, s->rex_idle_address);
     }
     return g_strdup_printf("%x:%x:%x:%x:%x", s->rex_irq_status_address,
                            s->rex_irq_enable_address, s->rex_irq_arm_address,
@@ -1756,18 +1469,12 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
                                      Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, enable, arm, mask, interval, idle;
+    unsigned status, enable, arm, mask, interval;
     char trailing;
-    int fields;
 
-    fields = sscanf(value, "%x:%x:%x:%x:%x:%x%c", &status, &enable, &arm,
-                    &mask, &interval, &idle, &trailing);
-    if (fields != 6) {
-        idle = 0;
-        fields = sscanf(value, "%x:%x:%x:%x:%x%c", &status, &enable, &arm,
-                        &mask, &interval, &trailing);
-    }
-    if (s->rex_irq_enabled || (fields != 5 && fields != 6) ||
+    if (s->rex_irq_enabled ||
+            sscanf(value, "%x:%x:%x:%x:%x%c", &status, &enable, &arm,
+                   &mask, &interval, &trailing) != 5 ||
             status < MSM5XXX_POC_MSM_BASE || status & 3 ||
             status + MSM5XXX_POC_REX_CONTROLLER_SIZE >
                 MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
@@ -1775,10 +1482,9 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
                 status + MSM5XXX_POC_REX_CONTROLLER_SIZE ||
             arm < MSM5XXX_POC_MSM_BASE ||
             arm >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            !mask || mask > UINT16_MAX || mask & (mask - 1) || !interval ||
-            (idle && idle < 46)) {
+            !mask || mask > UINT16_MAX || mask & (mask - 1) || !interval) {
         error_setg(errp,
-                   "rex-irq must be STATUS:ENABLE:ARM:MASK:INTERVAL[:IDLE]");
+                   "rex-irq must be STATUS:ENABLE:ARM:MASK:INTERVAL");
         return;
     }
     s->rex_irq_status_address = status;
@@ -1786,7 +1492,6 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
     s->rex_irq_arm_address = arm;
     s->rex_irq_mask = mask;
     s->rex_irq_interval = interval;
-    s->rex_idle_address = idle;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;
     s->rex_irq_enabled = true;
@@ -1935,13 +1640,13 @@ char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp)
     if (!s->rex_irq_copied) {
         return g_strdup("");
     }
-    return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
+    return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
         s->rex_irq_interval, s->rex_irq_vector_target,
         s->rex_irq_wrapper_address, s->rex_irq_handler_slot,
         s->rex_irq_handler_address, s->rex_irq_handler_size,
         s->rex_irq_callback_slot, s->rex_irq_callback_address,
         s->rex_irq_wrapper_rom, s->rex_irq_wrapper_size,
-        s->rex_irq_vector_rom, s->rex_irq_halfword_arm_pc);
+        s->rex_irq_vector_rom);
 }
 /* split-source-end: 0ce34531754e71b2 */
 /* split-source: bc1ab762ec704fcc */
@@ -1952,18 +1657,18 @@ void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     unsigned interval, vector, wrapper, slot, handler, size, callback_slot;
-    unsigned callback, wrapper_rom, wrapper_size, vector_rom, arm_pc;
+    unsigned callback, wrapper_rom, wrapper_size, vector_rom;
     int consumed = -1;
-    int fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x%n",
+    int fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x%n",
         &interval, &vector, &wrapper, &slot, &handler, &size, &callback_slot,
-        &callback, &wrapper_rom, &wrapper_size, &vector_rom, &arm_pc, &consumed);
+        &callback, &wrapper_rom, &wrapper_size, &vector_rom, &consumed);
 
-    if (fields != 12 || consumed < 0 || value[consumed] || s->rex_irq_enabled ||
+    if (fields != 11 || consumed < 0 || value[consumed] || s->rex_irq_enabled ||
         !interval || vector & 3 || wrapper & 3 || slot & 3 || callback_slot & 3 ||
         handler & 1 || callback & 1 || !size || wrapper_rom & 3 || vector_rom & 3 ||
-        arm_pc & 1 || wrapper_size < 4 || wrapper_size > 512 || wrapper_size & 3 ||
+        wrapper_size < 4 || wrapper_size > 512 || wrapper_size & 3 ||
         wrapper < 0x03800000 || (uint64_t)wrapper + wrapper_size > 0x03810000) {
-        error_setg(errp, "experimental-rex-copied-c80 requires INTERVAL:VECTOR:TCM_WRAPPER:HANDLER_SLOT:HANDLER:SIZE:CALLBACK_SLOT:CALLBACK:WRAPPER_ROM:WRAPPER_SIZE:VECTOR_ROM:ARM_PC");
+        error_setg(errp, "experimental-rex-copied-c80 requires INTERVAL:VECTOR:TCM_WRAPPER:HANDLER_SLOT:HANDLER:SIZE:CALLBACK_SLOT:CALLBACK:WRAPPER_ROM:WRAPPER_SIZE:VECTOR_ROM");
         return;
     }
     s->rex_irq_status_address = 0x03000c80;
@@ -1981,85 +1686,12 @@ void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
     s->rex_irq_wrapper_rom = wrapper_rom;
     s->rex_irq_wrapper_size = wrapper_size;
     s->rex_irq_vector_rom = vector_rom;
-    s->rex_irq_halfword_arm_pc = arm_pc;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_C80_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;
     s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_VECTOR_WAIT;
     s->rex_irq_enabled = s->rex_irq_c80 = s->rex_irq_copied = true;
 }
 /* split-source-end: bc1ab762ec704fcc */
-/* split-source: ba1a8a3fb95dc13a */
-
-
-char *msm5xxx_poc_get_rex_static_read_consume(Object *obj,
-                                                      Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->rex_irq_read_consume) {
-        return g_strdup("");
-    }
-    return g_strdup_printf(
-        "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
-        s->rex_irq_status_address, s->rex_irq_enable_address,
-        s->rex_irq_arm_address, s->rex_irq_mask, s->rex_irq_interval,
-        s->rex_irq_vector_target, s->rex_irq_wrapper_address,
-        s->rex_irq_handler_slot, s->rex_irq_handler_address,
-        s->rex_irq_handler_size, s->rex_irq_callback_slot,
-        s->rex_irq_callback_address
-    );
-}
-/* split-source-end: ba1a8a3fb95dc13a */
-/* split-source: 428f824f81b00f99 */
-
-
-void msm5xxx_poc_set_rex_static_read_consume(
-    Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, enable, arm, mask, interval, vector_target, wrapper;
-    unsigned handler_slot, handler, handler_size, callback_slot, callback;
-    char trailing;
-
-    if (sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x%c",
-               &status, &enable, &arm, &mask, &interval, &vector_target,
-               &wrapper, &handler_slot, &handler, &handler_size,
-               &callback_slot, &callback, &trailing) != 12 ||
-            s->rex_irq_enabled || status != 0x03000620 ||
-            enable != status + 8 || arm != 0x030006e0 ||
-            status + MSM5XXX_POC_REX_CONTROLLER_SIZE >
-                MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            mask != 0x0200 || !interval || vector_target & 3 || wrapper & 3 ||
-            handler & 1 || handler_size == 0 || callback & 1 ||
-            handler_slot & 3 || callback_slot & 3) {
-        error_setg(
-            errp,
-            "rex-static-read-consume must be "
-            "STATUS:ENABLE:ARM:MASK:INTERVAL:VECTOR_TARGET:WRAPPER:"
-            "HANDLER_SLOT:HANDLER:HANDLER_SIZE:CALLBACK_SLOT:CALLBACK"
-        );
-        return;
-    }
-    s->rex_irq_status_address = status;
-    s->rex_irq_enable_address = enable;
-    s->rex_irq_arm_address = arm;
-    s->rex_irq_mask = mask;
-    s->rex_irq_interval = interval;
-    s->rex_irq_vector_target = vector_target;
-    s->rex_irq_wrapper_address = wrapper;
-    s->rex_irq_handler_slot = handler_slot;
-    s->rex_irq_handler_address = handler;
-    s->rex_irq_handler_size = handler_size;
-    s->rex_irq_callback_slot = callback_slot;
-    s->rex_irq_callback_address = callback;
-    s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
-    s->rex_irq_bank_count = 2;
-    s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_VECTOR_WAIT;
-    s->rex_irq_read_consume = true;
-    s->rex_irq_c80 = true;
-    s->rex_irq_enabled = true;
-}
-/* split-source-end: 428f824f81b00f99 */
 /* split-source: 7b18c72014d8f8e6 */
 
 

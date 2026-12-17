@@ -31,9 +31,8 @@ def qemu_basic_row0_property(config: object, image: bytes):
     if (config.rex_idle_address is not None or config.rex_tick_ms != 5 or actual != tuple(profile["route"]) or config.rex_tick_address != profile["callback_file_offset"]
         or config.rex_irq_arm_address != profile["arm_address"]):
         return None, "row0-configuration-source-mismatch"
-    # Zero disables the optional native observer; config idle remains None.
     return (f"rex-irq={actual[4]:x}:{actual[5]:x}:"
-            f"{profile['arm_address']:x}:{actual[6]:x}:4c4b40:0"), None
+            f"{profile['arm_address']:x}:{actual[6]:x}:4c4b40"), None
 
 def c80_rex_irq_profile(config: object, enabled: bool) -> str | None:
     """Encode the proven exact class or an explicitly enabled experiment."""
@@ -176,23 +175,14 @@ def _legacy_620_rex_irq_profile(config: object, enabled: bool, classes: dict[str
     values = (status, enable, arm, 0x0200, 5_000_000, vector_target, wrapper, handler_slot, handler, handler_size, callback_slot, callback,)
     return ":".join(f"{value:x}" for value in values)
 
-def read_consume_rex_irq_profile(config: object, enabled: bool) -> str | None:
-    """Encode the proven exact class or an explicitly enabled experiment."""
-    profile = _legacy_620_rex_irq_profile(config, True, { "legacy-msm5000-620-two-bank-read-consume-v1": 12,
-        "legacy-msm5000-620-two-bank-read-consume-group10-v1": 10, }, "temporary-evidence-gated", "consume-on-read",)
-    if profile is not None:
-        return profile
-    return _legacy_620_rex_irq_profile(config, enabled, { "legacy-msm5000-620-two-bank-read-consume-v1": 12,
-        "legacy-msm5000-620-two-bank-read-consume-group10-v1": 10, }, "experimental-only", "consume-on-read",)
-
 def w1c_rex_irq_profile(config: object) -> str | None:
-    """Encode closed callback-then-W1C classes without an unproven idle PC."""
+    """Encode closed callback-then-W1C classes as the register timer model."""
     profile = _legacy_620_rex_irq_profile(config, True, {"legacy-msm5000-620-two-bank-w1c-8call-v1": 12, "legacy-msm5000-620-two-bank-w1c-group10-v1": 10,
         "legacy-msm5000-620-two-bank-w1c-group12-v1": 12}, "temporary-evidence-gated", "latched-read",)
     return ":".join(profile.split(":")[:5]) if profile is not None else None
 
 def qemu_stack_w1c_property(image: bytes, config: object, *, loaded: bytes | None = None) -> str | None:
-    """Bind W1C and narrowly correct the automatic read-consume selection."""
+    """Bind W1C to the structurally closed timer controller route."""
     from .power_w1c import find_power_stack_w1c_irq_profile
     from .rules import _find_rex_620_static_controller_callback_candidate
     size = getattr(config, "flash_size", None)
@@ -208,8 +198,8 @@ def qemu_stack_w1c_property(image: bytes, config: object, *, loaded: bytes | Non
             _find_rex_620_static_controller_callback_candidate(image[: size],ram_base=ram_base,ram_size=ram_size)):
             return None
     if isinstance(candidate,dict) and candidate.get("accepted") is True:
-        if (power is None or candidate.get("signature") != "static-msm5000-620-controller-callback-v1" or candidate.get("controller_class") !=
-            "legacy-msm5000-620-two-bank-read-consume-v1"):
+        if (power is None or candidate.get("signature") != "static-msm5000-620-controller-callback-v1" or candidate.get("controller_class") not in
+            ("legacy-msm5000-620-two-bank-w1c-group10-v1", "legacy-msm5000-620-two-bank-w1c-group12-v1")):
             return None
         # Every ownership edge in old telemetry must agree with the new typed
         # W1C graph. Unknown extra/native claims fail canonical equality above.

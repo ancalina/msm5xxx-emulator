@@ -86,21 +86,15 @@ static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
                                          uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc;
-    uint8_t opcode[2];
-
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                              0x7a0 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x7a0 + offset, size);
-    if (offset || size != 1 || value != 2 || !s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) ||
-        !msm5xxx_poc_mmio_access_pc(s, &pc) || pc != 0xe414 ||
-        s->cpu->env.regs[1] != 0x030007a0 ||
-        (s->cpu->env.regs[0] & 0xff) != 2 || s->rex_irq_armed) {
+    if (offset || size != 1) {
         return;
     }
-    cpu_physical_memory_read(pc, opcode, 2);
-    if (lduw_le_p(opcode) != 0x7008) { /* STRB r0, [r1] */
+    if ((uint8_t)value != 2) {
+        s->rex_irq_armed = false;
+        timer_del(s->rex_irq_timer);
         return;
     }
     s->rex_irq_armed = true;
@@ -173,9 +167,8 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x54:
         return s->rex_irq_assertions;
     case 0x58:
-        return s->rex_idle_gate_pc;
     case 0x5c:
-        return s->rex_idle_seen;
+        return 0;
     case 0x60:
         return s->rex_irq_gate_status;
     case 0x64:

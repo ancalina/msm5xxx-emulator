@@ -75,12 +75,6 @@ static uint64_t msm5xxx_poc_tone_read(void *opaque, hwaddr offset,
                                       unsigned size);
 static void msm5xxx_poc_tone_write(void *opaque, hwaddr offset,
                                    uint64_t value, unsigned size);
-static bool msm5xxx_poc_tone_source_owns_write(
-    MSM5xxxPOCMachineState *s, uint32_t pc, unsigned size, bool thumb);
-static uint64_t msm5xxx_poc_tone_source_read(void *opaque, hwaddr offset,
-                                           unsigned size);
-static void msm5xxx_poc_tone_source_write(void *opaque, hwaddr offset,
-                                        uint64_t value, unsigned size);
 static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
                                          hwaddr address, unsigned size,
                                          bool write);
@@ -202,7 +196,7 @@ static bool msm5xxx_poc_ma2_irq_gate(MSM5xxxPOCMachineState *s)
 
     s->audio_irq_gate_status = 1;
     if (!s->audio_irq_configured || !s->audio_ma2 || !s->audio_enabled ||
-        s->rex_irq_c80 || s->rex_irq_read_consume ||
+        s->rex_irq_c80 ||
         s->rex_irq_bank_count != 2 || s->rex_irq_status_address != 0x03000620 ||
         s->rex_irq_enable_address != 0x03000628 || s->audio_stream_rejected ||
         s->ma2_audio.soft_reset_mask ||
@@ -347,7 +341,7 @@ static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s)
 
     if (!s->ma5_irq_configured || r[MA5R_PIN] >= 48 ||
         !s->ma5_byte_ns || (!s->ma5_clki_hz && !s->ma5_device.clki_hz) ||
-        !s->rex_irq_enabled || !s->rex_irq_c80 || s->rex_irq_read_consume ||
+        !s->rex_irq_enabled || !s->rex_irq_c80 ||
         s->rex_irq_status_address != 0x03000c80 ||
         s->rex_irq_enable_address != 0x03000c94 ||
         (!msm5xxx_poc_chip_irq_active() &&
@@ -2942,97 +2936,6 @@ const MemoryRegionOps msm5xxx_poc_tone_ops = {
     .impl.max_access_size = 1,
 };
 /* split-source-end: b1223a6f94b191f0 */
-/* split-source: 7527fde5a9cdb4ca */
-
-
-bool msm5xxx_poc_tone_source_sites_valid(MSM5xxxPOCMachineState *s)
-{
-    unsigned count = s->tone_source_site_count;
-
-    if (!count) {
-        return true;
-    }
-    if (!s->tone_enabled || (count != 10 && count != 12) ||
-        s->primary_nor_size < 2) {
-        return false;
-    }
-    for (unsigned i = 0; i < count; i++) {
-        uint32_t site = s->tone_source_sites[i];
-
-        if ((site & 1) || site > s->primary_nor_size - 2) {
-            return false;
-        }
-        for (unsigned prior = 0; prior < i; prior++) {
-            if (site == s->tone_source_sites[prior]) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-/* split-source-end: 7527fde5a9cdb4ca */
-/* split-source: 665be7ac09ca6c9d */
-
-
-static bool msm5xxx_poc_tone_source_owns_write(
-    MSM5xxxPOCMachineState *s, uint32_t pc, unsigned size, bool thumb)
-{
-    if (size != 1 || !thumb || !s->tone_source_site_count ||
-        s->tone_source_site_count > ARRAY_SIZE(s->tone_source_sites)) {
-        return false;
-    }
-    for (unsigned i = 0; i < s->tone_source_site_count; i++) {
-        if (pc == s->tone_source_sites[i]) {
-            return true;
-        }
-    }
-    return false;
-}
-/* split-source-end: 665be7ac09ca6c9d */
-/* split-source: f6f755633d9f98d3 */
-
-
-static uint64_t msm5xxx_poc_tone_source_read(void *opaque, hwaddr offset,
-                                           unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    return msm5xxx_poc_halfword_backing_read(s, 0x6b8 + offset, size);
-}
-/* split-source-end: f6f755633d9f98d3 */
-/* split-source: c66e34889ce100c1 */
-
-
-static void msm5xxx_poc_tone_source_write(void *opaque, hwaddr offset,
-                                        uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    CPUState *cpu = current_cpu;
-
-    /* Other accesses keep the original register backing and access width. */
-    msm5xxx_poc_halfword_backing_write(s, 0x6b8 + offset, value, size);
-    if (qemu_in_vcpu_thread() && cpu == CPU(s->cpu) && cpu->running &&
-        cpu->neg.can_do_io && msm5xxx_poc_tone_source_owns_write(
-            s, CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U, size, s->cpu->env.thumb)) {
-        msm5xxx_poc_tone_write(s, offset, value, size);
-    }
-}
-/* split-source-end: c66e34889ce100c1 */
-/* split-source: 3cb00f6104bcc24b */
-
-
-const MemoryRegionOps msm5xxx_poc_tone_source_ops = {
-    .read = msm5xxx_poc_tone_source_read,
-    .write = msm5xxx_poc_tone_source_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 4,
-    .valid.unaligned = true,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 4,
-    .impl.unaligned = true,
-};
-/* split-source-end: 3cb00f6104bcc24b */
 /* split-source: 8aff64f8c073861a */
 
 
@@ -3528,69 +3431,6 @@ void msm5xxx_poc_set_tone(Object *obj, bool value, Error **errp)
     s->tone_enabled = value;
 }
 /* split-source-end: 443ec7d14adbfc59 */
-/* split-source: 1a0427a65be955a8 */
-
-
-char *msm5xxx_poc_get_tone_write_sites(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *result = g_string_new(NULL);
-
-    for (unsigned i = 0; i < s->tone_source_site_count; i++) {
-        g_string_append_printf(result, "%s%x", i ? ";" : "",
-                               s->tone_source_sites[i]);
-    }
-    return g_string_free(result, false);
-}
-/* split-source-end: 1a0427a65be955a8 */
-/* split-source: 067110e28aa952df */
-
-
-void msm5xxx_poc_set_tone_write_sites(Object *obj, const char *value,
-                                           Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t sites[12];
-    unsigned count = 0;
-    char **fields;
-
-    if (s->tone_timer) {
-        error_setg(errp, "tone-write-sites must be selected before realization");
-        return;
-    }
-    if (!value || !*value) {
-        s->tone_source_site_count = 0;
-        return;
-    }
-    fields = g_strsplit(value, ";", -1);
-    for (unsigned i = 0; fields[i]; i++) {
-        uint64_t site;
-        const char *end;
-
-        if (count == ARRAY_SIZE(sites) || !g_ascii_isxdigit(fields[i][0]) ||
-            qemu_strtou64(fields[i], &end, 16, &site) < 0 || *end ||
-            site > UINT32_MAX || (site & 1)) {
-            goto invalid;
-        }
-        for (unsigned prior = 0; prior < count; prior++) {
-            if (site == sites[prior]) {
-                goto invalid;
-            }
-        }
-        sites[count++] = site;
-    }
-    if (count != 10 && count != 12) {
-        goto invalid;
-    }
-    memcpy(s->tone_source_sites, sites, count * sizeof(sites[0]));
-    s->tone_source_site_count = count;
-    g_strfreev(fields);
-    return;
-invalid:
-    g_strfreev(fields);
-    error_setg(errp, "tone-write-sites requires ten or twelve distinct Thumb PCs");
-}
-/* split-source-end: 067110e28aa952df */
 /* split-source: 9c57ab26646d4bbd */
 
 

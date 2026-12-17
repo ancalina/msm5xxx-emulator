@@ -1489,7 +1489,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         for key, bad in (("time_tick_control_address", 0x030007A0),
                          ("handler_validation_size", 0x100),
                          ("status_bank_count", 3),
-                         ("pending_read_semantics", "read-consume"),
+                         ("pending_read_semantics", "edge-read"),
                          ("promotion", "temporary-evidence-gated")):
             with self.subTest(fb0_reject=key):
                 original = candidate[key]
@@ -1571,12 +1571,12 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         self.assertNotIn("%x%c", setter)
 
 
-    def test_read_consume_route_requires_copied_vector_relation(self) -> None:
+    def test_w1c_route_requires_copied_vector_relation(self) -> None:
         status = 0x03000620
         candidate = {
             "signature": "static-msm5000-620-controller-callback-v1",
             "controller_class":
-                "legacy-msm5000-620-two-bank-read-consume-group10-v1",
+                "legacy-msm5000-620-two-bank-w1c-group10-v1",
             "accepted": True,
             "active": False,
             "promotion": "temporary-evidence-gated",
@@ -1591,11 +1591,12 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             "status_banks": (status, status + 4),
             "enable": status + 8,
             "mask": 0x0200,
-            "mask_set_banks": (status, status + 4),
+            "clear_banks": (status, status + 4),
+            "pending_ack_semantics": "write-one-to-clear",
             "mask_output_banks": (status + 8, status + 0xC),
             "controller_aperture": (status, status + 0x10),
             "group_row_size": 10,
-            "pending_read_semantics": "consume-on-read",
+            "pending_read_semantics": "latched-read",
             "time_tick_control_address": 0x030006E0,
             "wrapper_file_offset": 0x0024BE14,
             "wrapper_validation_size": 0x234,
@@ -1618,76 +1619,24 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             rex_irq_mask=0,
         )
 
-        self.assertEqual(
-            MODULE.read_consume_rex_irq_profile(config, False),
-            "3000620:3000628:30006e0:200:4c4b40:1100000:24be14:"
-            "118867c:98e04:178:110363c:16b64",
-        )
+        self.assertEqual(MODULE.w1c_rex_irq_profile(config),
+                         "3000620:3000628:30006e0:200:4c4b40")
         candidate["promotion"] = "experimental-only"
-        self.assertIsNone(MODULE.read_consume_rex_irq_profile(config, False))
-        self.assertEqual(
-            MODULE.read_consume_rex_irq_profile(config, True),
-            "3000620:3000628:30006e0:200:4c4b40:1100000:24be14:"
-            "118867c:98e04:178:110363c:16b64",
-        )
+        self.assertIsNone(MODULE.w1c_rex_irq_profile(config))
         candidate["promotion"] = "temporary-evidence-gated"
-        candidate.update({
-            "controller_class":
-                "legacy-msm5000-620-two-bank-read-consume-v1",
-            "group_row_size": 12,
-        })
-        self.assertEqual(
-            MODULE.read_consume_rex_irq_profile(config, False),
-            "3000620:3000628:30006e0:200:4c4b40:1100000:24be14:"
-            "118867c:98e04:178:110363c:16b64",
-        )
-        candidate.update({
-            "controller_class":
-                "legacy-msm5000-620-two-bank-read-consume-group10-v1",
-            "group_row_size": 10,
-            "promotion": "experimental-only",
-        })
         candidate["descriptor_runtime_address"] += 4
-        self.assertIsNone(
-            MODULE.read_consume_rex_irq_profile(config, True)
-        )
+        self.assertIsNone(MODULE.w1c_rex_irq_profile(config))
         candidate["descriptor_runtime_address"] -= 4
         original_copy_size = candidate["vector_copy_size"]
         candidate["vector_copy_size"] = (
             candidate["descriptor_file_offset"]
             - candidate["vector_copy_source"] + 4
         )
-        self.assertIsNone(
-            MODULE.read_consume_rex_irq_profile(config, True)
-        )
+        self.assertIsNone(MODULE.w1c_rex_irq_profile(config))
         candidate["vector_copy_size"] = original_copy_size
         candidate["promotion"] = "production"
-        self.assertIsNone(
-            MODULE.read_consume_rex_irq_profile(config, True)
-        )
-        candidate.update({
-            "controller_class":
-                "legacy-msm5000-620-two-bank-w1c-8call-v1",
-            "promotion": "temporary-evidence-gated",
-            "group_row_size": 12,
-            "pending_read_semantics": "latched-read",
-            "pending_ack_semantics": "write-one-to-clear",
-            "clear_banks": (status, status + 4),
-        })
-        self.assertEqual(
-            MODULE.w1c_rex_irq_profile(config),
-            "3000620:3000628:30006e0:200:4c4b40",
-        )
-        candidate.update({
-            "controller_class": "legacy-msm5000-620-two-bank-w1c-group10-v1",
-            "group_row_size": 10,
-            "handler_validation_size": 0x15A,
-        })
-        self.assertEqual(MODULE.w1c_rex_irq_profile(config),
-                         "3000620:3000628:30006e0:200:4c4b40")
-        candidate["group_row_size"] = 12
         self.assertIsNone(MODULE.w1c_rex_irq_profile(config))
-        candidate["group_row_size"] = 10
+        candidate["promotion"] = "temporary-evidence-gated"
         del candidate["pending_ack_semantics"]
         self.assertIsNone(MODULE.w1c_rex_irq_profile(config))
 

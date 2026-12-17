@@ -28,18 +28,11 @@ class LegacyC80NativeTests(unittest.TestCase):
 #include <string.h>
 #include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
-typedef struct CPUState { bool running; struct {bool can_do_io;} neg; } CPUState;
-typedef struct {uint32_t (*get_pc)(CPUState *);} CPUClass;
-typedef struct { CPUState *cpu; bool rex_irq_c80, legacy_cdma, rex_irq_route_active;
- bool ma5_irq_configured, ma3_gpio_irq_configured, sd810_fold_irq_enabled, rex_irq_read_consume; unsigned rex_irq_controller_size;
+typedef struct { bool rex_irq_c80, rex_irq_route_active;
+ bool ma5_irq_configured, ma3_gpio_irq_configured, sd810_fold_irq_enabled; unsigned rex_irq_controller_size;
  unsigned rex_irq_bank_count; uint16_t rex_irq_pending[3], rex_irq_mask;
- uint8_t rex_irq_backing[128]; unsigned rex_irq_acks; uint32_t rex_irq_handler_address, rex_irq_handler_size;
+ uint8_t rex_irq_backing[128]; unsigned rex_irq_acks;
 } MSM5xxxPOCMachineState;
-static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s) {(void)s;return true;}
-static CPUState *current_cpu;
-#define CPU(x) (x)
-static bool qemu_in_vcpu_thread(void) { return false; }
-static CPUClass *CPU_GET_CLASS(CPUState *c) { (void)c; return 0; }
 static uint64_t msm5xxx_poc_backing_read(uint8_t *b, hwaddr o, unsigned n) {
  uint64_t v=0; for (unsigned i=0;i<n;i++) v|=(uint64_t)b[o+i]<<(8*i); return v;
 }
@@ -57,13 +50,12 @@ static void msm5xxx_poc_ma2_irq_update(MSM5xxxPOCMachineState *s) {(void)s;}
 static const hwaddr msm5xxx_poc_rex_irq_status_offsets[] = {0,4,0x30};
 '''
         harness += '\n'.join(extract(x) for x in (
-            'msm5xxx_poc_rex_irq_handler_pc(',
-            'msm5xxx_poc_rex_irq_shadow_active(', 'msm5xxx_poc_rex_irq_read(',
+            'msm5xxx_poc_rex_irq_read(',
             'msm5xxx_poc_rex_irq_write('))
         harness += r'''
 int main(void) {
  MSM5xxxPOCMachineState s = {0};
- s.rex_irq_c80=true; s.legacy_cdma=true; s.rex_irq_controller_size=0x1a;
+ s.rex_irq_c80=true; s.rex_irq_controller_size=0x1a;
  s.rex_irq_bank_count=2; s.rex_irq_mask=0x200;
  s.rex_irq_pending[0]=0x390;
  msm5xxx_poc_rex_irq_write(&s,0x14,0x190,2);

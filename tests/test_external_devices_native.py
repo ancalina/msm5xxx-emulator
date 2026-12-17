@@ -48,6 +48,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t sio_dte_address;
     uint8_t sio_dte_mask, sio_dte_level;
     bool gpio_ready_bit21;
+    bool gpio728_raster_enabled;
     bool experimental_contract_lcd_1c_selector;
     bool external_lcd_1c_trace_addresses;
     bool external_lcd_18, external_lcd_18_window, external_lcd_18_dcs;
@@ -117,6 +118,8 @@ static void msm5xxx_poc_backing_write(uint8_t *backing, hwaddr offset,
                                       uint64_t value, unsigned size) {
     for (unsigned i = 0; i < size; i++) backing[offset+i] = value >> (8*i);
 }
+static void msm5xxx_poc_gpio728_raster_select_update(
+    MSM5xxxPOCMachineState *s) { (void)s; }
 static bool msm5xxx_nand_ready(MSM5xxxNAND *nand) { (void)nand; return true; }
 static uint64_t lcd_address, lcd_value;
 static unsigned lcd_size, lcd_writes;

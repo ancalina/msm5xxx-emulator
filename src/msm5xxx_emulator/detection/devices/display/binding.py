@@ -117,7 +117,7 @@ def bind_source(kind, original, loaded, cfg, *, ram_claimed=False, allowed_patch
     return profile, success
 
 def gpio_property(profile):
-    return 'experimental-gpio660-lcd=' + ':'.join(f'{pc:x}' for pc in profile['capture_pcs'])
+    return 'experimental-gpio660-lcd=on'
 
 def bind_window(original, loaded, cfg, *, ram_claimed=False):
     if (_layout_failures(original, loaded, cfg, False, chipset=False, canonical=False, owners=False) or len(original) < len(loaded)):

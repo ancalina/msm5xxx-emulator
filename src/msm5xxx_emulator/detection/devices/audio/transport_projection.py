@@ -16,7 +16,7 @@ _MA5_SOURCE_STRIDES = {
 }
 
 def qemu_tone_property(image: bytes, config: object) -> str | None:
-    """Map a closed tone writer only when its source PCs are in primary NOR."""
+    """Select the register-level tone block for a proven writer."""
     tone = getattr(config, "tone_generator", None)
     if not isinstance(tone, dict) or tone.get("static_status") != "accepted":
         return None
@@ -46,7 +46,7 @@ def qemu_tone_property(image: bytes, config: object) -> str | None:
         if any(not any(start <= site and site + 2 <= end for start, end in mapped_spans)
                for site in sites):
             return None
-        return "tone=on,tone-write-sites=" + ";".join(f"{site:x}" for site in sites)
+        return "tone=on"
     return "tone=on"
 
 def qemu_audio_irq_property(audio: object, config: FirmwareConfig) -> tuple[str | None, str | None]:

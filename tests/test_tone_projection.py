@@ -14,9 +14,7 @@ class ToneProjectionTests(unittest.TestCase):
                 "source_dependencies": [{"offset": 0x100, "size": 0x80},
                                         {"offset": 0x200, "size": 16}]}
         config = SimpleNamespace(tone_generator=tone, flash_size=0x1000)
-        sites = ";".join(f"{site:x}" for site in tone["writer_store_offsets"])
-        self.assertEqual(qemu_tone_property(bytes(0x300), config),
-                         f"tone=on,tone-write-sites={sites}")
+        self.assertEqual(qemu_tone_property(bytes(0x300), config), "tone=on")
         self.assertIsNone(qemu_tone_property(bytes(0x208), config))
         config.flash_size = 0x208
         self.assertIsNone(qemu_tone_property(bytes(0x300), config))
@@ -37,8 +35,7 @@ class ToneProjectionTests(unittest.TestCase):
                 "source_dependencies": [{"offset": 0x100, "size": 0x20}]}
         config = SimpleNamespace(tone_generator=tone, flash_size=0x400)
         prop = qemu_tone_property(bytes(0x400), config)
-        self.assertEqual(prop, "tone=on,tone-write-sites="
-                         + ";".join(f"{site:x}" for site in tone["writer_store_offsets"]))
+        self.assertEqual(prop, "tone=on")
         for sites in ([*tone["writer_store_offsets"][:-1], 0x11f],
                       [*tone["writer_store_offsets"][:-1], 0x200],
                       [*tone["writer_store_offsets"][:-1], tone["writer_store_offsets"][0]],
@@ -55,9 +52,7 @@ class ToneProjectionTests(unittest.TestCase):
                 "writer_store_offsets": sites,
                 "source_dependencies": [{"offset": 0x100, "size": 0x20}]}
         config = SimpleNamespace(tone_generator=tone, flash_size=0x200)
-        self.assertEqual(qemu_tone_property(bytes(0x120), config),
-                         "tone=on,tone-write-sites="
-                         + ";".join(f"{site:x}" for site in sites))
+        self.assertEqual(qemu_tone_property(bytes(0x120), config), "tone=on")
 
     def test_preserves_existing_tone_admission_and_rejection(self):
         config = SimpleNamespace(tone_generator={"static_status": "accepted",
@@ -74,8 +69,7 @@ class ToneProjectionTests(unittest.TestCase):
                 "writer_store_offsets": [0x100 + 2 * index for index in range(12)],
                 "source_dependencies": [{"offset": 0x100, "size": 0x20}]}
         config = SimpleNamespace(tone_generator=tone, flash_size=0x200)
-        self.assertTrue(qemu_tone_property(bytes(0x120), config).startswith(
-            "tone=on,tone-write-sites="))
+        self.assertEqual(qemu_tone_property(bytes(0x120), config), "tone=on")
         self.assertIsNone(qemu_tone_property(bytes(0x11f), config))
         config.flash_size = 0x11f
         self.assertIsNone(qemu_tone_property(bytes(0x200), config))

@@ -378,10 +378,10 @@ class StaticControllerCandidateTests(unittest.TestCase):
             )
             self.assertEqual(
                 candidate["controller_class"],
-                "legacy-msm5000-620-two-bank-read-consume-v1",
+                "legacy-msm5000-620-two-bank-w1c-group12-v1",
             )
             self.assertEqual(candidate["pending_read_semantics"],
-                             "consume-on-read")
+                             "latched-read")
             self.assertEqual(tuple(candidate[field] for field in (
                 "handler_file_offset", "registrar_file_offset",
                 "callback_file_offset", "timer_advance_file_offset",
@@ -398,7 +398,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
             self.assertFalse(rejected["accepted"])
             self.assertEqual(
                 rejected["reject_reason"],
-                "two-bank-read-consume-handler-not-closed",
+                "two-bank-controller-handler-not-closed",
             )
 
     def test_620_group10_two_peer_copied_vector_route(self) -> None:
@@ -416,7 +416,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
                              "temporary-evidence-gated")
             self.assertEqual(
                 candidate["controller_class"],
-                "legacy-msm5000-620-two-bank-read-consume-group10-v1",
+                "legacy-msm5000-620-two-bank-w1c-group10-v1",
             )
             self.assertEqual(candidate["group_row_size"], 10)
             self.assertEqual(candidate["vector_target"], 0x01100000)
@@ -454,7 +454,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
         self.assertFalse(rejected["accepted"])
         self.assertEqual(
             rejected["reject_reason"],
-            "two-bank-read-consume-handler-not-closed",
+            "two-bank-controller-handler-not-closed",
         )
 
     def test_620_registrar_body_excludes_but_validates_literal(self) -> None:
@@ -468,7 +468,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
         assert candidate is not None
         self.assertTrue(candidate["accepted"])
         self.assertEqual(candidate["controller_class"],
-                         "legacy-msm5000-620-two-bank-read-consume-group10-v1")
+                         "legacy-msm5000-620-two-bank-w1c-group10-v1")
         registrar = candidate["registrar_file_offset"]
         # Reject a changed executable instruction and a disconnected pool literal.
         for offset in (0x28, 0x70):
@@ -553,28 +553,65 @@ class StaticControllerCandidateTests(unittest.TestCase):
                     changed, **RAM_5000)
                 self.assertTrue(result is None or not result["accepted"])
 
-    def test_consume_route_keeps_ack_when_stack_w1c_also_matches(self) -> None:
-        path = firmware_path("SPH-X5900.bin")
-        config = detect(path)
-        from msm5xxx_emulator.qemu.transport import (
-            read_consume_rex_irq_profile, w1c_rex_irq_profile,
+    def test_w1c_route_projects_as_generic_register_model(self) -> None:
+        status = 0x03000620
+        candidate = {
+            "signature": "static-msm5000-620-controller-callback-v1",
+            "controller_class": "legacy-msm5000-620-two-bank-w1c-group10-v1",
+            "accepted": True, "active": False,
+            "promotion": "temporary-evidence-gated", "vector": 0x18,
+            "vector_target": 0x01100000,
+            "vector_copy_source": 0x0039519C, "vector_copy_size": 0xE5B0,
+            "descriptor_file_offset": 0x003987C4,
+            "descriptor_runtime_address": 0x01103628,
+            "mask_table": 0x01103310,
+            "status": status, "status_banks": (status, status + 4),
+            "clear_banks": (status, status + 4),
+            "pending_ack_semantics": "write-one-to-clear",
+            "enable": status + 8, "mask": 0x0200,
+            "mask_output_banks": (status + 8, status + 0xC),
+            "controller_aperture": (status, status + 0x10),
+            "status_bank_count": 2, "group_row_size": 10,
+            "pending_read_semantics": "latched-read",
+            "time_tick_control_address": 0x030006E0,
+            "wrapper_file_offset": 0x0024BE14,
+            "wrapper_validation_size": 0x234,
+            "handler_slot": 0x0118867C,
+            "handler_file_offset": 0x00098E04,
+            "handler_validation_size": 0x178,
+            "callback_slot": 0x0110363C,
+            "callback_file_offset": 0x00016B64,
+            "callback_delta": 5, "callback_validation_size": 68,
+        }
+        config = SimpleNamespace(
+            rex_static_controller_candidate=candidate,
+            detection_notes=[], load_address=0, flash_size=0x400000,
+            ram_base=0x01000000, ram_size=0x200000,
+            rex_tick_address=None, rex_irq_wrapper_address=None,
+            rex_irq_handler_address=None, rex_irq_handler_slot=None,
+            rex_irq_callback_slot=None, rex_irq_status_address=None,
+            rex_irq_enable_address=None, rex_irq_arm_address=None,
+            rex_irq_mask=0, rex_tick_ms=None, rex_basic_irq_profile=None,
         )
-        consume = read_consume_rex_irq_profile(config, False)
-        self.assertIsNotNone(consume)
-        self.assertIsNone(w1c_rex_irq_profile(config))
+        from msm5xxx_emulator.qemu.transport import (
+            w1c_rex_irq_profile,
+        )
+        route = w1c_rex_irq_profile(config)
+        self.assertEqual(route, "3000620:3000628:30006e0:200:4c4b40")
         host = SimpleNamespace(
             config=config, boot_format_nor_profile=None,
             rex_a80_plan=None, rex_c80_profile=None,
-            rex_read_consume_profile=None, rex_w1c_profile=None,
+            rex_w1c_profile=None,
             rex_stack_w1c_profile=None, rex_stack_corrected_automatic=False,
         )
         device_domain("rex.selection").select_controller(
-            host, path.read_bytes(), False, None)
-        self.assertEqual(host.rex_read_consume_profile, consume)
+            host, b"", False, None)
+        self.assertEqual(host.rex_w1c_profile, route)
         self.assertIsNone(host.rex_stack_w1c_profile)
-        self.assertFalse(any(
-            "supersedes automatic read-consume" in note
-            for note in (config.detection_notes or ())))
+        machine = device_domain("rex.selection").project_controller(
+            host, "test-machine", b"")
+        self.assertIn(",rex-irq=" + route, machine)
+        self.assertNotIn("rex-static-read-consume", machine)
 
     def test_fb0_exact_copied_route_is_experimental_and_fails_closed(self) -> None:
         root = firmware_path()

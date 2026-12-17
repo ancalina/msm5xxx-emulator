@@ -44,7 +44,6 @@ static void chip_irq_set_layout(Object *obj, const char *value, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     s->rex_irq_enabled = true;
     s->rex_irq_c80 = base != 0x03000620;
-    s->rex_irq_read_consume = false;
     s->rex_irq_status_address = base;
     s->rex_irq_enable_address = base + (base == 0x03000620 ? 8 : 0x14);
     s->rex_irq_arm_address = chip_irq.timer_address;
@@ -192,9 +191,10 @@ static uint64_t chip_irq_timer_read(void *opaque, hwaddr offset, unsigned size)
 {
     if (chip_irq.timer_address == 0x030006e0 && offset == 0) {
         uint64_t elapsed = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - chip_irq.epoch;
-        /* Firmware converts this count to a fraction of the 5 ms tick. */
+        uint64_t count = elapsed / NANOSECONDS_PER_SECOND * 19220 +
+            elapsed % NANOSECONDS_PER_SECOND * 19220 / NANOSECONDS_PER_SECOND;
         /* shortcut: 19220 Hz follows firmware conversion; upgrade when measured. */
-        return (elapsed % 5000000ULL) * 19220 / NANOSECONDS_PER_SECOND;
+        return count & UINT8_MAX;
     }
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&chip_irq.machine->msm),
                                     chip_irq.timer_address - 0x03000000 + offset,
@@ -250,7 +250,8 @@ static void chip_irq_init(MSM5xxxPOCMachineState *s)
     s->rex_irq_route_active = true;
     chip_irq.tick = timer_new_ns(QEMU_CLOCK_VIRTUAL, chip_irq_tick, NULL);
     memory_region_init_io(&chip_irq.registers, OBJECT(s), &chip_irq_ops, NULL,
-                          "msm5xxx-poc.chip-irq-controller", 0x50);
+                          "msm5xxx-poc.chip-irq-controller",
+                          s->rex_irq_controller_size);
     memory_region_add_subregion_overlap(get_system_memory(), chip_irq.base,
                                         &chip_irq.registers, 2);
     memory_region_init_io(&chip_irq.timer_register, OBJECT(s), &chip_irq_timer_ops,

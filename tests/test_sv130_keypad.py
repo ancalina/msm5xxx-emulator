@@ -5,12 +5,21 @@ from types import SimpleNamespace
 import unittest
 
 from msm5xxx_emulator.detection import detect
+from msm5xxx_emulator.detection.devices.input.machine import sv130_rex_property
 from msm5xxx_emulator.detection.registry import device_domain
 sv130_keypad_source = device_domain('input.sv130').sv130_keypad_source
 from msm5xxx_emulator.qemu.decoder import QemuDecoder
 
 
 class SV130KeypadTest(unittest.TestCase):
+    def test_rex_route_reuses_existing_controller_owner(self):
+        self.assertIsNone(sv130_rex_property(
+            'msm5xxx-poc,chip-irq-controller=3000c80:3'))
+        self.assertIsNone(sv130_rex_property(
+            'msm5xxx-poc,rex-irq=3000620:3000628:30006e0:200:4c4b40'))
+        self.assertIsNone(sv130_rex_property('msm5xxx-poc', (0x03000c80, 3)))
+        self.assertEqual(sv130_rex_property('msm5xxx-poc'), 'rex-sv130=on')
+
     def test_scanner_timer_and_overlay_source(self):
         root = Path(os.environ.get("MSM5XXX_TEST_FIRMWARE_ROOT", "/nonexistent"))
         path = root / "LG-SV130.bin"

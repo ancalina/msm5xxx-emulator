@@ -551,7 +551,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
 /* split-source: f3c3250c7416332c */
 
 
-/* Validate the code-linked GPIO route against the live guest tables. */
+/* Qualify the GPIO source from its live pin and parent-controller registers. */
 static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
 {
     const uint32_t *r = s->ma3_gpio_irq_route;
@@ -563,14 +563,11 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     uint32_t enable_cache, mask_cache;
     uint16_t cache_enable, cache_polarity, cache_trigger;
     uint16_t hw_enable, hw_polarity, hw_trigger;
-    uint32_t callback;
-    uint32_t pc = 0;
-    bool in_callback = false;
 
     if (!s->ma3_gpio_irq_configured || !s->audio_ma3 ||
         !s->audio_sites_enabled ||
         !s->rex_irq_enabled ||
-        !s->rex_irq_route_active || s->rex_irq_read_consume ||
+        !s->rex_irq_route_active ||
         (!msm5xxx_poc_chip_irq_active() &&
          !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
             s->rex_irq_c80, s->rex_irq_copied,
@@ -585,7 +582,6 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         return 1;
     }
     if (!msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_TABLE], 72, 4) ||
-        !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_CALLBACKS], 48 * 4, 4) ||
         !msm5xxx_poc_ma3_gpio_irq_ram(s, r[MA3G_PARENT_TABLE], (r[MA3G_PARENT_INDEX] + 1) * 28, 4)) {
         return 2;
     }
@@ -616,17 +612,6 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         msm5xxx_poc_guest_u32(s->rex_irq_handler_slot) !=
             (r[MA3G_PARENT_DISPATCH] | 1)) {
         return 5;
-    }
-    callback = msm5xxx_poc_guest_u32(r[MA3G_CALLBACKS] + r[MA3G_PIN] * 4);
-    if (qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu)) {
-        CPUClass *cc = CPU_GET_CLASS(current_cpu);
-        pc = cc->get_pc(current_cpu) & ~1U;
-    }
-    in_callback = pc >= (r[MA3G_CALLBACK] & ~1U) &&
-                  pc < (r[MA3G_CALLBACK] & ~1U) + 0x22;
-    if (callback != (r[MA3G_CALLBACK] | 1) &&
-        !(callback == 0 && in_callback)) {
-        return 6;
     }
     cache_enable = msm5xxx_poc_ma3_gpio_irq_guest16(row + 16);
     cache_polarity = msm5xxx_poc_ma3_gpio_irq_guest16(row + 18);
@@ -1107,22 +1092,14 @@ static void msm5xxx_poc_gpio_lcd_write(void *opaque, hwaddr offset,
                                       uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc;
-    unsigned i;
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                              0x660 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x660 + offset, size);
-    if (offset || size != 2 || !s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) || !msm5xxx_poc_mmio_access_pc(s, &pc)) {
+    if (offset || size != 2) {
         return;
     }
-    for (i = 0; i < s->gpio_lcd_pc_count; i++) {
-        if (pc == s->gpio_lcd_pcs[i]) {
-            s->gpio_lcd_captures++;
-            msm5xxx_poc_lcd_trace_write(s, 0x03000660, value & UINT16_MAX, size);
-            return;
-        }
-    }
+    s->gpio_lcd_captures++;
+    msm5xxx_poc_lcd_trace_write(s, 0x03000660, value & UINT16_MAX, size);
 }
 /* split-source-end: f0aef7d01cafb459 */
 /* split-source: 68d98740c7ed23ea */
@@ -1144,18 +1121,12 @@ void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
 {
     MemoryRegionSection section;
     bool conflict;
-    unsigned i;
     s->gpio_lcd_realized = true;
     if (!s->gpio_lcd_enabled) {
         return;
     }
-    if (!s->memory_profile_enabled || s->primary_nor_size < 2) {
+    if (!s->memory_profile_enabled) {
         goto invalid;
-    }
-    for (i = 0; i < s->gpio_lcd_pc_count; i++) {
-        if (s->gpio_lcd_pcs[i] > s->primary_nor_size - 2) {
-            goto invalid;
-        }
     }
     section = memory_region_find(get_system_memory(), 0x03000660, 4);
     conflict = section.mr != &s->msm ||
@@ -1173,7 +1144,7 @@ void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
                                        &s->gpio_lcd_region, 1);
     return;
 invalid:
-    error_setg(errp, "GPIO LCD observer requires primary NOR PCs and exclusive GPIO660 backing");
+    error_setg(errp, "GPIO LCD observer requires exclusive GPIO660 backing");
 }
 /* split-source-end: 8f9e20646812d6b0 */
 /* split-source: 5ae6d1e053e2c944 */
@@ -1182,11 +1153,7 @@ invalid:
 char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *value = g_string_new("");
-    for (unsigned i = 0; i < s->gpio_lcd_pc_count; i++) {
-        g_string_append_printf(value, "%s%x", i ? ":" : "", s->gpio_lcd_pcs[i]);
-    }
-    return g_string_free(value, false);
+    return g_strdup(s->gpio_lcd_enabled ? "on" : "");
 }
 /* split-source-end: 5ae6d1e053e2c944 */
 /* split-source: 3bfe34d07ea4eec1 */
@@ -1195,41 +1162,12 @@ char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
 void msm5xxx_poc_set_gpio_lcd(Object *obj, const char *value, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t pcs[64];
-    unsigned count = 0, i;
-    const char *cursor = value, *end;
-    unsigned long parsed;
-    if (s->gpio_lcd_realized || s->gpio_lcd_enabled || !cursor) {
-        goto invalid;
+    if (s->gpio_lcd_realized || s->gpio_lcd_enabled || !value ||
+        strcmp(value, "on")) {
+        error_setg(errp, "experimental-gpio660-lcd requires on before init");
+        return;
     }
-    while (*cursor) {
-        if (count == ARRAY_SIZE(pcs) || !g_ascii_isxdigit(*cursor) ||
-            qemu_strtoul(cursor, &end, 16, &parsed) || parsed > UINT32_MAX || (parsed & 1)) {
-            goto invalid;
-        }
-        for (i = 0; i < count; i++) {
-            if (pcs[i] == parsed) {
-                goto invalid;
-            }
-        }
-        pcs[count++] = parsed;
-        if (!*end) {
-            break;
-        }
-        if (*end != ':' || !end[1]) {
-            goto invalid;
-        }
-        cursor = end + 1;
-    }
-    if (!count) {
-        goto invalid;
-    }
-    memcpy(s->gpio_lcd_pcs, pcs, count * sizeof(pcs[0]));
-    s->gpio_lcd_pc_count = count;
     s->gpio_lcd_enabled = true;
-    return;
-invalid:
-    error_setg(errp, "experimental-gpio660-lcd requires 1..64 unique even hexadecimal source PCs before init");
 }
 /* split-source-end: 3bfe34d07ea4eec1 */
 /* split-source: 2fda81ac5d820457 */
@@ -1245,8 +1183,7 @@ char *msm5xxx_poc_get_gpio_lcd_state(Object *obj, Error **errp)
 /* split-source: f088d6c5e27202b4 */
 
 
-/* Observe clock edges belonging to the copied secondary raster producer.
- * The data latch remains owned by the normal GPIO/input mapping. */
+/* Observe the active-low chip select and serial clock from the GPIO pins. */
 static uint64_t msm5xxx_poc_gpio728_raster_read(void *opaque, hwaddr offset,
                                                 unsigned size)
 {
@@ -1262,33 +1199,38 @@ static void msm5xxx_poc_gpio728_raster_write(void *opaque, hwaddr offset,
                                              uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc, column, row, bit, sample;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t bit, lines;
+
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                               0x728 + offset, value, size);
     memory_region_set_dirty(&s->msm, 0x728 + offset, size);
-    if (offset || size != 2 || !(value & 0x200) || s->cpu->env.thumb ||
-        !msm5xxx_poc_boot_storage_guest(s) ||
-        !msm5xxx_poc_mmio_access_pc(s, &pc) || pc != 0x0380c930 ||
-        msm5xxx_poc_guest_u32(s->cpu->env.regs[13] + 8) != 0x0380c3a0) {
+    if (offset + size > 2) {
         return;
     }
-    column = msm5xxx_poc_guest_u32(s->cpu->env.regs[13]);
-    row = s->cpu->env.regs[8];
-    bit = s->cpu->env.regs[4];
-    if (column >= 50 || row >= 32 || bit >= 8) {
-        return;
+    lines = msm5xxx_poc_backing_read(msm, 0x728, 2);
+    if (msm5xxx_gpio728_raster_clock(&s->gpio728_raster,
+                                      lines & 0x200,
+                                      msm5xxx_poc_backing_read(msm, 0x724, 2) &
+                                          0x1000,
+                                      &bit)) {
+        msm5xxx_poc_lcd_trace_write(s, 0x03000728, bit, 2);
     }
-    sample = !!(msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
-                                         0x724, 2) & 0x1000);
-    if (!column && !row && !bit) {
-        sample |= 0x8000;
-    }
-    if (column == 49 && row == 31 && bit == 7) {
-        sample |= 0x4000;
-    }
-    msm5xxx_poc_lcd_trace_write(s, 0x03000728, sample, 2);
 }
 /* split-source-end: 8621d7a77ac8d4b0 */
+
+static void msm5xxx_poc_gpio728_raster_select_update(
+    MSM5xxxPOCMachineState *s)
+{
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t marker;
+    bool selected = !(msm5xxx_poc_backing_read(msm, 0x720, 2) & 0x800);
+
+    if (msm5xxx_gpio728_raster_select(&s->gpio728_raster, selected,
+                                      &marker)) {
+        msm5xxx_poc_lcd_trace_write(s, 0x03000728, marker, 2);
+    }
+}
 /* split-source: e84e8180b771e140 */
 
 
@@ -1318,6 +1260,13 @@ void msm5xxx_poc_set_gpio728_raster(Object *obj, bool value, Error **errp)
 /* split-source: a1c57037f9c93363 */
 
 
+static void msm5xxx_poc_gpio728_raster_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
+}
+
+
 void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
                                            MSM5xxxPOCMachineState *s)
 {
@@ -1340,6 +1289,8 @@ void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
                           "msm5xxx-poc.gpio728-raster", 2);
     memory_region_add_subregion_overlap(get_system_memory(), 0x03000728,
                                         &s->gpio728_raster_region, 1);
+    msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
+    qemu_register_reset(msm5xxx_poc_gpio728_raster_reset, s);
 }
 /* split-source-end: a1c57037f9c93363 */
 /* split-source: 343c759490c841c8 */
@@ -1531,6 +1482,9 @@ void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(msm, 0x720 + offset,
         (msm5xxx_poc_backing_read(msm, 0x720 + offset, size) & ~writable) |
         (value & writable), size);
+    if (s->gpio728_raster_enabled && offset < 2 && offset + size > 0) {
+        msm5xxx_poc_gpio728_raster_select_update(s);
+    }
     if (!offset && size == 2) {
         msm5xxx_poc_legacy_rf_gpio_write(s, rf_old,
             msm5xxx_poc_backing_read(msm, 0x720, 2));

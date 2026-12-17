@@ -477,12 +477,6 @@ static void msm5xxx_poc_reset(void *opaque)
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     CPUClass *cc = CPU_GET_CLASS(s->cpu);
 
-    s->rex_fast_parked = false;
-    s->rex_fast_parks = s->rex_fast_wakes = 0;
-    if (s->rex_fast_probe) {
-        timer_mod(s->rex_fast_probe,
-                  qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 100000);
-    }
     s->reset_callbacks++;
     s->last_reset_callback_pc = cc->get_pc(CPU(s->cpu));
     if (s->rex_irq_timer) {
@@ -652,11 +646,9 @@ static void msm5xxx_poc_reset(void *opaque)
     s->rex_irq_arm_backing = 0;
     memset(s->rex_irq_pending, 0, sizeof(s->rex_irq_pending));
     s->rex_irq_armed = (s->rex_irq_enabled && s->rex_irq_c80 &&
-                        !s->rex_irq_read_consume && !s->rex_irq_arm_address);
+                        !s->rex_irq_arm_address);
     s->rex_irq_level = false;
     s->rex_irq_route_active = false;
-    s->rex_idle_seen = false;
-    s->rex_idle_gate_pc = 0;
     s->rex_irq_gate_status = s->rex_irq_c80 ?
         MSM5XXX_POC_REX_GATE_VECTOR_WAIT : MSM5XXX_POC_REX_GATE_DISABLED;
     s->rex_irq_next = 0;
@@ -1963,7 +1955,7 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->matrix_key_irq_mask &&
         (!s->matrix_input_wires || !s->experimental_matrix_contact_enabled ||
-         !s->rex_irq_c80 || s->rex_irq_read_consume ||
+         !s->rex_irq_c80 ||
          s->rex_irq_status_address != MSM5XXX_POC_MSM_BASE + 0xc80 ||
          (s->matrix_key_irq_mask & s->rex_irq_mask) ||
          s->matrix_key_irq_slot < s->ram_base ||
@@ -1979,7 +1971,7 @@ void msm5xxx_poc_init(MachineState *machine)
             s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720 ||
             s->board_status_input_mask != 1 ||
             s->board_status_input_descriptor != 0x01816618 ||
-            !s->rex_irq_c80 || s->rex_irq_read_consume ||
+            !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
             s->rex_irq_bank_count != 2 ||
@@ -3003,7 +2995,7 @@ void msm5xxx_poc_init(MachineState *machine)
         /* Target-rate clocks qualify only after guest PLL writes infer CLKI. */
         if (!s->ma5_byte_ns || (!s->ma5_clki_hz && !s->ma5_target_rate_hz) ||
             !s->rex_irq_enabled ||
-            !s->rex_irq_c80 || s->rex_irq_read_consume ||
+            !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
             (!msm5xxx_poc_chip_irq_configured() &&
@@ -3025,7 +3017,6 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->ma3_gpio_irq_configured) {
         if (s->ma5_irq_configured || !s->audio_ma3 || !s->rex_irq_enabled ||
-            s->rex_irq_read_consume ||
             (!msm5xxx_poc_chip_irq_configured() &&
              !msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
                 s->rex_irq_c80, s->rex_irq_copied,
@@ -3047,7 +3038,7 @@ void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.ma3-gpio-trigger", 12);
         memory_region_add_subregion_overlap(get_system_memory(), 0x0300074c,
                                             &s->ma5_trigger_region, 1);
-        warn_report("MA3 GPIO parent IRQ: live callback and relocated descriptor gates");
+        warn_report("MA3 GPIO parent IRQ: live GPIO and parent descriptor gates");
     }
     if (s->board_revision_enabled) {
         memory_region_init_io(&s->board_revision, OBJECT(machine),
@@ -3156,8 +3147,7 @@ void msm5xxx_poc_init(MachineState *machine)
                 exit(EXIT_FAILURE);
             }
         }
-        if (!s->rex_irq_read_consume &&
-            s->rex_irq_status_address == 0x03000620 &&
+        if (s->rex_irq_status_address == 0x03000620 &&
             s->rex_irq_enable_address == 0x03000628) {
             /* Include the source-backed FIQ mask halfwords at 638/63c. */
             s->rex_irq_controller_size = MAX(s->rex_irq_controller_size, 0x1e);
@@ -3172,8 +3162,7 @@ void msm5xxx_poc_init(MachineState *machine)
             get_system_memory(), s->rex_irq_status_address,
             &s->rex_irq_controller, 1
         );
-        if (s->rex_irq_c80 && !s->rex_irq_read_consume &&
-            !s->rex_irq_arm_address) {
+        if (s->rex_irq_c80 && !s->rex_irq_arm_address) {
             s->rex_irq_armed = true;
             s->rex_irq_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                               s->rex_irq_interval;
@@ -3193,7 +3182,6 @@ void msm5xxx_poc_init(MachineState *machine)
             if (conflict || !s->memory_profile_enabled ||
                 s->rex_irq_wrapper_rom + (uint64_t)s->rex_irq_wrapper_size > s->primary_nor_size ||
                 s->rex_irq_vector_rom + (uint64_t)16 > s->primary_nor_size ||
-                s->rex_irq_halfword_arm_pc + (uint64_t)2 > s->primary_nor_size ||
                 s->rex_irq_handler_address + (uint64_t)s->rex_irq_handler_size > s->primary_nor_size ||
                 s->rex_irq_callback_address + (uint64_t)2 > s->primary_nor_size ||
                 s->rex_irq_vector_target < s->ram_base ||
@@ -3927,10 +3915,6 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
     }
-    if (!msm5xxx_poc_tone_source_sites_valid(s)) {
-        error_report("tone-write-sites requires distinct mapped Thumb stores and tone");
-        exit(EXIT_FAILURE);
-    }
     if (s->tone_enabled) {
         if (!s->audio_synth_lock_initialized) {
             qemu_mutex_init(&s->audio_synth_lock);
@@ -3967,8 +3951,6 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
         memory_region_init_io(&s->tone_region, OBJECT(machine),
-                              s->tone_source_site_count ?
-                              &msm5xxx_poc_tone_source_ops :
                               &msm5xxx_poc_tone_ops, s,
                               "msm5xxx-poc.tone", MSM5XXX_TONE_REGISTER_BYTES);
         memory_region_add_subregion_overlap(get_system_memory(), 0x030006b8,
@@ -4036,7 +4018,7 @@ void msm5xxx_poc_init(MachineState *machine)
         const unsigned code_sizes[] = {36, 22, 0x32, 0x80, 0x174, 0x260};
 
         if (!s->memory_profile_enabled || !s->rex_irq_enabled ||
-            s->rex_irq_c80 || s->rex_irq_read_consume ||
+            s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000620 ||
             s->rex_irq_enable_address != 0x03000628) {
             error_report("search2-probe requires the legacy native W1C controller");
@@ -4502,14 +4484,6 @@ void msm5xxx_poc_init(MachineState *machine)
                 s->sio_dte_address, &s->sio_dte_region, 100);
         }
     }
-    if (s->rex_fast_pc) {
-        if (icount_enabled() != ICOUNT_PRECISE) {
-            error_report("rex-idle-fast-forward requires fixed-shift icount");
-            exit(1);
-        }
-        s->rex_fast_probe = timer_new_ns(QEMU_CLOCK_VIRTUAL,
-                                         msm5xxx_poc_rex_fast_probe, s);
-    }
     MSM5XXX_POC_FOR_EACH_BLOCK(block) {
         if (block->init) {
             block->init(s);
@@ -4563,9 +4537,6 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
         memory_region_unref(s->sio_dte_source);
     }
     qemu_unregister_reset(msm5xxx_poc_reset, s);
-    if (s->rex_fast_probe) {
-        timer_free(s->rex_fast_probe);
-    }
     if (s->ma_hw && (s->audio_ma2 || s->audio_ma3)) {
         msm5xxx_poc_ma_hw_translation_log(s);
     }

@@ -45,6 +45,7 @@ class BootStorageNativeTests(unittest.TestCase):
 #include <inttypes.h>
 #include <limits.h>
 #include <glib.h>
+#include "msm5xxx-poc-gpio-raster.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
 typedef uint64_t hwaddr;
@@ -67,10 +68,6 @@ static Error failure;
 static void error_setg(Error **errp, const char *format, ...) { *errp = &failure; }
 static int qemu_strtou64(const char *text, const char **end, int base, uint64_t *out) {
     char *tail; errno=0; *out=strtoull(text,&tail,base); *end=tail;
-    return errno ? -errno : tail==text ? -EINVAL : 0;
-}
-static int qemu_strtoul(const char *text,const char **end,int base,unsigned long *out) {
-    char *tail;errno=0;*out=strtoul(text,&tail,base);*end=tail;
     return errno ? -errno : tail==text ? -EINVAL : 0;
 }
 #define ARRAY_SIZE(a) (sizeof(a)/sizeof((a)[0]))
@@ -122,11 +119,9 @@ static void memory_region_unref(MemoryRegion *region) { }
 static const int msm5xxx_poc_boot_keysense_ops;
 static const int msm5xxx_poc_boot_contact_ops;
 static const int msm5xxx_poc_gpio_lcd_ops;
-static bool unwind_valid=true;
 static unsigned gpio_emits;
 static uint64_t gpio_trace_address,gpio_trace_value;
 static unsigned gpio_trace_size;
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,uint32_t *pc) { *pc=s->cpu->pc;return unwind_valid; }
 static void memory_region_set_dirty(MemoryRegion *region,uint64_t offset,unsigned size) { assert(offset+size<=0x1000); }
 static void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,uint64_t address,uint64_t value,unsigned size) {
     gpio_emits++;gpio_trace_address=address;gpio_trace_value=value;gpio_trace_size=size;
@@ -165,7 +160,7 @@ static void setup(void) {
     memset(&state,0,sizeof(state));memset(msm,0,sizeof(msm));memset(ram,0,sizeof(ram));
     memset(image,0xff,sizeof(image));memset(&timer,0,sizeof(timer));
     cpu=(CPUState){.running=true,.neg={.can_do_io=true},.env={.thumb=true},.pc=0x100};
-    current_cpu=&cpu;vcpu=true;now=0;gpio_emits=0;unwind_valid=true;
+    current_cpu=&cpu;vcpu=true;now=0;gpio_emits=0;
     state.cpu=&cpu;state.msm.data=msm;state.machine.ram=&memory;
     state.machine.ram_size=sizeof(ram);state.ram_base=0x1000000;
     state.primary_nor_size=0x200000;state.memory_profile_enabled=true;
@@ -281,45 +276,40 @@ int main(void) {
         msm5xxx_poc_boot_contact_init(&state.machine,&state,&err);assert(err);err=NULL;
         msm5xxx_poc_set_boot_contact(&state,"300066c:102:4:1",&err);assert(err);err=NULL;
     }
-    /* Passive GPIO observer never alters bus values or captures non-source IO. */
+    /* GPIO observer preserves backing values and forwards halfword writes. */
     setup();unsigned before_overlays=overlays;
     msm5xxx_poc_gpio_lcd_init(&state.machine,&state,&err);assert(!err && overlays==before_overlays);
-    msm5xxx_poc_set_gpio_lcd(&state,"100",&err);assert(err);err=NULL;
+    msm5xxx_poc_set_gpio_lcd(&state,"on",&err);assert(err);err=NULL;
     setup();found=(MemoryRegionSection){.mr=&state.msm,.size=4,.offset_within_region=0x660};
-    msm5xxx_poc_set_gpio_lcd(&state,"100:102",&err);assert(!err);
-    text=msm5xxx_poc_get_gpio_lcd(&state,&err);assert(!strcmp(text,"100:102"));g_free(text);
+    msm5xxx_poc_set_gpio_lcd(&state,"on",&err);assert(!err);
+    text=msm5xxx_poc_get_gpio_lcd(&state,&err);assert(!strcmp(text,"on"));g_free(text);
     msm5xxx_poc_gpio_lcd_init(&state.machine,&state,&err);assert(!err && mapped_address==0x3000660);
     msm[0x66c]=0xaa;msm5xxx_poc_gpio_lcd_write(&state,0,0x120,2);
     assert(gpio_emits==1 && gpio_trace_address==0x3000660 && gpio_trace_value==0x120 && gpio_trace_size==2);
     assert(msm5xxx_poc_gpio_lcd_read(&state,0,2)==0x120 && msm[0x66c]==0xaa);
-    cpu.pc=0x104;msm5xxx_poc_gpio_lcd_write(&state,0,0x160,2);assert(gpio_emits==1);
+    cpu.pc=0x104;msm5xxx_poc_gpio_lcd_write(&state,0,0x160,2);assert(gpio_emits==2);
     cpu.pc=0x100;msm5xxx_poc_gpio_lcd_write(&state,0,0x11223344,4);
-    assert(gpio_emits==1 && msm5xxx_poc_gpio_lcd_read(&state,0,4)==0x11223344);
-    msm5xxx_poc_gpio_lcd_write(&state,1,0xabcd,2);assert(gpio_emits==1);
+    assert(gpio_emits==2 && msm5xxx_poc_gpio_lcd_read(&state,0,4)==0x11223344);
+    msm5xxx_poc_gpio_lcd_write(&state,1,0xabcd,2);assert(gpio_emits==2);
     cpu.env.thumb=false;msm5xxx_poc_gpio_lcd_write(&state,0,0x40,2);cpu.env.thumb=true;
     vcpu=false;msm5xxx_poc_gpio_lcd_write(&state,0,0x60,2);vcpu=true;
-    unwind_valid=false;msm5xxx_poc_gpio_lcd_write(&state,0,0x80,2);unwind_valid=true;
-    assert(gpio_emits==1 && msm5xxx_poc_gpio_lcd_read(&state,0,2)==0x80);
-    text=msm5xxx_poc_get_gpio_lcd_state(&state,&err);assert(strstr(text,"captures=1"));g_free(text);
-    msm5xxx_poc_set_gpio_lcd(&state,"104",&err);assert(err && state.gpio_lcd_pc_count==2);err=NULL;
-    const char *bad_gpio[]={"","100:","101","100:100",":100","+100","100::102"};
+    cpu.pc=0x108;msm5xxx_poc_gpio_lcd_write(&state,0,0x80,2);
+    assert(gpio_emits==5 && msm5xxx_poc_gpio_lcd_read(&state,0,2)==0x80);
+    text=msm5xxx_poc_get_gpio_lcd_state(&state,&err);assert(strstr(text,"captures=5"));g_free(text);
+    msm5xxx_poc_set_gpio_lcd(&state,"on",&err);assert(err && state.gpio_lcd_enabled);err=NULL;
+    const char *bad_gpio[]={"","off","100","on:100"};
     for(unsigned i=0;i<ARRAY_SIZE(bad_gpio);i++) {
         setup();msm5xxx_poc_set_gpio_lcd(&state,bad_gpio[i],&err);
-        assert(err && !state.gpio_lcd_enabled && !state.gpio_lcd_pc_count);err=NULL;
+        assert(err && !state.gpio_lcd_enabled);err=NULL;
     }
-    setup();GString *overflow=g_string_new("");
-    for(unsigned i=0;i<65;i++)g_string_append_printf(overflow,"%s%x",i?":":"",2*i);
-    msm5xxx_poc_set_gpio_lcd(&state,overflow->str,&err);
-    assert(err && !state.gpio_lcd_enabled);err=NULL;g_string_free(overflow,true);
-    for(unsigned mode=0;mode<6;mode++) {
+    for(unsigned mode=0;mode<5;mode++) {
         setup();found=(MemoryRegionSection){.mr=&state.msm,.size=4,.offset_within_region=0x660};
-        msm5xxx_poc_set_gpio_lcd(&state,"100",&err);assert(!err);
+        msm5xxx_poc_set_gpio_lcd(&state,"on",&err);assert(!err);
         if(mode==0)found.mr=&memory;
         if(mode==1)found.size=3;
         if(mode==2)found.offset_within_region++;
         if(mode==3)state.memory_profile_enabled=false;
-        if(mode==4)state.primary_nor_size=0x100;
-        if(mode==5)found.mr=NULL;
+        if(mode==4)found.mr=NULL;
         msm5xxx_poc_gpio_lcd_init(&state.machine,&state,&err);assert(err);err=NULL;
     }
     /* Invalid initial geometry does not consume edges; valid needs inactive CS. */
