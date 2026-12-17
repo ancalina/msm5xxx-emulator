@@ -45,7 +45,7 @@ class BootStorageNativeTests(unittest.TestCase):
 #include <inttypes.h>
 #include <limits.h>
 #include <glib.h>
-#include "msm5xxx-gpio-raster.h"
+#include "msm5xxx-poc-gpio-raster.h"
 #include "msm5xxx-spi-nv.h"
 #include "msm5xxx-protected-nor.h"
 typedef uint64_t hwaddr;

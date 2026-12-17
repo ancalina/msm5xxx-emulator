@@ -12,7 +12,7 @@ class GPIO728RasterNativeTests(unittest.TestCase):
         harness = r'''
 #include <assert.h>
 #include <stdint.h>
-#include "msm5xxx-gpio-raster.h"
+#include "msm5xxx-poc-gpio-raster.h"
 
 int main(void) {
     MSM5xxxGPIO728Raster raster;

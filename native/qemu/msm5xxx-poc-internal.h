@@ -21,7 +21,7 @@
 /* split-source-end: 61682c1654b2345b */
 /* split-source: 8e6aa72b94e80815 */
 #include "msm5xxx-boot-upload.h"
-#include "msm5xxx-gpio-raster.h"
+#include "msm5xxx-poc-gpio-raster.h"
 
 /* split-source-end: 8e6aa72b94e80815 */
 /* split-source: 3c762fa6241403b0 */
