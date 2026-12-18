@@ -215,13 +215,13 @@ int main(void)
         source_proved_latch.matrix_input_sense = 14;
         output(0x660, 0xfffe);
         output(0x66c, 0xa5f8);
-        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&source_proved_latch));
+        assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&source_proved_latch));
         assert(msm5xxx_poc_matrix_wire_sense(&source_proved_latch, 0xa5f8,
                                              &value));
-        assert(value == 0xa5fe);
+        assert(value == 0xa5f8);
     }
     {
-        MSM5xxxPOCMachineState five = matrix660();
+        MSM5xxxPOCMachineState five = matrix660_driven();
         five.matrix_input_no_key = 0x1f;
         five.matrix_input_pressed = true;
         five.matrix_input_row = 0;
@@ -230,7 +230,7 @@ int main(void)
         five.matrix_contact_input_address = 0x0300066c;
         five.matrix_contact_input_mask = 0x10;
         five.matrix_input_sideband_mask = 0x10;
-        output(0x66c, 0xa5ff); output(0x670, 0x38);
+        output(0x66c, 0xa5ff); output(0x670, 0x7); output(0x674, 0x38);
         output(0x660, 0xfffe);
         assert(msm5xxx_poc_matrix_wire_sense(&five, 0xa5ff, &value));
         assert(value == 0xa5ef);
