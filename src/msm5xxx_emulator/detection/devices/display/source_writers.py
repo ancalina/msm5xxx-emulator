@@ -12,7 +12,7 @@ from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
-from .byte_window43 import find_byte_window43, find_selector_window43
+from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
 from .byte_register import find_byte_register_panel
 from .cursor_raster import find_cursor_raster
 from .packed_pair import find_packed_pair
@@ -82,7 +82,8 @@ def _decision(ctx):
         elif window51 is None:
             window51 = find_window43(original) or find_mode_window(original)
         if window51 is None:
-            window51 = find_byte_window43(original) or find_selector_window43(original)
+            window51 = (find_byte_window43(original) or find_selector_window43(original)
+                        or find_linear_window43(original))
         if window51 is None:
             window51 = find_byte_register_panel(original)
         if window51 is not None:
@@ -186,7 +187,7 @@ def _decision(ctx):
                 indexed44 = None
         if indexed44 is not None:
             indexed28, indexed1c, page, window51, packed2, cursor = None, None, None, None, False, False
-    if window51 is not None and window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
+    if window51 is not None and window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register', 'linear-window43'):
         page, cursor = None, False
     if page:
         window51 = None
@@ -273,6 +274,8 @@ def _decision(ctx):
         if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
             pixel = (0x1c000004, 1) if window51['protocol'] == 'byte-window43-byte-pixels' else (0x1c000002, 2)
             selected.extend(((0x1c000000, 2 if window51['protocol'] == 'selector-window43' else 1), pixel))
+        elif window51['protocol'] == 'linear-window43':
+            selected.extend(((0x02800000, 2), (0x02800004, 2)))
         else:
             selected.extend(((0x02000000, 2), (0x02000002, 2)))
             if window51['protocol'] == 'mode-window':
@@ -331,8 +334,9 @@ def _decision(ctx):
         geometry = (window51['width'], window51['height'])
         if key != 'byte_register':
             geometry += (window51['x_origin'], window51['y_origin'])
-        if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels'):
+        if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'linear-window43'):
             mode = ('selector' if window51['protocol'] == 'selector-window43' else
+                    'linear' if window51['protocol'] == 'linear-window43' else
                     'byte-pixels' if window51['protocol'] == 'byte-window43-byte-pixels' else True)
             geometry += (mode,)
         if window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register'):
@@ -396,6 +400,14 @@ def machine_properties(plan):
                 raise ValueError('unsupported byte register display contract')
             return ',external-lcd-1c-trace-addresses=on'
         window = dict(choice.parameters).get('window51')
+        if window is not None and len(window) == 5 and window[4] == 'linear':
+            if (any(type(v) is not int for v in window[:4])
+                    or choice.properties
+                    or choice.claims != tuple(ResourceClaim('address', 'source-display-writer', start, end)
+                                              for start, end in packed_ranges + ((0x02800000, 0x02800002),
+                                                                                (0x02800004, 0x02800006)))):
+                raise ValueError('unsupported linear window display contract')
+            return ''
         if window is not None and len(window) == 5:
             if (not (window[4] is True or window[4] in ('selector', 'byte-pixels'))
                     or any(type(v) is not int for v in window[:4])

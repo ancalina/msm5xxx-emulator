@@ -35,6 +35,21 @@ class SideKeyProjectionTests(unittest.TestCase):
                     self.assertNotIn(8, positions)
                     self.assertNotIn(10, positions)
 
+    def test_table_with_separate_navigation_cells(self):
+        def events(side, clear=0x52):
+            return [0x63, 0x66, 0x31, 0x34, 0x37, 0x2A, 0x5B, 0x53, 0x32, 0x35, 0x38, 0x30,
+                    0x65, 0x50, 0x33, 0x36, 0x39, 0x23, side, 0x64, clear, 0, 0x54, 0x55]
+        profile = dict(event_sink_family="ring", grammar="direct-low-nibble-6-row-v1",
+                       rows=6, columns=4, no_key=15, single_key_column_sense=[14, 13, 11, 7])
+        with patch.object(selection, "SAMSUNG_RING32", "ring", create=True), \
+             patch.object(selection, "SAMSUNG_DUAL_PLANE_RING32", "dual", create=True), \
+             patch.object(selection, "UNCLASSIFIED", "unknown", create=True):
+            for side in (0x87, 0x88):
+                positions = selection.direct_matrix_positions({**profile, "event_codes": events(side)})
+                self.assertEqual([positions[bit][0] for bit in (1, 9, 5, 10, 8)], [0x63, 0x64, 0x53, 0x54, 0x55])
+            for table in (events(0x86), events(0x88, clear=0x51)):
+                self.assertNotIn(5, selection.direct_matrix_positions({**profile, "event_codes": table}))
+
 
 if __name__ == "__main__":
     unittest.main()
