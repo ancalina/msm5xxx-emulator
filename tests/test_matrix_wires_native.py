@@ -210,38 +210,21 @@ int main(void)
     }
     {
         MSM5xxxPOCMachineState source_proved_latch = matrix660();
+        source_proved_latch.matrix_input_wire_port[0] = 0x03000660;
+        source_proved_latch.matrix_input_wire_mask[0] = 0x20;
+        source_proved_latch.matrix_input_wire_port[1] = 0x03000668;
+        source_proved_latch.matrix_input_wire_mask[1] = 0x1f;
         source_proved_latch.matrix_input_pressed = true;
         source_proved_latch.matrix_input_row = 0;
         source_proved_latch.matrix_input_sense = 14;
-        output(0x660, 0xfffe);
+        output(0x660, 0xffdf); output(0x668, 0xffff);
         output(0x66c, 0xa5f8);
-        assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&source_proved_latch));
+        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&source_proved_latch));
         assert(msm5xxx_poc_matrix_wire_sense(&source_proved_latch, 0xa5f8,
                                              &value));
-        assert(value == 0xa5f8);
-    }
-    {
-        MSM5xxxPOCMachineState inferred_direction = matrix660();
-        inferred_direction.matrix_input_wire_port[0] = 0x03000660;
-        inferred_direction.matrix_input_wire_mask[0] = 0x20;
-        inferred_direction.matrix_input_wire_port[1] = 0x03000668;
-        inferred_direction.matrix_input_wire_mask[1] = 0x1f;
-        inferred_direction.matrix_input_pressed = true;
-        inferred_direction.matrix_input_row = 0;
-        inferred_direction.matrix_input_sense = 14;
-        output(0x66c, 0x0002); output(0x674, 0x1f);
-        assert(!msm5xxx_poc_matrix_wire_outputs_enabled(&inferred_direction));
-        assert(msm5xxx_poc_matrix_wire_sense(&inferred_direction, 0x0002,
-                                             &value));
-        assert(value == 0x0002);
-        output(0x66c, 0x0022);
-        assert(msm5xxx_poc_matrix_wire_outputs_enabled(&inferred_direction));
-        output(0x660, 0xffdf); output(0x668, 0xffff);
-        assert(msm5xxx_poc_matrix_wire_sense(&inferred_direction, 0xa5f8,
-                                             &value));
         assert(value == 0xa5fe);
-        inferred_direction.matrix_input_pressed = false;
-        assert(msm5xxx_poc_matrix_wire_sense(&inferred_direction, 0xa5f8,
+        source_proved_latch.matrix_input_pressed = false;
+        assert(msm5xxx_poc_matrix_wire_sense(&source_proved_latch, 0xa5f8,
                                              &value));
         assert(value == 0xa5ff);
     }

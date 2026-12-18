@@ -660,20 +660,16 @@ bool msm5xxx_poc_matrix_wire_registers_valid(MSM5xxxPOCMachineState *s)
 
 bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s)
 {
-    /* shortcut: 0x66c row banks infer direction at data+0xc; upgrade when
-     * detectors emit validated control addresses. */
+    /* Source-qualified row-latch writes drive pins unless code facts provide
+     * a separate direction register to check. */
     for (unsigned port = 0; port < 3; port++) {
         uint32_t address = s->matrix_input_wire_port[port];
         uint16_t mask = s->matrix_input_wire_mask[port];
 
         if (!mask || address == MSM5XXX_POC_MSM_BASE + 0x674 ||
-            address == MSM5XXX_POC_MSM_BASE + 0x734) {
+            address == MSM5XXX_POC_MSM_BASE + 0x734 ||
+            !s->matrix_input_wire_control[port]) {
             continue;
-        }
-        if (!s->matrix_input_wire_control[port]) {
-            if (s->matrix_input_address != MSM5XXX_POC_MSM_BASE + 0x66c) {
-                continue;
-            }
         }
         if ((msm5xxx_poc_matrix_wire_backing_read(s,
                 msm5xxx_poc_matrix_wire_control_register(s, port)) & mask) != mask) {
