@@ -141,11 +141,13 @@ def status_port_row_property(image: bytes):
             or len(set(events.values())) != len(events)):
         events = {}
     presence, sense = prescan.end() - 2, rows.end() - 2
-    value = (qemu_halfword_wire_property([0x03000720], [0xfc], five_columns=True) + ','
-             # end key released and folder open; no headset
-             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
     profile = {'grammar': 'halfword-five-column-rows-v1', 'rows': 6, 'columns': 5,
                'senses': (30, 29, 27, 23, 15), 'no_key': 31, 'row_wire_order': list(range(6)),
                'event_codes': list(keys), 'end_status_levels': (0x10, 0x90),
                'handset_key_events': events}
+    value = (qemu_halfword_wire_property(
+                 [0x03000720], [0xfc], five_columns=True,
+                 row_wire_order=profile['row_wire_order'], senses=profile['senses']) + ','
+             # end key released and folder open; no headset
+             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
     return value, profile

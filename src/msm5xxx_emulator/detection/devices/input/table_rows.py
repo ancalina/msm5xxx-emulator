@@ -460,7 +460,10 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
         if any(not 0 <= at <= min(len(image), config.flash_size) - size
                for at, size in profile['dependencies']):
             return None, None
-        value = qemu_halfword_wire_property(profile['row_ports'], profile['row_masks'])
+        value = qemu_halfword_wire_property(
+            profile['row_ports'], profile['row_masks'],
+            row_wire_order=profile['row_wire_order'],
+            senses=profile['single_key_column_sense'])
         value += ',matrix-halfword-wire-registers=' + ':'.join(
             f'{field:x}' for field in profile['wire_registers'])
         from .matrix_switch import matrix_switch_input
@@ -491,7 +494,10 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
     profile["dependencies"] = sorted(set(profile["dependencies"]) | set(copy.evidence))
     # The copied table proves ascending physical pins. Keep its pull-ups and
     # contacts visible at every sense reader, including the pre-scan path.
-    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     auxiliary = _status_contact(image, profile, config)
     if auxiliary is not None:
         profile['auxiliary_status'] = auxiliary

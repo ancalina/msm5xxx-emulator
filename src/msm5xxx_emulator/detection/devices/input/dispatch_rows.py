@@ -301,7 +301,10 @@ def dispatch_row_property(image, config, *, status_descriptor_claimed=False):
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [profile["sense_address"], *profile["row_ports"]]:
         return None, None
-    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     from .released_contact import append_row_contact_properties
     value = append_row_contact_properties(value, profile, config)
     return value, profile

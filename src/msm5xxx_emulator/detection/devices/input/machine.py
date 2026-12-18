@@ -260,7 +260,9 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             if (self.config.load_address == 0 and self.config.ram_base <= table7["descriptor"] <= self.config.ram_base + self.config.ram_size - 0x38 and all(0
                 <= a <= min(len(detector_image), self.config.flash_size) - n for a, n in table7["dependencies"])):
                 machine += "," + qemu_halfword_wire_property(
-                    [0x03000724], [table7["row_select_mask"]])
+                    [0x03000724], [table7["row_select_mask"]],
+                    row_wire_order=list(range(table7["rows"])),
+                    senses=table7["single_key_column_sense"])
                 self.matrix_input_profile = table7
                 self.config.detection_notes.append("Table-driven 7x4 GPIO matrix: released columns and separate "
                     "active-low scan contact; numeric semantics from same-image table")

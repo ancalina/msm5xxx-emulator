@@ -484,7 +484,10 @@ def halfword_jump_row_property(image: bytes, config, *,
     contact = profile.get("contact")
     if contact is not None:
         contact["dependencies"] = sorted(contact.get("dependencies", ()))
-    prop = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
+    prop = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     contact = profile.get("contact")
     if contact is not None:
         profile["released_contact"] = {

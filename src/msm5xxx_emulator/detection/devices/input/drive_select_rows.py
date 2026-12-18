@@ -138,7 +138,9 @@ def drive_select_property(image,config):
   except(ValueError,struct.error,IndexError,TypeError):continue
  if len(found)!=1:return None,None
  profile=found[0]
- value=qemu_halfword_wire_property(profile['row_ports'],profile['row_masks'],five_columns=True)
+ value=qemu_halfword_wire_property(profile['row_ports'],profile['row_masks'],
+  five_columns=True,row_wire_order=profile['row_wire_order'],
+  senses=profile['single_key_column_sense'])
  from .released_contact import append_row_contact_properties
  return append_row_contact_properties(value,profile,config),profile
 def _event_table(image,site,size,subtract,limit):

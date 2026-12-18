@@ -401,7 +401,10 @@ def mapped_seven_row_property(image, config, *, status_descriptor_claimed=False)
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [*profile["row_ports"], 0x0300072c]:
         return None, None
-    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     profile["source_sites"] = [{key: profile[key] for key in
         ("presence_site", "sense_site", "event_load_site", "event_register")}]
     profile["source_sites"][0]["event_sink_site"] = profile["event_sink_site"]

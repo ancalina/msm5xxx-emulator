@@ -432,7 +432,10 @@ def _property(image, config, profiles):
         return None, None
     profile["source_sites"] = [{key: profile[key] for key in
         ("presence_site", "sense_site", "event_load_site", "event_sink_site", "read_sites") if key in profile}]
-    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"], five_columns=True)
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"], five_columns=True,
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     for name, pin in zip(("board-status-input", "board-status-input-peer"),
                          profile.get("released_inputs", ())):
         value += f",{name}=" + ":".join(f"{field:x}" for field in pin)

@@ -90,7 +90,8 @@ def image(keys=KEYS, fold=True, status=0x03000724):
 class StatusPortRowTests(unittest.TestCase):
     def test_wiring_and_key_mapping(self):
         value, profile = status_port_row_property(image())
-        self.assertTrue(value.startswith('matrix-halfword-five-wires=3000720:fc:0:0,'))
+        self.assertTrue(value.startswith(
+            'matrix-halfword-five-wires=3000720:fc:0:0:543210:68808000,'))
         owner = SimpleNamespace(matrix_input_profile=profile)
         # Digit 1, from its column * 6 + row table cell.
         self.assertEqual(_evidenced_matrix_position(owner, 11, None), (0x31, 2, 0))
