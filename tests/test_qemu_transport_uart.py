@@ -68,57 +68,6 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                          (None, "unsupported-contract"))
 
 
-    def test_sbi_raw_input_is_source_scoped_and_preserves_bootstrap_fallback(self) -> None:
-        from msm5xxx_emulator.detection.devices.sbi.bootstrap import (SBI_BOOTSTRAP, SBI_BOOTSTRAP_VALIDATION)
-        raw = dict(signature="thumb-sbi-raw-sample-086a-v1",
-                   admission="temporary-evidence-gated", accepted=True,
-                   policy="configured-virtual-raw-byte-uncalibrated",
-                   base_address=0x03000780, control=0x086A,
-                   clock_values=[0x4A, 0xCA],
-                   request_prefix=0x0A80, read_command=0x8B00,
-                   selector_mask=0x60, source_selector=0x40, selector_value=0x40,
-                   entry=0x100, read_pc=0x186, entries=[0x100])
-        base = dict(signature="thumb-sbi-bootstrap-only-v1",
-                    admission="temporary-evidence-gated", accepted=True,
-                    base_address=0x03000780, entries=[0x20],
-                    bootstrap=[list(row) for row in SBI_BOOTSTRAP],
-                    validation=[list(row) for row in SBI_BOOTSTRAP_VALIDATION])
-        config = SimpleNamespace(chipset="MSM5xxx", confidence="unknown",
-                                 board_adc_reader_address=None, board_adc_value=194,
-                                 flash_size=0x400, load_address=0,
-                                 sbi_bootstrap_profile={**base, "raw_input": raw})
-        self.assertEqual(MODULE.qemu_sbi_property(config),
-                         ("sbi=on,sbi-raw-input-profile=186:60:40", None))
-        self.assertEqual((config.chipset, config.confidence), ("MSM5xxx", "unknown"))
-        for field, value in (("accepted", False), ("policy", "physical-voltage"),
-                             ("control", 0x085F), ("selector_mask", True),
-                             ("source_selector", False), ("selector_value", 0x20),
-                             ("read_pc", True),
-                             ("entries", [True])):
-            config.sbi_bootstrap_profile = {**base, "raw_input": {**raw, field: value}}
-            prop, reject = MODULE.qemu_sbi_property(config)
-            self.assertEqual(prop, "sbi=on,sbi-bootstrap-only=on")
-            self.assertTrue(reject.startswith("raw-input-"))
-        config.sbi_bootstrap_profile = {**base, "raw_input": {**raw, "read_pc": 0x188}}
-        self.assertEqual(MODULE.qemu_sbi_property(config),
-                         ("sbi=on,sbi-raw-input-profile=188:60:40", None))
-        for value in (None, (0x4A, 0xCA), [0x4A, 0xCB], [float(0x4A), 0xCA]):
-            config.sbi_bootstrap_profile = {**base, "raw_input": {**raw, "clock_values": value}}
-            self.assertEqual(MODULE.qemu_sbi_property(config),
-                             ("sbi=on,sbi-raw-input-profile=186:60:40", None))
-        config.sbi_bootstrap_profile = {**base, "raw_input": raw}
-        config.load_address = 0x800000
-        self.assertEqual(MODULE.qemu_sbi_property(config),
-                         ("sbi=on,sbi-bootstrap-only=on", "raw-input-unverified-code-layout"))
-        config.load_address = 0
-        config.board_adc_value = None
-        self.assertEqual(MODULE.qemu_sbi_property(config),
-                         ("sbi=on,sbi-bootstrap-only=on", "raw-input-byte-unavailable"))
-        config.chipset = "MSM5000"
-        config.board_adc_reader_address = 0x4050
-        self.assertEqual(MODULE.qemu_sbi_property(config), ("sbi=on", None))
-
-
     def test_dmd_5500_bridge_requires_exact_static_and_runtime_class(
             self) -> None:
         routine = bytearray(b"\xff" * 0x54)

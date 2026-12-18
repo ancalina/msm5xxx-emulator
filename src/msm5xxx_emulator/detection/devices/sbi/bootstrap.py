@@ -357,6 +357,28 @@ def find_sbi_bootstrap_profile(image: bytes) -> dict[str, object] | None:
     return { "signature": "thumb-sbi-bootstrap-only-v1", "admission": "temporary-evidence-gated", "accepted": True, "base_address": BASE, "bootstrap": bootstrap,
         "validation": validation, "entries":[entry], "layout": layout, }
 
+def bootstrap_profile_matches(image, profile):
+    """Check a configured bootstrap profile against its source bytes."""
+    if not isinstance(profile, dict) or not isinstance(image, (bytes, bytearray, memoryview)):
+        return False
+    actual = find_sbi_bootstrap_profile(bytes(image))
+    fields = ('signature', 'admission', 'accepted', 'base_address',
+              'bootstrap', 'validation', 'entries')
+
+    def equal(left, right):
+        if type(left) is not type(right):
+            return False
+        if isinstance(left, dict):
+            return left.keys() == right.keys() and all(
+                equal(left[key], right[key]) for key in left)
+        if isinstance(left, (list, tuple)):
+            return len(left) == len(right) and all(
+                equal(a, b) for a, b in zip(left, right))
+        return left == right
+
+    return (actual is not None and all(
+        equal(profile.get(key), actual.get(key)) for key in fields))
+
 def arm_sbi_bootstrap_at(image: bytes, at: int) -> bool:
     return any(entry == at for entry, _ in find_bootstraps(image, 'arm'))
 

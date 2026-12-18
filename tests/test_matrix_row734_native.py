@@ -231,8 +231,6 @@ typedef struct {
     uint8_t matrix_row734_reason;
     bool experimental_matrix_contact_enabled;
     uint32_t experimental_matrix_contact_site; uint8_t experimental_matrix_contact_level;
-    bool experimental_matrix_status_enabled; uint32_t experimental_matrix_status_site;
-    uint8_t experimental_matrix_status_level;
     bool boot_contact_enabled; uint32_t boot_contact_address,boot_contact_mask;
     uint32_t boot_contact_width,boot_contact_pc,boot_contact_reads,boot_contact_releases;
     bool eeprom_gpio_enabled; uint32_t eeprom_gpio_base;

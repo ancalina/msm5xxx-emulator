@@ -39,19 +39,6 @@ static uint32_t test_pc;
 static G_GNUC_UNUSED bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc) {
     (void)s; *pc=test_pc; return true;
 }
-/* This fixture verifies the legacy modes with raw-input capability disabled. */
-static bool msm5xxx_poc_sbi_raw_input_peek(MSM5xxxPOCMachineState *s, hwaddr o,
-                                        unsigned n, uint64_t *v) {
-    (void)s; (void)o; (void)n; (void)v; assert(false); return false;
-}
-static bool msm5xxx_poc_sbi_raw_input_read_allowed(MSM5xxxPOCMachineState *s,
-                                                 hwaddr o, unsigned n) {
-    (void)s; (void)o; (void)n; assert(false); return false;
-}
-static bool msm5xxx_poc_sbi_raw_input_write_allowed(MSM5xxxPOCMachineState *s,
-                                                  hwaddr o, uint64_t v, unsigned n) {
-    (void)s; (void)o; (void)v; (void)n; assert(false); return false;
-}
 ''' + '\n'.join(function(n) for n in (
             'msm5xxx_poc_backing_read','msm5xxx_poc_backing_write',
             'msm5xxx_poc_sbi_status_value','msm5xxx_poc_sbi_reject',

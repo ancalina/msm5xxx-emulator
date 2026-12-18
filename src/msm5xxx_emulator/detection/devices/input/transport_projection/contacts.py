@@ -179,9 +179,7 @@ def qemu_mapped_scan_gate_property(image: bytes, config: object, matrix: dict) -
     # Temporary scan-enabling policy verified through ordinary numeric UI input.
     # These levels do not identify a physical switch or its released default.
     contact = f"experimental-matrix-contact={sites[0]:x}:10"
-    if status_owner is not None:
-        return contact, None
-    return f"{contact},experimental-matrix-status={sites[1]:x}:2", None
+    return contact, None
 
 def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *, enabled: bool = True) -> tuple[str | None, str | None]:
     """Serialize closed classes; explicit opt-in retains raw mapped gate backing."""
