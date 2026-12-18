@@ -958,10 +958,10 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             self.assertEqual(helper(bytes(image), config, profile, enabled=False),
                              ('matrix-halfword=1000628:12:22:3b03,'
                               'experimental-matrix-contact=32:10,'
-                              'experimental-matrix-status=42:2,matrix-halfword-electrical=on', None))
+                              'matrix-halfword-electrical=on', None))
             self.assertEqual(helper(bytes(image), config, profile, enabled=True),
                              ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
-            # A source-proven lid owner replaces only the status diagnostic.
+            # A source-proven lid owner preserves the contact projection.
             from msm5xxx_emulator.core.config import BoardStatusInput
             lid = BoardStatusInput(0x3000728, 2, 2)
             owned = SimpleNamespace(**dict(vars(config), board_status_input=lid))

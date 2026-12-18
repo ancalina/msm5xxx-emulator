@@ -418,11 +418,6 @@ def qemu_loaded_uart_console_property(
         nor_overlay=nor_overlay)
 
 
-def qemu_sbi_raw_input_property(
-        config: object, profile: object) -> tuple[str | None, str | None]:
-    return device_domain('sbi').qemu_sbi_raw_input_property(config, profile)
-
-
 def qemu_uart2_tx_property(original: bytes, loaded: bytes, config: object,
                            *, claimed: bool = False) -> str | None:
     uart2_tx_property = device_domain('uart2.rules').uart2_tx_property

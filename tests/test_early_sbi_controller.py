@@ -74,11 +74,22 @@ int main(void) {
         config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)
         with patch('msm5xxx_emulator.detection.devices.sbi.block.find_bootstraps', return_value=((0, 'synthetic'),)):
             self.assertEqual(machine_properties(b'', config), ['early-sbi-controller=on'])
-            config.sbi_bootstrap_profile = {'raw_input': {'present': True}}
-            self.assertEqual(machine_properties(b'', config), [])
-            config.sbi_bootstrap_profile = None
             config.board_adc_reader_address = 2
             self.assertEqual(machine_properties(b'', config), [])
+
+    def test_bootstrap_profile_match_is_source_bound_and_type_strict(self):
+        from msm5xxx_emulator.detection.devices.sbi.bootstrap import bootstrap_profile_matches
+        profile = {
+            'signature': 'thumb-sbi-bootstrap-only-v1',
+            'admission': 'temporary-evidence-gated', 'accepted': True,
+            'base_address': 0x03000780, 'bootstrap': [(0, 1, 0x45)],
+            'validation': [(0, 2, 0x041f)], 'entries': [0x20],
+        }
+        with patch('msm5xxx_emulator.detection.devices.sbi.bootstrap.find_sbi_bootstrap_profile',
+                   return_value=profile):
+            self.assertTrue(bootstrap_profile_matches(b'synthetic', profile))
+            self.assertFalse(bootstrap_profile_matches(
+                b'synthetic', {**profile, 'accepted': 1}))
 
     def test_unrelated_and_truncated_code_does_not_select(self):
         config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)

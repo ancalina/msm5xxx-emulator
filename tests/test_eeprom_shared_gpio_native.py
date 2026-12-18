@@ -36,26 +36,13 @@ typedef uint64_t hwaddr;
 #define BITBANG_I2C_SCL 1
 #define STOPPED 0
 typedef struct { int state; } bitbang_i2c_interface;
-typedef struct CPUState { bool running; struct { bool can_do_io; } neg; } CPUState;
-typedef struct { uint64_t (*get_pc)(CPUState *); } CPUClass;
-static uint64_t get_pc(CPUState *cpu) { (void)cpu; return 0; }
-static CPUClass cpu_class={get_pc};
-#define CPU_GET_CLASS(cpu) (&cpu_class)
-#define CPU(cpu) (cpu)
-static CPUState *current_cpu;
-static bool qemu_in_vcpu_thread(void) { return false; }
 typedef struct {
  uint8_t eeprom_gpio_backing[32];
  unsigned eeprom_direction_offset,eeprom_data_offset,eeprom_data_mask;
  unsigned eeprom_clock_offset,eeprom_clock_mask,eeprom_gpio_base;
- unsigned experimental_matrix_status_site,matrix_input_descriptor;
- unsigned experimental_matrix_status_level,matrix_input_rejections;
- bool experimental_matrix_status_enabled;
  int eeprom_sda;
  bitbang_i2c_interface eeprom_i2c;
- CPUState *cpu;
 } MSM5xxxPOCMachineState;
-static uint32_t msm5xxx_poc_guest_u32(unsigned address) { (void)address; return 0; }
 static bool external_sda, lines[2];
 static unsigned calls;
 static int bitbang_i2c_set(bitbang_i2c_interface *bus,unsigned pin,bool value) {

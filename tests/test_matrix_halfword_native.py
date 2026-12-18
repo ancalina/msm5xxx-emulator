@@ -196,9 +196,6 @@ typedef struct {
     bool experimental_matrix_contact_enabled;
     uint32_t experimental_matrix_contact_site;
     uint8_t experimental_matrix_contact_level;
-    bool experimental_matrix_status_enabled;
-    uint32_t experimental_matrix_status_site;
-    uint8_t experimental_matrix_status_level;
     bool matrix_input_electrical;
     uint16_t matrix_input_row_mask;
     bool matrix_input_host_enabled, matrix_input_pressed;
@@ -276,9 +273,7 @@ static bool bitbang_i2c_set(void *bus, unsigned pin, bool value) {
                     read + gpio + low5 + half + direct + direct_get + status + board +
                     status_read +
                     function("static char *msm5xxx_poc_get_experimental_matrix_contact(") +
-                    function("static void msm5xxx_poc_set_experimental_matrix_contact(") +
-                    function("static char *msm5xxx_poc_get_experimental_matrix_status(") +
-                    function("static void msm5xxx_poc_set_experimental_matrix_status("))
+                    function("static void msm5xxx_poc_set_experimental_matrix_contact("))
         harness += r"""
 #define error_report(...) ((void)0)
 #define exit(code) return true
@@ -865,138 +860,21 @@ int main(void) {
         assert(!strcmp(property,"a09ea:10")); free(property);
     }
 
-    /* Explicit status diagnostic stays inside the actual EEPROM read owner. */
-    MSM5xxxPOCMachineState status = contact;
-    descriptor_words[9] = 0x3000728; pc = 0xa07ba;
-    status.eeprom_data_offset = status.eeprom_clock_offset = 0;
-    status.eeprom_data_mask = 0x20; status.eeprom_clock_mask = 0x40;
-    status.eeprom_direction_offset = 0xc;
-    msm5xxx_poc_backing_write(status.eeprom_gpio_backing,8,0xabc7,2);
-    put(0x728,0xdead);
-    property = msm5xxx_poc_get_experimental_matrix_status(&status,&err);
-    assert(!*property); free(property);
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0xabc7);
-    err = NULL; msm5xxx_poc_set_experimental_matrix_status(&status,"a07ba:0",&err);
-    assert(!err && !partial_owner_rejected(&status));
-    property = msm5xxx_poc_get_experimental_matrix_status(&status,&err);
-    assert(!strcmp(property,"a07ba:0")); free(property);
-    unsigned status_reads = status.matrix_input_active_reads;
-    unsigned status_rejects = status.matrix_input_rejections;
-    for (unsigned level = 0; level < 2; level++) {
-        status.experimental_matrix_status_level = level ? 2 : 0;
-        for (unsigned word = 0; word <= 0xffff; word++) {
-            msm5xxx_poc_backing_write(status.eeprom_gpio_backing,8,word,2);
-            assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) ==
-                   ((word & ~2U) | (level ? 2 : 0)));
-            assert(msm5xxx_poc_backing_read(status.eeprom_gpio_backing,8,2) == word);
-        }
-    }
-    assert(status.matrix_input_active_reads == status_reads &&
-           status.matrix_input_rejections == status_rejects);
-    msm5xxx_poc_backing_write(status.eeprom_gpio_backing,8,0x1237,2);
-    status.experimental_matrix_status_level = 0;
-    pc += 2; assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); pc -= 2;
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,1) == 0x37);
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,9,1) == 0x12);
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,4) == 0x1237);
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,9,2) == 0x12);
-    vcpu = false; assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); vcpu = true;
-    cpu_state.running = false; assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); cpu_state.running = true;
-    cpu_state.neg.can_do_io = false; assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); cpu_state.neg.can_do_io = true;
-    current_cpu = NULL; assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); current_cpu = &cpu_state;
-    descriptor_words[9]++;
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1237); descriptor_words[9]--;
-    assert(status.matrix_input_rejections == ++status_rejects);
-    /* SDA is resolved first; the contact bit does not alter data bit0x20. */
-    status.eeprom_data_offset = 8; status.eeprom_sda = false;
-    assert(!partial_owner_rejected(&status));
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1215);
-    status.eeprom_sda = true;
-    assert(msm5xxx_poc_eeprom_gpio_read(&status,8,2) == 0x1235);
-    bitbang_calls = 0; msm5xxx_poc_eeprom_gpio_write(&status,8,0xbeef,2);
-    assert(bitbang_calls == 2 && msm5xxx_poc_backing_read(status.eeprom_gpio_backing,8,2) == 0xbeef);
-    assert(msm5xxx_poc_backing_read(backing,0x728,2) == 0xdead);
-    bitbang_calls = 0; msm5xxx_poc_eeprom_gpio_write(&status,8,0x33,1);
-    assert(bitbang_calls == 2 && status.eeprom_gpio_backing[8] == 0x33);
-    status.eeprom_data_offset = 0;
-    pc = status.experimental_matrix_contact_site;
-    assert(msm5xxx_poc_matrix_halfword_read(&status,0,2) ==
-           (msm5xxx_poc_backing_read(status.eeprom_gpio_backing,0xc,2) | 0x10));
-    /* Absolute728 supports a different fully covering EEPROM aperture base. */
-    s = status; s.eeprom_gpio_base = 0x3000710; s.eeprom_direction_offset = 0;
-    assert(!partial_owner_rejected(&s)); pc = s.experimental_matrix_status_site;
-    msm5xxx_poc_backing_write(s.eeprom_gpio_backing,0x18,0xabc7,2);
-    assert(msm5xxx_poc_eeprom_gpio_read(&s,0x18,2) == 0xabc5);
-    for (unsigned pin = 0; pin < 3; pin++) {
-        s = status; s.eeprom_data_offset = s.eeprom_clock_offset = s.eeprom_direction_offset = 0;
-        s.eeprom_data_mask = s.eeprom_clock_mask = 2;
-        if (pin == 0) s.eeprom_data_offset = 8;
-        if (pin == 1) s.eeprom_clock_offset = 8;
-        if (pin == 2) s.eeprom_direction_offset = 8;
-        assert(partial_owner_rejected(&s));
-        s.eeprom_data_offset = s.eeprom_clock_offset = s.eeprom_direction_offset = 9;
-        assert(!partial_owner_rejected(&s));
-    }
-    s = status; s.eeprom_data_mask = 0x20; s.eeprom_clock_mask = 2;
-    s.eeprom_clock_offset = 0; s.eeprom_direction_offset = 8;
-    assert(!partial_owner_rejected(&s)); /* Direction uses data mask, not clock mask. */
-    for (unsigned bad = 0; bad < 14; bad++) {
-        s = status;
-        switch (bad) {
-        case 0: s.matrix_input_halfword = false; break;
-        case 1: s.matrix_input_row_mask = 0; break;
-        case 2: s.matrix_input_loop = true; break;
-        case 3: s.matrix_input_low5 = true; break;
-        case 4: s.matrix_input_gpio = true; break;
-        case 5: s.eeprom_gpio_enabled = false; break;
-        case 6: s.eeprom_gpio_base = 0x3000729; break;
-        case 7: s.eeprom_gpio_base = 0x3000708; break;
-        case 8: s.experimental_matrix_status_site |= 1; break;
-        case 9: s.experimental_matrix_status_site = s.matrix_input_presence_site; break;
-        case 10: s.experimental_matrix_status_site = s.matrix_input_sense_site; break;
-        case 11: s.experimental_matrix_status_site = s.experimental_matrix_contact_site; break;
-        case 12: s.experimental_matrix_status_site = 0x800000; break;
-        case 13: s.primary_nor_size = 1; break;
-        }
-        assert(partial_owner_rejected(&s));
-    }
-    for (unsigned owner = 0; owner < 6; owner++) {
-        s = status;
-        switch (owner) {
-        case 0: s.board_status_input_enabled = true; s.board_status_input_address = 0x3000728; break;
-        case 1: s.board_status_input_enabled = true; s.board_status_input_address = 0x3000727; s.board_status_input_descriptor = 0x1801000; break;
-        case 2: s.board_revision_enabled = true; s.board_revision_address = 0x3000725; break;
-        case 3: s.ready_poll_enabled = true; s.ready_status_address = 0x3000728; break;
-        case 4: s.ready_poll_enabled = true; s.ready_pulse_address = 0x3000729; break;
-        case 5: s.ready_poll_enabled = s.ready_poll_control_enabled = true; s.ready_control_address = 0x3000729; break;
-        }
-        assert(partial_owner_rejected(&s));
-    }
-    s = status; s.board_revision_enabled = true; s.board_revision_address = 0x3000724;
-    assert(!partial_owner_rejected(&s)); /* adjacent 4-byte owner ends at728 */
-    s = status; s.ready_poll_enabled = s.ready_poll_lcd_enabled = true;
-    s.ready_status_address = 0x3000728; assert(!partial_owner_rejected(&s));
-    const char *bad_status[] = {"","a07ba","a07ba:","a07ba:2:0","a07ba:10","a07bb:0",
-        "a07ba:-2","a07ba:+2","a07ba: 2"," a07ba:0","a07ba:2x",
-        "100000000:0","a07ba:100000000","fffffffffffffffe:0","fffffffe:0"};
-    for (unsigned i = 0; i < sizeof(bad_status)/sizeof(bad_status[0]); i++) {
-        s = copy; err = NULL;
-        msm5xxx_poc_set_experimental_matrix_status(&s,bad_status[i],&err);
-        assert(err && !s.experimental_matrix_status_enabled);
-    }
-    s = status; err = NULL;
-    msm5xxx_poc_set_experimental_matrix_status(&s,"a07bc:2",&err);
-    assert(err && s.experimental_matrix_status_site == 0xa07ba && !s.experimental_matrix_status_level);
-    for (unsigned first = 0; first < 2; first++) {
-        s = (MSM5xxxPOCMachineState){.primary_nor_size=0x800000,.eeprom_gpio_enabled=true,
-            .eeprom_gpio_base=0x3000720,.eeprom_data_mask=0x20,.eeprom_clock_mask=0x40}; err = NULL;
-        if (first) msm5xxx_poc_set_experimental_matrix_status(&s,"a07ba:2",&err);
-        msm5xxx_poc_set_matrix_halfword(&s,"1801000:78956:78a9e:3b03",&err);
-        if (!first) msm5xxx_poc_set_experimental_matrix_status(&s,"a07ba:2",&err);
-        assert(!err && !partial_owner_rejected(&s));
-        property = msm5xxx_poc_get_experimental_matrix_status(&s,&err);
-        assert(!strcmp(property,"a07ba:2")); free(property);
-    }
+    /* Ordinary EEPROM backing and the mapped contact keep separate bits. */
+    MSM5xxxPOCMachineState eeprom = contact;
+    eeprom.eeprom_data_offset = 8; eeprom.eeprom_data_mask = 0x20;
+    eeprom.eeprom_clock_offset = 0; eeprom.eeprom_clock_mask = 0x40;
+    eeprom.eeprom_direction_offset = 0xc;
+    msm5xxx_poc_backing_write(eeprom.eeprom_gpio_backing,8,0x1237,2);
+    assert(msm5xxx_poc_eeprom_gpio_read(&eeprom,8,2) == 0x1237);
+    eeprom.eeprom_i2c.state = 1; eeprom.eeprom_sda = false;
+    assert(msm5xxx_poc_eeprom_gpio_read(&eeprom,8,2) == 0x1217);
+    eeprom.eeprom_sda = true;
+    assert(msm5xxx_poc_eeprom_gpio_read(&eeprom,8,2) == 0x1237);
+    eeprom.eeprom_data_offset = 0;
+    pc = eeprom.experimental_matrix_contact_site;
+    assert(msm5xxx_poc_matrix_halfword_read(&eeprom,0,2) ==
+           (msm5xxx_poc_backing_read(eeprom.eeprom_gpio_backing,0xc,2) | 0x10));
 
     const char *gpio_property = "3000694:801fc:80442:300066c:62:3000668:6:3000664:80";
     s = (MSM5xxxPOCMachineState){.primary_nor_size=0x800000,.cpu=&cpu_state}; err=NULL;

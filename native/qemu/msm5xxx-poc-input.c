@@ -79,8 +79,6 @@ static void msm5xxx_poc_matrix_external_write(void *opaque, hwaddr offset,
 static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level);
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_sbi_raw_input_guest(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_sbi_raw_input_selected(MSM5xxxPOCMachineState *s);
 static uint64_t msm5xxx_poc_boot_keysense_read(void *opaque, hwaddr offset,
                                                unsigned size);
 static void msm5xxx_poc_boot_keysense_write(void *opaque, hwaddr offset,
@@ -1719,143 +1717,7 @@ static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s)
     msm5xxx_poc_rex_irq_update(s);
 }
 /* split-source-end: 0854838858259d25 */
-/* split-source: 6ac302118f6fcfab */
 
-
-bool msm5xxx_poc_sbi_raw_input_valid(MSM5xxxPOCMachineState *s)
-{
-    return s->sbi_enabled && !s->sbi_bootstrap_only &&
-           s->board_adc_value <= UINT8_MAX && s->primary_nor_size >= 2 &&
-           s->sbi_raw_input_pc <= s->primary_nor_size - 2;
-}
-/* split-source-end: 6ac302118f6fcfab */
-/* split-source: 3880786556ace20e */
-
-
-void msm5xxx_poc_sbi_raw_input_reset(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    s->sbi_raw_input_last_pc = 0;
-    s->sbi_raw_input_reject_reason = NULL;
-    if (!s->sbi_raw_input_enabled) {
-        return;
-    }
-    memset(s->sbi_backing, 0, sizeof(s->sbi_backing));
-    s->sbi_status = MSM5XXX_POC_SBI_OBSERVING;
-    s->sbi_bootstrap_phase = s->sbi_validation_phase = 0;
-    s->sbi_control = 0;
-    s->sbi_started = s->sbi_read_pending = s->sbi_read_full = false;
-    s->sbi_board_adc_phase = 0;
-    s->sbi_board_adc_selector = 0;
-    s->sbi_board_adc_responses = s->sbi_reads = s->sbi_writes = 0;
-}
-/* split-source-end: 3880786556ace20e */
-/* split-source: 86784121d73bfdc4 */
-
-
-static bool msm5xxx_poc_sbi_raw_input_guest(MSM5xxxPOCMachineState *s)
-{
-    CPUState *cpu = CPU(s->cpu);
-
-    return qemu_in_vcpu_thread() && current_cpu == cpu && cpu->running &&
-           cpu->neg.can_do_io;
-}
-/* split-source-end: 86784121d73bfdc4 */
-/* split-source: 47ea65ff9a09a4b8 */
-
-
-static bool msm5xxx_poc_sbi_raw_input_selected(MSM5xxxPOCMachineState *s)
-{
-    return s->sbi_control == 0x086a &&
-           (s->sbi_board_adc_selector & s->sbi_raw_input_mask) ==
-               s->sbi_raw_input_value && s->board_adc_value <= UINT8_MAX;
-}
-/* split-source-end: 47ea65ff9a09a4b8 */
-/* split-source: 9be7dd3f138eba61 */
-
-
-bool msm5xxx_poc_sbi_raw_input_read_allowed(
-    MSM5xxxPOCMachineState *s, hwaddr offset, unsigned size)
-{
-    CPUState *cpu;
-
-    if (s->sbi_status != MSM5XXX_POC_SBI_ACCEPTED) {
-        return true;
-    }
-    if (offset == 0 && size == 2) {
-        return true;
-    }
-    if (offset != 0x0c || size != 2) {
-        s->sbi_raw_input_reject_reason = "unsupported-read-register-or-width";
-        return false;
-    }
-    cpu = CPU(s->cpu);
-    s->sbi_raw_input_last_pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-    if (!msm5xxx_poc_sbi_raw_input_guest(s) ||
-        s->sbi_raw_input_last_pc != s->sbi_raw_input_pc) {
-        s->sbi_raw_input_reject_reason = "unowned-data-read";
-        return false;
-    }
-    if (s->sbi_board_adc_phase != 9 || !s->sbi_read_full ||
-        !msm5xxx_poc_sbi_raw_input_selected(s)) {
-        s->sbi_raw_input_reject_reason = "unvalidated-data-read";
-        return false;
-    }
-    return true;
-}
-/* split-source-end: 9be7dd3f138eba61 */
-/* split-source: 69fd6d4bc1ae421a */
-
-
-bool msm5xxx_poc_sbi_raw_input_write_allowed(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value, unsigned size)
-{
-    if (s->sbi_status != MSM5XXX_POC_SBI_ACCEPTED) {
-        return true;
-    }
-    if ((offset == 0 && size == 1 &&
-         (value == 0x45 || value == 0xc5 || value == 0x4a || value == 0xca)) ||
-        (offset == 4 && size == 2 &&
-         (value == 0x0800 || value == 0x085f || value == 0x086a)) ||
-        (offset == 0x10 && size == 1 && value <= 1)) {
-        return true;
-    }
-    if (offset == 0x0c && size == 2 && value <= UINT16_MAX) {
-        if (!(value & 0x8000)) {
-            return true; /* Transmit words do not fabricate a slave response. */
-        }
-        if (value == 0x8b00 &&
-            (s->sbi_board_adc_phase == 7 || s->sbi_board_adc_phase == 11) &&
-            msm5xxx_poc_sbi_raw_input_selected(s)) {
-            return true;
-        }
-        s->sbi_raw_input_reject_reason = "unvalidated-read-request";
-        return false;
-    }
-    s->sbi_raw_input_reject_reason = "unsupported-write-register-width-or-mode";
-    return false;
-}
-/* split-source-end: 69fd6d4bc1ae421a */
-/* split-source: 5ae3494368ca1a0c */
-
-
-bool msm5xxx_poc_sbi_raw_input_peek(MSM5xxxPOCMachineState *s,
-                                          hwaddr offset, unsigned size,
-                                          uint64_t *value)
-{
-    if (msm5xxx_poc_sbi_raw_input_guest(s)) {
-        return false;
-    }
-    *value = msm5xxx_poc_backing_read(s->sbi_backing, offset, size);
-    if (offset == 0 && size == 2 &&
-        (s->sbi_status == MSM5XXX_POC_SBI_CANDIDATE ||
-         s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED)) {
-        *value = msm5xxx_poc_sbi_status_value(s);
-    }
-    return true;
-}
-/* split-source-end: 5ae3494368ca1a0c */
 /* split-source: 2ad5ab8969d14ea3 */
 
 
@@ -2380,77 +2242,7 @@ bool msm5xxx_poc_matrix_encoded_conflict(MSM5xxxPOCMachineState *s)
     return false;
 }
 /* split-source-end: 5ba25c33ab015a6d */
-/* split-source: d2a2f075f366f8e9 */
 
-
-char *msm5xxx_poc_get_sbi_raw_input_profile(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    return s->sbi_raw_input_enabled ?
-        g_strdup_printf("%x:%x:%x", s->sbi_raw_input_pc,
-                        s->sbi_raw_input_mask, s->sbi_raw_input_value) :
-        g_strdup("");
-}
-/* split-source-end: d2a2f075f366f8e9 */
-/* split-source: a577a34cd2ed9ddd */
-
-
-void msm5xxx_poc_set_sbi_raw_input_profile(Object *obj, const char *value,
-                                                 Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned long fields[3];
-    const char *part = value, *end;
-    unsigned i;
-
-    if (s->sbi_raw_input_realized || s->sbi_raw_input_enabled) {
-        error_setg(errp, "sbi-raw-input-profile is immutable after configuration or initialization");
-        return;
-    }
-    if (!*value) {
-        return;
-    }
-    for (i = 0; i < 3; i++) {
-        if (!g_ascii_isxdigit(*part) ||
-            qemu_strtoul(part, &end, 16, &fields[i]) ||
-            (i < 2 ? *end != ':' : *end != '\0')) {
-            goto malformed;
-        }
-        part = end + (i < 2);
-    }
-    if (fields[0] > UINT32_MAX || fields[0] & 1 ||
-        fields[1] < 1 || fields[1] > 0x7f || fields[2] & ~fields[1]) {
-        goto malformed;
-    }
-    s->sbi_raw_input_pc = fields[0];
-    s->sbi_raw_input_mask = fields[1];
-    s->sbi_raw_input_value = fields[2];
-    s->sbi_raw_input_enabled = true;
-    return;
-
-malformed:
-    error_setg(errp, "sbi-raw-input-profile requires READ_PC:MASK:VALUE, "
-                     "an even 32-bit PC and mask 1..7f/value within mask");
-}
-/* split-source-end: a577a34cd2ed9ddd */
-/* split-source: 4236927432eb5780 */
-
-
-char *msm5xxx_poc_get_sbi_raw_input_status(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    return g_strdup_printf(
-        "{\"configured\":%s,\"policy\":\"configured-virtual-raw-byte-uncalibrated\","
-        "\"pc\":%u,\"mask\":%u,\"value\":%u,\"lastreadpc\":%u,"
-        "\"rejectreason\":\"%s\",\"responsecount\":%" G_GUINT64_FORMAT "}",
-        s->sbi_raw_input_enabled ? "true" : "false", s->sbi_raw_input_pc,
-        s->sbi_raw_input_mask, s->sbi_raw_input_value, s->sbi_raw_input_last_pc,
-        s->sbi_raw_input_reject_reason ? s->sbi_raw_input_reject_reason : "",
-        s->sbi_board_adc_responses);
-}
-/* split-source-end: 4236927432eb5780 */
 /* split-source: 5febdab8721ed401 */
 
 
@@ -3210,57 +3002,7 @@ invalid:
                "CONTACT_PC:LEVEL (hex 0 or 10)");
 }
 /* split-source-end: dbc9fcfdb70b7be0 */
-/* split-source: 25e56ec4e42198f9 */
 
-
-char *msm5xxx_poc_get_experimental_matrix_status(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    (void)errp;
-    return s->experimental_matrix_status_enabled ?
-        g_strdup_printf("%x:%x", s->experimental_matrix_status_site,
-                        s->experimental_matrix_status_level) : g_strdup("");
-}
-/* split-source-end: 25e56ec4e42198f9 */
-/* split-source: 463de0ba176f4bc3 */
-
-
-void msm5xxx_poc_set_experimental_matrix_status(Object *obj,
-                                                       const char *value,
-                                                       Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint64_t fields[2];
-    const char *field = value;
-
-    if (s->experimental_matrix_status_enabled) {
-        goto invalid;
-    }
-    for (unsigned i = 0; i < 2; i++) {
-        const char *end;
-
-        if (!field || !g_ascii_isxdigit(*field) ||
-            qemu_strtou64(field, &end, 16, &fields[i]) < 0 ||
-            fields[i] > UINT32_MAX || (i == 0 ? *end != ':' : *end != '\0')) {
-            goto invalid;
-        }
-        field = end + 1;
-    }
-    if ((fields[0] & 1) || fields[0] > UINT32_MAX - 2 ||
-        (fields[1] != 0 && fields[1] != 0x02)) {
-        goto invalid;
-    }
-    s->experimental_matrix_status_site = fields[0];
-    s->experimental_matrix_status_level = fields[1];
-    s->experimental_matrix_status_enabled = true;
-    return;
-
-invalid:
-    error_setg(errp, "experimental-matrix-status requires exclusive "
-               "STATUS_PC:LEVEL (hex 0 or 2)");
-}
-/* split-source-end: 463de0ba176f4bc3 */
 /* split-source: 5a690575da75cfdb */
 
 

@@ -3,11 +3,11 @@ from types import SimpleNamespace
 from ...facts import source_prefix
 from ...capabilities import (Capability, CapabilityPredicate, CapabilityRegistry, Decision, Evidence, ResourceClaim)
 from .protocol import BASE, APERTURE, compatibility_events
-from .bootstrap import find_bootstraps, bootstrap_layout_at
+from .bootstrap import (bootstrap_profile_matches, find_bootstraps,
+                        bootstrap_layout_at)
 
 def bootstrap_property(config, *, original=None, loaded=None):
     """Project the SBI contract, binding actual loader bytes when supplied."""
-    from .raw import (bootstrap_profile_matches, qemu_sbi_raw_input_property, qemu_sbi_raw_input_property_for_images,)
     profile = getattr(config, 'sbi_bootstrap_profile', None)
     bind_source = original is not None or loaded is not None
     images = ()
@@ -45,12 +45,7 @@ def bootstrap_property(config, *, original=None, loaded=None):
         return None, 'malformed-entries'
     if bind_source and not all(bootstrap_profile_matches(image, profile) for image in images):
         return None, 'sbi-bootstrap-source-unclosed'
-    if bind_source:
-        raw, reason = qemu_sbi_raw_input_property_for_images(config, profile.get('raw_input'), profile, images, getattr(config, 'ram_base', 0), getattr(config,
-            'ram_size', 0))
-    else:
-        raw, reason = qemu_sbi_raw_input_property(config, profile.get('raw_input'))
-    return ('sbi=on,' + raw, None) if raw else ('sbi=on,sbi-bootstrap-only=on', reason)
+    return 'sbi=on,sbi-bootstrap-only=on', None
 
 def repeat_property(image, config, *, selected=None):
     """Retain a proved repeat site as provenance, not native access admission."""
@@ -86,9 +81,6 @@ def _sbi_decision(context):
     entries = ((context.config.board_adc_reader_address,) if legacy else tuple(profile['entries']))
     evidence = [Evidence('sbi-source-protocol', ('adc-reader' if legacy else 'bootstrap', BASE), entries)]
     properties = [tuple(field.split('=', 1)) for field in selected.split(',')]
-    if 'sbi-raw-input-profile' in dict(properties):
-        raw = profile['raw_input']
-        evidence.append(Evidence('sbi-raw-data-path', (raw['read_pc'], raw['source_selector'], raw['selector_value']), (raw['entry'], raw['read_pc']), 'linkage'))
     if repeat is not None:
         properties.append(('sbi-bootstrap-repeat', repeat))
         evidence.append(Evidence('sbi-repeated-bootstrap', repeat, (int(repeat, 16),)))
