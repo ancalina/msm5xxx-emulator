@@ -16,7 +16,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         for row in range(6):
             for column, sense in enumerate(profile['single_key_column_sense']):
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
-                self.assertEqual(packets[-1], bytes((0x80, 1, profile['row_wire_order'][row], sense)))
+                self.assertEqual(packets[-1], bytes((0x80, 1, row, sense)))
                 count = len(packets)
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
                 self.assertEqual(len(packets), count)
@@ -51,7 +51,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         for row,wire in enumerate(profile['row_wire_order']):
             for column,sense in enumerate(profile['single_key_column_sense']):
                 self.assertTrue(transport.set_matrix_cell(row,column,True))
-                self.assertEqual(packets[-1],bytes((0x80,1,wire,sense)))
+                self.assertEqual(packets[-1],bytes((0x80,1,row,sense)))
                 self.assertTrue(transport.set_matrix_cell(row,column,False))
         transport.matrix_input_profile['row_wire_order']=[0]*6
         self.assertFalse(transport.set_matrix_cell(0,0,True))

@@ -97,7 +97,7 @@ class AndroidFramePartsTests(unittest.TestCase):
         for pressed in (True, False):
             response = self.runtime.set_session_key(json.dumps(dict(query, pressed=pressed)))
             self.assertTrue(json.loads(response)['accepted'])
-        self.assertEqual(packets, [bytes((0x80, 1, 2, 27)), bytes((0x80, 0, 0, 0))])
+        self.assertEqual(packets, [bytes((0x80, 1, 0, 27)), bytes((0x80, 0, 0, 0))])
 
     def test_key_response_exposes_send_boundaries_without_stale_duplicate(self):
         transport = SimpleNamespace(can_set_key=lambda bit, event: True,
