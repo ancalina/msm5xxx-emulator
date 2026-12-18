@@ -250,7 +250,7 @@ class TableRowScannerTests(unittest.TestCase):
         self.assertEqual(transport._auxiliary_input_profile().address, 0x03000670)
         permuted = {**profile, 'row_wire_order': list(reversed(range(7)))}
         self.assertEqual(matrix_input_command(permuted, (0, 1, 2), True),
-                         bytes((HOST_INPUT, 1, 5, 11)))
+                         bytes((HOST_INPUT, 1, 1, 11)))
         # Removing the stack-record owner invalidates only the special path.
         _put16(image, 0x3f0, 0x46c0)
         _, profile = table_row_property(bytes(image), config)

@@ -381,7 +381,7 @@ class DispatchRowScannerTests(unittest.TestCase):
                     self.assertEqual(position, (event, row, column))
                     self.assertEqual(matrix_input_command(profile, position, True),
                                      bytes((HOST_INPUT, 1,
-                                            profile["row_wire_order"][row],
+                                            row,
                                             (14, 13, 11, 7)[column])))
         prop, admitted = dispatch_row_property(bytes(image), self.config)
         self.assertTrue(prop.startswith("matrix-halfword-wires="))

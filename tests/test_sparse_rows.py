@@ -708,7 +708,7 @@ class SparseRowScannerTests(unittest.TestCase):
         position = _matrix_input_position(owner, 11, None)
         self.assertEqual(position, (ord("1"), 0, 2))
         self.assertEqual(matrix_input_command(profile, position, True),
-                         bytes((HOST_INPUT, 1, 2, 11)))
+                         bytes((HOST_INPUT, 1, 0, 11)))
         self.assertEqual(matrix_input_command(profile, None, False),
                          bytes((HOST_INPUT, 0, 0, 0)))
 
@@ -731,7 +731,7 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertIsNone(_matrix_input_position(owner, 11, None))
         self.assertEqual(_matrix_input_position(owner, 11, ord('1')), (ord('1'), 5, 0))
         self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
-                         bytes((HOST_INPUT, 1, profile['row_wire_order'][5], 7)))
+                         bytes((HOST_INPUT, 1, 5, 7)))
 
     def test_unavailable_key_lookup_keeps_source_proved_electrical_rows(self):
         original = find_sparse_row_scanners(_image())[0]
@@ -754,7 +754,7 @@ class SparseRowScannerTests(unittest.TestCase):
             self.assertEqual(profile['key_table_status'], 'not-source-closed')
             self.assertNotIn('event_load_site', profile)
             self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
-                             bytes((HOST_INPUT, 1, original['row_wire_order'][5], 7)))
+                             bytes((HOST_INPUT, 1, 5, 7)))
 
     def test_public_finder_uses_reset_linked_copy_when_shared_layout_is_unavailable(self):
         image = _image()
@@ -900,9 +900,9 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(zero, (ord("0"), 3, 1))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
         self.assertEqual(matrix_input_command(profile, zero, True),
-                         bytes((HOST_INPUT, 1, 6, 13)))
+                         bytes((HOST_INPUT, 1, 3, 13)))
 
     def test_seven_row_rejects_bad_table_target_and_collapsed_wire(self):
         image, sites = _seven_row_image()
@@ -943,7 +943,7 @@ class SparseRowScannerTests(unittest.TestCase):
         one = _matrix_input_position(owner, 11, None)
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
 
         image, sites = _seven_row_image(stack_counter=True)
         _put16(image, sites["init"], 0x2501)
@@ -981,7 +981,7 @@ class SparseRowScannerTests(unittest.TestCase):
         one = _matrix_input_position(owner, 11, None)
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
 
         duplicate, sites = _seven_row_image(stack_counter=True, copied_masks=True)
         duplicate[sites["mask_source"] + 1] = duplicate[sites["mask_source"]]

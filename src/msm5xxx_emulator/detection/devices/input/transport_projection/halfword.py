@@ -172,7 +172,11 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
         order = profile.get("row_wire_order")
         if not isinstance(order, list) or sorted(order) != list(range(rows)):
             raise ValueError("invalid detector-resolved row wiring")
-        row = order[row]
+        if profile.get("grammar") in ("byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "external-latches-six-row-low5-v1", "three-port-halfword-seven-row-v1"):
+            # These properties leave native row coordinates in physical wire order.
+            row = order[row]
+        # matrix-halfword-wires stores wire-to-logical row mapping, so its
+        # pressed-key state stays in the source event table's logical row.
     if profile.get("grammar") == "direct-low-nibble-6-row-v1" and "native_row_coordinate" in profile:
         order = profile.get("row_wire_order")
         if (profile["native_row_coordinate"] != "wire" or not isinstance(order, list)

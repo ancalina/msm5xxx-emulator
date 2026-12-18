@@ -10,7 +10,7 @@ HOST_INPUT = device_domain("input.transport_projection").HOST_INPUT
 
 
 class HalfwordOffsetProjectionTests(unittest.TestCase):
-    def test_source_row_permutation_selects_physical_wires(self):
+    def test_source_row_permutation_stays_in_logical_key_state(self):
         events = list(b"123456789*0#abcdefghijkl")
         order = [2, 0, 4, 1, 5, 3]
         senses = [14, 13, 11, 7]
@@ -24,7 +24,7 @@ class HalfwordOffsetProjectionTests(unittest.TestCase):
                 position = _matrix_input_position(owner, 0, event)
                 self.assertEqual(position, (event, index % 6, index // 6))
                 self.assertEqual(matrix_input_command(source, position, True),
-                                 bytes((HOST_INPUT, 1, order[index % 6],
+                                 bytes((HOST_INPUT, 1, index % 6,
                                         senses[index // 6])))
         self.assertEqual(matrix_input_command(source, None, False),
                          bytes((HOST_INPUT, 0, 0, 0)))
