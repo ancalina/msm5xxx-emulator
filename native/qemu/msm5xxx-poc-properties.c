@@ -1341,9 +1341,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_matrix_input);
     object_class_property_set_description(
         oc, "matrix-input", "Detector-provided direct matrix input state");
-    object_class_property_add_bool(oc, "matrix-halfword-electrical",
-                                   msm5xxx_poc_get_matrix_electrical,
-                                   msm5xxx_poc_set_matrix_electrical);
     object_class_property_add_str(oc, "matrix-halfword",
                                   msm5xxx_poc_get_matrix_halfword,
                                   msm5xxx_poc_set_matrix_halfword);
@@ -1354,7 +1351,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_get_matrix_halfword_wires,
                                   msm5xxx_poc_set_matrix_halfword_wires);
     object_class_property_set_description(oc, "matrix-halfword-wires",
-        "Descriptor-gated halfword matrix with selected GPIO row wires");
+        "GPIO row latches and halfword column sense for a keypad matrix");
     object_class_property_add_str(oc, "matrix-halfword-third-port",
         msm5xxx_poc_get_matrix_third_port,
         msm5xxx_poc_set_matrix_third_port);
@@ -1385,45 +1382,21 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_matrix_encoded_ports);
     object_class_property_set_description(oc, "matrix-encoded-ports",
         "Descriptor-gated encoded keypad on GPIO728 and GPIO72c");
-    object_class_property_add_str(oc, "experimental-matrix-contact",
-                                  msm5xxx_poc_get_experimental_matrix_contact,
-                                  msm5xxx_poc_set_experimental_matrix_contact);
-    object_class_property_set_description(oc, "experimental-matrix-contact",
-        "Explicit mapped-matrix contact electrical approximation; no default level");
+    object_class_property_add_str(oc, "matrix-contact-input",
+                                  msm5xxx_poc_get_matrix_contact_input,
+                                  msm5xxx_poc_set_matrix_contact_input);
+    object_class_property_set_description(oc, "matrix-contact-input",
+        "Active-low contact bit on the selected keypad sense register");
     object_class_property_add_str(oc, "experimental-matrix-status",
                                   msm5xxx_poc_get_experimental_matrix_status,
                                   msm5xxx_poc_set_experimental_matrix_status);
     object_class_property_set_description(oc, "experimental-matrix-status",
         "Explicit mapped-matrix status electrical approximation; no default level");
-    object_class_property_add_str(oc, "matrix-row734",
-        msm5xxx_poc_get_matrix_row734, msm5xxx_poc_set_matrix_row734);
-    object_class_property_add_str(oc, "matrix-row734-state",
-        msm5xxx_poc_get_matrix_row734_state, NULL);
-    object_class_property_add_str(oc, "matrix-low5",
-                                  msm5xxx_poc_get_matrix_low5,
-                                  msm5xxx_poc_set_matrix_low5);
-    object_class_property_set_description(
-        oc, "matrix-low5", "Temporary descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-kp-low5",
-                                  msm5xxx_poc_get_matrix_kp_low5,
-                                  msm5xxx_poc_set_matrix_kp_low5);
-    object_class_property_set_description(
-        oc, "matrix-kp-low5", "KP descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-sv130",
-                                  msm5xxx_poc_get_matrix_sv130,
-                                  msm5xxx_poc_set_matrix_sv130);
-    object_class_property_set_description(
-        oc, "matrix-sv130", "SV130 descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-halfword-loop",
-                                  msm5xxx_poc_get_matrix_loop,
-                                  msm5xxx_poc_set_matrix_loop);
-    object_class_property_set_description(oc, "matrix-halfword-loop",
-        "Temporary opt-in loop matrix sense plane; contact released approximation");
     object_class_property_add_str(oc, "matrix-gpio",
                                   msm5xxx_poc_get_matrix_gpio,
                                   msm5xxx_poc_set_matrix_gpio);
     object_class_property_set_description(
-        oc, "matrix-gpio", "Temporary qualified distributed byte matrix");
+        oc, "matrix-gpio", "GPIO row latches and byte column sense for a keypad matrix");
     object_class_property_add_str(oc, "audio-aperture",
                                   msm5xxx_poc_get_audio_aperture,
                                   msm5xxx_poc_set_audio_aperture);

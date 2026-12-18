@@ -27,7 +27,7 @@ class KP2100KeypadTest(unittest.TestCase):
         profile = decoder.direct_input_profile
         self.assertEqual(decoder.direct_input_detection, "accepted")
         self.assertEqual(qemu_kp2100_low5_property(image, config, profile),
-                         "matrix-low5=1103684:6fb98:6fc3a:6fb86:6fc4a")
+                         "matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10")
         self.assertTrue(qemu_lg_matrix_irq_property(config, profile).startswith('3000c80:3000c94:200:'))
         self.assertTrue(qemu_kp2100_status_source(image, config, profile))
         for offset in (0x1f35c, 0x70ce2, 0x70ce4, 0x70cfa, 0x70cfe,

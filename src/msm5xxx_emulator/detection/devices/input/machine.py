@@ -19,7 +19,8 @@ from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property, append_row_contact_properties
 from .stack_contact import stack_contact_property
 from .row_timer import row_timer_profile
-from .wire_boot_contact import wire_boot_contact_property
+from .wire_boot_contact import wire_boot_contact_profile
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 def sv130_rex_property(machine, controller_layout=None):
     owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-sv130=')
@@ -45,8 +46,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         direct = legacy_keypad
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-        machine += (f",matrix-gpio=3000694:{direct['presence_site']:x}:"
-                    f"{direct['sense_site'] + 2:x}:3000660:3f:0:0:0:0:10")
+        machine += ",matrix-gpio=3000694:3000660:3f:0:0:0:0:10"
         self.matrix_input_profile = direct
         self.config.detection_notes.append("source GPIO keypad and external board inputs")
     else:
@@ -153,10 +153,18 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         and self.rex_stack_w1c_profile is None and not experimental_ma5_irq and self.config.rex_irq_arm_address is None and sv130_keypad_source(detector_image,
         self.config, direct) and _rex_legacy_irq_route_metadata_valid(direct['timer_bridge']['irq_route']))
     if sv130_source_closed:
+        sv130_wire_property, sv130_wire_reject = qemu_low5_matrix_property(
+            detector_image, self.config, direct)
+        if sv130_wire_property is None:
+            sv130_source_closed = False
+            self.config.detection_notes.append(
+                f"SV130 keypad wiring rejected: {sv130_wire_reject}; native fallback retained")
+    if sv130_source_closed:
         direct = qemu_sd840_numeric_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-        machine += ",matrix-sv130=on"
+        if "matrix-halfword-five-wires=" not in machine:
+            machine += "," + sv130_wire_property
         rex_property = sv130_rex_property(machine, enabled_controller_layout(detector_image))
         if rex_property is not None:
             machine += "," + rex_property
@@ -164,7 +172,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     if experimental_low5 or sd810_status or sd840_source_closed or sd9210_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
         if low5_property is not None:
-            machine += f",{low5_property}"
+            if "matrix-halfword-five-wires=" not in machine:
+                machine += f",{low5_property}"
             if sd810_status:
                 verified = qemu_sd810_sxs_menu_selection(detector_image, self.config, direct)
                 if verified is not None:
@@ -250,9 +259,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if table7 is not None:
             if (self.config.load_address == 0 and self.config.ram_base <= table7["descriptor"] <= self.config.ram_base + self.config.ram_size - 0x38 and all(0
                 <= a <= min(len(detector_image), self.config.flash_size) - n for a, n in table7["dependencies"])):
-                machine += (f",matrix-halfword={table7['descriptor']:x}:"
-                            f"{table7['presence_site']:x}:{table7['sense_site']:x}:"
-                            f"{table7['row_select_mask']:x},matrix-halfword-electrical=on")
+                machine += "," + qemu_halfword_wire_property(
+                    [0x03000724], [table7["row_select_mask"]])
                 self.matrix_input_profile = table7
                 self.config.detection_notes.append("Table-driven 7x4 GPIO matrix: released columns and separate "
                     "active-low scan contact; numeric semantics from same-image table")
@@ -409,25 +417,26 @@ def project_loaded_contact(self, machine, boot_property, detector_image, primary
         layout_claimed = any(value is not None for value in (ram_reserved,
             primary_profile, record_profile, mapped_primary_profile, upper_x16_profile, intel_profile, amd_profile, self.config.upper_flash_address, self.config.secondary_flash_address,
             self.config.native_nand_profile, self.config.nand_image))
-        shared_property, shared_profile = (None, None)
+        shared_profile = None
         if self.matrix_input_profile is not None and not other_input and boot_property is None:
-            shared_property, shared_profile = wire_boot_contact_property(self.config,
+            shared_profile, _ = wire_boot_contact_profile(self.config,
                 detector_image, primary_seed, self.matrix_input_profile,
                 eeprom_window=eeprom_gpio_window(eeprom_profile), layout_claimed=layout_claimed)
-        if shared_property is not None:
-            boot_property, contact_reject = shared_property, None
+        if shared_profile is not None:
             self.matrix_input_profile = dict(self.matrix_input_profile,
                 boot_contact=shared_profile)
+            self.config.detection_notes.append(
+                "Source-linked boot contact uses the matrix column sense register")
         else:
             boot_property, contact_reject = qemu_boot_contact_property(self.config,
                 detector_image, primary_seed, input_claimed=(self.matrix_input_profile is not None or other_input),
                 eeprom_window=eeprom_gpio_window(eeprom_profile), layout_claimed=layout_claimed)
-        if boot_property is not None:
-            machine += "," + boot_property
-            self.config.detection_notes.append("source-bound released boot contact enabled at its single guest read")
-        elif contact_reject is not None:
-            self.config.detection_notes.append(
-                f"QEMU boot contact rejected: {contact_reject}; native fallback retained")
+            if boot_property is not None:
+                machine += "," + boot_property
+                self.config.detection_notes.append("source-bound released boot contact enabled at its single guest read")
+            elif contact_reject is not None:
+                self.config.detection_notes.append(
+                    f"QEMU boot contact rejected: {contact_reject}; native fallback retained")
     return machine, boot_property
 
 def validate_loaded_status(loaded, board_status, seven_row_status, *, matrix=None, config=None):

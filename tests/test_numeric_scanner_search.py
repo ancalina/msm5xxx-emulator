@@ -98,7 +98,7 @@ class NumericScannerSearchTests(unittest.TestCase):
             self.assertEqual(profile['single_key_column_sense'], [30, 29, 27, 23, 15])
             with patch.object(source, '_descriptor_mmio_provenance', return_value={'kind': 'validated-scatter'}):
                 self.assertEqual(qemu_kp2600_matrix_property(bytes(image), config, profile),
-                    f'matrix-low5={descriptor:x}:{start + 0x94:x}:{start + 0x1c2:x}:{start + 0x24:x}:{start + 0x82:x}')
+                    'matrix-halfword-five-wires=3000728:1f:3000724:4000:532104:68808000,matrix-contact-input=300072c:10:10')
             for at in (start + 0x24, start + 0x8c, start + 0x290, 0x806, 0xa04,
                        0x1002, 0x1104, 0x1144, 0x1704, 0x1744):
                 changed = bytearray(image)

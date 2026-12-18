@@ -10,6 +10,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_for
 from .row_execution import _Bits, _row_outputs, _word
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 from .pair_flow import (
     _thumb_insn, _preserved_register, _is_mov_imm, _is_add_imm, _is_cmp_imm, _is_shift_imm, _branch_to,
@@ -507,6 +508,4 @@ def pair_row_property(image, config, *, status_descriptor_claimed=False):
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [profile["sense_address"], *profile["row_ports"]]:
         return None, None
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"]]
-    fields.extend(value for pair in zip(profile["row_ports"], profile["row_masks"]) for value in pair)
-    return "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields), profile
+    return qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"]), profile

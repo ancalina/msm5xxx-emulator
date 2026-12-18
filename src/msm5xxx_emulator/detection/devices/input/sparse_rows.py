@@ -13,6 +13,7 @@ from msm5xxx_emulator.detection.startup_layouts import layouts
 from .row_execution import _Bits, _region_values, _row_clear_helper, _row_outputs, _word
 from .sparse_presence import cleared_prefix_presence, nibble_read_sites, presence_for_loop, released_contact
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 
 GRAMMAR = "sparse-halfword-six-row-v1"
@@ -491,11 +492,10 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
     status = _scan_status(image, config, profile)
     if status is not None:
         profile["scan_status"] = status
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"],
-              profile["row_ports"][0], profile["row_masks"][0], profile["row_ports"][1], profile["row_masks"][1]]
-    for source in profile.get("source_sites", ())[1:]:
-        fields.extend((source["presence_site"], source["sense_site"]))
-    value = "matrix-halfword-wires=" + ":".join(f"{field:x}" for field in fields)
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile.get("row_wire_order"),
+        senses=profile.get("single_key_column_sense"))
     from .released_contact import append_row_contact_properties
     value = append_row_contact_properties(value, profile, config)
     return value, profile

@@ -39,7 +39,9 @@ class SD9210KeypadTest(unittest.TestCase):
         self.assertEqual(set(decoder._direct_matrix_positions(numeric)), set(range(11, 23)))
         prop, reason = qemu_low5_matrix_property(image, config, numeric)
         self.assertIsNone(reason)
-        self.assertEqual(prop, "matrix-low5=1816618:787be:78906:78784:787aa")
+        self.assertEqual(prop,
+            "matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,"
+            "matrix-contact-input=300072c:10:10")
         for offset in (0x3a, 0x3e, 0x48, 0x60, 0x64):
             changed = bytearray(image)
             changed[profile["function"] + offset] ^= 1

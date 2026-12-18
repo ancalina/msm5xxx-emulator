@@ -276,7 +276,7 @@ class TableRowScannerTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=0x5000)
         prop, profile = table_row_property(image, config)
-        self.assertEqual(prop, "matrix-halfword-wires=1000100:580:600:3000724:7f:0:0")
+        self.assertEqual(prop, "matrix-halfword-wires=3000724:7f:0:0")
         self.assertIsNotNone(profile)
         config.flash_size = 0x1000
         self.assertEqual(table_row_property(image, config), (None, None))
@@ -288,7 +288,7 @@ class TableRowScannerTests(unittest.TestCase):
                 config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                          ram_size=0x00800000, flash_size=len(image))
                 prop, profile = table_row_property(image, config)
-                self.assertEqual(prop, f"matrix-halfword-wires=1000100:580:600:3000724:{mask:x}:0:0")
+                self.assertEqual(prop, f"matrix-halfword-wires=3000724:{mask:x}:0:0")
                 self.assertEqual(profile['row_ports'], [0x03000724, 0])
                 self.assertEqual(profile['row_masks'], [mask, 0])
                 self.assertEqual(profile['row_active_level'], 0)

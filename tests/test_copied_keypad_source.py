@@ -116,7 +116,7 @@ class CopiedKeypadSourceTests(unittest.TestCase):
         image, config, profile = self.fixture(scanner=0x500, restore=0x100, outer=0xa00)
         matrix, error = qemu_low5_matrix_property(bytes(image), config, profile)
         self.assertIsNone(error)
-        self.assertEqual(matrix, 'matrix-low5=1001000:528:64e:66a')
+        self.assertEqual(matrix, 'matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000')
         rex, error = qemu_low5_rex_c80_property(config, profile)
         self.assertIsNone(error)
         self.assertIsNotNone(rex)

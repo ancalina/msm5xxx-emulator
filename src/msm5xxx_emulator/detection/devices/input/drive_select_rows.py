@@ -11,6 +11,7 @@ from .row_execution import _row_outputs,_Bits,_irq
 from .table_rows import _literal,_word,_branch
 from .startup_copy import reset_linked_input_copy
 from .source_flow import closed_input_region
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 GRAMMAR='descriptor-drive-select-low5-v1'
 
@@ -137,8 +138,7 @@ def drive_select_property(image,config):
   except(ValueError,struct.error,IndexError,TypeError):continue
  if len(found)!=1:return None,None
  profile=found[0]
- fields=(profile['descriptor'],profile['presence_site'],profile['sense_site'],profile['row_ports'][0],profile['row_masks'][0],0,0)
- value='matrix-halfword-five-wires='+':'.join(f'{v:x}'for v in fields)
+ value=qemu_halfword_wire_property(profile['row_ports'],profile['row_masks'],five_columns=True)
  from .released_contact import append_row_contact_properties
  return append_row_contact_properties(value,profile,config),profile
 def _event_table(image,site,size,subtract,limit):

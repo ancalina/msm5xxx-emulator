@@ -635,7 +635,6 @@ static void msm5xxx_poc_reset(void *opaque)
     s->dmd_5500_rejections = 0;
     s->board_status_input_backing =
         s->board_status_input_level & s->board_status_input_mask;
-    msm5xxx_poc_matrix_row734_reset(s);
     s->matrix_input_backing = s->matrix_input_reset;
     /* Host contacts and chardev frames survive guest reset. */
     s->matrix_input_host_events = 0;
@@ -1480,12 +1479,6 @@ void msm5xxx_poc_init(MachineState *machine)
         exit(EXIT_FAILURE);
     }
 
-    if (s->matrix_input_electrical &&
-        (!s->matrix_input_enabled || !s->matrix_input_halfword ||
-         (!s->matrix_input_wires && s->matrix_input_row_mask != 0x3b03))) {
-        error_report("matrix-halfword-electrical requires row wires or a seven-row matrix");
-        exit(EXIT_FAILURE);
-    }
     if (s->direct_lcd_enabled && (upper_nor_enabled ||
         (direct_x16_nor_enabled && !s->amd_adjacent_nv && !s->intel_adjacent_nv && !s->sharp_primary_nv) ||
         s->raw_nand_main_enabled || s->small_nand_enabled ||
@@ -1632,68 +1625,47 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("amd-x16-nor requires RAM containment or exclusive adjacent NV mode");
         exit(EXIT_FAILURE);
     }
-    /* Reject an EEPROM boundary through either mapped halfword register. */
-    if ((s->matrix_input_row_mask || s->matrix_input_loop || s->matrix_input_kp_low5 ||
-         s->matrix_input_sv130_low5) && s->eeprom_gpio_enabled) {
+    /* Reject partial EEPROM overlap with mapped halfword row/sense registers. */
+    if (s->matrix_input_row_mask && s->eeprom_gpio_enabled) {
         uint64_t start = s->eeprom_gpio_base;
         uint64_t end = start + MSM5XXX_POC_EEPROM_GPIO_SIZE;
 
-        const unsigned loop_offsets[] = { 0x720, 0x728, 0x72c };
-        for (unsigned port_index = 0; port_index < ((s->matrix_input_loop || s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) ? 3 : 2); port_index++) {
-            unsigned offset = (s->matrix_input_loop || s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) ? loop_offsets[port_index] : 0x724 + 8 * port_index;
-            uint64_t address = MSM5XXX_POC_MSM_BASE + offset;
+        const unsigned offsets[] = { 0x724, 0x72c };
+        for (unsigned port_index = 0; port_index < ARRAY_SIZE(offsets);
+             port_index++) {
+            uint64_t address = MSM5XXX_POC_MSM_BASE + offsets[port_index];
 
             if (start < address + 2 && end > address &&
-                (s->matrix_input_kp_low5 || s->matrix_input_sv130_low5 ||
-                 !(start <= address && end >= address + 2))) {
+                !(start <= address && end >= address + 2)) {
                 error_report("mapped halfword register partially overlaps "
                              "EEPROM GPIO aperture");
                 exit(EXIT_FAILURE);
             }
         }
     }
-    /* Loop selector and sense apertures cannot bypass unrelated owners. */
-    if (s->matrix_input_loop || s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) {
-        const unsigned offsets[] = { 0x720, 0x728, 0x72c };
-        for (unsigned port_index = 0; port_index < sizeof(offsets) / sizeof(offsets[0]); port_index++) {
-            uint64_t address = MSM5XXX_POC_MSM_BASE + offsets[port_index];
-            bool ready = s->ready_poll_enabled && !s->ready_poll_lcd_enabled;
-            if ((s->board_revision_enabled &&
-                 (uint64_t)s->board_revision_address < address + 2 &&
-                 (uint64_t)s->board_revision_address + 4 > address) ||
-                (s->board_status_input_enabled &&
-                 !msm5xxx_poc_loop_status_matches(s) &&
-                 (uint64_t)s->board_status_input_address < address + 2 &&
-                 (uint64_t)s->board_status_input_address +
-                    (s->board_status_input_descriptor ? 2 : 1) > address) ||
-                (ready &&
-                 ((s->ready_status_address >= address &&
-                   s->ready_status_address < address + 2) ||
-                  (s->ready_pulse_address >= address &&
-                   s->ready_pulse_address < address + 2) ||
-                  (s->ready_poll_control_enabled &&
-                   s->ready_control_address >= address &&
-                   s->ready_control_address < address + 2)))) {
-                error_report("matrix-halfword-loop conflicts with an MMIO owner");
-                exit(EXIT_FAILURE);
-            }
-        }
-    }
-    /* Diagnostic contact cannot replace an EEPROM protocol pin or another class. */
-    if (s->experimental_matrix_contact_enabled) {
+    /* The contact pin is part of the matrix sense register. */
+    if (s->matrix_contact_input_enabled) {
         uint64_t address = s->matrix_input_wires ? s->matrix_input_address :
             MSM5XXX_POC_MSM_BASE + 0x72c;
         bool pin_collision = s->eeprom_gpio_enabled &&
             (((uint64_t)s->eeprom_gpio_base + s->eeprom_data_offset == address &&
-              (s->eeprom_data_mask & 0x10)) ||
+              (s->eeprom_data_mask & s->matrix_contact_input_mask)) ||
              ((uint64_t)s->eeprom_gpio_base + s->eeprom_clock_offset == address &&
-              (s->eeprom_clock_mask & 0x10)) ||
+              (s->eeprom_clock_mask & s->matrix_contact_input_mask)) ||
              ((uint64_t)s->eeprom_gpio_base + s->eeprom_direction_offset == address &&
-              (s->eeprom_data_mask & 0x10)));
+              (s->eeprom_data_mask & s->matrix_contact_input_mask)));
+        bool status_collision = s->board_status_input_enabled &&
+            s->board_status_input_address == address &&
+            (s->board_status_input_mask & s->matrix_contact_input_mask);
 
-        if (!msm5xxx_poc_matrix_contact_site_valid(s) || pin_collision) {
-            error_report("experimental-matrix-contact requires an exclusive "
-                         "mapped halfword read site and unowned bit 0x10");
+        if (!s->matrix_input_halfword || address != s->matrix_contact_input_address ||
+            (s->matrix_input_no_key != 0x0f &&
+             (s->matrix_input_no_key != 0x1f || !s->matrix_input_wires)) ||
+            s->matrix_contact_input_mask != 0x10 ||
+            s->matrix_contact_input_level != s->matrix_contact_input_mask ||
+            pin_collision || status_collision) {
+            error_report("matrix-contact-input requires an unowned active-low "
+                         "sense-register bit");
             exit(EXIT_FAILURE);
         }
     }
@@ -1724,44 +1696,16 @@ void msm5xxx_poc_init(MachineState *machine)
             (base + s->eeprom_direction_offset == address && (s->eeprom_data_mask & 2));
 
         if (!s->matrix_input_halfword || !s->matrix_input_row_mask ||
-            s->matrix_input_loop || s->matrix_input_low5 || s->matrix_input_gpio ||
+            s->matrix_input_gpio ||
             !s->eeprom_gpio_enabled || base > address ||
             base + MSM5XXX_POC_EEPROM_GPIO_SIZE < address + 2 ||
             s->primary_nor_size < 2 || (site & 1) ||
             site > s->primary_nor_size - 2 ||
             site == s->matrix_input_presence_site || site == s->matrix_input_sense_site ||
-            (s->experimental_matrix_contact_enabled &&
-             site == s->experimental_matrix_contact_site) || owner_conflict || pin_collision) {
+            owner_conflict || pin_collision) {
             error_report("experimental-matrix-status requires exclusive mapped "
                          "halfword EEPROM read ownership and unowned bit 0x02");
             exit(EXIT_FAILURE);
-        }
-    }
-    if (s->matrix_input_row734) {
-        uint32_t sites[] = {s->matrix_input_presence_site, s->matrix_input_sense_site,
-            s->matrix_row734_presence2, s->matrix_row734_sense2,
-            s->matrix_row734_boot_site};
-        uint32_t ports[] = {0x03000720, 0x03000728, 0x0300072c, 0x03000734};
-        for (unsigned index = 0; index < ARRAY_SIZE(sites); index++) {
-            if (s->primary_nor_size < 4 || sites[index] > s->primary_nor_size - 4) {
-                error_report("matrix-row734 source site exceeds primary NOR");
-                exit(EXIT_FAILURE);
-            }
-        }
-        for (unsigned index = 0; index < 2; index++) {
-            uint64_t address = s->matrix_row734_row_tables[index];
-            if (address < s->ram_base || address + 12 >
-                (uint64_t)s->ram_base + machine->ram_size) {
-                error_report("matrix-row734 row table exceeds RAM");
-                exit(EXIT_FAILURE);
-            }
-        }
-        for (unsigned index = 0; index < ARRAY_SIZE(ports); index++) {
-            if (s->eeprom_gpio_enabled && s->eeprom_gpio_base < ports[index] + 2 &&
-                (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE > ports[index]) {
-                error_report("matrix-row734 conflicts with an EEPROM GPIO owner");
-                exit(EXIT_FAILURE);
-            }
         }
     }
     /* Final property ordering must preserve GPIO owners and code bounds. */
@@ -1835,54 +1779,21 @@ void msm5xxx_poc_init(MachineState *machine)
         }
     }
     if (s->matrix_input_wires) {
-        if (s->primary_nor_size < 2 ||
-            s->matrix_input_wire_site_count < 2 ||
-            s->matrix_input_wire_site_count >
-                ARRAY_SIZE(s->matrix_input_wire_sites) ||
-            (s->matrix_input_wire_sense_override ?
+        if ((s->matrix_input_wire_sense_override ?
              s->matrix_input_wire_sense_override : msm5xxx_poc_matrix_wire_registers(
                 s->matrix_input_wire_port[0],
                 s->matrix_input_wire_port[1])) != s->matrix_input_address) {
-            error_report("matrix-halfword-wires has invalid sites or bank");
+            error_report("matrix-halfword-wires has invalid register layout");
             exit(EXIT_FAILURE);
         }
-        for (unsigned site_index = 0;
-             site_index < s->matrix_input_wire_site_count; site_index++) {
-            uint32_t site = s->matrix_input_wire_sites[site_index];
-
-            if ((site & 1) || site > s->primary_nor_size - 2) {
-                error_report("matrix-halfword-wires source site exceeds primary NOR");
-                exit(EXIT_FAILURE);
-            }
-            for (unsigned prior_index = 0; prior_index < site_index;
-                 prior_index++) {
-                if (s->matrix_input_wire_sites[prior_index] == site) {
-                    error_report("matrix-halfword-wires source sites must be distinct");
-                    exit(EXIT_FAILURE);
-                }
-            }
-        }
-    }
-    if ((s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) &&
-        s->board_status_input_enabled) {
-        error_report("matrix-kp-low5 conflicts with board-status-input");
-        exit(EXIT_FAILURE);
-    }
-    if (s->matrix_input_kp_low5 &&
-        s->matrix_input_kp_contact2 >= s->primary_nor_size - 2) {
-        error_report("matrix-kp-low5 contact outside primary NOR");
-        exit(EXIT_FAILURE);
     }
     if (s->matrix_input_halfword &&
-        (s->matrix_input_descriptor < s->ram_base ||
-         (uint64_t)s->matrix_input_descriptor + 0x38 >
-             (uint64_t)s->ram_base + machine->ram_size ||
-         s->matrix_input_presence_site >= s->primary_nor_size - 2 ||
-         s->matrix_input_sense_site >= s->primary_nor_size - 2 ||
-         (s->matrix_input_sense_site2 &&
-          s->matrix_input_sense_site2 >= s->primary_nor_size - 2) ||
-         ((s->matrix_input_loop || s->matrix_input_kp_low5 || s->matrix_input_sv130_low5) &&
-          s->matrix_input_contact_site >= s->primary_nor_size - 2) ||
+        ((!s->matrix_input_wires &&
+          (s->matrix_input_descriptor < s->ram_base ||
+           (uint64_t)s->matrix_input_descriptor + 0x38 >
+               (uint64_t)s->ram_base + machine->ram_size ||
+           s->matrix_input_presence_site >= s->primary_nor_size - 2 ||
+           s->matrix_input_sense_site >= s->primary_nor_size - 2)) ||
          (s->board_status_input_enabled &&
           !msm5xxx_poc_matrix_wire_board_shared(s) &&
           s->board_status_input_address >=
@@ -1894,14 +1805,6 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("matrix-halfword conflicts with the final memory map");
         exit(EXIT_FAILURE);
     }
-    if (s->matrix_input_contact_precheck[0] &&
-        (s->primary_nor_size < 2 ||
-         s->matrix_input_contact_precheck[0] >= s->primary_nor_size - 2 ||
-         s->matrix_input_contact_precheck[1] >= s->primary_nor_size - 2 ||
-         s->matrix_input_contact_precheck[2] >= s->primary_nor_size - 2)) {
-        error_report("matrix-low5 contact sites outside primary NOR");
-        exit(EXIT_FAILURE);
-    }
     if (s->board_status_input_descriptor &&
         !(s->board_status_input_enabled && !s->matrix_input_enabled &&
           s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x720 &&
@@ -1909,26 +1812,15 @@ void msm5xxx_poc_init(MachineState *machine)
           s->board_status_input_descriptor >= s->ram_base &&
           (uint64_t)s->board_status_input_descriptor + 8 <=
               (uint64_t)s->ram_base + machine->ram_size) &&
+        !msm5xxx_poc_matrix_wire_board_status_descriptor_valid(s,
+          s->ram_base, (uint64_t)s->ram_base + machine->ram_size) &&
         (!s->board_status_input_enabled || !s->matrix_input_halfword ||
          s->matrix_input_row_mask ||
          s->board_status_input_descriptor != s->matrix_input_descriptor ||
          s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720 ||
-         s->board_status_input_mask != (s->matrix_input_low5 ? 1 :
-                                        s->matrix_input_loop ? 0x10 : 4) ||
-         (s->matrix_input_low5 &&
-          s->board_status_input_descriptor != 0x01816618 &&
-          s->board_status_input_descriptor != 0x0181661c &&
-          s->board_status_input_descriptor != 0x01103684))) {
+         s->board_status_input_mask != 4)) {
         error_report("board-status-descriptor requires matching halfword "
                      "matrix and status GPIO class");
-        exit(EXIT_FAILURE);
-    }
-    /* Status reads use native RAM backing; do not bypass EEPROM GPIO ownership. */
-    if (msm5xxx_poc_loop_status_matches(s) && s->eeprom_gpio_enabled &&
-        (uint64_t)s->eeprom_gpio_base < MSM5XXX_POC_MSM_BASE + 0x722 &&
-        (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
-            MSM5XXX_POC_MSM_BASE + 0x720) {
-        error_report("loop status conflicts with EEPROM GPIO ownership");
         exit(EXIT_FAILURE);
     }
     if (s->raw_nand_main_enabled &&
@@ -1943,18 +1835,13 @@ void msm5xxx_poc_init(MachineState *machine)
         exit(EXIT_FAILURE);
     }
     /* Machine properties arrive in any order, so total the rows here. */
-    s->matrix_input_rows += ctpop16(s->matrix_input_wire_mask[2]);
-    if (s->matrix_input_wire_mask[2] &&
-        (!s->matrix_input_wires || s->matrix_input_wire_sense_override ||
-         !s->matrix_input_wire_port[1] || s->matrix_input_rows > 8 ||
-         s->matrix_input_wire_port[2] <= s->matrix_input_wire_port[1] ||
-         msm5xxx_poc_matrix_wire_register(s->matrix_input_wire_port[2]) !=
-             s->matrix_input_address)) {
-        error_report("matrix-halfword-third-port requires two lower row ports in one bank");
+    msm5xxx_poc_matrix_wire_complete_rows(s);
+    if (!msm5xxx_poc_matrix_wire_third_port_valid(s)) {
+        error_report("matrix third port requires non-overlapping rows in the same sense bank");
         exit(EXIT_FAILURE);
     }
     if (s->matrix_key_irq_mask &&
-        (!s->matrix_input_wires || !s->experimental_matrix_contact_enabled ||
+        (!s->matrix_input_wires || !s->matrix_contact_input_enabled ||
          !s->rex_irq_c80 ||
          s->rex_irq_status_address != MSM5XXX_POC_MSM_BASE + 0xc80 ||
          (s->matrix_key_irq_mask & s->rex_irq_mask) ||
@@ -2978,8 +2865,6 @@ void msm5xxx_poc_init(MachineState *machine)
             (s->eeprom_gpio_enabled && s->eeprom_gpio_base < 0x03000724 &&
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
                 0x03000720) ||
-            s->matrix_input_loop || s->matrix_input_kp_low5 ||
-            s->matrix_input_sv130_low5 || s->matrix_input_row734 ||
             (s->ready_poll_enabled &&
              (s->ready_status_address == 0x03000720 ||
               s->ready_pulse_address == 0x03000720 ||
@@ -3571,7 +3456,7 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_transaction_commit();
     }
     if (s->board_status_input_enabled &&
-        (!s->matrix_input_enabled || s->matrix_input_low5) &&
+        (!s->matrix_input_enabled || s->matrix_input_wires) &&
         s->board_status_input_descriptor == 0x01816618 &&
         s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x720 &&
         s->board_status_input_mask == 1) {
@@ -4332,7 +4217,7 @@ void msm5xxx_poc_init(MachineState *machine)
         /* Mapped keypad sense and NAND R/B may occupy separate bytes.
          * The final map check below, not a global keypad flag, proves that
          * this ready aperture is free (or shares only an independent pin). */
-        if (!s->raw_nand_ready_address || s->matrix_input_loop ||
+        if (!s->raw_nand_ready_address ||
             (s->board_status_input_enabled &&
              s->board_status_input_address < s->raw_nand_ready_address + 2 &&
              s->raw_nand_ready_address < s->board_status_input_address + 2 &&

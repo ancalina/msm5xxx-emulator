@@ -11,6 +11,7 @@ from .byte_rows import _row_wires
 from .row_execution import _Bits, _clear_outputs, _row_outputs, _word
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 GRAMMAR = "descriptor-dispatch-six-row-v1"
 
@@ -300,11 +301,7 @@ def dispatch_row_property(image, config, *, status_descriptor_claimed=False):
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [profile["sense_address"], *profile["row_ports"]]:
         return None, None
-    ports = list(zip(profile["row_ports"], profile["row_masks"]))
-    ports.extend([(0, 0)] * (2 - len(ports)))
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"],
-              *[value for port in ports for value in port]]
-    value = "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields)
+    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
     from .released_contact import append_row_contact_properties
     value = append_row_contact_properties(value, profile, config)
     return value, profile

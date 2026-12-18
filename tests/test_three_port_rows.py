@@ -161,9 +161,10 @@ def _detect(image, **config):
 class ThreePortRowTests(unittest.TestCase):
     def test_wiring_interrupt_contact_and_slide_come_from_code(self):
         value, profile = _detect(_fixture())
-        self.assertEqual(value.split(",")[0].split(":")[3:], ["3000720", "6", "3000724", "30"])
+        self.assertEqual(value.split(",")[0].split("=")[1].split(":"),
+                         ["3000720", "6", "3000724", "30"])
         self.assertEqual(value.split(",")[1:], ["matrix-halfword-third-port=3000728:7",
-            f"experimental-matrix-contact={SCANNER + 8:x}:10",
+            "matrix-contact-input=300072c:10:10",
             f"matrix-key-irq={IRQ_TABLE + LINE * 28 + 0x14:x}:{ISR | 1:x}:2000",
             "board-status-input=3000720:1:1"])
         self.assertEqual(profile["row_wire_order"], [4, 5, 6, 3, 2, 1, 0])
@@ -188,7 +189,8 @@ class ThreePortRowTests(unittest.TestCase):
         source = read_native_source(SOURCE)
         start = source.index("static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s)\n{")
         code = "".join(_function(source, "msm5xxx_poc_" + name) for name in (
-            "matrix_wire_control_register", "matrix_wire_sense", "matrix_wire_contact"))
+            "matrix_wire_control_register", "matrix_wire_outputs_enabled",
+            "matrix_wire_sense"))
         code += source[start:source.index("\n}\n", start) + 3]
         program = r'''
 #include <assert.h>
@@ -197,14 +199,16 @@ class ThreePortRowTests(unittest.TestCase):
 #define MSM5XXX_POC_MSM_BASE 0x03000000
 #define MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW UINT8_MAX
 typedef struct {
-    bool matrix_input_wires, experimental_matrix_contact_enabled, matrix_input_pressed, rex_irq_route_active;
-    uint32_t experimental_matrix_contact_site, matrix_input_address, matrix_input_rejections;
+    bool matrix_input_wires, matrix_contact_input_enabled, matrix_input_pressed, rex_irq_route_active;
+    uint32_t matrix_contact_input_address, matrix_input_address, matrix_input_rejections;
     uint32_t matrix_input_wire_port[3], matrix_input_wire_control[3], matrix_key_irq_slot, matrix_key_irq_callback;
     uint16_t matrix_input_wire_mask[3], matrix_key_irq_mask, rex_irq_pending[3];
-    uint8_t experimental_matrix_contact_level, matrix_input_sideband_mask;
+    uint8_t matrix_input_wire_row_map[8];
+    bool matrix_input_wire_row_map_enabled;
+    uint8_t matrix_contact_input_mask, matrix_contact_input_level, matrix_input_sideband_mask;
     uint8_t matrix_input_row, matrix_input_rows, matrix_input_sense, matrix_input_no_key;
 } MSM5xxxPOCMachineState;
-static uint16_t port[3];
+static uint16_t port[8];
 static uint32_t installed;
 static unsigned updates;
 static uint16_t msm5xxx_poc_matrix_wire_backing_read(MSM5xxxPOCMachineState *s, uint32_t address)
@@ -215,8 +219,9 @@ static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; upd
 int main(void)
 {
     MSM5xxxPOCMachineState s = {
-        .matrix_input_wires = true, .experimental_matrix_contact_enabled = true, .rex_irq_route_active = true,
-        .experimental_matrix_contact_site = 0x100, .experimental_matrix_contact_level = 0x10,
+        .matrix_input_wires = true, .matrix_contact_input_enabled = true, .rex_irq_route_active = true,
+        .matrix_contact_input_address = 0x0300072c, .matrix_contact_input_mask = 0x10,
+        .matrix_contact_input_level = 0x10,
         .matrix_input_address = 0x0300072c, .matrix_input_sideband_mask = 0x10,
         .matrix_input_wire_port = {0x03000720, 0x03000724, 0x03000728},
         .matrix_input_wire_mask = {6, 0x30, 7}, .matrix_input_rows = 7, .matrix_input_no_key = 15,
@@ -224,7 +229,8 @@ int main(void)
     };
     uint16_t value;
 
-    port[0] = port[1] = 0xffff;
+    port[0] = port[1] = port[2] = 0xffff;
+    port[3] = 0x0006; port[4] = 0x0030; port[5] = 0x0007;
     port[2] = 0xfffb; /* Only the last row is driven. */
     s.matrix_input_pressed = true;
     s.matrix_input_sense = 11;
@@ -232,10 +238,8 @@ int main(void)
         s.matrix_input_row = row;
         assert(msm5xxx_poc_matrix_wire_sense(&s, 0, &value) && value == (row == 6 ? 11 : 15));
     }
-    assert(msm5xxx_poc_matrix_wire_contact(&s, 0, 0x100, 0x0300072c, 0x0300072c, &value) && value == 0x10);
     s.matrix_input_row = MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW;
     s.matrix_input_sense = 0x10;
-    assert(msm5xxx_poc_matrix_wire_contact(&s, 0, 0x100, 0x0300072c, 0x0300072c, &value) && !value);
     assert(msm5xxx_poc_matrix_wire_sense(&s, 0, &value) && value == 15);
     msm5xxx_poc_matrix_key_irq(&s); /* Scanner not installed: no line. */
     assert(!s.rex_irq_pending[0] && !updates);

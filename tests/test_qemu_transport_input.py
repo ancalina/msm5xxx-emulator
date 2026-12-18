@@ -560,7 +560,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                        global_sense_sites=[0x10], row_sense_sites=[0x20])
         helper = MODULE.qemu_low5_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-low5=1800100:12:22', None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000', None))
         self.assertEqual(profile['row_ports'], [0x03000728, 0x03000724])
         self.assertEqual(profile['row_masks'], [31, 0x4000])
         self.assertEqual(profile['row_wire_order'], list(range(6)))
@@ -581,7 +581,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         paired_profile = dict(profile, function=0x8216c, prologue=0x8216e,
             global_sense_sites=[0x82192], row_sense_sites=[0x822b8, 0x822d4])
         self.assertEqual(helper(bytes(paired_image), paired_config, paired_profile),
-            ('matrix-low5=1800100:82194:822ba:822d6', None))
+            ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000', None))
         self.assertEqual(helper(bytes(paired_image), paired_config,
             dict(paired_profile, row_sense_sites=[0x822b8, 0x822d6])),
             (None, 'ambiguous-sense-roles'))
@@ -616,7 +616,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
               mock.patch.object(FirmwareFacts, 'thumb_literal_value', autospec=True,
                                 side_effect=lambda *_args: 0x1816618)):
             self.assertEqual(helper(bytes(image), config, sd810),
-                             ('matrix-low5=1816618:12:22:3c:62:82', None))
+                             ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10', None))
             self.assertEqual(helper(bytes(image), config, profile),
                              (None, 'conflicting-status-profile'))
         with mock.patch.object(INPUT_PROJECTION, 'sd810_gpio_board_status_profile',
@@ -684,7 +684,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config.board_status_input = SimpleNamespace(address=0x3000720, mask=1, default=1)
         prop, reject = MODULE.qemu_low5_matrix_property(probe.image, config, profile)
         self.assertIsNone(reject)
-        self.assertTrue(prop.startswith('matrix-low5=181661c:'))
+        self.assertTrue(prop.startswith('matrix-halfword-five-wires=3000728:'))
 
 
     def test_loop_matrix_property_and_numeric_packets(self):
@@ -700,14 +700,18 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                        promotion='temporary-evidence-gated',
                        descriptor=0x1000100, copied_descriptor=0x17fe000,
                        descriptor_copy=dict(copy_loop=0x80,source=0x40,target=0x17fe000,size=0x54),
+                       row_selection=dict(ports=[0x3000728,0x3000720],
+                                          masks=[31,32],
+                                          row_values=[(31^(1<<r),32) for r in range(5)]+[(31,0)],
+                                          presence_values=[(30,32),(0,0)]),
                        contact_site=0x12,presence_site=0x22,sense_site=0x32,
                        token_cells=[dict(event=v,row=i%6,column=i//6)
                                     for i,v in enumerate(b'123456789*0#')])
         helper=MODULE.qemu_halfword_matrix_property
         self.assertEqual(helper(bytes(image),config,profile),
-                         ('matrix-halfword-loop=1000100:12:22:32',None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000720:20:543210:68800000,matrix-contact-input=300072c:10:10',None))
         self.assertEqual(helper(bytes(image),config,profile,enabled=False),
-                         ('matrix-halfword-loop=1000100:12:22:32',None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000720:20:543210:68800000,matrix-contact-input=300072c:10:10',None))
         for changed in ({'grammar':'indirect-halfword-six-row-v1'},
                         {'grammar':'indirect-halfword-mapped-row-v1'},
                         {'grammar':'unknown'}, {'promotion':'experimental-only'},
@@ -956,11 +960,11 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         owner = (0x3000720, 0, 0x20, 0, 0x40, 0xc, 0x8000)
         with mock.patch.object(INPUT_PROJECTION, 'eeprom_gpio_profile', return_value=(owner, None)):
             self.assertEqual(helper(bytes(image), config, profile, enabled=False),
-                             ('matrix-halfword=1000628:12:22:3b03,'
-                              'experimental-matrix-contact=32:10,'
-                              'experimental-matrix-status=42:2,matrix-halfword-electrical=on', None))
+                             ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880,'
+                              'matrix-contact-input=300072c:10:10,'
+                              'experimental-matrix-status=42:2', None))
             self.assertEqual(helper(bytes(image), config, profile, enabled=True),
-                             ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
+                             ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880', None))
             # A source-proven lid owner replaces only the status diagnostic.
             from msm5xxx_emulator.core.config import BoardStatusInput
             lid = BoardStatusInput(0x3000728, 2, 2)
@@ -970,8 +974,8 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             with mock.patch('msm5xxx_emulator.detection.devices.board_contact.indirect_scanner_at',
                             return_value=(lid, '')) as prove:
                 self.assertEqual(helper(bytes(image), owned, closed, enabled=False),
-                                 ('matrix-halfword=1000628:12:22:3b03,'
-                                  'experimental-matrix-contact=32:10,matrix-halfword-electrical=on', None))
+                                 ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880,'
+                                  'matrix-contact-input=300072c:10:10', None))
                 prove.assert_called_once_with(bytes(image), 0x3c)
                 mismatched = deepcopy(closed)
                 mismatched['scan_gates']['status_entry'] += 2
@@ -1049,7 +1053,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                                     for i, event in enumerate(b'123456789*0#')])
         helper = MODULE.qemu_halfword_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
+                         ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880', None))
         self.assertEqual(helper(bytes(image), config, dict(profile,
                          grammar='indirect-halfword-six-row-v1', rows=6)),
                          ('matrix-halfword=1000628:12:22', None))

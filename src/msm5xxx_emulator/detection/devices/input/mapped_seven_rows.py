@@ -17,6 +17,7 @@ from .mapped_seven_rows_flow import (
 )
 from .row_execution import _Bits, _region_values, _row_outputs, _word
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 
 GRAMMAR = "mapped-halfword-seven-row-v1"
@@ -400,11 +401,7 @@ def mapped_seven_row_property(image, config, *, status_descriptor_claimed=False)
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [*profile["row_ports"], 0x0300072c]:
         return None, None
-    ports = list(zip(profile["row_ports"], profile["row_masks"]))
-    ports.extend([(0, 0)] * (2 - len(ports)))
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"],
-              *[value for pair in ports for value in pair]]
-    value = "matrix-halfword-wires=" + ":".join(f"{item:x}" for item in fields)
+    value = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
     profile["source_sites"] = [{key: profile[key] for key in
         ("presence_site", "sense_site", "event_load_site", "event_register")}]
     profile["source_sites"][0]["event_sink_site"] = profile["event_sink_site"]

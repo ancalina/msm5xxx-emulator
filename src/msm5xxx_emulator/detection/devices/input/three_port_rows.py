@@ -11,6 +11,8 @@ from msm5xxx_emulator.detection.facts import facts_for
 from .byte_rows import _row_wires
 from .row_execution import _Bits, _clear_outputs, _region_values, _row_outputs, _word
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import (qemu_halfword_wire_property,
+    qemu_matrix_contact_property)
 
 GRAMMAR = "three-port-halfword-seven-row-v1"
 _SENSE = 0x0300072c
@@ -218,10 +220,14 @@ def three_port_row_property(image, config, *, status_descriptor_claimed=False):
     if any(not 0 <= at <= min(len(image), config.flash_size) - size for at, size in profile["dependencies"]):
         return None, None
     wires = [value for port in zip(profile["row_ports"], profile["row_masks"]) for value in port]
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"], *wires[:4]]
-    value = ("matrix-halfword-wires=" + ":".join(f"{field:x}" for field in fields)
+    contact = qemu_matrix_contact_property(_SENSE,
+        profile['released_contact'].get('active_low_mask', 0x10),
+        profile['released_contact'].get('inactive_level', 0x10))
+    if contact is None:
+        return None, None
+    value = (qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
         + ",matrix-halfword-third-port=" + ":".join(f"{field:x}" for field in wires[4:])
-        + f",experimental-matrix-contact={profile['released_contact']['status_site']:x}:10"
+        + "," + contact
         + ",matrix-key-irq=" + ":".join(f"{field:x}" for field in profile["key_irq"]))
     if profile["slide_open_level"] is not None:
         # shortcut: the slide stays open, make it switchable once its GPIO0 edge route is modeled.

@@ -117,8 +117,8 @@ class HalfwordJumpRowsTests(unittest.TestCase):
                    return_value=[profile]):
             value, admitted = halfword_jump_row_property(image, config)
         self.assertEqual(value,
-            'matrix-halfword-wires=1000100:100:200:3000720:42:3000724:1015,'
-            'experimental-matrix-contact=80:10')
+            'matrix-halfword-wires=3000720:42:3000724:1015,'
+            'matrix-contact-input=300072c:10:10')
         self.assertEqual(admitted['released_contact']['status_site'], 0x80)
         json.dumps(admitted)
 

@@ -17,6 +17,8 @@ from .branch_conditions import (add_flags, compare_flags, condition_holds,
                                 unknown_flags)
 from .row_execution import _Bits, _region_values
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import (qemu_halfword_wire_property,
+    qemu_matrix_contact_property)
 
 
 GRAMMAR = "halfword-offset-six-row-v1"
@@ -482,11 +484,7 @@ def halfword_jump_row_property(image: bytes, config, *,
     contact = profile.get("contact")
     if contact is not None:
         contact["dependencies"] = sorted(contact.get("dependencies", ()))
-    ports = list(zip(profile["row_ports"], profile["row_masks"]))
-    ports.extend([(0, 0)] * (2 - len(ports)))
-    fields = [profile["descriptor"], profile["presence_site"],
-              profile["sense_site"], *[value for pair in ports for value in pair]]
-    prop = "matrix-halfword-wires=" + ":".join(f"{value:x}" for value in fields)
+    prop = qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
     contact = profile.get("contact")
     if contact is not None:
         profile["released_contact"] = {
@@ -498,6 +496,8 @@ def halfword_jump_row_property(image: bytes, config, *,
             "sense_address": profile["sense_address"],
             "dependencies": sorted(contact.get("dependencies", ())),
         }
-        profile["contact_property"] = f"experimental-matrix-contact={contact['read_site']:x}:10"
+        profile["contact_property"] = qemu_matrix_contact_property(
+            profile["sense_address"], contact.get("active_low_mask", 0x10),
+            contact.get("inactive_level", 0x10))
         prop += "," + profile["contact_property"]
     return prop, profile

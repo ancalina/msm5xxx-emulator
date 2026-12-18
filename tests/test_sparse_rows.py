@@ -700,7 +700,7 @@ class SparseRowScannerTests(unittest.TestCase):
                                  ram_size=0x00800000, flash_size=len(image))
         prop, admitted = sparse_row_property(image, config)
         self.assertEqual(prop,
-            "matrix-halfword-wires=1000100:420:5c8:3000720:15:3000724:2a")
+            "matrix-halfword-wires=3000720:15:3000724:2a:245031:6880")
         self.assertEqual({key: admitted[key] for key in profile if key != "dependencies"},
                          {key: value for key, value in profile.items() if key != "dependencies"})
 
@@ -889,6 +889,8 @@ class SparseRowScannerTests(unittest.TestCase):
                                  ram_size=0x00800000, flash_size=len(image))
         prop, admitted = sparse_row_property(image, config)
         self.assertIsNotNone(prop)
+        self.assertEqual(prop,
+            "matrix-halfword-wires=3000720:47:3000724:2c:3154062:6880")
         self.assertEqual({key: admitted[key] for key in profile if key != "dependencies"},
                          {key: value for key, value in profile.items() if key != "dependencies"})
 
@@ -1001,7 +1003,7 @@ class SparseRowScannerTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=len(image))
         prop, _ = sparse_row_property(image, config)
-        self.assertIn(":3000660:", prop)
+        self.assertTrue(prop.startswith("matrix-halfword-wires=3000660:"))
         _put32(image, 0x1100 + 0x34, 0x0300072C)
         self.assertEqual(find_sparse_row_scanners(image), [])
 
@@ -1016,7 +1018,9 @@ class SparseRowScannerTests(unittest.TestCase):
         detector = "msm5xxx_emulator.detection.devices.input.sparse_rows.find_sparse_row_scanners"
         with patch(detector, return_value=[second, first]):
             prop, profile = sparse_row_property(image, config)
-        self.assertTrue(prop.endswith(":1200:1240"))
+        self.assertNotIn("1200", prop)
+        self.assertNotIn("1240", prop)
+        self.assertTrue(prop.startswith("matrix-halfword-wires="))
         self.assertEqual(len(profile["source_sites"]), 2)
         for mutation in ("descriptor", "sense_address", "presence_site", "event_codes"):
             invalid = copy.deepcopy(second)

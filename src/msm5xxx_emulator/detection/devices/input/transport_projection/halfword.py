@@ -130,8 +130,11 @@ def qemu_row734_property(image: bytes, config: object, profile: dict | None, *, 
                 return None, "row734-eeprom-owner-conflict"
     except (KeyError, TypeError, ValueError, AttributeError, struct.error):
         return None, "row734-malformed-profile"
-    p, r = profile["presence_sites"], profile["row_sense_sites"]
-    return "matrix-row734=" + ":".join(f"{v:x}" for v in (descriptor, p[0], r[0], p[1], r[1], boot, *tables)), None
+    from .contacts import qemu_halfword_wire_property
+    matrix = qemu_halfword_wire_property(
+        [expected["row_select"]], [expected["row_mask"]], five_columns=True)
+    return (f"{matrix},board-status-input={aux['address']:x}:"
+            f"{aux['mask']:x}:{aux['level']:x}"), None
 
 def matrix_input_command(profile: dict[str, object], position: tuple[int, int, int] | None, pressed: bool) -> bytes:
     """Encode one detector-resolved physical matrix transition."""

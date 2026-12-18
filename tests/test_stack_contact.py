@@ -72,7 +72,7 @@ class StackContactTests(unittest.TestCase):
     def test_linked_stack_contact_requires_both_paths_and_same_copy(self):
         image, config, matrix, sites = _fixture()
         prop, profile = stack_contact_property(image, config, matrix)
-        self.assertEqual(prop, f"experimental-matrix-contact={sites['read']:x}:10")
+        self.assertEqual(prop, "matrix-contact-input=300072c:10:10")
         self.assertEqual(profile["event"], 0x73)
         self.assertEqual(profile["event_store"], sites["store"])
         self.assertEqual(profile["consumer_site"], sites["call"])
