@@ -1367,6 +1367,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_matrix_halfword_wire_registers);
     object_class_property_set_description(oc, "matrix-halfword-wire-registers",
         "Source-bound sense and row-control registers for halfword GPIO wires");
+    object_class_property_add_str(oc, "matrix-halfword-wire-sites",
+        msm5xxx_poc_get_matrix_halfword_wire_sites,
+        msm5xxx_poc_set_matrix_halfword_wire_sites);
+    object_class_property_set_description(oc, "matrix-halfword-wire-sites",
+        "Scanner read sites retained for a source-proved shared-pad reset reader");
     object_class_property_add_str(oc, "matrix-halfword-five-wires",
         msm5xxx_poc_get_matrix_halfword_five_wires,
         msm5xxx_poc_set_matrix_halfword_five_wires);

@@ -1787,6 +1787,23 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
     }
+    if (s->matrix_input_wire_pc_site_count) {
+        if (!s->matrix_input_wires || s->matrix_input_gpio ||
+            s->matrix_input_wire_pc_site_count >
+                ARRAY_SIZE(s->matrix_input_wire_pc_sites) ||
+            s->primary_nor_size < 2) {
+            error_report("matrix-halfword-wire-sites has no valid matrix scanner");
+            exit(EXIT_FAILURE);
+        }
+        for (unsigned i = 0; i < s->matrix_input_wire_pc_site_count; i++) {
+            if ((s->matrix_input_wire_pc_sites[i] & 1) ||
+                s->matrix_input_wire_pc_sites[i] >
+                    s->primary_nor_size - 2) {
+                error_report("matrix-halfword-wire-sites has invalid code bounds");
+                exit(EXIT_FAILURE);
+            }
+        }
+    }
     if (s->matrix_input_halfword &&
         ((!s->matrix_input_wires &&
           (s->matrix_input_descriptor < s->ram_base ||

@@ -13,12 +13,16 @@ from msm5xxx_emulator.detection.devices.input.event_projection import (
     _matrix_input_position,
 )
 from msm5xxx_emulator.detection.devices.input.sparse_rows import (
+    _shared_pad_reset_read_sites,
     _scan_status,
     find_sparse_row_scanners,
     sparse_row_property,
 )
 from msm5xxx_emulator.detection.devices.input.startup_copy import (
     reset_linked_input_copy,
+)
+from msm5xxx_emulator.detection.devices.input.shared_pad import (
+    _shared_pad_scanner_sites,
 )
 from msm5xxx_emulator.detection.devices.input.row_execution import _row_outputs, _row_clear_helper, _Bits
 from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import (
@@ -35,6 +39,18 @@ def _put16(image: bytearray, address: int, value: int) -> None:
 
 def _put32(image: bytearray, address: int, value: int) -> None:
     struct.pack_into("<I", image, address, value)
+
+
+def _shared_pad_reset_reader_fixture(*, compare=7) -> bytearray:
+    image = bytearray(0x2200)
+    instructions = [0x491f, 0xb500]
+    instructions.extend(0x8000 | ((offset // 2) << 6) | (1 << 3)
+                        for offset in (0x14, 8, 0xc, 0, 0x10, 4))
+    instructions.extend((0x898a, 0x0713, 0x0f1b, 0x2b00 | compare))
+    for index, instruction in enumerate(instructions):
+        _put16(image, 0x100 + index * 2, instruction)
+    _put32(image, 0x180, 0x03000660)
+    return image
 
 
 def _branch(image: bytearray, site: int, condition: int, target: int) -> None:
@@ -525,6 +541,29 @@ def _seven_row_image(*, stack_counter: bool = False,
 
 
 class SparseRowScannerTests(unittest.TestCase):
+    def test_shared_pad_scanner_sites_are_even_and_unique(self):
+        profile = {
+            "presence_site": 0x1201,
+            "sense_site": 0x1204,
+            "source_sites": [{"presence_site": 0x1200,
+                              "sense_site": 0x1205}],
+        }
+        self.assertEqual(_shared_pad_scanner_sites(profile), (0x1200, 0x1204))
+
+    def test_shared_pad_reset_reader_retains_only_scanner_read_sites(self):
+        profile = {
+            "row_ports": [0x03000660, 0x03000664],
+            "sense_address": 0x0300066c,
+            "presence_site": 0x1200,
+            "sense_site": 0x1202,
+            "source_sites": [{"presence_site": 0x1200,
+                              "sense_site": 0x1202}],
+        }
+        self.assertEqual(_shared_pad_reset_read_sites(
+            _shared_pad_reset_reader_fixture(), profile), (0x110,))
+        self.assertEqual(_shared_pad_reset_read_sites(
+            _shared_pad_reset_reader_fixture(compare=6), profile), ())
+
     def test_gpio_output_enable_shadows_keep_unrelated_pins_unknown(self):
         from capstone import arm as a
         image=bytearray(0x200);descriptor,rom=0x01000100,0x100

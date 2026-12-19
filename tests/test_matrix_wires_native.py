@@ -3,6 +3,7 @@ from native_source import read_native_source
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -14,10 +15,14 @@ from msm5xxx_emulator.detection.devices.input.transport_projection.contacts impo
 )
 
 SOURCE = Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc.c"
+INPUT_SOURCE = Path(__file__).resolve().parents[1] / "native/qemu/msm5xxx-poc-input.c"
 
 
 def _function(source, name):
-    match = re.search(r"^(?:static )?[^\n;{]*\b" + re.escape(name) + r"\s*\(", source, re.M)
+    match = re.search(
+        r"^(?:static\s+)?(?:(?:bool|void|int|unsigned|"
+        r"uint(?:8|16|32|64)_t)\s+|char\s*\*\s*)" +
+        re.escape(name) + r"\s*\(", source, re.M)
     if match is None:
         raise AssertionError(f"native function missing: {name}")
     brace = source.index("{", match.end())
@@ -49,6 +54,73 @@ class MatrixWireProjectionTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which(os.environ.get("CC", "cc")), "C compiler unavailable")
 class MatrixWireNativeTests(unittest.TestCase):
+    def test_scanner_sites_can_precede_the_wire_properties(self):
+        source = read_native_source(INPUT_SOURCE)
+        setter = _function(source, "msm5xxx_poc_set_matrix_halfword_wire_sites")
+        program = r"""
+#include <assert.h>
+#include <glib.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#define ARRAY_SIZE(array) (sizeof(array) / sizeof((array)[0]))
+typedef struct {
+    void *cpu;
+    bool matrix_input_wires;
+    bool matrix_input_gpio;
+    unsigned matrix_input_wire_pc_site_count;
+    uint32_t matrix_input_wire_pc_sites[8];
+} MSM5xxxPOCMachineState;
+typedef MSM5xxxPOCMachineState Object;
+typedef gchar Error;
+#define MSM5XXX_POC_MACHINE(object) ((MSM5xxxPOCMachineState *)(object))
+static int qemu_strtou64(const char *value, const char **end, int base,
+                         uint64_t *result)
+{
+    char *tail;
+    unsigned long long parsed = strtoull(value, &tail, base);
+    if (tail == value) return -1;
+    *end = tail;
+    *result = parsed;
+    return 0;
+}
+static void error_setg(Error **errp, const char *message)
+{ if (errp) *errp = g_strdup(message); }
+""" + setter + r"""
+int main(void)
+{
+    MSM5xxxPOCMachineState state = {0};
+    Error *error = NULL;
+    msm5xxx_poc_set_matrix_halfword_wire_sites(
+        (Object *)&state, "1000:2000", &error);
+    assert(!error);
+    assert(state.matrix_input_wire_pc_site_count == 2);
+    assert(state.matrix_input_wire_pc_sites[0] == 0x1000);
+    assert(state.matrix_input_wire_pc_sites[1] == 0x2000);
+    state.matrix_input_wires = true;
+    assert(state.matrix_input_wires && !state.matrix_input_gpio);
+    assert(state.matrix_input_wire_pc_site_count == 2);
+    msm5xxx_poc_set_matrix_halfword_wire_sites(
+        (Object *)&(MSM5xxxPOCMachineState){0}, "1000:1000", &error);
+    assert(error);
+    g_free(error);
+    error = NULL;
+    msm5xxx_poc_set_matrix_halfword_wire_sites(
+        (Object *)&(MSM5xxxPOCMachineState){0}, "1001:2000", &error);
+    assert(error);
+    g_free(error);
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "check.c").write_text(program)
+            flags = shlex.split(subprocess.check_output(
+                ["pkg-config", "--cflags", "--libs", "glib-2.0"], text=True))
+            subprocess.run([os.environ.get("CC", "cc"), "-std=c11", "-Wall",
+                            "-Wextra", "-Werror", str(path / "check.c"),
+                            "-o", str(path / "check"), *flags], check=True)
+            subprocess.run([str(path / "check")], check=True)
+
     def test_electrical_contacts_and_independent_gpio_owners(self):
         source = read_native_source(SOURCE)
         sensing = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
@@ -58,7 +130,8 @@ class MatrixWireNativeTests(unittest.TestCase):
             "matrix_wire_board_status_descriptor_valid",
             "matrix_wire_backing_read", "matrix_wire_board_shared", "matrix_halfword_backing_read",
             "matrix_wire_control_register", "matrix_wire_registers_valid",
-            "matrix_wire_outputs_enabled", "matrix_wire_sense",
+            "matrix_wire_outputs_enabled", "matrix_wire_read_site",
+            "matrix_wire_sense",
             "matrix_wire_boot_contact_shared"))
         conflicts = _function(source, "msm5xxx_poc_matrix_wires_conflict")
         writing = _function(source, "msm5xxx_poc_matrix_halfword_write")
@@ -69,6 +142,7 @@ class MatrixWireNativeTests(unittest.TestCase):
              "uint16_t " if field == "matrix_input_wire_mask" else "uint32_t ") +
             field + ("[3]" if field in ("matrix_input_wire_port",
                                          "matrix_input_wire_mask", "matrix_input_wire_control") else
+                     "[8]" if field == "matrix_input_wire_pc_sites" else
                      "[8]" if field == "matrix_input_wire_row_map" else "") + ";"
             for field in fields)
         size = re.search(r"^#define MSM5XXX_POC_EEPROM_GPIO_SIZE\s+(.+)$", source, re.M).group(1)
@@ -142,6 +216,16 @@ int main(void)
     const unsigned bits[] = {9, 10, 11, 1, 2, 3};
     MSM5xxxPOCMachineState s = matrix();
     uint16_t value;
+    {
+        MSM5xxxPOCMachineState gated = matrix660();
+        assert(msm5xxx_poc_matrix_wire_read_site(&gated, 0x3000));
+        gated.matrix_input_wire_pc_site_count = 2;
+        gated.matrix_input_wire_pc_sites[0] = 0x1000;
+        gated.matrix_input_wire_pc_sites[1] = 0x2000;
+        assert(msm5xxx_poc_matrix_wire_read_site(&gated, 0x1000));
+        assert(msm5xxx_poc_matrix_wire_read_site(&gated, 0x2000));
+        assert(!msm5xxx_poc_matrix_wire_read_site(&gated, 0x3000));
+    }
     {
         MSM5xxxPOCMachineState rows = {0};
         rows.matrix_input_rows = 6;
