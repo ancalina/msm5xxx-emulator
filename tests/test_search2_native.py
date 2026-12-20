@@ -1252,6 +1252,15 @@ static const uint8_t lengths[4]={33,19,9,9};
     assert(s.decoder_init_active&&model_timer.armed&&
            s.decoder_init_mask==0x10);
     uint64_t model_epoch=s.decoder_sync_epoch;
+    uint64_t active_radio_tick=s.decoder_radio_tick;
+    uint64_t active_sync_roll=s.decoder_sync_roll;
+    int64_t next_sync_deadline=(int64_t)(model_epoch+
+        msm5xxx_combiner_deadline(active_sync_roll+1));
+    msm5xxx_poc_decoder_register_ops.write(&s,8,0x40,2);
+    assert(s.decoder_sync_epoch==model_epoch&&
+           s.decoder_radio_tick==active_radio_tick&&
+           s.decoder_sync_roll==active_sync_roll&&
+           model_timer.deadline==next_sync_deadline);
     for(unsigned tick=1;tick<=24;tick++) {
         now=model_epoch+msm5xxx_combiner_deadline(tick);
         s.rex_irq_pending[0]=0;
@@ -1259,19 +1268,44 @@ static const uint8_t lengths[4]={33,19,9,9};
     }
     assert(s.decoder_sync_frames==7&&s.decoder_sync_have_frame);
     msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
-    for(unsigned word=0;word<8;word++)
+    for(unsigned word=0;word<6;word++)
         (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
-    assert(s.decoder_sync_cursor==8&&
+    assert(s.decoder_sync_cursor==6&&
            s.decoder_register_access[0x58].writes[1]==1&&
-           s.decoder_register_access[0x70].reads[1]==8);
+           s.decoder_register_access[0x70].reads[1]==6);
+    int64_t refresh_deadline=model_timer.deadline;
+    uint64_t refresh_epoch=s.decoder_sync_epoch;
+    uint64_t refresh_roll=s.decoder_sync_roll;
     s.virtual_service_off=true;
-    msm5xxx_poc_decoder_register_service(&s,false);
-    assert(!s.decoder_init_active&&!model_timer.armed);
+    now=refresh_deadline;
+    msm5xxx_poc_decoder_init_complete(&s);
+    assert(s.decoder_init_active&&model_timer.armed&&
+           s.decoder_sync_epoch==refresh_epoch&&
+           s.decoder_sync_roll>refresh_roll&&
+           model_timer.deadline>refresh_deadline);
+    assert(s.decoder_sync_have_frame);
     s.virtual_service_off=false;
     msm5xxx_poc_decoder_register_service(&s,true);
     assert(s.decoder_init_active&&model_timer.armed&&
+           s.decoder_sync_epoch==(uint64_t)now&&
+           s.decoder_sync_roll==0&&s.decoder_radio_tick==0&&
+           msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s.msm),0xa08,2)==0x40&&
            model_timer.deadline==
            (int64_t)(now+msm5xxx_combiner_deadline(1)));
+    uint64_t resume_epoch=s.decoder_sync_epoch;
+    for(unsigned tick=1;tick<=6;tick++) {
+        now=resume_epoch+msm5xxx_combiner_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_sync_frames==1&&s.decoder_sync_have_frame);
+    uint16_t resumed_words[8];
+    assert(msm5xxx_sync_decoder_frame(sync,sizeof(sync),0,resumed_words));
+    msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
+    for(unsigned word=0;word<6;word++)
+        assert(msm5xxx_poc_decoder_register_ops.read(&s,0x70,2)==
+               resumed_words[word]);
+    assert(s.decoder_sync_cursor==6);
 
     initialize_virtual(&s,&timer);
     QEMUTimer paging_model_timer={0};s.decoder_init_timer=&paging_model_timer;
@@ -1289,14 +1323,28 @@ static const uint8_t lengths[4]={33,19,9,9};
         msm5xxx_poc_decoder_init_complete(&s);
     }
     assert(s.decoder_paging_bootstraps==1&&!s.decoder_sync_have_frame&&
-           s.rex_irq_pending[0]==0x110);
+           s.decoder_init_done&&s.rex_irq_pending[0]==0x110);
+    for(unsigned tick=13;tick<=24;tick++) {
+        now=paging_epoch+msm5xxx_radio_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_sync_frames==1&&s.decoder_sync_have_frame&&
+           s.decoder_paging_bootstraps==1);
+    uint16_t initial_words[8];
+    assert(msm5xxx_sync_decoder_frame(sync,sizeof(sync),0,initial_words));
+    msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
+    for(unsigned word=0;word<6;word++)
+        assert(msm5xxx_poc_decoder_register_ops.read(&s,0x70,2)==
+               initial_words[word]);
+    assert(s.decoder_sync_cursor==6);
     msm5xxx_poc_decoder_register_ops.write(&s,8,0x20,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x38,0,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x3c,0x61b5,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x40,96,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x44,0,2);
     assert(s.decoder_register_word_count==6&&s.decoder_paging_started);
-    for(unsigned tick=13;tick<=15;tick++) {
+    for(unsigned tick=25;tick<=27;tick++) {
         now=paging_epoch+msm5xxx_radio_deadline(tick);
         s.rex_irq_pending[0]=0;
         msm5xxx_poc_decoder_init_complete(&s);
@@ -1307,14 +1355,14 @@ static const uint8_t lengths[4]={33,19,9,9};
         (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
     assert(s.decoder_sync_cursor==8&&
            s.decoder_register_access[0x3c].writes[1]==1&&
-           s.decoder_register_access[0x70].reads[1]==8);
+           s.decoder_register_access[0x70].reads[1]==14);
     msm5xxx_poc_decoder_register_ops.write(&s,8,0x20,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x38,0,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x3c,0x61ff,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x40,96,2);
     msm5xxx_poc_decoder_register_ops.write(&s,0x44,0,2);
     assert(s.decoder_register_word_count==12);
-    for(unsigned tick=16;tick<=18;tick++) {
+    for(unsigned tick=28;tick<=30;tick++) {
         now=paging_epoch+msm5xxx_radio_deadline(tick);
         s.rex_irq_pending[0]=0;
         msm5xxx_poc_decoder_init_complete(&s);
@@ -1324,11 +1372,16 @@ static const uint8_t lengths[4]={33,19,9,9};
     for(unsigned word=0;word<14;word++)
         (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
     assert(s.decoder_sync_cursor==14&&
-           s.decoder_register_access[0x70].reads[1]==22);
+           s.decoder_register_access[0x70].reads[1]==28);
+    uint64_t paging_tick=s.decoder_radio_tick;
+    int64_t paging_deadline=paging_model_timer.deadline;
     s.virtual_service_off=true;
     msm5xxx_poc_decoder_register_service(&s,false);
-    assert(!s.decoder_init_active&&!s.decoder_sync_have_frame&&
-           !paging_model_timer.armed);
+    now=paging_deadline;
+    msm5xxx_poc_decoder_init_complete(&s);
+    assert(s.decoder_init_active&&s.decoder_sync_have_frame&&
+           s.decoder_radio_tick==paging_tick+1&&paging_model_timer.armed&&
+           paging_model_timer.deadline>paging_deadline);
     s.virtual_service_off=false;
     msm5xxx_poc_decoder_register_service(&s,true);
     assert(s.decoder_init_active&&paging_model_timer.armed&&

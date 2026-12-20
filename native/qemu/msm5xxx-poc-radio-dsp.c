@@ -2497,17 +2497,7 @@ static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
 {
     uint8_t *msm;
 
-    if (!s->decoder_register_model || !s->decoder_sync_enabled) {
-        return;
-    }
-    if (!available) {
-        timer_del(s->decoder_init_timer);
-        s->decoder_init_active = s->decoder_sync_have_frame = false;
-        s->rex_irq_pending[0] &= ~UINT32_C(0x110);
-        msm5xxx_poc_traffic_service_clear(s);
-        msm5xxx_poc_access_response_reset(s);
-        msm5xxx_poc_tx_init_cancel(s);
-        msm5xxx_poc_rex_irq_update(s);
+    if (!available || !s->decoder_register_model || !s->decoder_sync_enabled) {
         return;
     }
     msm = memory_region_get_ram_ptr(&s->msm);
@@ -2539,8 +2529,7 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
     uint16_t mode = msm5xxx_poc_backing_read(msm, 0xa08, 2);
     uint64_t deadline;
 
-    if (!s->decoder_init_active || s->virtual_service_off ||
-        (mode != 0x40 && mode != 0x20)) {
+    if (!s->decoder_init_active || (mode != 0x40 && mode != 0x20)) {
         return;
     }
     if (mode == 0x40) {
@@ -2552,9 +2541,11 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
         if (s->decoder_paging_enabled ?
             !(s->decoder_radio_tick % 12) :
             !(s->decoder_sync_roll % 3)) {
-            if (s->decoder_paging_enabled && !s->decoder_paging_started) {
+            if (s->decoder_paging_enabled && !s->decoder_paging_started &&
+                !s->decoder_init_done) {
                 s->decoder_sync_have_frame = false;
                 s->decoder_paging_bootstraps++;
+                s->decoder_init_done = true;
             } else if (s->decoder_init_done) {
                 if (!msm5xxx_sync_decoder_frame(s->decoder_sync_message,
                         s->decoder_sync_message_length, s->decoder_sync_frames,
@@ -2918,7 +2909,7 @@ static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
         memory_region_get_ram_ptr(&s->msm), 0xa08, 2);
 
     if (mode == 0x40) {
-        return 8;
+        return 6;
     }
     if (mode == 0x20 && s->decoder_paging_started &&
         (s->decoder_register_word_count == 6 ||
@@ -2965,6 +2956,7 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    bool clock_was_active = s->decoder_sync_enabled && s->decoder_init_active;
     unsigned words;
 
     if (!size || size > 4 || offset >= 0x80 || size > 0x80 - offset) {
@@ -2987,15 +2979,18 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
         uint16_t mode = value & 0x60;
 
         if (mode == 0x40 && !s->virtual_service_off) {
-            timer_del(s->decoder_init_timer);
+            if (!clock_was_active) {
+                timer_del(s->decoder_init_timer);
+                s->decoder_sync_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+                s->decoder_sync_roll = 0;
+                s->decoder_radio_tick = 0;
+            }
             s->decoder_init_active = true;
             s->decoder_init_done = false;
             s->decoder_init_mask = 0x10;
             s->decoder_sync_have_frame = false;
             s->decoder_sync_cursor = 8;
-            s->decoder_sync_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-            s->decoder_sync_roll = s->decoder_sync_frames = 0;
-            s->decoder_radio_tick = 0;
+            s->decoder_sync_frames = 0;
             s->decoder_paging_started = false;
             s->decoder_paging_frames = 0;
             s->decoder_register_word_count = 0;
