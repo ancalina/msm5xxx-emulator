@@ -4421,6 +4421,28 @@ void msm5xxx_poc_init(MachineState *machine)
             block->init(s);
         }
     }
+    if (s->audio_packet_sequence) {
+        bool conflict = false;
+
+        for (unsigned byte = 0; byte < 4; byte++) {
+            MemoryRegionSection section = memory_region_find(
+                get_system_memory(), 0x02080000 + byte, 1);
+
+            conflict |= section.mr && section.mr != &s->lcd_aperture;
+            if (section.mr) {
+                memory_region_unref(section.mr);
+            }
+        }
+        if (conflict) {
+            error_report("audio-packet-sequence overlaps an existing port owner");
+            exit(EXIT_FAILURE);
+        }
+        memory_region_init_io(&s->audio_packet_port, OBJECT(machine),
+                              &msm5xxx_poc_audio_packet_ops, s,
+                              "msm5xxx-poc.audio-packet", 4);
+        memory_region_add_subregion_overlap(
+            get_system_memory(), 0x02080000, &s->audio_packet_port, 1);
+    }
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }

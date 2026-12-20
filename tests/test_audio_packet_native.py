@@ -14,7 +14,7 @@ class AudioRegisterOwnershipTests(unittest.TestCase):
 
         def function(source, name):
             matches = list(re.finditer(
-                r"(?m)^(?:static\s+)?(?:bool|void|uint64_t)\s+"
+                r"(?m)^(?:static\s+)?(?:bool|void|uint64_t|MemTxResult)\s+"
                 + re.escape(name) + r"\(", source,
             ))
             self.assertTrue(matches, name)
@@ -31,9 +31,14 @@ class AudioRegisterOwnershipTests(unittest.TestCase):
             function(audio, "msm5xxx_poc_audio_packet_reject"),
             function(audio, "msm5xxx_poc_audio_packet_read"),
             function(audio, "msm5xxx_poc_audio_packet_write"),
+            function(audio, "msm5xxx_poc_audio_packet_port_read"),
+            function(audio, "msm5xxx_poc_audio_packet_port_write"),
             function(display, "msm5xxx_poc_lcd_aperture_read"),
             function(display, "msm5xxx_poc_lcd_aperture_write"),
         ))
+        poc = (core / "msm5xxx-poc.c").read_text(encoding="utf-8")
+        self.assertIn("&msm5xxx_poc_audio_packet_ops", poc)
+        self.assertIn("0x02080000 + byte", poc)
         harness = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -44,6 +49,10 @@ class AudioRegisterOwnershipTests(unittest.TestCase):
 #define MSM5XXX_POC_LCD_APERTURE_BASE 0x02000000u
 #define MSM5XXX_POC_LCD_APERTURE_SIZE 0x00800000u
 typedef uint64_t hwaddr;
+typedef int MemTxResult;
+typedef struct { int unused; } MemTxAttrs;
+#define MEMTX_OK 0
+#define MEMTX_ERROR 1
 typedef struct { bool running; struct { bool can_do_io; } neg; uint32_t pc; } CPUState;
 typedef struct { CPUState parent; } ARMCPU;
 #define CPU(p) (&(p)->parent)
@@ -141,11 +150,47 @@ int main(void) {
     assert(state.audio_packet_sink.sequence_config_valid);
     assert(state.audio_packet_sink.sequence_config == 4);
 
+    unsigned packet_lcd_writes = state.lcd_aperture_writes;
+    select_index(3, 0xabcdef10);
+    assert(state.audio_packet_index == UINT8_MAX && !state.audio_packet_fault);
+    data(0x5e, 0xabcdef11);
+    assert(state.lcd_aperture_writes == packet_lcd_writes + 2);
+    assert(!state.audio_packet_fault);
+    state.lcd_aperture_backing[0x80002] = 0x6d;
+    unsigned packet_lcd_reads = state.lcd_aperture_reads;
+    uint64_t packet_read = 0;
+    MemTxResult packet_read_result = msm5xxx_poc_audio_packet_port_read(
+        &state, 2, &packet_read, 1, (MemTxAttrs){0});
+    assert(packet_read_result == MEMTX_OK && packet_read == 0x6d);
+    assert(state.lcd_aperture_reads == packet_lcd_reads + 1);
+
+    packet_lcd_writes = state.lcd_aperture_writes;
+    assert(msm5xxx_poc_audio_packet_port_write(
+        &state, 0, 1, 1, (MemTxAttrs){0}) == MEMTX_OK);
+    assert(msm5xxx_poc_audio_packet_port_write(
+        &state, 2, 0x44, 1, (MemTxAttrs){0}) == MEMTX_OK);
+    assert(state.lcd_aperture_writes == packet_lcd_writes + 2);
+    assert(!state.audio_packet_fault);
+
+    packet_lcd_writes = state.lcd_aperture_writes;
+    assert(msm5xxx_poc_audio_packet_port_write(
+        &state, 0, 4, 1, (MemTxAttrs){0}) == MEMTX_OK);
+    assert(msm5xxx_poc_audio_packet_port_write(
+        &state, 2, 0x80, 1, (MemTxAttrs){0}) == MEMTX_OK);
+    assert(msm5xxx_poc_audio_packet_port_write(
+        &state, 2, 0, 1, (MemTxAttrs){0}) == MEMTX_OK);
+    assert(state.lcd_aperture_writes == packet_lcd_writes);
+    assert(state.audio_packet_ready && !state.audio_packet_fault);
+    packet_read_result = msm5xxx_poc_audio_packet_port_read(
+        &state, 0, &packet_read, 1, (MemTxAttrs){0});
+    assert(packet_read_result == MEMTX_OK && packet_read == 3);
+
     state.audio_enabled = true;
     state.audio_base = 0x02100000;
     state.audio_data_offset = 2;
     unsigned lcd_reads = state.lcd_aperture_reads;
     unsigned lcd_writes = state.lcd_aperture_writes;
+    unsigned trace_count = traces;
     value = msm5xxx_poc_lcd_aperture_read(&state, 0x100000, 1);
     assert(value == 0xa0 && audio_reads == 1);
     msm5xxx_poc_lcd_aperture_write(&state, 0x100002, 0x55, 1);
@@ -154,8 +199,9 @@ int main(void) {
     value = msm5xxx_poc_lcd_aperture_read(&state, 0x100001, 1);
     assert(value == 0x5a && state.lcd_aperture_reads == lcd_reads + 1);
     msm5xxx_poc_lcd_aperture_write(&state, 0x100001, 0x77, 1);
-    assert(state.lcd_aperture_writes == lcd_writes + 1 && traces == 1);
-    assert(arm.parent.pc == 0xabcdef05);
+    assert(state.lcd_aperture_writes == lcd_writes + 1 &&
+           traces == trace_count + 1);
+    assert(arm.parent.pc == 0xabcdef11);
     free(state.lcd_aperture_backing);
     return 0;
 }

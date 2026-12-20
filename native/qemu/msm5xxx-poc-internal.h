@@ -1196,6 +1196,7 @@ struct MSM5xxxPOCMachineState {
     bool search2_rejected;
     MemoryRegion dc0;
     MemoryRegion lcd_aperture;
+    MemoryRegion audio_packet_port;
     MemoryRegion lcd029_region;
     bool lcd029_enabled, lcd029_realized;
     uint8_t lcd029_backing[0x38];
@@ -1981,6 +1982,7 @@ bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
 bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
                                           hwaddr address, uint64_t value,
                                           unsigned size);
+extern const MemoryRegionOps msm5xxx_poc_audio_packet_ops;
 extern const MemoryRegionOps msm5xxx_poc_lcd029_ops;
 char *msm5xxx_poc_get_lcd029(Object *obj, Error **errp);
 void msm5xxx_poc_set_lcd029(Object *obj, const char *value, Error **errp);

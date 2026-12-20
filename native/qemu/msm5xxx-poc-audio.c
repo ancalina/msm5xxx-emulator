@@ -75,6 +75,12 @@ static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
                                          bool write);
 static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
                                            uint8_t value);
+static MemTxResult msm5xxx_poc_audio_packet_port_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
+    MemTxAttrs attrs);
+static MemTxResult msm5xxx_poc_audio_packet_port_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size,
+    MemTxAttrs attrs);
 /* split-source: de4b4c8b8bef3400 */
 
 
@@ -2889,8 +2895,7 @@ bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
         return false;
     }
     if (address & 2) {
-        /* No query/result model: preserve backing and withdraw capacity. */
-        msm5xxx_poc_audio_packet_reject(s, 0);
+        /* No query/result register; leave the LCD backing visible. */
         return false;
     }
     /* Synchronous sink capacity, not FIFO timing or a completed query/result. */
@@ -2916,12 +2921,22 @@ bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
         return false;
     }
     if (!(address & 2)) {
+        uint8_t index = byte & 0x3f;
+
         if (s->audio_packet_clear_armed && (byte & 0x3f) != 4) {
             msm5xxx_poc_audio_packet_reject(s, byte);
             return true;
         }
-        s->audio_packet_index = byte & 0x3f;
+        if (index != 2 && index != 4 && index != 5 && index != 6) {
+            s->audio_packet_index = UINT8_MAX;
+            return false;
+        }
+        s->audio_packet_index = index;
         return true; /* Selecting/restoring a command never resets framing. */
+    }
+    if (s->audio_packet_index != 2 && s->audio_packet_index != 4 &&
+        s->audio_packet_index != 5 && s->audio_packet_index != 6) {
+        return false;
     }
     if (s->audio_packet_index == 4) {
         rising = byte & ~s->audio_packet_control;
@@ -3037,6 +3052,59 @@ bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
     }
     return true;
 }
+
+static MemTxResult msm5xxx_poc_audio_packet_port_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    (void)attrs;
+    if (!value || !size || size > 4 || offset > 4 - size) {
+        return MEMTX_ERROR;
+    }
+    if (size == 1 && (offset == 0 || offset == 2) &&
+        msm5xxx_poc_audio_packet_read(s, 0x02080000 + offset, size, value)) {
+        return MEMTX_OK;
+    }
+    s->lcd_aperture_reads++;
+    *value = msm5xxx_poc_backing_read(s->lcd_aperture_backing,
+                                      0x80000 + offset, size);
+    return MEMTX_OK;
+}
+
+static MemTxResult msm5xxx_poc_audio_packet_port_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    (void)attrs;
+    if (!size || size > 4 || offset > 4 - size) {
+        return MEMTX_ERROR;
+    }
+    if (size == 1 && (offset == 0 || offset == 2) &&
+        msm5xxx_poc_audio_packet_write(s, 0x02080000 + offset, value, size)) {
+        return MEMTX_OK;
+    }
+    s->lcd_aperture_writes++;
+    msm5xxx_poc_lcd_trace_write(s, 0x02080000 + offset, value, size);
+    msm5xxx_poc_backing_write(s->lcd_aperture_backing,
+                              0x80000 + offset, value, size);
+    return MEMTX_OK;
+}
+
+const MemoryRegionOps msm5xxx_poc_audio_packet_ops = {
+    .read_with_attrs = msm5xxx_poc_audio_packet_port_read,
+    .write_with_attrs = msm5xxx_poc_audio_packet_port_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .valid.unaligned = true,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+    .impl.unaligned = true,
+};
 /* split-source-end: d9f8a7e585f51969 */
 /* split-source: 117e300ace7dcada */
 
