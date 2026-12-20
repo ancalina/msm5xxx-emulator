@@ -14,7 +14,7 @@
 #define MSM5XXX_FINGER_COUNT 4
 
 typedef struct MSM5xxxFinger {
-    uint8_t registers[12];
+    uint8_t registers[14];
     uint8_t unsupported_offset, unsupported_value;
     uint16_t seen, rssi;
     uint32_t position, latched_position;

@@ -539,6 +539,7 @@ static void msm5xxx_poc_reset(void *opaque)
     memset(s->decoder_traffic_words, 0, sizeof(s->decoder_traffic_words));
     s->decoder_init_fires = s->decoder_init_rejections = 0;
     s->search1_active = s->search1_have_results = s->search1_rejected = false;
+    s->search1_cancel_pending = false;
     s->search1_conditional = s->search1_config_valid = false;
     s->search1_config_known = false;
     memset(s->search1_verified_config,0,sizeof(s->search1_verified_config));
@@ -554,6 +555,8 @@ static void msm5xxx_poc_reset(void *opaque)
     memset(s->search1_pending_results, 0, sizeof(s->search1_pending_results));
     msm5xxx_fingers_reset(&s->fingers);
     s->finger_latches = s->finger_reads = s->finger_fallback_writes = 0;
+    memset(s->searcher_register_access, 0,
+           sizeof(s->searcher_register_access));
     msm5xxx_search2_reset(&s->search2);
     s->search2_rejected = false;
     s->search2_submits = s->search2_completions = s->search2_result_reads = 0;
@@ -3962,6 +3965,13 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("legacy-decoder requires the legacy search receiver");
         exit(EXIT_FAILURE);
     }
+    if (s->searcher_register_model &&
+        (!s->search2_virtual || !s->search1_enabled || !s->finger_enabled ||
+         !s->chip_layout || !s->chip_layout->has_family ||
+         strcmp(s->chip_layout->family, "MSM5000-style"))) {
+        error_report("searcher-register-model requires the virtual cell, detected MSM5000 register family, and searcher/finger access profiles");
+        exit(EXIT_FAILURE);
+    }
     if (s->search2_virtual_description) {
         const unsigned code_fields[] = {0, 1, 3, 4, 6, 7};
         const unsigned code_sizes[] = {36, 22, 0x32, 0x80, 0x174, 0x260};
@@ -4040,6 +4050,11 @@ void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.finger-virtual", 0x60);
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000060,
                                             &s->finger_region, 1);
+        memory_region_init_io(&s->finger_status_region, OBJECT(machine),
+                              &msm5xxx_poc_finger_status_ops, s,
+                              "msm5xxx-poc.finger-status", 4);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x030000e4,
+                                            &s->finger_status_region, 1);
     }
     if (s->decoder_init_enabled) {
         uint32_t pcs[] = {s->decoder_init_reader, s->decoder_init_write_pc,

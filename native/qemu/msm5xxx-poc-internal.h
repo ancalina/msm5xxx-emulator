@@ -805,6 +805,11 @@ enum {
 /* split-source: 62485113ca30131a */
 
 
+typedef struct {
+    uint64_t reads[4];
+    uint64_t writes[4];
+} MSM5xxxPOCRegisterAccess;
+
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
     QEMUTimer *verification_pause_timer;
@@ -1138,8 +1143,12 @@ struct MSM5xxxPOCMachineState {
     bool access_response_probe, access_response_blocked;
     MSM5xxxFingers fingers;
     MemoryRegion finger_region;
+    MemoryRegion finger_status_region;
     char *finger_description;
     bool finger_enabled;
+    bool searcher_register_model;
+    bool search1_cancel_pending;
+    MSM5xxxPOCRegisterAccess searcher_register_access[3][0x88];
     uint32_t finger_read_pc, finger_masks_i, finger_masks_q;
     uint64_t finger_latches, finger_reads, finger_fallback_writes;
     MemoryRegion search1_region;
@@ -1920,6 +1929,7 @@ bool msm5xxx_poc_thumb_literal(MSM5xxxPOCMachineState *s,
 void msm5xxx_poc_search1_complete(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_search1_ops;
 extern const MemoryRegionOps msm5xxx_poc_fingers_ops;
+extern const MemoryRegionOps msm5xxx_poc_finger_status_ops;
 bool msm5xxx_poc_decoder_bl(MSM5xxxPOCMachineState *s,
                                    uint32_t pc, uint32_t *target);
 bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
@@ -2402,6 +2412,11 @@ void msm5xxx_poc_set_search1_virtual(Object *obj, const char *value,
                                            Error **errp);
 char *msm5xxx_poc_get_finger_virtual(Object *obj, Error **errp);
 void msm5xxx_poc_set_finger_virtual(Object *obj, const char *value, Error **errp);
+bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
+void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
+                                             Error **errp);
+char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
+                                                       Error **errp);
 bool msm5xxx_poc_get_access_response_probe(Object *obj, Error **errp);
 void msm5xxx_poc_set_access_response_probe(Object *obj, bool value,
                                                  Error **errp);
