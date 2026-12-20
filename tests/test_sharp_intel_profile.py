@@ -101,7 +101,8 @@ class LegacySharpPCRTests(unittest.TestCase):
             accepted, error = qemu_dmd5000_property(original, loaded, config,
                                                      immutable_limit=100)
             self.assertIsNone(error)
-            self.assertTrue(accepted.startswith('dmd5000-program='))
+            self.assertEqual(accepted,
+                'dmd-programming-ports=on,dmd-programming-readback-760=on')
             accepted, error = qemu_dmd5000_property(original, loaded, config,
                                                      immutable_limit=60)
             self.assertIsNone(accepted)

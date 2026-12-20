@@ -28,7 +28,7 @@ class DMDProgramBindingTests(unittest.TestCase):
             self.image, self.image if loaded is None else loaded, self.config, **kwargs)
 
     def test_pristine_binding_and_known_mutable_tail(self):
-        expected = ("dmd5100-program=100:4000:1800:a00", None)
+        expected = ("dmd-programming-ports=on", None)
         self.assertEqual(self.bind(), expected)
         changed = bytearray(self.image)
         changed[0x5800] ^= 1
@@ -432,7 +432,7 @@ class DMDPaddedConsoleBindingTests(unittest.TestCase):
                                                  self.cfg,**kwargs)
 
     def test_native_transfer_requires_the_independent_loaded_console_contract(self):
-        self.assertEqual(self.bind(),('dmd5100-program=100:400:200:a',None))
+        self.assertEqual(self.bind(),('dmd-programming-ports=on',None))
         self.assertIsNone(self.bind(console=None)[0])
         self.cfg.uart_console=None
         self.assertIsNone(self.bind()[0])
@@ -442,7 +442,7 @@ class DMDPaddedConsoleBindingTests(unittest.TestCase):
             changed=bytearray(self.loaded);changed[at]^=1
             self.assertIsNone(self.bind(bytes(changed))[0],hex(at))
         self.assertIsNone(self.bind(layout_claimed=True)[0])
-        self.cfg.chipset='MSM6000';self.assertIsNone(self.bind()[0])
+        self.cfg.chipset='MSM6000';self.assertEqual(self.bind()[0], 'dmd-programming-ports=on')
         self.cfg.chipset='MSM5100';self.cfg.ram_size=1;self.assertIsNone(self.bind()[0])
 
 
@@ -463,11 +463,11 @@ class DMDPaddedIndirectPageBindingTests(unittest.TestCase):
                                                  self.cfg,**kwargs)
 
     def test_native_bridge_requires_complete_indirect_parent_and_canonical_tail(self):
-        self.assertEqual(self.bind(),('dmd5100-program=100:400:200:a',None))
+        self.assertEqual(self.bind(),('dmd-programming-ports=on',None))
         self.assertIsNone(self.bind(parent=False)[0])
         for at in (0x100,0x200,0x800,0xfff):
             changed=bytearray(self.loaded);changed[at]^=1
             self.assertIsNone(self.bind(bytes(changed))[0])
         self.assertIsNone(self.bind(layout_claimed=True)[0])
-        self.cfg.chipset='MSM6000';self.assertIsNone(self.bind()[0])
+        self.cfg.chipset='MSM6000';self.assertEqual(self.bind()[0], 'dmd-programming-ports=on')
         self.cfg.chipset='MSM5100';self.cfg.ram_size=0xfff;self.assertIsNone(self.bind()[0])

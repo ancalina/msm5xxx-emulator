@@ -32,7 +32,7 @@ from msm5xxx_emulator.qemu.transport import (  # noqa: E402
     AUDIO_STATUS_NATIVE, AUDIO_STATUS_OVERFLOW, AUDIO_STATUS_REJECTED,
     AUDIO_STATUS_RESET, AUDIO_TIMING_TELEMETRY,
     AUDIO_WRITE, LCD_WRITE, TELEMETRY, Transport,
-    bounded_audio_socket_pair, qemu_audio_sites, qemu_audio_irq_property,
+    bounded_audio_socket_pair, qemu_audio_aperture, qemu_audio_irq_property,
     qemu_audio_packet_property, qemu_ma5_readback_property, qemu_ma5_gpio_irq_property,
     qemu_ma5_temporary_auto_property,
 )
@@ -160,7 +160,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertEqual(qemu_ma5_readback_property(
             image, config, 1000, upper_nor_present=True)[1],
             "aperture-unmapped-or-conflicting")
-        self.assertEqual(len(prop.split("audio-sites=")[1].split(",")[0].split(";")), 5)
+        self.assertNotIn("audio-sites=", prop)
         changed = bytearray(image)
         # Break the reset-checker C default, preserving unrelated instruction graph.
         changed[0x2000 + 0x100 + 0x34] ^= 1
@@ -237,10 +237,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertIn("audio-aperture=2400000:80:ma5", prop)
         self.assertEqual(qemu_ma5_readback_property(
             image, config, 1000, upper_nor_present=True), (prop, None))
-        sites = prop.split("audio-sites=")[1].split(",")[0].split(";")
-        self.assertEqual(len(sites), 5)
-        self.assertEqual(sum(site.startswith("w80/") for site in sites), 2)
-        self.assertEqual(sum(site.startswith("r80/") for site in sites), 1)
+        self.assertNotIn("audio-sites=", prop)
         config.ram_size = 0x360000
         self.assertEqual(qemu_ma5_readback_property(image, config, 1000)[1],
                          "consumer-state-unmapped")
@@ -257,7 +254,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
                                  ram_base=0x1000000, ram_size=0x4000)
         prop, reason = qemu_audio_packet_property(image, config, audio)
         self.assertIsNone(reason)
-        self.assertEqual(prop, 'experimental-audio-packet-bus=2606,audio-packet-sequence=on')
+        self.assertEqual(prop, 'audio-packet-sequence=on')
         for field, value in (("static_status", "rejected"), ("begin", 0x2608),
                              ("requires_runtime_reset", False),
                              ("protocol_status", "accepted"),
@@ -312,10 +309,9 @@ class QEMUAudioTransportTests(unittest.TestCase):
             audio = find_audio_transport(image)
             config = SimpleNamespace(load_address=0, flash_size=len(image),
                                      ram_base=0x1000000, ram_size=0x4000)
-            old = f"experimental-audio-packet-bus={roles['wrapper'] + 6:x},audio-packet-sequence=on"
             self.assertEqual(audio["control_clear_status"], "accepted")
             self.assertEqual(qemu_audio_packet_property(image, config, audio),
-                             (old + ",audio-packet-clear-pulse=on", None))
+                             ("audio-packet-sequence=on,audio-packet-clear-pulse=on", None))
             for field, value in (("control_clear_status", "unavailable"),
                                  ("control_clear_producer", roles["clear"] + 2),
                                  ("control_clear_payload", 0x1000117),
@@ -351,7 +347,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
             self.assertEqual(audio["static_status"], "accepted")
             self.assertEqual(audio["control_clear_status"], "unavailable")
             self.assertEqual(qemu_audio_packet_property(image, config, audio),
-                             ("experimental-audio-packet-bus=606,audio-packet-sequence=on", None))
+                             ("audio-packet-sequence=on", None))
             forged = deepcopy(audio); forged["control_clear_status"] = "accepted"
             self.assertEqual(qemu_audio_packet_property(image, config, forged),
                              (None, "same-image-contract-mismatch"))
@@ -482,177 +478,37 @@ class QEMUAudioTransportTests(unittest.TestCase):
             host.close()
             qemu.close()
 
-    def test_qemu_audio_sites_are_canonical_and_fail_closed(self) -> None:
+    def test_qemu_audio_aperture_are_canonical_and_fail_closed(self) -> None:
         metadata = {
             "family": "ma2", "base": 0x02080000,
             "data_offset": 2,
             "sites": {
-                "read_0": [0x10],
-                "read_2": [0x14],
-                "write_2": [0x102, 0x100],
-                "write_0": [0x12],
+                "read_0": [0x10], "read_2": [0x14],
+                "write_2": [0x20, 0x22], "write_0": [0x12],
             },
         }
         self.assertEqual(
-            qemu_audio_sites(metadata), "r2/14;w0/12;w2/100;w2/102"
+            qemu_audio_aperture(metadata), "audio-aperture=2080000:2:ma2"
         )
-        x4000 = {
-            "family": "ma2", "base": 0x02880000, "data_offset": 2,
-            "sites": {"read_2": [0x1595c4],
-                      "write_0": [0x15953c, 0x15957e, 0x1595be, 0x159f2c],
-                      "write_2": [0x159542, 0x159590]},
-        }
-        self.assertIsNotNone(qemu_audio_sites(x4000))
-        self.assertIsNone(qemu_audio_sites({**x4000, "sites": metadata["sites"]}))
-        ma5 = {
-            "family": "ma5", "base": 0x02840000,
-            "data_offset": 2,
+        self.assertIsNone(qemu_audio_aperture({
+            **metadata, "sites": {"write_0": [0x12]},
+        }))
+        self.assertIsNone(qemu_audio_aperture({
+            "family": "ma5", "base": 0x02840000, "data_offset": 2,
             "aperture_write_sites": {
-                "write_0": [
-                    0x582, 0x58A, 0x10566, 0x1056E, 0x37CAE2,
-                ],
-                "write_2": [
-                    0x586, 0x58E, 0x1056A, 0x10572,
-                    0x37CB1E, 0x37CB48, 0x37CB74,
-                ],
-            },
-        }
-        self.assertEqual(
-            qemu_audio_sites(ma5),
-            "w0/582;w0/58a;w0/10566;w0/1056e;w0/37cae2;"
-            "w2/586;w2/58e;w2/1056a;w2/10572;w2/37cb1e;"
-            "w2/37cb48;w2/37cb74",
-        )
-        ma3 = {
-            "family": "ma3", "grammar": "ma3-readback-v1",
-            "static_status": "accepted", "base": 0x02840000,
-            "data_offset": 2, "verifier_entry": 0x100,
-            "register_reader": 0x200,
-            "register_readback": [
-                [0x90, 0xA0, 0x60], [0xA0, 0xB0, 0x3C],
-                [0x14A, 0x152, 0x40],
-            ],
-            "sites": {"write_0": [0x300], "read_0": [0x310],
-                      "write_2": [0x320], "read_2": [0x330]},
-        }
-        self.assertEqual(qemu_audio_sites(ma3),
-                         "r0/310;r2/330;w0/300;w2/320")
-        self.assertIsNone(qemu_audio_sites({**ma3, "register_reader": None}))
-        ma3_indexed = {
-            "family": "ma3", "grammar": "ma3-indexed-v1",
-            "static_status": "accepted", "base": 0x01400000,
-            "data_offset": 2, "verifier_entry": 0x8C00A,
-            "register_reader": 0x8B13C,
-            "fifo_writers": [0x8B0C8, 0x8B20C, 0x8B350],
-            "status_poller": 0x8C64E, "wrapper_helper": 0x8C518,
-            "register_readback": [
-                [0x90, 0xA0, 0x60], [0xA0, 0xB0, 0x3C],
-                [0x14A, 0x152, 0x40],
-            ],
-            "sites": {
-                "write_0": [0x8C53C], "read_0": [0x8C54E],
-                "write_2": [0x8C566], "read_2": [0x8C578],
-            },
-        }
-        self.assertEqual(
-            qemu_audio_sites(ma3_indexed),
-            "r0/8c54e;r2/8c578;w0/8c53c;w2/8c566",
-        )
-        self.assertIsNone(qemu_audio_sites({
-            **ma3_indexed, "fifo_writers": [0x8B0C8],
-        }))
-        self.assertIsNone(qemu_audio_sites({
-            **ma3_indexed,
-            "sites": {**ma3_indexed["sites"], "read_0": [0x8C54C]},
-        }))
-        opaque = {
-            "family": "opaque", "grammar": "command-status-data-v1",
-            "base": 0x02880000, "data_offset": 2,
-            "begin": 0x406, "end": 0x43C,
-            "sites": {
-                "read_0": [0x416], "read_2": [0x43A],
-                "write_0": [0x406], "write_2": [0x42A],
-            },
-        }
-        self.assertEqual(
-            qemu_audio_sites(opaque), "r0/416;r2/43a;w0/406;w2/42a"
-        )
-        self.assertIsNone(qemu_audio_sites({
-            **opaque,
-            "sites": {**opaque["sites"], "read_2": [0x438]},
-        }))
-        for invalid in (
-            {**ma5, "base": 0x0283FFFE},
-            {**ma5, "base": 0x02BFFFFE},
-            {**ma5, "base": 0x02C00001},
-            {**ma5, "data_offset": 4},
-        ):
-            self.assertIsNone(qemu_audio_sites(invalid))
-        self.assertIsNone(qemu_audio_sites({
-            **ma5, "base": 0x02C00000, "data_offset": 4,
-            "aperture_write_sites": {
-                "write_0": [0x100], "write_4": [0x102],
+                "write_0": [0x30], "write_2": [0x40],
             },
         }))
-        self.assertIsNone(qemu_audio_sites({
-            **ma5,
-            "aperture_write_sites": {
-                **ma5["aperture_write_sites"],
-                "read_2": [0x37CB00],
-            },
-        }))
-        self.assertIsNone(qemu_audio_sites({
-            **ma5,
-            "aperture_write_sites": {
-                **ma5["aperture_write_sites"],
-                "write_2": ma5["aperture_write_sites"]["write_2"][:-1],
-            },
-        }))
-        invalid = (
-            {**metadata, "sites": {"write_2": [0x100]}},
-            {**metadata, "sites": {"write_0": [0x100]}},
-            {**metadata, "sites": {
-                "write_0": [0x100], "write_2": [0x101],
-            }},
-            {**metadata, "sites": {
-                "write_0": [0x100], "write_2": [0x100],
-            }},
-            {**metadata, "sites": {
-                "write_0": [0x100], "write_2": [0x100000000],
-            }},
-            {**metadata, "sites": {
-                "write_0": [0x100], "write_3": [0x102],
-                "write_2": [0x104],
-            }},
-            {**metadata, "base": 0x02000000},
-            {**metadata, "family": "ma2", "data_offset": 4},
-            {**metadata, "family": "ma5", "data_offset": 1},
-            {**metadata, "family": "ma5", "data_offset": 2},
-            {**metadata, "base": 0x02200000},
-            {**metadata, "base": 0x021FFFFF},
-            {**metadata, "base": 0x027FFFFE},
-        )
-        for value in invalid:
-            with self.subTest(value=value):
-                self.assertIsNone(qemu_audio_sites(value))
-        overflow = {
-            "family": "ma2", "base": 0x02080000,
-            "data_offset": 2,
-            "sites": {
-                "write_0": [0x100],
-                "write_2": list(range(0x200, 0x200 + 64 * 2, 2)),
-            },
-        }
-        self.assertIsNone(qemu_audio_sites(overflow))
         source = (TRANSPORT_SOURCE).read_text(
             encoding="utf-8"
         )
         audio_block = source[source.index("audio = self.config.audio_transport"):]
         audio_block = audio_block[:audio_block.index("        machine, boot_property =")]
-        from msm5xxx_emulator.detection.registry import device_domain
-        selection = Path(device_domain('audio.selection').__file__).read_text()
-        sites_gate = selection.index("if sites is not None:")
-        self.assertGreater(selection.index("audio-aperture=", sites_gate), sites_gate)
+        projection = (Path(__file__).resolve().parents[1] /
+            "src/msm5xxx_emulator/detection/devices/audio/transport_projection.py").read_text()
+        audio_projection = projection[projection.index("def qemu_audio_aperture("):]
+        self.assertIn("audio-aperture=", audio_projection)
+        self.assertNotIn('"audio-sites="', audio_projection)
         self.assertIn("if audio_selection['stream']:", audio_block)
         self.assertIn("self.audio_stream_enabled = True", audio_block)
         self.assertIn('"qemu-audio-adapter-unsupported"', audio_block)

@@ -1288,183 +1288,8 @@
     "static "
   ],
   [
-    "msm5xxx-poc-display.c",
-    "4be6a93bfe9cc991",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "503a6bb7105ec5e9",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "8a620f3b73d5a99c",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "ecd8d31340234298",
-    ""
-  ],
-  [
     "msm5xxx-poc-radio-dsp.c",
     "06c6796372d15776",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "f2f01f4ada47f5b8",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "d1317babf0bf2422",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "967a1dc487e5d190",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "c398fc616e87ff5b",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "aa7838cb5acca6a6",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "a5579bc2aca0d3f6",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "d7c40ad0bf055d0b",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "43b4d6018e34062b",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "71316d1b2bf31bee",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "fcbb07f6e137d3cd",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "9398f01b772ec8ec",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "b0c5698d4a31200d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "f9bd012ce9a25e3d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "72e2f8fdaff04d0e",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "402d7167ef114bc8",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "9de1294b94959731",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "58fe29bd25ffcf11",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "4644e1bebe21b2ef",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "bc61b01a7cc2a34b",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "20d20237b6d8ef19",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "cd488ebe289e4f92",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "b78c8dc6d4539d08",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "f570f874e6bbaca2",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "2eb4cd75ed14a499",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "de0f0ed930acccca",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "cccb889dce3f17b1",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "6b1d153eb074f6ca",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "b3faa40cd0b95b57",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "f73b6af0ed10d812",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "586034bcf02a6dd4",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "045858d249ddb951",
     "static "
   ],
   [
@@ -2089,16 +1914,6 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "98b09e531ee6e909",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "029c4b0ae92dd9a3",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
     "c5cc0b039bb3d781",
     ""
   ],
@@ -2145,16 +1960,6 @@
   [
     "msm5xxx-poc-audio.c",
     "b132cf0c4c05f898",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "9c75a402679edca6",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "71c87c9447dabcda",
     "static "
   ],
   [
@@ -2914,11 +2719,6 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "89cf1b44dfb7b475",
-    ""
-  ],
-  [
-    "msm5xxx-poc-display.c",
     "c45d40c1b2b0f1eb",
     ""
   ],
@@ -3022,21 +2822,6 @@
     "msm5xxx-poc-flash.c",
     "a4cd6f108c3cddf8",
     "static "
-  ],
-  [
-    "msm5xxx-poc-flash.c",
-    "d0b2bd036d9aedf6",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "693368c57145346e",
-    ""
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "953b4c23db187693",
-    ""
   ],
   [
     "msm5xxx-poc-audio.c",
@@ -4892,21 +4677,6 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "68d853737f8be46c",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "edaf95234870b9ff",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "38b1655f57940aaf",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
     "ba48eeb8cff94647",
     "static "
   ],
@@ -5206,16 +4976,6 @@
     "static "
   ],
   [
-    "msm5xxx-poc-display.c",
-    "ec901c8d5f27c62c",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "a03aa1d2a090e1f9",
-    "static "
-  ],
-  [
     "msm5xxx-poc-gpio-eeprom.c",
     "4c670bd1de459295",
     "static "
@@ -5248,16 +5008,6 @@
   [
     "msm5xxx-poc-audio.c",
     "917e4faa9f9f8fd0",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "d3107b65b22773a1",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-audio.c",
-    "2f4155ab147b061c",
     "static "
   ],
   [
@@ -5633,11 +5383,6 @@
   [
     "msm5xxx-poc-sbi-pmic.c",
     "7267462a2dd793d8",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "91aee2121a3549d2",
     "static "
   ],
   [

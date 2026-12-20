@@ -1,31 +1,12 @@
 #include "msm5xxx-poc-internal.h"
 
-static uint32_t msm5xxx_poc_dmd5100_read_base(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_dmd5100_active(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_dmd5100_regions(MSM5xxxPOCMachineState *s, bool forwarding);
-static void msm5xxx_poc_dmd5100_record_rejection(MSM5xxxPOCMachineState *s,
-    bool write, unsigned port, hwaddr offset, unsigned size, uint64_t value,
-    MemTxResult result, unsigned phase, unsigned pairs);
-static void msm5xxx_poc_dmd5100_reject(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_dmd5100_pc(MSM5xxxPOCMachineState *s, unsigned offset);
-static MemTxResult msm5xxx_poc_dmd5100_forward(MSM5xxxPOCDMD5100Port *port,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs, bool write);
-static bool msm5xxx_poc_dmd5000_descriptors_valid(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_dmd5000_write_next(MSM5xxxPOCMachineState *s,
-    unsigned port, uint64_t value, unsigned size);
-static bool msm5xxx_poc_dmd5000_read_context(MSM5xxxPOCMachineState *s, bool even,
-                                            unsigned index);
-static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
-                                          unsigned port, uint64_t value, unsigned size);
-static MemTxResult msm5xxx_poc_dmd5100_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size, MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
+static MemTxResult msm5xxx_poc_dmd_program_write(void *opaque, hwaddr offset,
+    uint64_t value, unsigned size, MemTxAttrs attrs);
+static MemTxResult msm5xxx_poc_dmd_program_read(void *opaque, hwaddr offset,
     uint64_t *value, unsigned size, MemTxAttrs attrs);
 static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
                                                 hwaddr offset,
                                                 unsigned size);
-static bool msm5xxx_poc_dmd_5500_pc_is(MSM5xxxPOCMachineState *s,
-                                        uint32_t offset);
 static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
                                               uint64_t value, unsigned size);
 static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
@@ -35,6 +16,11 @@ static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
                                                    hwaddr offset,
                                                    uint64_t value,
                                                    unsigned size);
+static uint64_t msm5xxx_poc_dmd_5500_status_read(void *opaque,
+                                                 hwaddr offset,
+                                                 unsigned size);
+static void msm5xxx_poc_dmd_5500_status_write(void *opaque, hwaddr offset,
+                                              uint64_t value, unsigned size);
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size);
 static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
@@ -96,9 +82,6 @@ const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS] = {
 /* split-source-end: 0d2ecc01b0c3107b */
 /* split-source: 6db6c6eb05710fb1 */
 
-static const hwaddr dmd5100_ports[] = {
-    0x0300004c, 0x03000050, 0x0300005c, 0x030007e8, 0x030007ec
-};
 /* split-source-end: 6db6c6eb05710fb1 */
 /* split-source: 49e3205026a700ab */
 
@@ -184,818 +167,266 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
 }
 /* split-source-end: 2e5635744971a25d */
-/* split-source: 4be6a93bfe9cc991 */
 
+#define DMD5500_COMPLETION_NS 5000000
 
-static uint32_t msm5xxx_poc_dmd5100_read_base(MSM5xxxPOCMachineState *s)
+static const hwaddr dmd_program_ports[] = {
+    0x0300004c, 0x03000050, 0x0300005c,
+};
+
+hwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,
+                                             unsigned index)
 {
-    /* The dual-descriptor legacy driver reads back at 768/76c (base 760). */
-    return s->dmd5100_read_base ? s->dmd5100_read_base : s->dmd5000_dual ? 0x03000760 : 0x030007e0;
-}
-/* split-source-end: 4be6a93bfe9cc991 */
-/* split-source: 503a6bb7105ec5e9 */
-
-
-hwaddr msm5xxx_poc_dmd5100_port_address(MSM5xxxPOCMachineState *s, unsigned index)
-{
-    return index < 3 ? dmd5100_ports[index] :
-        msm5xxx_poc_dmd5100_read_base(s) + (index == 3 ? 8 : 12);
-}
-/* split-source-end: 503a6bb7105ec5e9 */
-/* split-source: 8a620f3b73d5a99c */
-
-
-static bool msm5xxx_poc_dmd5100_active(MSM5xxxPOCMachineState *s)
-{
-    return s->dmd5100_phase >= DMD5100_HOLD && s->dmd5100_phase <= DMD5100_ODD_DONE;
-}
-/* split-source-end: 8a620f3b73d5a99c */
-/* split-source: ecd8d31340234298 */
-
-
-static void msm5xxx_poc_dmd5100_regions(MSM5xxxPOCMachineState *s, bool forwarding)
-{
-    if (s->dmd5100_mapped) {
-        for (unsigned i = 0; i < 5; i++) {
-            memory_region_set_enabled(&s->dmd5100_region[i],
-                !forwarding && (i == 2 || msm5xxx_poc_dmd5100_active(s)));
-        }
+    if (index < ARRAY_SIZE(dmd_program_ports)) {
+        return dmd_program_ports[index];
     }
+    if (index < 5) {
+        hwaddr base = s->dmd_program_readback_760 ? 0x03000760 : 0x030007e0;
+        return base + (index == 3 ? 8 : 12);
+    }
+    return 0;
 }
-/* split-source-end: ecd8d31340234298 */
-/* split-source: f2f01f4ada47f5b8 */
 
-
-static void msm5xxx_poc_dmd5100_record_rejection(MSM5xxxPOCMachineState *s,
-    bool write, unsigned port, hwaddr offset, unsigned size, uint64_t value,
-    MemTxResult result, unsigned phase, unsigned pairs)
+static void msm5xxx_poc_dmd_program_regions(MSM5xxxPOCMachineState *s,
+                                             bool forwarding)
 {
-    if (s->dmd5100_first_rejection || !s->cpu || !msm5xxx_poc_boot_storage_guest(s)) {
+    if (!s->dmd_programming_mapped) {
         return;
     }
-    s->dmd5100_rejection_write = write;
-    s->dmd5100_rejection_port = port;
-    s->dmd5100_rejection_offset = offset;
-    s->dmd5100_rejection_size = size;
-    s->dmd5100_rejection_result = result;
-    s->dmd5100_rejection_value_valid = write || result == MEMTX_OK;
-    s->dmd5100_rejection_value = value;
-    s->dmd5100_rejection_phase = phase;
-    s->dmd5100_rejection_pairs = pairs;
-    s->dmd5100_rejection_pc = s->cpu->env.regs[15];
-    uint32_t recovered_pc = 0;
-    s->dmd5100_rejection_recovered_pc_valid = msm5xxx_poc_mmio_access_pc(s, &recovered_pc);
-    s->dmd5100_rejection_recovered_pc = s->dmd5100_rejection_recovered_pc_valid ? recovered_pc : 0;
-    s->dmd5100_rejection_lr = s->cpu->env.regs[14];
-    memcpy(s->dmd5100_rejection_regs, s->cpu->env.regs, sizeof(s->dmd5100_rejection_regs));
-    s->dmd5100_rejection_cpsr = cpsr_read(&s->cpu->env);
-    s->dmd5100_rejection_sctlr = s->cpu->env.cp15.sctlr_el[1];
-    s->dmd5100_rejection_fcse_ns = s->cpu->env.cp15.fcseidr_ns;
-    s->dmd5100_rejection_fcse_s = s->cpu->env.cp15.fcseidr_s;
-    s->dmd5100_first_rejection = true;
-}
-/* split-source-end: f2f01f4ada47f5b8 */
-/* split-source: d1317babf0bf2422 */
-
-
-static void msm5xxx_poc_dmd5100_reject(MSM5xxxPOCMachineState *s)
-{
-    s->dmd5100_phase = DMD5100_REJECTED;
-    s->dmd5100_barrier = s->dmd5100_half_pending = false;
-    if (s->dmd5100_rejections != UINT64_MAX) {
-        s->dmd5100_rejections++;
+    for (unsigned i = 0; i < ARRAY_SIZE(s->dmd_program_region); i++) {
+        memory_region_set_enabled(&s->dmd_program_region[i], !forwarding);
     }
-    msm5xxx_poc_dmd5100_regions(s, false);
 }
-/* split-source-end: d1317babf0bf2422 */
-/* split-source: 967a1dc487e5d190 */
 
-
-void msm5xxx_poc_dmd5100_reset(void *opaque)
+void msm5xxx_poc_dmd_program_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    s->dmd5100_phase = DMD5100_IDLE;
-    s->dmd5100_reset_released = false;
-    s->dmd5000_released = false;
-    s->dmd5000_selected = 2;
-    s->dmd5100_pairs = s->dmd5100_even_reads = s->dmd5100_odd_reads = 0;
-    s->dmd5100_rejections = 0;
-    s->dmd5100_first_rejection = false;
-    s->dmd5100_rejection_write = s->dmd5100_rejection_value_valid = false;
-    s->dmd5100_rejection_port = s->dmd5100_rejection_size = s->dmd5100_rejection_result = 0;
-    s->dmd5100_rejection_phase = s->dmd5100_rejection_pairs = 0;
-    s->dmd5100_rejection_pc = s->dmd5100_rejection_lr = 0;
-    s->dmd5100_rejection_recovered_pc_valid = false;
-    s->dmd5100_rejection_recovered_pc = 0;
-    memset(s->dmd5100_rejection_regs, 0, sizeof(s->dmd5100_rejection_regs));
-    s->dmd5100_rejection_cpsr = s->dmd5100_rejection_fcse_ns = s->dmd5100_rejection_fcse_s = 0;
-    s->dmd5100_rejection_offset = s->dmd5100_rejection_value = s->dmd5100_rejection_sctlr = 0;
-    s->dmd5100_barrier = s->dmd5100_half_pending = false;
-    msm5xxx_poc_dmd5100_regions(s, false);
+
+    s->dmd_program_phase = DMD_PROGRAM_IDLE;
+    s->dmd_program_word_count = 0;
+    s->dmd_program_even_reads = 0;
+    s->dmd_program_odd_reads = 0;
+    s->dmd_program_data_port = 0;
+    s->dmd_program_status_pending = false;
+    msm5xxx_poc_dmd_program_regions(s, false);
 }
-/* split-source-end: 967a1dc487e5d190 */
-/* split-source: c398fc616e87ff5b */
 
-
-static bool msm5xxx_poc_dmd5100_pc(MSM5xxxPOCMachineState *s, unsigned offset)
+static MemTxResult msm5xxx_poc_dmd_program_forward(
+    MSM5xxxPOCDMDProgramPort *port, hwaddr offset, uint64_t *value,
+    unsigned size, MemTxAttrs attrs, bool write)
 {
-    uint32_t pc;
-    if ((s->dmd5100_layout == 1 || s->dmd5100_layout == 2) &&
-        offset >= 0x5e && offset <= 0xb8) {
-        offset += 6;
-    }
-    return msm5xxx_poc_boot_storage_guest(s) && s->cpu->env.thumb &&
-        !(s->cpu->env.cp15.sctlr_el[1] & 1) && !s->cpu->env.cp15.fcseidr_ns &&
-        !s->cpu->env.cp15.fcseidr_s && msm5xxx_poc_mmio_access_pc(s, &pc) &&
-        pc == s->dmd5100_entry + offset;
-}
-/* split-source-end: c398fc616e87ff5b */
-/* split-source: aa7838cb5acca6a6 */
-
-
-static MemTxResult msm5xxx_poc_dmd5100_forward(MSM5xxxPOCDMD5100Port *port,
-    hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs, bool write)
-{
-    MSM5xxxPOCMachineState *s = port->machine;
     uint8_t bytes[8] = {0};
+    hwaddr address = msm5xxx_poc_dmd_program_port_address(port->machine,
+                                                         port->index) + offset;
     MemTxResult result;
-    if (port->index >= 5 || !size || size > sizeof(bytes) ||
-        offset > UINT64_MAX - msm5xxx_poc_dmd5100_port_address(s, port->index)) {
+
+    if (!size || size > sizeof(bytes) || !address ||
+        offset > UINT64_MAX - address) {
         return MEMTX_ERROR;
     }
-    if (s->dmd5100_ram_verified && offset < 4 && size <= 4 - offset) {
-        uint8_t *ram = memory_region_get_ram_ptr(&s->msm);
-        uint64_t at = msm5xxx_poc_dmd5100_port_address(s, port->index) - MSM5XXX_POC_MSM_BASE + offset;
-        if (write) {
-            msm5xxx_poc_backing_write(ram, at, *value, size);
-            memory_region_set_dirty(&s->msm, at, size);
-        } else {
-            *value = msm5xxx_poc_backing_read(ram, at, size);
-        }
-        return MEMTX_OK;
-    }
-    msm5xxx_poc_dmd5100_regions(s, true);
+    msm5xxx_poc_dmd_program_regions(port->machine, true);
     if (write) {
         msm5xxx_poc_backing_write(bytes, 0, *value, size);
-        result = address_space_write(&address_space_memory,
-            msm5xxx_poc_dmd5100_port_address(s, port->index) + offset, attrs, bytes, size);
+        result = address_space_write(&address_space_memory, address, attrs,
+                                     bytes, size);
     } else {
-        result = address_space_read(&address_space_memory,
-            msm5xxx_poc_dmd5100_port_address(s, port->index) + offset, attrs, bytes, size);
+        result = address_space_read(&address_space_memory, address, attrs,
+                                    bytes, size);
         if (result == MEMTX_OK) {
             *value = msm5xxx_poc_backing_read(bytes, 0, size);
         }
     }
-    msm5xxx_poc_dmd5100_regions(s, false);
+    msm5xxx_poc_dmd_program_regions(port->machine, false);
     return result;
 }
-/* split-source-end: aa7838cb5acca6a6 */
-/* split-source: a5579bc2aca0d3f6 */
 
-
-/* Loader devices fill ROM after machine initialization. Validate content only
- * at a qualified guest hold, while topology was already checked at init. */
-static bool msm5xxx_poc_dmd5000_descriptors_valid(MSM5xxxPOCMachineState *s)
+static MemTxResult msm5xxx_poc_dmd_program_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size,
+    MemTxAttrs attrs)
 {
-    const uint8_t *rom = memory_region_get_ram_ptr(&s->nor);
-    for (unsigned i = 0; i < 2; i++) {
-        uint64_t desc = s->dmd5000_descriptor[i], payload = s->dmd5000_payload[i];
-        if (desc + 8 > s->primary_nor_size ||
-            payload + 4ULL * s->dmd5100_count > s->primary_nor_size ||
-            ldl_le_p(rom + desc) != payload || lduw_le_p(rom + desc + 4) != 0 ||
-            lduw_le_p(rom + desc + 6) != 2 * s->dmd5100_count) {
-            return false;
-        }
-    }
-    return true;
-}
-/* split-source-end: a5579bc2aca0d3f6 */
-/* split-source: d7c40ad0bf055d0b */
-
-
-static bool msm5xxx_poc_dmd5000_write_next(MSM5xxxPOCMachineState *s,
-    unsigned port, uint64_t value, unsigned size)
-{
-    uint32_t *r = s->cpu->env.regs;
-    unsigned p = s->dmd5100_phase, n = s->dmd5100_count;
-    if (port == 2 && size == 1 && value == 0 && r[7] == 0 &&
-        msm5xxx_poc_dmd5100_pc(s, 0x1a)) {
-        if (!msm5xxx_poc_dmd5000_descriptors_valid(s)) {
-            return false;
-        }
-        s->dmd5100_phase = DMD5100_HOLD;
-        s->dmd5100_pairs = s->dmd5100_even_reads = s->dmd5100_odd_reads = 0;
-        s->dmd5100_barrier = s->dmd5100_half_pending = false;
-        s->dmd5000_released = false;
-        s->dmd5000_selected = 2;
-        return true;
-    }
-    if (port == 0 && size == 2 && value == 0 && p == DMD5100_HOLD &&
-        r[7] == 0 && msm5xxx_poc_dmd5100_pc(s, 0x32)) {
-        for (unsigned i = 0; i < 2; i++) {
-            if (r[3] == s->dmd5000_descriptor[i]) {
-                s->dmd5000_selected = i;
-                s->dmd5100_descriptor = s->dmd5000_descriptor[i];
-                s->dmd5100_payload = s->dmd5000_payload[i];
-                s->dmd5100_phase = DMD5100_PROGRAM;
-                return true;
-            }
-        }
-        return false;
-    }
-    if (s->dmd5000_selected > 1) {
-        return false;
-    }
-    unsigned branch = s->dmd5000_selected == 0 ? 0x20 : 0;
-    if (port == 1 && size == 2 && value <= UINT16_MAX && p == DMD5100_PROGRAM &&
-        r[3] == s->dmd5100_descriptor && r[7] == 2 * s->dmd5100_pairs &&
-        s->dmd5100_pairs < n) {
-        if (!s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x52 + branch)) {
-            s->dmd5100_odd[s->dmd5100_pairs] = value;
-            s->dmd5100_half_pending = true;
-            return true;
-        }
-        if (s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x58 + branch) &&
-            r[2] == s->dmd5100_payload) {
-            s->dmd5100_even[s->dmd5100_pairs++] = value;
-            s->dmd5100_half_pending = false;
-            if (s->dmd5100_pairs == n) {
-                s->dmd5100_phase = DMD5100_FULL;
-            }
-            return true;
-        }
-        return false;
-    }
-    if (port == 2 && size == 1 && value == 1 && p == DMD5100_FULL &&
-        !s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, 0x8a)) {
-        s->dmd5000_released = true;
-    } else if (port == 3 && size == 1 && value == 0x0e && p == DMD5100_FULL &&
-        s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, 0x98)) {
-        s->dmd5100_phase = DMD5100_MODE;
-    } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_MODE &&
-        msm5xxx_poc_dmd5100_pc(s, 0x9c)) {
-        s->dmd5100_phase = DMD5100_EVEN;
-        s->dmd5100_barrier = false;
-    } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_EVEN_DONE &&
-        msm5xxx_poc_dmd5100_pc(s, 0xfa)) {
-        s->dmd5100_phase = DMD5100_ODD;
-        s->dmd5100_barrier = false;
-    } else if (port == 3 && size == 1 && value == 0 && p == DMD5100_ODD_DONE &&
-        msm5xxx_poc_dmd5100_pc(s, 0x160)) {
-        s->dmd5100_phase = DMD5100_CLOSED;
-    } else {
-        return false;
-    }
-    return true;
-}
-/* split-source-end: d7c40ad0bf055d0b */
-/* split-source: 43b4d6018e34062b */
-
-
-static bool msm5xxx_poc_dmd5000_read_context(MSM5xxxPOCMachineState *s, bool even,
-                                            unsigned index)
-{
-    uint32_t *r = s->cpu->env.regs;
-    unsigned branch = s->dmd5000_selected == 0 ? 0x24 : 0;
-    if (s->dmd5000_selected > 1 || r[0] != index ||
-        !msm5xxx_poc_dmd5100_pc(s, (even ? 0xbc : 0x120) +
-                                     (even ? branch : (branch ? 0x28 : 0)))) {
-        return false;
-    }
-    if (even) {
-        return r[7] == 0x03000760 && r[4] == 2 * index &&
-            (s->dmd5000_selected == 0 ?
-             r[1] == s->dmd5100_payload && r[2] == s->dmd5100_count :
-             r[2] == s->dmd5100_payload && r[1] == s->dmd5100_count);
-    }
-    return r[6] == 2 * index && r[2] == s->dmd5100_payload &&
-        r[1] == s->dmd5100_count;
-}
-/* split-source-end: 43b4d6018e34062b */
-/* split-source: 71316d1b2bf31bee */
-
-
-static bool msm5xxx_poc_dmd5100_write_next(MSM5xxxPOCMachineState *s,
-                                          unsigned port, uint64_t value, unsigned size)
-{
-    uint32_t *r = s->cpu->env.regs;
-    uint32_t n = s->dmd5100_count, p = s->dmd5100_phase;
-    if (s->dmd5000_dual) {
-        return msm5xxx_poc_dmd5000_write_next(s, port, value, size);
-    }
-    if (port == 2 && size == 1 && value == 0 &&
-        msm5xxx_poc_dmd5100_pc(s, 0x1a) && r[7] == 0) {
-        s->dmd5100_phase = DMD5100_HOLD;
-        s->dmd5100_reset_released = false;
-        s->dmd5100_pairs = s->dmd5100_even_reads = s->dmd5100_odd_reads = 0;
-        s->dmd5100_barrier = s->dmd5100_half_pending = false;
-    } else if (port == 0 && size == 2 && value == 0 && p == DMD5100_HOLD &&
-               msm5xxx_poc_dmd5100_pc(s, 0x24) && !r[7] &&
-               (s->dmd5100_layout >= 2 ? !r[0] : r[3] == s->dmd5100_descriptor)) {
-        s->dmd5100_phase = DMD5100_PROGRAM;
-    } else if (port == 1 && size == 2 && value <= UINT16_MAX && p == DMD5100_PROGRAM &&
-               r[3] == s->dmd5100_descriptor && r[7] == 2 * s->dmd5100_pairs &&
-               s->dmd5100_pairs < n) {
-        if (!s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x3c)) {
-            s->dmd5100_odd[s->dmd5100_pairs] = value;
-            s->dmd5100_half_pending = true;
-        } else if (s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x42) &&
-                   r[2] == s->dmd5100_payload) {
-            s->dmd5100_even[s->dmd5100_pairs++] = value;
-            s->dmd5100_half_pending = false;
-            if (s->dmd5100_pairs == n) {
-                s->dmd5100_phase = DMD5100_FULL;
-            }
-        } else {
-            return false;
-        }
-    } else if (port == 2 && size == 1 && value == 1 && p == DMD5100_FULL &&
-               (s->dmd5100_layout == 1 || s->dmd5100_layout == 2) &&
-               !s->dmd5100_reset_released && msm5xxx_poc_dmd5100_pc(s, 0x56) && r[7] == 2 * n) {
-        s->dmd5100_reset_released = true;
-    } else if (port == 3 && size == 1 && value == 0x0e && p == DMD5100_FULL &&
-               ((s->dmd5100_layout != 1 && s->dmd5100_layout != 2) || s->dmd5100_reset_released) &&
-               msm5xxx_poc_dmd5100_pc(s, 0x5e) && r[7] == 2 * n && r[6] == msm5xxx_poc_dmd5100_read_base(s)) {
-        s->dmd5100_phase = DMD5100_MODE;
-    } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_MODE &&
-               msm5xxx_poc_dmd5100_pc(s, 0x62) && r[7] == 2 * n && r[6] == msm5xxx_poc_dmd5100_read_base(s)) {
-        s->dmd5100_phase = DMD5100_EVEN;
-        s->dmd5100_barrier = false;
-    } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_EVEN_DONE &&
-               msm5xxx_poc_dmd5100_pc(s, 0x8e) && r[7] == s->dmd5100_descriptor &&
-               r[4] == 2 * n && r[2] == msm5xxx_poc_dmd5100_read_base(s)) {
-        s->dmd5100_phase = DMD5100_ODD;
-        s->dmd5100_barrier = false;
-    } else if (port == 3 && size == 1 && value == 0 && p == DMD5100_ODD_DONE &&
-               msm5xxx_poc_dmd5100_pc(s, 0xb8) && r[7] == n &&
-               r[4] == s->dmd5100_payload && r[1] == 2 * n &&
-               (s->dmd5100_layout == 2 ? (!r[3] && r[0] == n) : !r[0]) &&
-               r[2] == msm5xxx_poc_dmd5100_read_base(s)) {
-        s->dmd5100_phase = DMD5100_CLOSED;
-    } else if (!(port == 2 && size == 1 && value == 1 && p == DMD5100_CLOSED &&
-                 s->dmd5100_layout != 1 && s->dmd5100_layout != 2 &&
-                 msm5xxx_poc_dmd5100_pc(s, 0xc8) && r[7] == n && r[4] == s->dmd5100_payload)) {
-        return false;
-    }
-    return true;
-}
-/* split-source-end: 71316d1b2bf31bee */
-/* split-source: fcbb07f6e137d3cd */
-
-
-static MemTxResult msm5xxx_poc_dmd5100_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size, MemTxAttrs attrs)
-{
-    MSM5xxxPOCDMD5100Port *port = opaque;
+    MSM5xxxPOCDMDProgramPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
-    unsigned old_phase = s->dmd5100_phase, old_pairs = s->dmd5100_pairs;
-    MemTxResult result = msm5xxx_poc_dmd5100_forward(port, offset, &value, size, attrs, true);
-    if (msm5xxx_poc_boot_storage_guest(s)) {
-        if (result != MEMTX_OK || offset ||
-            !msm5xxx_poc_dmd5100_write_next(s, port->index, value, size)) {
-            msm5xxx_poc_dmd5100_record_rejection(s, true, port->index, offset, size,
-                value, result, old_phase, old_pairs);
-            msm5xxx_poc_dmd5100_reject(s);
-        }
-        msm5xxx_poc_dmd5100_regions(s, false);
+    MemTxResult result = msm5xxx_poc_dmd_program_forward(
+        port, offset, &value, size, attrs, true);
+
+    if (result != MEMTX_OK || offset) {
+        return result;
+    }
+    if (port->index == 2 && size == 1 && value == 0) {
+        s->dmd_program_phase = DMD_PROGRAM_HOLD;
+        s->dmd_program_word_count = 0;
+        s->dmd_program_even_reads = 0;
+        s->dmd_program_odd_reads = 0;
+        s->dmd_program_status_pending = false;
+    } else if (port->index == 0 && size == 2 && value == 0 &&
+               s->dmd_program_phase == DMD_PROGRAM_HOLD) {
+        s->dmd_program_phase = DMD_PROGRAM_STREAM;
+    } else if (port->index == 1 && size == 2 &&
+               s->dmd_program_phase == DMD_PROGRAM_STREAM &&
+               s->dmd_program_word_count < MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS) {
+        s->dmd_program_words[s->dmd_program_word_count++] = value;
+    } else if (port->index == 3 && size == 1 &&
+               value == 0x0e && s->dmd_program_phase == DMD_PROGRAM_STREAM &&
+               s->dmd_program_word_count >= 2 &&
+               !(s->dmd_program_word_count & 1)) {
+        s->dmd_program_data_port = port->index;
+        s->dmd_program_phase = DMD_PROGRAM_READ_SETUP;
+        s->dmd_program_even_reads = 0;
+        s->dmd_program_odd_reads = 0;
+        s->dmd_program_status_pending = false;
+    } else if (port->index == 4 && size == 1 &&
+               value == 0 &&
+               port->index == s->dmd_program_data_port + 1 &&
+               s->dmd_program_phase == DMD_PROGRAM_READ_SETUP) {
+        s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
+        s->dmd_program_status_pending = true;
+    } else if (port->index == 4 && size == 1 &&
+               value == 0 &&
+               port->index == s->dmd_program_data_port + 1 &&
+               s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+               s->dmd_program_even_reads == s->dmd_program_word_count / 2) {
+        s->dmd_program_phase = DMD_PROGRAM_READ_ODD;
+        s->dmd_program_odd_reads = 0;
     }
     return result;
 }
-/* split-source-end: fcbb07f6e137d3cd */
-/* split-source: 9398f01b772ec8ec */
 
-
-static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
-    uint64_t *value, unsigned size, MemTxAttrs attrs)
+static MemTxResult msm5xxx_poc_dmd_program_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
+    MemTxAttrs attrs)
 {
-    MSM5xxxPOCDMD5100Port *port = opaque;
+    MSM5xxxPOCDMDProgramPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
-    unsigned p = s->dmd5100_phase, i = s->dmd5100_even_reads, j = s->dmd5100_odd_reads;
-    unsigned old_pairs = s->dmd5100_pairs;
-    uint32_t *r = s->cpu->env.regs;
-    bool guest = msm5xxx_poc_boot_storage_guest(s);
-    bool even = p == DMD5100_EVEN && port->index == 3 && i < s->dmd5100_count;
-    bool odd = p == DMD5100_ODD && port->index == 4 && j < s->dmd5100_count;
-    if (!offset && size == 2 && s->dmd5100_pairs == s->dmd5100_count && (even || odd)) {
-        if (!guest) {
-            *value = even ? s->dmd5100_even[i] : s->dmd5100_odd[j];
-            return MEMTX_OK;
-        }
-        if (s->dmd5100_barrier &&
-            ((s->dmd5000_dual && msm5xxx_poc_dmd5000_read_context(s, even, even ? i : j)) ||
-             (!s->dmd5000_dual && ((even && msm5xxx_poc_dmd5100_pc(s, 0x78) && r[7] == s->dmd5100_descriptor &&
-              r[2] == s->dmd5100_payload && r[4] == 2 * i && r[0] == i && r[3] == s->dmd5100_count) ||
-             (odd && msm5xxx_poc_dmd5100_pc(s, 0xa4) && r[7] == s->dmd5100_count &&
-              r[4] == s->dmd5100_payload && r[1] == 2 * j && r[0] == j && r[2] == msm5xxx_poc_dmd5100_read_base(s)))))) {
-            *value = even ? s->dmd5100_even[i++] : s->dmd5100_odd[j++];
-            s->dmd5100_even_reads = i;
-            s->dmd5100_odd_reads = j;
-            if (even && i == s->dmd5100_count) {
-                s->dmd5100_phase = DMD5100_EVEN_DONE;
-            } else if (odd && j == s->dmd5100_count) {
-                s->dmd5100_phase = DMD5100_ODD_DONE;
-            }
-            return MEMTX_OK;
-        }
+    unsigned pairs = s->dmd_program_word_count / 2;
+
+    if (!offset && port->index == s->dmd_program_data_port && size == 1 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+        s->dmd_program_status_pending) {
+        *value = 0;
+        s->dmd_program_status_pending = false;
+        return MEMTX_OK;
     }
-    MemTxResult result = msm5xxx_poc_dmd5100_forward(port, offset, value, size, attrs, false);
-    if (guest && msm5xxx_poc_dmd5100_active(s)) {
-        bool barrier = !offset && size == 1 && port->index == 3 && !s->dmd5100_barrier &&
-            ((s->dmd5000_dual &&
-              ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x9e)) ||
-               (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0xfc)))) ||
-             (!s->dmd5000_dual && ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x64) &&
-              r[7] == 2 * s->dmd5100_count && r[6] == msm5xxx_poc_dmd5100_read_base(s)) ||
-             (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0x90) &&
-              r[7] == s->dmd5100_descriptor && r[2] == msm5xxx_poc_dmd5100_read_base(s)))));
-        if (result == MEMTX_OK && barrier) {
-            s->dmd5100_barrier = true;
-        } else {
-            msm5xxx_poc_dmd5100_record_rejection(s, false, port->index, offset, size,
-                result == MEMTX_OK ? *value : 0, result, p, old_pairs);
-            msm5xxx_poc_dmd5100_reject(s);
+    if (!offset && port->index == s->dmd_program_data_port && size == 2 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+        !s->dmd_program_status_pending && s->dmd_program_even_reads < pairs) {
+        *value = s->dmd_program_words[2 * s->dmd_program_even_reads + 1];
+        if (++s->dmd_program_even_reads == pairs) {
+            s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
         }
+        return MEMTX_OK;
     }
-    return result;
+    if (!offset && port->index == s->dmd_program_data_port + 1 && size == 2 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_ODD &&
+        s->dmd_program_odd_reads < pairs) {
+        *value = s->dmd_program_words[2 * s->dmd_program_odd_reads];
+        if (++s->dmd_program_odd_reads == pairs) {
+            s->dmd_program_phase = DMD_PROGRAM_DONE;
+        }
+        return MEMTX_OK;
+    }
+    return msm5xxx_poc_dmd_program_forward(port, offset, value, size,
+                                            attrs, false);
 }
-/* split-source-end: 9398f01b772ec8ec */
-/* split-source: b0c5698d4a31200d */
 
-
-const MemoryRegionOps msm5xxx_poc_dmd5100_ops = {
-    .read_with_attrs = msm5xxx_poc_dmd5100_read,
-    .write_with_attrs = msm5xxx_poc_dmd5100_write,
+const MemoryRegionOps msm5xxx_poc_dmd_program_ops = {
+    .read_with_attrs = msm5xxx_poc_dmd_program_read,
+    .write_with_attrs = msm5xxx_poc_dmd_program_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1, .valid.max_access_size = 4, .valid.unaligned = true,
-    .impl.min_access_size = 1, .impl.max_access_size = 4, .impl.unaligned = true,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .valid.unaligned = true,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+    .impl.unaligned = true,
 };
-/* split-source-end: b0c5698d4a31200d */
-/* split-source: f9bd012ce9a25e3d */
-
-
-char *msm5xxx_poc_get_dmd5100(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->dmd5100_enabled ? g_strdup_printf("%x:%x:%x:%x", s->dmd5100_entry,
-        s->dmd5100_descriptor, s->dmd5100_payload, s->dmd5100_count) : g_strdup("");
-}
-/* split-source-end: f9bd012ce9a25e3d */
-/* split-source: 72e2f8fdaff04d0e */
-
-
-void msm5xxx_poc_set_dmd5100(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t v[4];
-    const char *part = value, *end;
-    unsigned long parsed;
-    if (s->cpu || s->dmd5100_enabled || !part) {
-        goto malformed;
-    }
-    for (unsigned i = 0; i < 4; i++) {
-        if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &parsed) || parsed > UINT32_MAX ||
-            (i < 3 ? *end != ':' : *end != '\0')) {
-            goto malformed;
-        }
-        v[i] = parsed;
-        part = end + (i < 3);
-    }
-    if (!v[0] || v[0] & 1 || v[1] & 3 || v[2] & 1 || !v[3] || v[3] > 0x7fff) {
-        goto malformed;
-    }
-    s->dmd5100_entry = v[0]; s->dmd5100_descriptor = v[1];
-    s->dmd5100_payload = v[2]; s->dmd5100_count = v[3]; s->dmd5100_enabled = true;
-    return;
-malformed:
-    error_setg(errp, "dmd5100-program requires bounded ENTRY:DESCRIPTOR:PAYLOAD:PAIR_COUNT before realization");
-}
-/* split-source-end: 72e2f8fdaff04d0e */
-/* split-source: 402d7167ef114bc8 */
-
-
-void msm5xxx_poc_set_dmd5100_760(Object *obj, const char *value, Error **errp)
-{
-    Error *local_error = NULL;
-    msm5xxx_poc_set_dmd5100(obj, value, &local_error);
-    if (local_error) {
-        error_propagate(errp, local_error);
-        return;
-    }
-    MSM5XXX_POC_MACHINE(obj)->dmd5100_read_base = 0x03000760;
-}
-/* split-source-end: 402d7167ef114bc8 */
-/* split-source: 9de1294b94959731 */
-
-
-char *msm5xxx_poc_get_dmd5100_760_layout(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->dmd5100_enabled ? g_strdup_printf("%x:%x:%x:%x:%x", s->dmd5100_entry,
-        s->dmd5100_descriptor, s->dmd5100_payload, s->dmd5100_count, s->dmd5100_layout) : g_strdup("");
-}
-/* split-source-end: 9de1294b94959731 */
-/* split-source: 58fe29bd25ffcf11 */
-
-
-void msm5xxx_poc_set_dmd5100_760_layout(Object *obj, const char *value, Error **errp)
-{
-    uint32_t v[5];
-    const char *part = value, *end;
-    unsigned long parsed;
-    if (!part) {
-        goto malformed;
-    }
-    for (unsigned i = 0; i < 5; i++) {
-        if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &parsed) || parsed > UINT32_MAX ||
-            (i < 4 ? *end != ':' : *end != '\0')) {
-            goto malformed;
-        }
-        v[i] = parsed;
-        part = end + (i < 4);
-    }
-    if (v[4] > 3) {
-        goto malformed;
-    }
-    char *legacy = g_strdup_printf("%x:%x:%x:%x", v[0], v[1], v[2], v[3]);
-    Error *local_error = NULL;
-    msm5xxx_poc_set_dmd5100_760(obj, legacy, &local_error);
-    g_free(legacy);
-    if (local_error) {
-        error_propagate(errp, local_error);
-        return;
-    }
-    MSM5XXX_POC_MACHINE(obj)->dmd5100_layout = v[4];
-    return;
-malformed:
-    error_setg(errp, "dmd5100-program-760-layout requires ENTRY:DESCRIPTOR:PAYLOAD:PAIR_COUNT:LAYOUT(0..3)");
-}
-/* split-source-end: 58fe29bd25ffcf11 */
-/* split-source: 4644e1bebe21b2ef */
-
-
-char *msm5xxx_poc_get_dmd5000(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->dmd5000_dual ? g_strdup_printf("%x:%x:%x:%x:%x:%x", s->dmd5100_entry,
-        s->dmd5000_descriptor[0], s->dmd5000_payload[0], s->dmd5000_descriptor[1],
-        s->dmd5000_payload[1], s->dmd5100_count) : g_strdup("");
-}
-/* split-source-end: 4644e1bebe21b2ef */
-/* split-source: bc61b01a7cc2a34b */
-
-
-void msm5xxx_poc_set_dmd5000(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t v[6];
-    const char *part = value, *end;
-    unsigned long parsed;
-    if (s->cpu || s->dmd5100_enabled || !part) {
-        goto malformed;
-    }
-    for (unsigned i = 0; i < 6; i++) {
-        if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &parsed) ||
-            parsed > UINT32_MAX || (i < 5 ? *end != ':' : *end != '\0')) {
-            goto malformed;
-        }
-        v[i] = parsed;
-        part = end + (i < 5);
-    }
-    if (!v[0] || v[0] & 1 || v[0] > 0x02000000 - 0x184 ||
-        v[1] & 3 || v[3] & 3 || v[2] & 1 || v[4] & 1 ||
-        v[1] == v[3] || !v[5] || v[5] > 0x7fff) {
-        goto malformed;
-    }
-    s->dmd5100_entry = v[0];
-    s->dmd5100_descriptor = s->dmd5000_descriptor[0] = v[1];
-    s->dmd5100_payload = s->dmd5000_payload[0] = v[2];
-    s->dmd5000_descriptor[1] = v[3]; s->dmd5000_payload[1] = v[4];
-    s->dmd5100_count = v[5];
-    s->dmd5000_dual = s->dmd5100_enabled = true;
-    return;
-malformed:
-    error_setg(errp, "dmd5000-program requires ENTRY:DESC0:PAYLOAD0:DESC1:PAYLOAD1:PAIR_COUNT");
-}
-/* split-source-end: bc61b01a7cc2a34b */
-/* split-source: 20d20237b6d8ef19 */
-
-
-char *msm5xxx_poc_get_dmd5100_stats(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return g_strdup_printf("phase=%u pairs=%u even=%u odd=%u rejections=%" G_GUINT64_FORMAT,
-        s->dmd5100_phase, s->dmd5100_pairs, s->dmd5100_even_reads,
-        s->dmd5100_odd_reads, s->dmd5100_rejections);
-}
-/* split-source-end: 20d20237b6d8ef19 */
-/* split-source: cd488ebe289e4f92 */
-
-
-char *msm5xxx_poc_get_dmd5100_rejection(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    if (!s->dmd5100_first_rejection) {
-        return g_strdup("recorded=0");
-    }
-    return g_strdup_printf("recorded=1 op=%s port=%u offset=0x%" PRIx64
-        " size=%u value_valid=%u value=0x%" PRIx64 " result=%u phase=%u pairs=%u"
-        " pc=%08x recovered_pc_valid=%u recovered_pc=%08x lr=%08x"
-        " r0=%08x r1=%08x r2=%08x r3=%08x r4=%08x r5=%08x r6=%08x r7=%08x"
-        " cpsr=%08x sctlr=0x%" PRIx64 " fcse_ns=%08x fcse_s=%08x",
-        s->dmd5100_rejection_write ? "write" : "read", s->dmd5100_rejection_port,
-        s->dmd5100_rejection_offset, s->dmd5100_rejection_size,
-        s->dmd5100_rejection_value_valid, s->dmd5100_rejection_value,
-        s->dmd5100_rejection_result, s->dmd5100_rejection_phase, s->dmd5100_rejection_pairs,
-        s->dmd5100_rejection_pc, s->dmd5100_rejection_recovered_pc_valid,
-        s->dmd5100_rejection_recovered_pc, s->dmd5100_rejection_lr,
-        s->dmd5100_rejection_regs[0], s->dmd5100_rejection_regs[1],
-        s->dmd5100_rejection_regs[2], s->dmd5100_rejection_regs[3],
-        s->dmd5100_rejection_regs[4], s->dmd5100_rejection_regs[5],
-        s->dmd5100_rejection_regs[6], s->dmd5100_rejection_regs[7],
-        s->dmd5100_rejection_cpsr, s->dmd5100_rejection_sctlr,
-        s->dmd5100_rejection_fcse_ns, s->dmd5100_rejection_fcse_s);
-}
-/* split-source-end: cd488ebe289e4f92 */
-/* split-source: b78c8dc6d4539d08 */
-
-
-bool msm5xxx_poc_dmd5100_topology(MSM5xxxPOCMachineState *s)
-{
-    const uint32_t bases[] = {s->dmd5100_entry, s->dmd5100_descriptor, s->dmd5100_payload};
-    const uint32_t lengths[] = {s->dmd5000_dual ? 0x184 : 244, 8, 4 * s->dmd5100_count};
-    if (!s->memory_profile_enabled || !memory_region_is_rom(&s->nor)) {
-        return false;
-    }
-    for (unsigned i = 0; i < 8; i++) {
-        uint64_t address = i < 3 ? bases[i] : msm5xxx_poc_dmd5100_port_address(s, i - 3);
-        unsigned length = i < 3 ? lengths[i] : 4;
-        if (i < 3 && address + length > s->primary_nor_size) {
-            return false;
-        }
-        MemoryRegionSection section = memory_region_find(get_system_memory(), address, length);
-        bool valid = section.mr == (i < 3 ? &s->nor : &s->msm) &&
-            section.offset_within_region == (i < 3 ? address : address - MSM5XXX_POC_MSM_BASE) &&
-            int128_eq(section.size, int128_make64(length));
-        if (section.mr) {
-            memory_region_unref(section.mr);
-        }
-        if (!valid) {
-            return false;
-        }
-    }
-    if (s->dmd5000_dual) {
-        for (unsigned i = 0; i < 2; i++) {
-            const uint64_t addresses[] = {s->dmd5000_descriptor[i], s->dmd5000_payload[i]};
-            const unsigned sizes[] = {8, 4 * s->dmd5100_count};
-            for (unsigned j = 0; j < 2; j++) {
-                if (addresses[j] + sizes[j] > s->primary_nor_size) {
-                    return false;
-                }
-                MemoryRegionSection section = memory_region_find(get_system_memory(), addresses[j], sizes[j]);
-                bool valid = section.mr == &s->nor &&
-                    section.offset_within_region == addresses[j] &&
-                    int128_eq(section.size, int128_make64(sizes[j]));
-                if (section.mr) {
-                    memory_region_unref(section.mr);
-                }
-                if (!valid) {
-                    return false;
-                }
-            }
-        }
-    }
-    return true;
-}
-/* split-source-end: b78c8dc6d4539d08 */
-/* split-source: f570f874e6bbaca2 */
-
-
-uint32_t msm5xxx_poc_dmd_5500_start_address(MSM5xxxPOCMachineState *s)
-{
-    return s->dmd_5500_moved ? MSM5XXX_POC_DMD5500_MOVED_START :
-                               MSM5XXX_POC_DMD5500_START;
-}
-/* split-source-end: f570f874e6bbaca2 */
-/* split-source: 2eb4cd75ed14a499 */
-
-
-uint32_t msm5xxx_poc_dmd_5500_completion_address(
-    MSM5xxxPOCMachineState *s)
-{
-    return s->dmd_5500_moved ? MSM5XXX_POC_DMD5500_MOVED_COMPLETION :
-                               MSM5XXX_POC_DMD5500_COMPLETION;
-}
-/* split-source-end: 2eb4cd75ed14a499 */
-/* split-source: de0f0ed930acccca */
-
 
 static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
                                                 hwaddr offset,
                                                 unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-
-    return msm5xxx_poc_backing_read(
-        msm, msm5xxx_poc_dmd_5500_start_address(s) - MSM5XXX_POC_MSM_BASE +
-             offset, size
-    );
+    (void)opaque;
+    (void)offset;
+    (void)size;
+    return 0;
 }
-/* split-source-end: de0f0ed930acccca */
-/* split-source: cccb889dce3f17b1 */
-
-
-static bool msm5xxx_poc_dmd_5500_pc_is(MSM5xxxPOCMachineState *s,
-                                        uint32_t offset)
-{
-    CPUState *cpu = current_cpu;
-    CPUClass *cc;
-
-    if (!qemu_in_vcpu_thread() || cpu != CPU(s->cpu) || !cpu->running ||
-        !cpu->neg.can_do_io) {
-        return false;
-    }
-    cc = CPU_GET_CLASS(cpu);
-    return (cc->get_pc(cpu) & ~1U) == s->dmd_5500_entry + offset;
-}
-/* split-source-end: cccb889dce3f17b1 */
-/* split-source: 6b1d153eb074f6ca */
-
 
 static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
                                               uint64_t value, unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint8_t *start = msm + msm5xxx_poc_dmd_5500_start_address(s) -
-                     MSM5XXX_POC_MSM_BASE;
-    uint16_t old = msm5xxx_poc_backing_read(start, 0, 2);
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
 
-    msm5xxx_poc_backing_write(start, offset, value, size);
-    if (!msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x48 :
-                                    s->dmd_5500_moved ? 0x36 : 0x20)) {
+    if (port->completion) {
         return;
     }
-    if (!offset && size == 2 && value == 0 && old == UINT16_MAX &&
-        msm5xxx_poc_backing_read(
-            msm, MSM5XXX_POC_DMD5500_FIRST - MSM5XXX_POC_MSM_BASE, 2
-        ) == s->dmd_5500_expected_first &&
-        msm5xxx_poc_backing_read(
-            msm, msm5xxx_poc_dmd_5500_completion_address(s) -
-                 MSM5XXX_POC_MSM_BASE, 2
-        ) == 0 && !s->dmd_5500_pending) {
-        s->dmd_5500_pending = true;
-        s->dmd_5500_starts++;
-    } else {
+    if (offset || size != 2 || value || s->dmd_5500_pending ||
+        s->dmd_5500_complete) {
         s->dmd_5500_rejections++;
+        return;
     }
+    s->dmd_5500_pending = true;
+    s->dmd_5500_moved = port->moved;
+    s->dmd_5500_starts++;
+    /* shortcut: 5 ms completion latency, replace when measured hardware timing exists. */
+    timer_mod_ns(s->dmd_5500_timer,
+                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                 DMD5500_COMPLETION_NS);
 }
-/* split-source-end: 6b1d153eb074f6ca */
-/* split-source: b3faa40cd0b95b57 */
-
 
 static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
                                                       hwaddr offset,
                                                       unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint8_t *completion = msm + msm5xxx_poc_dmd_5500_completion_address(s) -
-                          MSM5XXX_POC_MSM_BASE;
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
 
-    if (msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x5a :
-                                   s->dmd_5500_moved ? 0x48 : 0x32)) {
-        if (!offset && size == 2 && s->dmd_5500_pending) {
-            msm5xxx_poc_backing_write(completion, 0, UINT16_MAX, 2);
-            s->dmd_5500_pending = false;
-            s->dmd_5500_responses++;
-        } else {
-            s->dmd_5500_rejections++;
-        }
+    if (!port->completion || port->moved != s->dmd_5500_moved ||
+        offset || size != 2) {
+        return 0;
     }
-    return msm5xxx_poc_backing_read(completion, offset, size);
+    return s->dmd_5500_complete ? UINT16_MAX : 0;
 }
-/* split-source-end: b3faa40cd0b95b57 */
-/* split-source: f73b6af0ed10d812 */
-
 
 static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
                                                    hwaddr offset,
                                                    uint64_t value,
                                                    unsigned size)
 {
-    MSM5xxxPOCMachineState *s = opaque;
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
 
-    msm5xxx_poc_backing_write(
-        msm, msm5xxx_poc_dmd_5500_completion_address(s) -
-             MSM5XXX_POC_MSM_BASE + offset,
-        value, size
-    );
+    if (port->completion && port->moved == s->dmd_5500_moved &&
+        !offset && size == 2 && !value) {
+        s->dmd_5500_complete = false;
+    } else if (port->completion) {
+        s->dmd_5500_rejections++;
+    }
 }
-/* split-source-end: f73b6af0ed10d812 */
-/* split-source: 586034bcf02a6dd4 */
 
+static uint64_t msm5xxx_poc_dmd_5500_status_read(void *opaque,
+                                                 hwaddr offset,
+                                                 unsigned size)
+{
+    (void)opaque;
+    return !offset && size == 2 ? 0x6c : 0;
+}
+
+static void msm5xxx_poc_dmd_5500_status_write(void *opaque, hwaddr offset,
+                                              uint64_t value, unsigned size)
+{
+}
+
+void msm5xxx_poc_dmd_5500_complete(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!s->dmd_5500_pending) {
+        return;
+    }
+    s->dmd_5500_pending = false;
+    s->dmd_5500_complete = true;
+    s->dmd_5500_responses++;
+}
 
 const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops = {
     .read = msm5xxx_poc_dmd_5500_start_read,
@@ -1006,9 +437,6 @@ const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops = {
     .impl.min_access_size = 1,
     .impl.max_access_size = 4,
 };
-/* split-source-end: 586034bcf02a6dd4 */
-/* split-source: 045858d249ddb951 */
-
 
 const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops = {
     .read = msm5xxx_poc_dmd_5500_completion_read,
@@ -1019,9 +447,16 @@ const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops = {
     .impl.min_access_size = 1,
     .impl.max_access_size = 2,
 };
-/* split-source-end: 045858d249ddb951 */
-/* split-source: 89cf1b44dfb7b475 */
 
+const MemoryRegionOps msm5xxx_poc_dmd_5500_status_ops = {
+    .read = msm5xxx_poc_dmd_5500_status_read,
+    .write = msm5xxx_poc_dmd_5500_status_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 2,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 2,
+};
 
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size)
@@ -1033,7 +468,6 @@ static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(s->dc0_backing, offset, size);
 }
-/* split-source-end: 89cf1b44dfb7b475 */
 /* split-source: c45d40c1b2b0f1eb */
 
 
@@ -1389,32 +823,18 @@ int msm5xxx_poc_ma5_shared_lcd_port(const MSM5xxxPOCMachineState *s)
 /* split-source: 1ddfdf695950dbe9 */
 
 
-/* 0: unchanged LCD fallback; 1: declared audio PC; -1: unattributable port I/O. */
+/* Route exact byte accesses at the shared audio index/data ports. */
 static int msm5xxx_poc_ma5_shared_lcd_route(MSM5xxxPOCLCDPort *port,
                                            hwaddr offset, unsigned size)
 {
     MSM5xxxPOCMachineState *s = port->machine;
-    CPUState *cpu = current_cpu;
     uint64_t address = msm5xxx_poc_lcd_bases[port->index] + offset;
-    uint64_t end = address + size;
-    uint32_t pc = 0;
-    unsigned index;
 
-    if (!s->audio_shared_lcd ||
-        !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) || !cpu->running) {
+    if (!s->audio_shared_lcd || size != 1) {
         return 0;
     }
-    if (!msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        return end > address && address < (uint64_t)s->audio_base +
-               s->audio_data_offset + 1 && end > s->audio_base ? -1 : 0;
-    }
-    pc &= ~1U;
-    for (index = 0; index < s->audio_site_count; index++) {
-        if (s->audio_site_pc[index] == pc) {
-            return 1;
-        }
-    }
-    return 0;
+    return address == s->audio_base ||
+           address == (uint64_t)s->audio_base + s->audio_data_offset;
 }
 /* split-source-end: 1ddfdf695950dbe9 */
 /* split-source: 239649b698e7b4ce */
@@ -2199,57 +1619,40 @@ void msm5xxx_poc_set_lcd_status_poll(Object *obj, const char *value,
     s->ready_poll_enabled = true;
 }
 /* split-source-end: f5fce87654854aa1 */
-/* split-source: ec901c8d5f27c62c */
+bool msm5xxx_poc_get_dmd_programming(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_programming_enabled;
+}
 
-
-char *msm5xxx_poc_get_dmd_5500(Object *obj, Error **errp)
+void msm5xxx_poc_set_dmd_programming(Object *obj, bool value, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
-    return s->dmd_5500_enabled ?
-        g_strdup_printf("%x:%x%s", s->dmd_5500_entry,
-                        s->dmd_5500_expected_first,
-                        s->dmd_5500_diagnostic ? ":1" :
-                        s->dmd_5500_moved ? ":2" : "") : g_strdup("");
+    s->dmd_programming_enabled = value;
 }
-/* split-source-end: ec901c8d5f27c62c */
-/* split-source: a03aa1d2a090e1f9 */
 
+bool msm5xxx_poc_get_dmd_program_readback_760(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760;
+}
 
-void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
-                                     Error **errp)
+void msm5xxx_poc_set_dmd_program_readback_760(Object *obj, bool value,
+                                               Error **errp)
+{
+    MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760 = value;
+}
+
+bool msm5xxx_poc_get_dmd_5500_device(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_5500_enabled;
+}
+
+void msm5xxx_poc_set_dmd_5500_device(Object *obj, bool value, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    const char *separator = value ? strchr(value, ':') : NULL;
-    const char *end;
-    const char *variant = separator ? strchr(separator + 1, ':') : NULL;
-    uint64_t entry;
-    uint64_t expected_first;
-    bool diagnostic = variant && !strcmp(variant, ":1");
-    bool moved = variant && !strcmp(variant, ":2");
-    uint32_t size = diagnostic ? MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE :
-                    moved ? MSM5XXX_POC_DMD5500_MOVED_SIZE :
-                            MSM5XXX_POC_DMD5500_ROUTINE_SIZE;
 
-    if (s->dmd_5500_enabled || !separator || separator == value ||
-        !separator[1] || (variant && !diagnostic && !moved) ||
-        qemu_strtou64(value, &end, 16, &entry) < 0 || end != separator ||
-        qemu_strtou64(separator + 1, &end, 16, &expected_first) < 0 ||
-        (variant ? end != variant : *end != '\0') ||
-        entry > UINT32_MAX || expected_first > UINT16_MAX || (entry & 1) ||
-        s->primary_nor_size < size || entry > s->primary_nor_size - size) {
-        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1|:2]");
-        return;
-    }
-    s->dmd_5500_entry = entry;
-    s->dmd_5500_diagnostic = diagnostic;
-    s->dmd_5500_moved = moved;
-    s->dmd_5500_expected_first = expected_first;
-    s->dmd_5500_enabled = true;
+    s->dmd_5500_enabled = value;
 }
-/* split-source-end: a03aa1d2a090e1f9 */
-/* split-source: 91aee2121a3549d2 */
-
 
 void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
                                                  const char *name,
@@ -2260,7 +1663,6 @@ void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
 
     visit_type_uint32(v, name, &value, errp);
 }
-/* split-source-end: 91aee2121a3549d2 */
 /* split-source: f9f149dc50aaa4fd */
 
 

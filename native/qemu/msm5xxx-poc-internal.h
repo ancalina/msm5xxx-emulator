@@ -595,6 +595,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 /* split-source: 22867cc53fc60b6e */
 #define MSM5XXX_POC_DMD5500_SIZE 2
 
+#define MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS 8192
+
 /* split-source-end: 22867cc53fc60b6e */
 /* split-source: e22bc7d77495b76a */
 #define MSM5XXX_POC_DMD5500_ROUTINE_SIZE 0x54
@@ -791,15 +793,21 @@ typedef struct MSM5xxxPOCReadyPollSite {
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     unsigned index;
-} MSM5xxxPOCDMD5100Port;
+} MSM5xxxPOCDMDProgramPort;
+
+typedef struct {
+    MSM5xxxPOCMachineState *machine;
+    bool moved;
+    bool completion;
+} MSM5xxxPOCDMD5500Port;
 /* split-source-end: 366b0082abfc2ee4 */
 /* split-source: 4145f793737536b7 */
 
 
 enum {
-    DMD5100_IDLE, DMD5100_HOLD, DMD5100_PROGRAM, DMD5100_FULL,
-    DMD5100_MODE, DMD5100_EVEN, DMD5100_EVEN_DONE, DMD5100_ODD,
-    DMD5100_ODD_DONE, DMD5100_CLOSED, DMD5100_REJECTED
+    DMD_PROGRAM_IDLE, DMD_PROGRAM_HOLD, DMD_PROGRAM_STREAM,
+    DMD_PROGRAM_READ_SETUP, DMD_PROGRAM_READ_EVEN,
+    DMD_PROGRAM_READ_ODD, DMD_PROGRAM_DONE,
 };
 /* split-source-end: 4145f793737536b7 */
 /* split-source: 62485113ca30131a */
@@ -1202,28 +1210,19 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion ready_pulse;
     MemoryRegion ready_control;
     MemoryRegion board_revision;
-    bool dmd5100_enabled, dmd5100_mapped, dmd5100_ram_verified;
-    bool dmd5000_dual, dmd5000_released;
-    uint32_t dmd5000_descriptor[2], dmd5000_payload[2], dmd5000_selected;
-    bool dmd5100_barrier, dmd5100_half_pending;
-    uint32_t dmd5100_entry, dmd5100_descriptor, dmd5100_payload, dmd5100_count;
-    uint32_t dmd5100_read_base, dmd5100_layout;
-    bool dmd5100_reset_released;
-    uint32_t dmd5100_phase, dmd5100_pairs, dmd5100_even_reads, dmd5100_odd_reads;
-    uint64_t dmd5100_rejections;
-    bool dmd5100_first_rejection, dmd5100_rejection_write, dmd5100_rejection_value_valid;
-    uint32_t dmd5100_rejection_port, dmd5100_rejection_size, dmd5100_rejection_result;
-    uint32_t dmd5100_rejection_phase, dmd5100_rejection_pairs;
-    uint32_t dmd5100_rejection_pc, dmd5100_rejection_lr, dmd5100_rejection_regs[8];
-    bool dmd5100_rejection_recovered_pc_valid;
-    uint32_t dmd5100_rejection_recovered_pc;
-    uint32_t dmd5100_rejection_cpsr, dmd5100_rejection_fcse_ns, dmd5100_rejection_fcse_s;
-    uint64_t dmd5100_rejection_offset, dmd5100_rejection_value, dmd5100_rejection_sctlr;
-    uint16_t *dmd5100_even, *dmd5100_odd;
-    MemoryRegion dmd5100_region[5];
-    MSM5xxxPOCDMD5100Port dmd5100_port[5];
-    MemoryRegion dmd_5500_start;
-    MemoryRegion dmd_5500_completion;
+    bool dmd_programming_enabled, dmd_programming_mapped;
+    bool dmd_program_readback_760;
+    uint16_t *dmd_program_words;
+    unsigned dmd_program_word_count;
+    unsigned dmd_program_phase, dmd_program_even_reads, dmd_program_odd_reads;
+    unsigned dmd_program_data_port;
+    bool dmd_program_status_pending;
+    MemoryRegion dmd_program_region[5];
+    MSM5xxxPOCDMDProgramPort dmd_program_port[5];
+    MemoryRegion dmd_5500_status;
+    MemoryRegion dmd_5500_start[2];
+    MemoryRegion dmd_5500_completion[2];
+    MSM5xxxPOCDMD5500Port dmd_5500_port[4];
     MemoryRegion sio_dte_region;
     MemoryRegion *sio_dte_source;
     bool sio_dte_source_ref;
@@ -1367,11 +1366,8 @@ struct MSM5xxxPOCMachineState {
     uint32_t board_revision_address;
     uint32_t board_revision_value;
     bool dmd_5500_enabled;
-    bool dmd_5500_pending;
-    uint32_t dmd_5500_entry;
-    bool dmd_5500_moved;
-    bool dmd_5500_diagnostic;
-    uint16_t dmd_5500_expected_first;
+    bool dmd_5500_pending, dmd_5500_complete, dmd_5500_moved;
+    QEMUTimer *dmd_5500_timer;
     uint64_t dmd_5500_starts;
     uint64_t dmd_5500_responses;
     uint64_t dmd_5500_rejections;
@@ -1460,6 +1456,8 @@ struct MSM5xxxPOCMachineState {
     uint32_t audio_irq_gate_status;
     uint32_t audio_irq_assertions;
     bool audio_enabled;
+    /* Compatibility gate for MA3 GPIO IRQ; set by the accepted port layout. */
+    bool audio_sites_enabled;
     bool tone_enabled;
     bool tone_log_enabled;
     MemoryRegion tone_region;
@@ -1513,12 +1511,11 @@ struct MSM5xxxPOCMachineState {
     bool experimental_audio_readback;
     bool audio_readback_rejection_reported;
     MSM5xxxAudioReadback audio_readback;
-    uint32_t audio_packet_begin;
     MSM5xxxAudioPacketSink audio_packet_sink;
     uint8_t audio_packet_index, audio_packet_control;
     uint8_t audio_packet_mode, audio_packet_init[4][2];
     uint8_t audio_packet_init_valid;
-    bool audio_packet_fault, audio_packet_reported, audio_packet_gate_reported;
+    bool audio_packet_fault, audio_packet_reported;
     bool audio_packet_fifo_empty_known;
     bool audio_packet_sequence, audio_packet_reset_armed, audio_packet_ready;
     bool audio_packet_clear_pulse, audio_packet_clear_armed;
@@ -1532,11 +1529,6 @@ struct MSM5xxxPOCMachineState {
     uint16_t audio_command_pending_read[MSM5XXX_MA2_FM_FIFO_COUNT];
     uint16_t audio_command_pending_write[MSM5XXX_MA2_FM_FIFO_COUNT];
     uint16_t audio_command_pending_count[MSM5XXX_MA2_FM_FIFO_COUNT];
-    bool audio_site_write[MSM5XXX_POC_AUDIO_MAX_SITES];
-    uint8_t audio_site_port[MSM5XXX_POC_AUDIO_MAX_SITES];
-    uint32_t audio_site_pc[MSM5XXX_POC_AUDIO_MAX_SITES];
-    unsigned audio_site_count;
-    bool audio_sites_enabled;
     uint32_t audio_stream_order;
     uint32_t audio_stream_dropped;
     uint32_t audio_wave_trace_dropped;
@@ -1802,26 +1794,23 @@ extern const MemoryRegionOps msm5xxx_poc_watchdog_ops;
 extern const MemoryRegionOps msm5xxx_poc_ready_status_ops;
 extern const MemoryRegionOps msm5xxx_poc_ready_pulse_ops;
 extern const MemoryRegionOps msm5xxx_poc_ready_control_ops;
-hwaddr msm5xxx_poc_dmd5100_port_address(MSM5xxxPOCMachineState *s, unsigned index);
+hwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,
+                                             unsigned index);
 bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
                                          uint32_t *pc);
-void msm5xxx_poc_dmd5100_reset(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_dmd5100_ops;
-char *msm5xxx_poc_get_dmd5100(Object *obj, Error **errp);
-void msm5xxx_poc_set_dmd5100(Object *obj, const char *value, Error **errp);
-void msm5xxx_poc_set_dmd5100_760(Object *obj, const char *value, Error **errp);
-char *msm5xxx_poc_get_dmd5100_760_layout(Object *obj, Error **errp);
-void msm5xxx_poc_set_dmd5100_760_layout(Object *obj, const char *value, Error **errp);
-char *msm5xxx_poc_get_dmd5000(Object *obj, Error **errp);
-void msm5xxx_poc_set_dmd5000(Object *obj, const char *value, Error **errp);
-char *msm5xxx_poc_get_dmd5100_stats(Object *obj, Error **errp);
-char *msm5xxx_poc_get_dmd5100_rejection(Object *obj, Error **errp);
-bool msm5xxx_poc_dmd5100_topology(MSM5xxxPOCMachineState *s);
-uint32_t msm5xxx_poc_dmd_5500_start_address(MSM5xxxPOCMachineState *s);
-uint32_t msm5xxx_poc_dmd_5500_completion_address(
-    MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_dmd_program_reset(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_dmd_program_ops;
+bool msm5xxx_poc_get_dmd_programming(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_programming(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_dmd_program_readback_760(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_program_readback_760(Object *obj, bool value,
+                                               Error **errp);
+bool msm5xxx_poc_get_dmd_5500_device(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_5500_device(Object *obj, bool value, Error **errp);
 extern const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops;
 extern const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops;
+void msm5xxx_poc_dmd_5500_complete(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_dmd_5500_status_ops;
 extern const MemoryRegionOps msm5xxx_poc_board_revision_ops;
 void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
                                                   uint64_t value,
@@ -1986,9 +1975,6 @@ const MemoryRegionOps *msm5xxx_poc_raw_nand_ready_ops_for(
 extern const MemoryRegionOps msm5xxx_poc_raw_nand_command_ops;
 extern const MemoryRegionOps msm5xxx_poc_raw_nand_address_ops;
 extern const MemoryRegionOps msm5xxx_poc_raw_nand_data_ops;
-bool msm5xxx_poc_audio_packet_nor(MSM5xxxPOCMachineState *s,
-                                        hwaddr address, uint8_t *data,
-                                        unsigned size);
 bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
                                          hwaddr address, unsigned size,
                                          uint64_t *value);
@@ -2182,9 +2168,6 @@ void msm5xxx_poc_set_ma5_irq_route(Object *obj, const char *value,
 char *msm5xxx_poc_get_ma3_gpio_irq(Object *obj, Error **errp);
 void msm5xxx_poc_set_ma3_gpio_irq(Object *obj, const char *value,
                                           Error **errp);
-char *msm5xxx_poc_get_audio_packet_bus(Object *obj, Error **errp);
-void msm5xxx_poc_set_audio_packet_bus(Object *obj, const char *value,
-                                           Error **errp);
 bool msm5xxx_poc_get_audio_packet_sequence(Object *obj, Error **errp);
 void msm5xxx_poc_set_audio_packet_sequence(Object *obj, bool value,
                                                 Error **errp);
@@ -2255,9 +2238,6 @@ void msm5xxx_poc_set_board_status_peer(Object *obj, const char *value,
 char *msm5xxx_poc_get_board_revision(Object *obj, Error **errp);
 void msm5xxx_poc_set_board_revision(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_dmd_5500(Object *obj, Error **errp);
-void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
-                                     Error **errp);
 void msm5xxx_poc_set_board_status_input(Object *obj, const char *value,
                                                 Error **errp);
 char *msm5xxx_poc_get_board_status_descriptor(Object *obj, Error **errp);
@@ -2270,9 +2250,6 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
 char *msm5xxx_poc_get_audio_irq_route(Object *obj, Error **errp);
 void msm5xxx_poc_set_audio_irq_route(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_audio_sites(Object *obj, Error **errp);
-void msm5xxx_poc_set_audio_sites(Object *obj, const char *value,
-                                        Error **errp);
 void msm5xxx_poc_set_matrix_input(Object *obj, const char *value,
                                           Error **errp);
 char *msm5xxx_poc_get_matrix_halfword(Object *obj, Error **errp);

@@ -11,8 +11,23 @@ class AudioPCMWatchTests(unittest.TestCase):
     def test_ma5_timer_consumes_without_followup_mmio(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
         source = read_native_source(native / "msm5xxx-poc.c")
-        helpers = source[source.index("static void msm5xxx_poc_ma5_sram_observe("):
-                         source.index("static bool msm5xxx_poc_audio_site_owned(")]
+
+        def function(name):
+            match = re.search(r"^(?:static )?void\s+" + name +
+                              r"\([^;]*?\)\n\{", source, re.MULTILINE)
+            self.assertIsNotNone(match, name)
+            opening = source.index("{", match.start())
+            depth, end = 1, opening + 1
+            while depth:
+                depth += (source[end] == "{") - (source[end] == "}")
+                end += 1
+            return source[match.start():end]
+
+        helpers = "\n".join(function(name) for name in (
+            "msm5xxx_poc_ma5_sram_observe",
+            "msm5xxx_poc_ma5_audio_kick",
+            "msm5xxx_poc_ma5_audio_tick",
+        ))
         harness = r'''#include <assert.h>
 #include <inttypes.h>
 #include <stdarg.h>
@@ -335,8 +350,9 @@ typedef struct {
     unsigned audio_irq_gate_status, audio_irq_assertions;
     uint64_t audio_stream_reset_epoch, ma2_audio_events;
     uint64_t ma2_audio_gate_offs, ma2_audio_ends;
-    bool dmd5100_enabled;
-    uint16_t *dmd5100_even, *dmd5100_odd;
+    bool dmd_programming_enabled;
+    uint16_t *dmd_program_words;
+    void *dmd_5500_timer;
     MSM5xxxMA2Audio ma2_audio;
     MSM5xxxMA2PCM ma2_pcm;
     void *ma3_audio_timer;
@@ -443,7 +459,7 @@ static void msm5xxx_poc_spi_nv_sync(MSM5xxxPOCMachineState *state) {
     (void)state; assert(false);
 }
 static void msm5xxx_poc_uart_console_reset(void *opaque) { assert(false); }
-static void msm5xxx_poc_dmd5100_reset(void *opaque) { assert(false); }
+static void msm5xxx_poc_dmd_program_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_small_nand_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_boot_nand_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_boot_legacy_reset(void *opaque) { assert(false); }

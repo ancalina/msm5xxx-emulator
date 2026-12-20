@@ -48,9 +48,6 @@ static void msm5xxx_poc_ma5_sram_observe(MSM5xxxPOCMachineState *s,
                                            uint64_t control_before,
                                            uint64_t reads_before);
 static void msm5xxx_poc_ma5_audio_kick(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_audio_site_owned(const MSM5xxxPOCMachineState *s,
-                                         bool write, hwaddr offset,
-                                         uint32_t pc);
 static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_ma3_stream_mix(void *opaque, uint64_t first,
                                        const int16_t *pcm, size_t frames);
@@ -63,8 +60,6 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
 static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size,
     MemTxAttrs attrs);
-static bool msm5xxx_poc_ma3_ram_overlap_sites_valid(
-    const MSM5xxxPOCMachineState *s);
 static MemTxResult msm5xxx_poc_ma2_window_read(void *opaque, hwaddr offset,
                                                uint64_t *value, unsigned size,
                                                MemTxAttrs attrs);
@@ -1965,28 +1960,6 @@ void msm5xxx_poc_ma5_audio_tick(void *opaque)
     }
 }
 /* split-source-end: 5dfc7122967f14b4 */
-/* split-source: 98b09e531ee6e909 */
-
-
-static bool msm5xxx_poc_audio_site_owned(const MSM5xxxPOCMachineState *s,
-                                         bool write, hwaddr offset,
-                                         uint32_t pc)
-{
-    unsigned index;
-
-    for (index = 0; index < s->audio_site_count; index++) {
-        if (s->audio_site_write[index] == write &&
-            s->audio_site_port[index] == offset &&
-            s->audio_site_pc[index] == pc) {
-            return true;
-        }
-    }
-    return false;
-}
-/* split-source-end: 98b09e531ee6e909 */
-/* split-source: 029c4b0ae92dd9a3 */
-
-
 static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s)
 {
     for (unsigned i = 0; i < MSM5XXX_MA3_STREAM_COUNT; i++) {
@@ -1996,7 +1969,6 @@ static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s)
     }
     return false;
 }
-/* split-source-end: 029c4b0ae92dd9a3 */
 /* split-source: c5cc0b039bb3d781 */
 
 
@@ -2163,24 +2135,6 @@ MemTxResult msm5xxx_poc_audio_opaque_read(
     }
     cc = CPU_GET_CLASS(cpu);
     pc = cc->get_pc(cpu) & ~1U;
-    /* Opaque ports are site-owned too, so they need the precise access PC. */
-    if ((s->ma5_byte_ns || s->audio_ma3 || (!s->audio_ma5 && !s->audio_ma2)) &&
-        !msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        if (!s->audio_readback_rejection_reported) {
-            warn_report("experimental MA5 precise access PC unavailable");
-            s->audio_readback_rejection_reported = true;
-        }
-        return MEMTX_ERROR;
-    }
-    if (!s->audio_sites_enabled ||
-        !msm5xxx_poc_audio_site_owned(s, false, offset, pc)) {
-        if (s->ma5_byte_ns && !s->audio_readback_rejection_reported) {
-            warn_report("experimental MA5 unowned read: pc=%x offset=%" PRIx64,
-                        pc, (uint64_t)offset);
-            s->audio_readback_rejection_reported = true;
-        }
-        return MEMTX_ERROR;
-    }
     if (s->audio_ma5) {
         msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                            offset, size, 0, false);
@@ -2287,24 +2241,6 @@ MemTxResult msm5xxx_poc_audio_opaque_write(
     }
     cc = CPU_GET_CLASS(cpu);
     pc = cc->get_pc(cpu) & ~1U;
-    /* Opaque ports are site-owned too, so they need the precise access PC. */
-    if ((s->ma5_byte_ns || s->audio_ma3 || (!s->audio_ma5 && !s->audio_ma2)) &&
-        !msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        if (!s->audio_readback_rejection_reported) {
-            warn_report("experimental MA5 precise access PC unavailable");
-            s->audio_readback_rejection_reported = true;
-        }
-        return MEMTX_ERROR;
-    }
-    if (!s->audio_sites_enabled ||
-        !msm5xxx_poc_audio_site_owned(s, true, offset, pc)) {
-        if (s->ma5_byte_ns && !s->audio_readback_rejection_reported) {
-            warn_report("experimental MA5 unowned write: pc=%x offset=%" PRIx64,
-                        pc, (uint64_t)offset);
-            s->audio_readback_rejection_reported = true;
-        }
-        return MEMTX_ERROR;
-    }
     if (s->audio_ma5) {
         msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                            offset, size, value, true);
@@ -2415,10 +2351,8 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
 {
     MSM5xxxPOCMachineState *s = opaque;
     MachineState *machine = MACHINE(s);
-    CPUState *cpu = current_cpu;
     uint64_t address = (uint64_t)s->audio_base - 3 + offset;
     uint64_t ram_offset;
-    uint32_t pc;
 
     if (!value || size < 1 || size > 4 || address < s->ram_base ||
         address + size < address ||
@@ -2428,14 +2362,9 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
     if (size == 1 && (address == s->audio_base ||
                       address == (uint64_t)s->audio_base +
                                  s->audio_data_offset) &&
-        qemu_in_vcpu_thread() && cpu == CPU(s->cpu) && cpu->running &&
-        cpu->neg.can_do_io) {
-        if (msm5xxx_poc_mmio_access_pc(s, &pc) &&
-            msm5xxx_poc_audio_site_owned(s, false,
-                address - s->audio_base, pc)) {
-            return msm5xxx_poc_audio_opaque_read(
-                s, address - s->audio_base, value, size, attrs);
-        }
+        qemu_in_vcpu_thread()) {
+        return msm5xxx_poc_audio_opaque_read(
+            s, address - s->audio_base, value, size, attrs);
     }
     ram_offset = address - s->ram_base;
     *value = msm5xxx_poc_backing_read(
@@ -2452,10 +2381,8 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
 {
     MSM5xxxPOCMachineState *s = opaque;
     MachineState *machine = MACHINE(s);
-    CPUState *cpu = current_cpu;
     uint64_t address = (uint64_t)s->audio_base - 3 + offset;
     uint64_t ram_offset;
-    uint32_t pc;
 
     if (size < 1 || size > 4 || address < s->ram_base ||
         address + size < address ||
@@ -2465,14 +2392,9 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
     if (size == 1 && (address == s->audio_base ||
                       address == (uint64_t)s->audio_base +
                                  s->audio_data_offset) &&
-        qemu_in_vcpu_thread() && cpu == CPU(s->cpu) && cpu->running &&
-        cpu->neg.can_do_io) {
-        if (msm5xxx_poc_mmio_access_pc(s, &pc) &&
-            msm5xxx_poc_audio_site_owned(s, true,
-                address - s->audio_base, pc)) {
-            return msm5xxx_poc_audio_opaque_write(
-                s, address - s->audio_base, value, size, attrs);
-        }
+        qemu_in_vcpu_thread()) {
+        return msm5xxx_poc_audio_opaque_write(
+            s, address - s->audio_base, value, size, attrs);
     }
     ram_offset = address - s->ram_base;
     msm5xxx_poc_backing_write(
@@ -2500,51 +2422,14 @@ const MemoryRegionOps msm5xxx_poc_audio_ram_overlap_ops = {
     },
 };
 /* split-source-end: b132cf0c4c05f898 */
-/* split-source: 9c75a402679edca6 */
-
-
-static bool msm5xxx_poc_ma3_ram_overlap_sites_valid(
-    const MSM5xxxPOCMachineState *s)
-{
-    static const struct {
-        bool write;
-        uint8_t port;
-        uint32_t pc;
-    } required[] = {
-        { true,  0, 0x0008c53c },
-        { false, 0, 0x0008c54e },
-        { true,  2, 0x0008c566 },
-        { false, 2, 0x0008c578 },
-    };
-    unsigned i;
-
-    if (!s->audio_sites_enabled || s->audio_site_count != ARRAY_SIZE(required)) {
-        return false;
-    }
-    for (i = 0; i < ARRAY_SIZE(required); i++) {
-        if (required[i].pc >= s->primary_nor_size ||
-            !msm5xxx_poc_audio_site_owned(s, required[i].write,
-                                           required[i].port,
-                                           required[i].pc)) {
-            return false;
-        }
-    }
-    return true;
-}
-/* split-source-end: 9c75a402679edca6 */
-/* split-source: 71c87c9447dabcda */
-
-
 bool msm5xxx_poc_ma3_ram_overlap_profile_valid(
     const MSM5xxxPOCMachineState *s, uint64_t ram_size)
 {
     return s->memory_profile_enabled && s->audio_ma3 &&
            s->audio_base == 0x01400000 && s->audio_data_offset == 2 &&
            s->ram_base == 0x01000000 && ram_size == 0x00800000 &&
-           !s->ram_reserved_size &&
-           msm5xxx_poc_ma3_ram_overlap_sites_valid(s);
+           !s->ram_reserved_size;
 }
-/* split-source-end: 71c87c9447dabcda */
 /* split-source: f0a1bc23d00fb865 */
 
 
@@ -2556,7 +2441,6 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     CPUClass *cc;
     uint32_t pc = 0;
     bool in_vcpu;
-    bool native_site;
     bool accepted = false;
     bool reject_telemetry = false;
     uint8_t selected_page = 0;
@@ -2568,18 +2452,11 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     }
     in_vcpu = qemu_in_vcpu_thread() && cpu == CPU(s->cpu) && cpu->running &&
                cpu->neg.can_do_io;
-    if (in_vcpu) {
-        cc = CPU_GET_CLASS(cpu);
-        pc = cc->get_pc(cpu) & ~1U;
-        if (s->audio_shared_lcd && !msm5xxx_poc_mmio_access_pc(s, &pc)) {
-            return false;
-        }
-    }
-    native_site = in_vcpu && s->audio_sites_enabled &&
-                  msm5xxx_poc_audio_site_owned(s, true, offset, pc);
-    if (!native_site) {
+    if (!in_vcpu) {
         return false;
     }
+    cc = CPU_GET_CLASS(cpu);
+    pc = cc->get_pc(cpu) & ~1U;
     if (s->audio_ma5) {
         msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                            offset, size, value, true);
@@ -2759,22 +2636,11 @@ bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
                                          uint64_t *value)
 {
     CPUState *cpu = current_cpu;
-    CPUClass *cc;
     uint8_t data;
-    uint32_t pc;
 
     if (size != 1 || offset != s->audio_data_offset || !s->audio_ma2 ||
         !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) || !cpu->running ||
         !cpu->neg.can_do_io) {
-        return false;
-    }
-    cc = CPU_GET_CLASS(cpu);
-    pc = cc->get_pc(cpu) & ~1U;
-    if (s->audio_shared_lcd && !msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        return false;
-    }
-    if (!s->audio_sites_enabled ||
-        !msm5xxx_poc_audio_site_owned(s, false, offset, pc)) {
         return false;
     }
     if (s->audio_ma5) {
@@ -2983,95 +2849,16 @@ void msm5xxx_poc_tone_tick(void *opaque)
     }
 }
 /* split-source-end: 8aff64f8c073861a */
-/* split-source: 693368c57145346e */
-
-
 static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
                                          hwaddr address, unsigned size,
                                          bool write)
 {
-    static const uint8_t shape[72] = {
-        0x41,0x21,0xc9,0x04,0x00,0xb5,0x08,0x70,0,0,0,0,0x08,0xbc,0x18,0x47,
-        0x41,0x20,0xc0,0x04,0x80,0xb5,0x07,0x78,0,0,0,0,0x38,0x1c,0x80,0xbc,
-        0x08,0xbc,0x18,0x47,0x41,0x21,0xc9,0x04,0x00,0xb5,0x88,0x70,0,0,0,0,
-        0x08,0xbc,0x18,0x47,0x41,0x20,0xc0,0x04,0x80,0xb5,0x87,0x78,0,0,0,0,
-        0x38,0x1c,0x80,0xbc,0x08,0xbc,0x18,0x47,
-    };
-    static const unsigned calls[4] = {8, 24, 44, 60};
-    CPUState *cpu = current_cpu;
-    uint8_t code[sizeof(shape)], delay[2];
-    uint32_t entry, pc, expected, target = 0;
-    unsigned i;
-
-    if (!s->audio_packet_begin ||
-        (!s->audio_packet_sequence &&
-         (s->audio_packet_begin < 6 || s->primary_nor_size < sizeof(shape) ||
-          s->audio_packet_begin - 6 > s->primary_nor_size - sizeof(shape) ||
-          (s->audio_packet_begin & 1))) || size != 1 ||
-        (address != 0x02080000 && address != 0x02080002) ||
-        !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) || !cpu->running ||
-        !cpu->neg.can_do_io || !s->cpu->env.thumb) {
-        return false;
-    }
-    expected = s->audio_packet_begin + (address & 2 ? 0x24 : 0) +
-               (write ? 0 : 0x10);
-    pc = CPU_GET_CLASS(cpu)->get_pc(cpu);
-    if ((pc & ~1U) != expected) {
-        return false;
-    }
-    if (s->audio_packet_begin < 6 || s->primary_nor_size < sizeof(shape) ||
-        s->audio_packet_begin - 6 > s->primary_nor_size - sizeof(shape) ||
-        (s->audio_packet_begin & 1)) {
-        goto reject;
-    }
-    entry = s->audio_packet_begin - 6;
-    if (!msm5xxx_poc_audio_packet_nor(s, entry, code, sizeof(code))) {
-        goto reject;
-    }
-    for (i = 0; i < ARRAY_SIZE(calls); i++) {
-        unsigned offset = calls[i];
-        uint16_t first = lduw_le_p(code + offset);
-        uint16_t second = lduw_le_p(code + offset + 2);
-        int32_t delta = ((first & 0x7ff) << 12) | ((second & 0x7ff) << 1);
-        int64_t destination;
-
-        if ((first & 0xf800) != 0xf000 || (second & 0xf800) != 0xf800) {
-            goto reject;
-        }
-        if (delta & 0x400000) {
-            delta -= 0x800000;
-        }
-        destination = (int64_t)entry + offset + 4 + delta;
-        if (destination < 0 || destination > (int64_t)s->primary_nor_size - 2 ||
-            (i && destination != target)) {
-            goto reject;
-        }
-        target = destination;
-        memset(code + offset, 0, 4);
-    }
-    if (memcmp(code, shape, sizeof(code)) ||
-        !msm5xxx_poc_audio_packet_nor(s, target, delay, sizeof(delay)) ||
-        lduw_le_p(delay) != 0x4770) {
-        goto reject;
-    }
-    return true;
-reject:
-    if (s->audio_packet_sequence) {
-        s->audio_packet_fault = true;
-        s->audio_packet_ready = s->audio_packet_reset_armed = false;
-        s->audio_packet_clear_armed = false;
-        s->audio_packet_fifo_empty_known = false;
-    }
-    if (!s->audio_packet_gate_reported) {
-        warn_report("experimental audio packet gate rejected: mapped wrapper "
-                    "or delay mismatch; LCD fallback retained");
-        s->audio_packet_gate_reported = true;
-    }
-    return false;
+    (void)write;
+    return s->audio_packet_sequence && size == 1 &&
+           (address == 0x02080000 || address == 0x02080002) &&
+           qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu) &&
+           current_cpu->running && current_cpu->neg.can_do_io;
 }
-/* split-source-end: 693368c57145346e */
-/* split-source: 953b4c23db187693 */
-
 
 static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
                                            uint8_t value)
@@ -3091,7 +2878,6 @@ static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
         s->audio_packet_reported = true;
     }
 }
-/* split-source-end: 953b4c23db187693 */
 /* split-source: 382b3c4fc8cccb78 */
 
 
@@ -3365,7 +3151,6 @@ void msm5xxx_poc_audio_reset(void *opaque)
     s->audio_packet_fifo_empty_known = false;
     s->audio_packet_ready = s->audio_packet_reset_armed = false;
     s->audio_packet_clear_armed = false;
-    s->audio_packet_gate_reported = false;
     s->audio_packet_trace_count = 0;
     s->audio_readback_rejection_reported = false;
     s->audio_stream_order = 0;
@@ -3634,41 +3419,10 @@ void msm5xxx_poc_set_ma5_irq_route(Object *obj, const char *value,
     s->ma5_irq_configured = true;
 }
 /* split-source-end: bee5a50853683e8a */
-/* split-source: 68d853737f8be46c */
-
-
-char *msm5xxx_poc_get_audio_packet_bus(Object *obj, Error **errp)
-{
-    return g_strdup_printf("%x", MSM5XXX_POC_MACHINE(obj)->audio_packet_begin);
-}
-/* split-source-end: 68d853737f8be46c */
-/* split-source: edaf95234870b9ff */
-
-
-void msm5xxx_poc_set_audio_packet_bus(Object *obj, const char *value,
-                                           Error **errp)
-{
-    const char *end;
-    uint64_t begin;
-
-    if (!value || !g_ascii_isxdigit(value[0]) ||
-        qemu_strtou64(value, &end, 16, &begin) < 0 || *end ||
-        begin > UINT32_MAX || (begin & 1) || (begin && begin < 6)) {
-        error_setg(errp, "experimental-audio-packet-bus requires an even hex "
-                   "wrapper access address, or 0 to disable");
-        return;
-    }
-    MSM5XXX_POC_MACHINE(obj)->audio_packet_begin = begin;
-}
-/* split-source-end: edaf95234870b9ff */
-/* split-source: 38b1655f57940aaf */
-
-
 bool msm5xxx_poc_get_audio_packet_sequence(Object *obj, Error **errp)
 {
     return MSM5XXX_POC_MACHINE(obj)->audio_packet_sequence;
 }
-/* split-source-end: 38b1655f57940aaf */
 /* split-source: ba48eeb8cff94647 */
 
 
@@ -3779,6 +3533,7 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     s->audio_ma3 = ma3;
     s->audio_ma5 = ma5;
     s->audio_enabled = true;
+    s->audio_sites_enabled = true;
 }
 /* split-source-end: 7ad60d0cedf940a8 */
 /* split-source: dbdefbf06ff7cda7 */
@@ -3846,89 +3601,4 @@ void msm5xxx_poc_set_audio_irq_route(Object *obj, const char *value,
     s->audio_irq_configured = true;
 }
 /* split-source-end: 917e4faa9f9f8fd0 */
-/* split-source: d3107b65b22773a1 */
-
-
-char *msm5xxx_poc_get_audio_sites(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *value;
-    unsigned index;
-
-    if (!s->audio_sites_enabled) {
-        return g_strdup("");
-    }
-    value = g_string_new("");
-    for (index = 0; index < s->audio_site_count; index++) {
-        g_string_append_printf(value, "%s%c%x/%x", index ? ";" : "",
-                               s->audio_site_write[index] ? 'w' : 'r',
-                               s->audio_site_port[index],
-                               s->audio_site_pc[index]);
-    }
-    return g_string_free(value, false);
-}
-/* split-source-end: d3107b65b22773a1 */
-/* split-source: 2f4155ab147b061c */
-
-
-void msm5xxx_poc_set_audio_sites(Object *obj, const char *value,
-                                        Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) entries = NULL;
-    bool writes[MSM5XXX_POC_AUDIO_MAX_SITES];
-    uint8_t ports[MSM5XXX_POC_AUDIO_MAX_SITES];
-    uint32_t pcs[MSM5XXX_POC_AUDIO_MAX_SITES];
-    size_t count;
-    size_t index;
-
-    if (!value || !*value) {
-        s->audio_site_count = 0;
-        s->audio_sites_enabled = false;
-        return;
-    }
-    entries = g_strsplit(value, ";", -1);
-    count = g_strv_length(entries);
-    if (!count || count > MSM5XXX_POC_AUDIO_MAX_SITES) {
-        error_setg(errp, "audio-sites must contain 1..%u sites",
-                   MSM5XXX_POC_AUDIO_MAX_SITES);
-        return;
-    }
-    for (index = 0; index < count; index++) {
-        const char *slash = strchr(entries[index], '/');
-        const char *end;
-        uint64_t port;
-        uint64_t pc;
-        size_t prior;
-        bool write = entries[index][0] == 'w';
-
-        if ((entries[index][0] != 'r' && !write) || !slash ||
-            slash == entries[index] + 1 || !slash[1] ||
-            !g_ascii_isxdigit(entries[index][1]) ||
-            !g_ascii_isxdigit(slash[1]) ||
-            qemu_strtou64(entries[index] + 1, &end, 16, &port) < 0 ||
-            end != slash ||
-            qemu_strtou64(slash + 1, &end, 16, &pc) < 0 || *end ||
-            port >= MSM5XXX_POC_AUDIO_MAX_PORTS || pc > UINT32_MAX ||
-            (pc & 1)) {
-            error_setg(errp, "audio-sites must be [rw]PORT/PC;... even hex");
-            return;
-        }
-        for (prior = 0; prior < index; prior++) {
-            if (pcs[prior] == pc) {
-                error_setg(errp, "audio-sites contains a duplicate site");
-                return;
-            }
-        }
-        writes[index] = write;
-        ports[index] = (uint8_t)port;
-        pcs[index] = (uint32_t)pc;
-    }
-    memcpy(s->audio_site_write, writes, count * sizeof(writes[0]));
-    memcpy(s->audio_site_port, ports, count * sizeof(ports[0]));
-    memcpy(s->audio_site_pc, pcs, count * sizeof(pcs[0]));
-    s->audio_site_count = (unsigned)count;
-    s->audio_sites_enabled = true;
-}
-/* split-source-end: 2f4155ab147b061c */
 

@@ -14,7 +14,7 @@ from msm5xxx_emulator.detection.devices.audio.selection import (
     register_transport_eligible,
 )
 from msm5xxx_emulator.detection.devices.audio.transport_projection import (
-    qemu_audio_sites,
+    qemu_audio_aperture,
 )
 
 
@@ -156,7 +156,7 @@ class LinkedReadbackRecognitionTests(unittest.TestCase):
         self.assertEqual(profile['data_offset'], 4)
         self.assertEqual(profile['sites']['write_4'], [0x624])
         self.assertEqual(profile['sites']['read_4'], [0x644])
-        self.assertEqual(qemu_audio_sites(profile), 'r0/664;r4/644;w0/604;w4/624')
+        self.assertEqual(qemu_audio_aperture(profile), 'audio-aperture=2c00000:4:ma3')
         config = SimpleNamespace(load_address=0, flash_size=len(image),
             ram_base=0x01000000, ram_size=0x800000)
         self.assertTrue(register_transport_eligible(profile, config, False, False))
@@ -205,15 +205,15 @@ class LinkedReadbackProjectionTests(unittest.TestCase):
             ram_base=0x01000000, ram_size=0x00800000,
         )
         self.assertTrue(register_transport_eligible(profile, config, False, False))
-        projected = qemu_audio_sites(profile)
-        self.assertEqual(projected, "r0/240;r2/230;w0/210;w2/220")
+        projected = qemu_audio_aperture(profile)
+        self.assertEqual(projected, "audio-aperture=2c00000:2:ma3")
         selection = boot_transport_selection(
             b"", profile, config, ma3_indexed_ram_profile=False,
             upper_nor_present=False, experimental_audio_refill=False,
         )
         self.assertEqual(selection["branch"], "register")
         self.assertIn("audio-aperture=2c00000:2:ma3", selection["properties"])
-        self.assertIn("audio-sites=" + projected, selection["properties"])
+        self.assertNotIn("audio-sites=", selection["properties"])
 
     def test_linked_profile_rejects_unmapped_source_dependencies(self) -> None:
         profile = {

@@ -632,7 +632,12 @@ static void msm5xxx_poc_reset(void *opaque)
     s->ready_poll_reads = 0;
     s->ready_poll_cycles = 0;
     s->ready_poll_responses = 0;
+    if (s->dmd_5500_timer) {
+        timer_del(s->dmd_5500_timer);
+    }
     s->dmd_5500_pending = false;
+    s->dmd_5500_complete = false;
+    s->dmd_5500_moved = false;
     s->dmd_5500_starts = 0;
     s->dmd_5500_responses = 0;
     s->dmd_5500_rejections = 0;
@@ -3013,22 +3018,47 @@ void msm5xxx_poc_init(MachineState *machine)
         );
     }
     if (s->dmd_5500_enabled) {
-        memory_region_init_io(&s->dmd_5500_start, OBJECT(machine),
-                              &msm5xxx_poc_dmd_5500_start_ops, s,
-                              "msm5xxx-poc.dmd-5500-start",
+        static const uint32_t starts[2] = {
+            MSM5XXX_POC_DMD5500_START, MSM5XXX_POC_DMD5500_MOVED_START,
+        };
+        static const uint32_t completions[2] = {
+            MSM5XXX_POC_DMD5500_COMPLETION,
+            MSM5XXX_POC_DMD5500_MOVED_COMPLETION,
+        };
+
+        memory_region_init_io(&s->dmd_5500_status, OBJECT(machine),
+                              &msm5xxx_poc_dmd_5500_status_ops, s,
+                              "msm5xxx-poc.dmd-5500-status",
                               MSM5XXX_POC_DMD5500_SIZE);
         memory_region_add_subregion_overlap(
-            get_system_memory(), msm5xxx_poc_dmd_5500_start_address(s),
-            &s->dmd_5500_start, 1
-        );
-        memory_region_init_io(&s->dmd_5500_completion, OBJECT(machine),
-                              &msm5xxx_poc_dmd_5500_completion_ops, s,
-                              "msm5xxx-poc.dmd-5500-completion",
-                              MSM5XXX_POC_DMD5500_SIZE);
-        memory_region_add_subregion_overlap(
-            get_system_memory(), msm5xxx_poc_dmd_5500_completion_address(s),
-            &s->dmd_5500_completion, 1
-        );
+            get_system_memory(), MSM5XXX_POC_DMD5500_FIRST,
+            &s->dmd_5500_status, 1);
+        for (unsigned index = 0; index < 2; index++) {
+            MSM5xxxPOCDMD5500Port *start = &s->dmd_5500_port[index * 2];
+            MSM5xxxPOCDMD5500Port *completion =
+                &s->dmd_5500_port[index * 2 + 1];
+
+            *start = (MSM5xxxPOCDMD5500Port){ s, index != 0, false };
+            *completion = (MSM5xxxPOCDMD5500Port){ s, index != 0, true };
+            memory_region_init_io(&s->dmd_5500_start[index], OBJECT(machine),
+                                  &msm5xxx_poc_dmd_5500_start_ops, start,
+                                  "msm5xxx-poc.dmd-5500-start",
+                                  MSM5XXX_POC_DMD5500_SIZE);
+            memory_region_add_subregion_overlap(
+                get_system_memory(), starts[index],
+                &s->dmd_5500_start[index], 1);
+            memory_region_init_io(&s->dmd_5500_completion[index],
+                                  OBJECT(machine),
+                                  &msm5xxx_poc_dmd_5500_completion_ops,
+                                  completion,
+                                  "msm5xxx-poc.dmd-5500-completion",
+                                  MSM5XXX_POC_DMD5500_SIZE);
+            memory_region_add_subregion_overlap(
+                get_system_memory(), completions[index],
+                &s->dmd_5500_completion[index], 1);
+        }
+        s->dmd_5500_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                         msm5xxx_poc_dmd_5500_complete, s);
     }
     if (s->raw_nand_main_enabled) {
         int64_t length;
@@ -3591,47 +3621,13 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("audio-packet-clear-pulse requires audio-packet-sequence");
         exit(EXIT_FAILURE);
     }
-    if (s->audio_packet_sequence && !s->audio_packet_begin) {
-        error_report("audio-packet-sequence requires experimental-audio-packet-bus");
-        exit(EXIT_FAILURE);
-    }
-    if (s->audio_packet_begin) {
-        if (!s->memory_profile_enabled || s->audio_enabled ||
-            s->audio_packet_begin < 6 || (s->audio_packet_begin & 1) ||
-            s->primary_nor_size < 72 ||
-            s->audio_packet_begin - 6 > s->primary_nor_size - 72) {
-            error_report("experimental-audio-packet-bus requires a primary "
-                         "NOR wrapper, memory-profile and no other audio profile");
+    if (s->audio_packet_sequence) {
+        if (!s->memory_profile_enabled || s->audio_enabled) {
+            error_report("audio-packet-sequence requires memory-profile and no other audio profile");
             exit(EXIT_FAILURE);
         }
         warn_report("experimental audio packet interface: synchronous partial "
                     "register/RAM consumer; timing, queries and renderer unavailable");
-    }
-    if (s->audio_sites_enabled) {
-        bool have_index_site = false;
-        bool have_data_site = false;
-        unsigned index;
-
-        if (!s->audio_ma3 && s->audio_site_count > 64) {
-            error_report("non-MA3 audio-sites limited to 64 entries");
-            exit(EXIT_FAILURE);
-        }
-        for (index = 0; index < s->audio_site_count; index++) {
-            if (!s->audio_enabled ||
-                s->audio_site_port[index] > s->audio_data_offset) {
-                error_report("audio-sites port is outside audio-aperture");
-                exit(EXIT_FAILURE);
-            }
-            have_index_site |= s->audio_site_write[index] &&
-                               s->audio_site_port[index] == 0;
-            have_data_site |= s->audio_site_write[index] &&
-                              s->audio_site_port[index] ==
-                              s->audio_data_offset;
-        }
-        if (!have_index_site || !have_data_site) {
-            error_report("audio-sites requires index and data write sites");
-            exit(EXIT_FAILURE);
-        }
     }
     if (s->ma5_clki_hz && !s->ma5_byte_ns) {
         error_report("experimental-ma5-clki-hz requires experimental-ma5-byte-ns");
@@ -3646,9 +3642,9 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->ma5_pcm_output_enabled &&
         (!s->audio_enabled || !s->audio_ma5 || !s->ma5_byte_ns ||
-         !s->audio_sites_enabled || !s->audio_pcm_enabled)) {
-        error_report("experimental-ma5-pcm-output requires MA5 byte transport, "
-                     "owned audio sites and host PCM enabled");
+         !s->audio_pcm_enabled)) {
+        error_report("experimental-ma5-pcm-output requires MA5 byte transport "
+                     "and host PCM enabled");
         exit(EXIT_FAILURE);
     }
     if (s->ma5_clki_hz) {
@@ -3663,17 +3659,9 @@ void msm5xxx_poc_init(MachineState *machine)
                     s->ma5_target_rate_hz);
     }
     if (s->ma5_byte_ns) {
-        bool status_read = false, data_read = false;
-
-        for (unsigned site = 0; site < s->audio_site_count; site++) {
-            status_read |= !s->audio_site_write[site] && !s->audio_site_port[site];
-            data_read |= !s->audio_site_write[site] &&
-                         s->audio_site_port[site] == s->audio_data_offset;
-        }
-        if (!s->audio_enabled || !s->audio_ma5 || !s->audio_sites_enabled ||
-            !status_read || !data_read || s->experimental_audio_readback) {
-            error_report("experimental-ma5-byte-ns requires MA5 byte "
-                         "index/data read/write sites and exclusive readback");
+        if (!s->audio_enabled || !s->audio_ma5 ||
+            s->audio_data_offset != 2 || s->experimental_audio_readback) {
+            error_report("experimental-ma5-byte-ns requires the MA5 byte index/data protocol and exclusive readback");
             exit(EXIT_FAILURE);
         }
         if (s->ma5_target_rate_hz) {
@@ -3694,46 +3682,25 @@ void msm5xxx_poc_init(MachineState *machine)
         exit(EXIT_FAILURE);
     }
     if (s->experimental_audio_readback) {
-        bool status_read = false, data_read = false;
-        unsigned index;
-        for (index = 0; index < s->audio_site_count; index++) {
-            status_read |= !s->audio_site_write[index] &&
-                           s->audio_site_port[index] == 0;
-            data_read |= !s->audio_site_write[index] &&
-                         s->audio_site_port[index] == s->audio_data_offset;
-        }
-        if (!s->audio_enabled || s->audio_ma2 || !s->audio_sites_enabled ||
-            !status_read || !data_read) {
-            error_report("experimental-audio-readback requires an opaque "
-                         "audio aperture and index/data read/write sites");
+        if (!s->audio_enabled || s->audio_ma2 ||
+            s->audio_data_offset != 2) {
+            error_report("experimental-audio-readback requires an opaque index/data audio protocol");
             exit(EXIT_FAILURE);
         }
         warn_report("experimental audio readback: inferred reset values and "
                     "synchronous capacity; unknown results remain rejected");
     }
-    if (s->audio_enabled && !s->audio_ma2 && !s->audio_sites_enabled) {
-        error_report("opaque audio-aperture requires audio-sites");
-        exit(EXIT_FAILURE);
-    }
-    if (s->audio_ma2 && !s->audio_sites_enabled &&
-        (s->audio_shared_lcd ||
-         (s->audio_base >= MSM5XXX_POC_LCD_APERTURE_BASE +
-                           MSM5XXX_POC_LCD_APERTURE_SIZE &&
-          s->audio_base != 0x02880000))) {
-        error_report("shared or relocated MA2 aperture requires owned audio sites");
+    if (s->audio_ma2 && s->audio_shared_lcd &&
+        msm5xxx_poc_ma5_shared_lcd_port(s) < 0) {
+        error_report("shared MA2 aperture must occupy one mapped LCD register window");
         exit(EXIT_FAILURE);
     }
     if (s->audio_ma3) {
-        if (!s->audio_sites_enabled) {
-            error_report("MA3 requires owned audio sites");
-            exit(EXIT_FAILURE);
-        }
         if (s->audio_base < (uint64_t)s->ram_base + machine->ram_size &&
-            (uint64_t)s->audio_base + s->audio_data_offset + 1 >
-                s->ram_base) {
+            (uint64_t)s->audio_base + s->audio_data_offset + 1 > s->ram_base) {
             if (!msm5xxx_poc_ma3_ram_overlap_profile_valid(
                     s, machine->ram_size)) {
-                error_report("MA3 RAM overlap requires the confirmed SC indexed profile and exact four owner sites");
+                error_report("MA3 RAM overlap requires the confirmed indexed port layout and RAM topology");
                 exit(EXIT_FAILURE);
             }
             s->audio_ram_overlap_enabled = true;
@@ -3742,10 +3709,9 @@ void msm5xxx_poc_init(MachineState *machine)
                                           msm5xxx_poc_ma3_audio_tick, s);
     }
     if (s->audio_enabled) {
-        bool ma5_pcm_output = s->audio_ma5 && s->ma5_pcm_output_enabled &&
-                              s->audio_sites_enabled;
+        bool ma5_pcm_output = s->audio_ma5 && s->ma5_pcm_output_enabled;
 
-        if (((s->audio_ma2 || s->audio_ma3) && s->audio_sites_enabled) || ma5_pcm_output) {
+        if (s->audio_ma2 || s->audio_ma3 || ma5_pcm_output) {
             struct audsettings settings = {
                 MSM5XXX_AUDIO_SAMPLE_RATE, 2, AUDIO_FORMAT_S16, 0
             };
@@ -4241,25 +4207,27 @@ void msm5xxx_poc_init(MachineState *machine)
     msm5xxx_poc_boot_contact_init(machine, s, &error_fatal);
     msm5xxx_poc_gpio_lcd_init(machine, s, &error_fatal);
     msm5xxx_poc_gpio728_raster_init(machine, s);
-    if (s->dmd5100_enabled) {
-        if (!msm5xxx_poc_dmd5100_topology(s)) {
-            error_report("dmd5100-program requires readonly source metadata and exclusive passive MSM RAM ports");
-            exit(EXIT_FAILURE);
-        }
-        s->dmd5100_ram_verified = true;
-        s->dmd5100_even = g_new0(uint16_t, s->dmd5100_count);
-        s->dmd5100_odd = g_new0(uint16_t, s->dmd5100_count);
+    if (s->dmd_program_readback_760 && !s->dmd_programming_enabled) {
+        error_report("dmd-programming-readback-760 requires dmd-programming-ports");
+        exit(EXIT_FAILURE);
+    }
+    if (s->dmd_programming_enabled) {
+        s->dmd_program_words = g_new0(uint16_t,
+                                      MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS);
         for (unsigned index = 0; index < 5; index++) {
-            s->dmd5100_port[index] = (MSM5xxxPOCDMD5100Port){s, index};
-            memory_region_init_io(&s->dmd5100_region[index], OBJECT(machine),
-                &msm5xxx_poc_dmd5100_ops, &s->dmd5100_port[index], "msm5xxx-poc.dmd5100", 4);
-            memory_region_set_enabled(&s->dmd5100_region[index], false);
-            memory_region_add_subregion_overlap(get_system_memory(), msm5xxx_poc_dmd5100_port_address(s, index),
-                &s->dmd5100_region[index], 3);
+            s->dmd_program_port[index] =
+                (MSM5xxxPOCDMDProgramPort){ s, index };
+            memory_region_init_io(&s->dmd_program_region[index], OBJECT(machine),
+                &msm5xxx_poc_dmd_program_ops, &s->dmd_program_port[index],
+                "msm5xxx-poc.dmd-program", 4);
+            memory_region_add_subregion_overlap(
+                get_system_memory(),
+                msm5xxx_poc_dmd_program_port_address(s, index),
+                &s->dmd_program_region[index], 3);
         }
-        s->dmd5100_mapped = true;
-        qemu_register_reset(msm5xxx_poc_dmd5100_reset, s);
-        msm5xxx_poc_dmd5100_reset(s);
+        s->dmd_programming_mapped = true;
+        qemu_register_reset(msm5xxx_poc_dmd_program_reset, s);
+        msm5xxx_poc_dmd_program_reset(s);
     }
     if (s->watchdog_register || s->watchdog_mask) {
         if (!msm5xxx_poc_watchdog_valid(s)) {
@@ -4576,11 +4544,14 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     if (s->uart_console_mapped) {
         qemu_unregister_reset(msm5xxx_poc_uart_console_reset, s);
     }
-    if (s->dmd5100_enabled) {
-        qemu_unregister_reset(msm5xxx_poc_dmd5100_reset, s);
+    if (s->dmd_programming_enabled) {
+        qemu_unregister_reset(msm5xxx_poc_dmd_program_reset, s);
     }
-    g_free(s->dmd5100_even);
-    g_free(s->dmd5100_odd);
+    g_free(s->dmd_program_words);
+    if (s->dmd_5500_timer) {
+        timer_free(s->dmd_5500_timer);
+        s->dmd_5500_timer = NULL;
+    }
 
     if (s->protected_nor.initialized) {
         qemu_unregister_reset(msm5xxx_poc_protected_reset, s);

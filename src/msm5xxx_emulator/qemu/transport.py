@@ -314,7 +314,7 @@ qemu_ma5_temporary_auto_property = device_domain('audio.transport_projection').q
 qemu_ma5_gpio_irq_property = device_domain('audio.transport_projection').qemu_ma5_gpio_irq_property
 
 
-qemu_audio_sites = device_domain('audio.transport_projection').qemu_audio_sites
+qemu_audio_aperture = device_domain('audio.transport_projection').qemu_audio_aperture
 
 
 qemu_mapped_scan_gate_property = device_domain('input.transport_projection').qemu_mapped_scan_gate_property

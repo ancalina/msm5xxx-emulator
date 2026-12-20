@@ -17,7 +17,8 @@ class TestMA5CAudioCore(unittest.TestCase):
         projection = (repo / "src/msm5xxx_emulator/detection/devices/audio/transport_projection.py").read_text(encoding="utf-8")
         self.assertNotIn("msm5xxx_ma5_data_write", machine)
         self.assertIn("msm5xxx_poc_audio_opaque_write", machine)
-        self.assertIn("msm5xxx_poc_audio_site_owned", machine)
+        self.assertNotIn("msm5xxx_poc_audio_site_owned", machine)
+        self.assertNotIn("audio_site_pc", machine)
         self.assertIn(".read_with_attrs = msm5xxx_poc_audio_opaque_read",
                       machine)
         self.assertIn("return MEMTX_ERROR;", machine)
@@ -29,7 +30,8 @@ class TestMA5CAudioCore(unittest.TestCase):
         self.assertIn('read_control_guest_written', machine)
         self.assertIn('"unwritten-backing"', machine)
         self.assertIn("s->audio_base != 0x02840000", machine)
-        self.assertIn("experimental-ma5-byte-ns requires MA5 byte", machine)
+        self.assertIn("experimental-ma5-byte-ns requires the MA5 byte index/data protocol",
+                      machine)
         self.assertIn("msm5xxx_ma5_device_read", machine)
         self.assertIn("data_offset == 2", projection)
 

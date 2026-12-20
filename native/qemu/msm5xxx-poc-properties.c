@@ -1338,11 +1338,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_board_revision);
     object_class_property_set_description(
         oc, "board-revision", "Detector-provided fixed revision readback");
-    object_class_property_add_str(oc, "dmd5100-program-760",
-        msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100_760);
-    object_class_property_add_str(oc, "dmd5100-program-760-layout",
-        msm5xxx_poc_get_dmd5100_760_layout, msm5xxx_poc_set_dmd5100_760_layout);
-
     object_class_property_add_str(oc, "experimental-lcd029",
         msm5xxx_poc_get_lcd029, msm5xxx_poc_set_lcd029);
     object_class_property_add_str(oc, "experimental-gpio660-lcd",
@@ -1352,19 +1347,13 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "experimental-gpio728-raster",
         msm5xxx_poc_get_gpio728_raster, msm5xxx_poc_set_gpio728_raster);
 
-    object_class_property_add_str(oc, "dmd5000-program",
-                                  msm5xxx_poc_get_dmd5000, msm5xxx_poc_set_dmd5000);
-    object_class_property_add_str(oc, "dmd5100-program",
-                                  msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100);
-    object_class_property_add_str(oc, "dmd5100-stats",
-                                  msm5xxx_poc_get_dmd5100_stats, NULL);
-    object_class_property_add_str(oc, "dmd5100-rejection",
-                                  msm5xxx_poc_get_dmd5100_rejection, NULL);
-    object_class_property_add_str(oc, "dmd-5500",
-                                  msm5xxx_poc_get_dmd_5500,
-                                  msm5xxx_poc_set_dmd_5500);
-    object_class_property_set_description(
-        oc, "dmd-5500", "Detector-provided exact DMD completion protocol");
+    object_class_property_add_bool(oc, "dmd-programming-ports",
+        msm5xxx_poc_get_dmd_programming, msm5xxx_poc_set_dmd_programming);
+    object_class_property_add_bool(oc, "dmd-programming-readback-760",
+        msm5xxx_poc_get_dmd_program_readback_760,
+        msm5xxx_poc_set_dmd_program_readback_760);
+    object_class_property_add_bool(oc, "dmd-5500-device",
+        msm5xxx_poc_get_dmd_5500_device, msm5xxx_poc_set_dmd_5500_device);
     object_class_property_add_str(oc, "board-status-input",
                                   msm5xxx_poc_get_board_status_input,
                                   msm5xxx_poc_set_board_status_input);
@@ -1481,11 +1470,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "audio-irq-route",
                                   msm5xxx_poc_get_audio_irq_route,
                                   msm5xxx_poc_set_audio_irq_route);
-    object_class_property_add_str(oc, "audio-sites",
-                                  msm5xxx_poc_get_audio_sites,
-                                  msm5xxx_poc_set_audio_sites);
-    object_class_property_set_description(
-        oc, "audio-sites", "Detector-provided audio bus access PCs");
     object_class_property_add_str(oc, "experimental-ma5-byte-ns",
                                   msm5xxx_poc_get_ma5_byte_ns,
                                   msm5xxx_poc_set_ma5_byte_ns);
@@ -1519,12 +1503,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "experimental-audio-readback",
         "Opt-in inferred reset readback; not validated silicon behavior");
-    object_class_property_add_str(oc, "experimental-audio-packet-bus",
-                                  msm5xxx_poc_get_audio_packet_bus,
-                                  msm5xxx_poc_set_audio_packet_bus);
-    object_class_property_set_description(
-        oc, "experimental-audio-packet-bus",
-        "Opt-in primary-NOR wrapper for partial command-2 state; no renderer");
     object_class_property_add_bool(oc, "audio-packet-sequence",
                                   msm5xxx_poc_get_audio_packet_sequence,
                                   msm5xxx_poc_set_audio_packet_sequence);

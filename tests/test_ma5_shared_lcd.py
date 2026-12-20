@@ -10,7 +10,7 @@ SOURCE = Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c'
 
 
 def function(source, name):
-    match = re.search(r'^static [^;\n]*\b' + name + r'\([^;]*?\)\n\{', source, re.M)
+    match = re.search(r'^(?:static )?[^;\n]*\b' + name + r'\([^;]*?\)\n\{', source, re.M)
     if not match:
         raise AssertionError(name)
     opening = source.index('{', match.start())
@@ -59,14 +59,13 @@ static const hwaddr msm5xxx_poc_lcd_bases[4]={0x02000000,0x02800000,0x02c00000,0
 typedef struct CPUState { bool running; struct { bool can_do_io; } neg; } CPUState;
 static CPUState cpu;
 static CPUState *current_cpu=&cpu;
-static bool vcpu=true, precise=true;
+static bool vcpu=true;
 static uint32_t guest_pc=0x100;
 #define CPU(x) (x)
 typedef struct { uint32_t (*get_pc)(CPUState*); } CPUClass;
 static uint32_t get_pc(CPUState *c) { (void)c; return guest_pc; }
 static CPUClass cpuclass={get_pc};
 #define CPU_GET_CLASS(x) (&cpuclass)
-static bool qemu_in_vcpu_thread(void) { return vcpu; }
 static uint64_t icount_get_raw(void) { return 300000; }
 typedef struct MSM5xxxPOCMachineState MSM5xxxPOCMachineState;
 typedef struct { MSM5xxxPOCMachineState *machine; unsigned index; } MSM5xxxPOCLCDPort;
@@ -79,11 +78,9 @@ typedef struct {
 } MemoryRegionOps;
 struct MSM5xxxPOCMachineState {
  CPUState *cpu;
- bool audio_enabled,audio_ma5,audio_ma2,audio_ma3,audio_shared_lcd,audio_sites_enabled;
+ bool audio_enabled,audio_ma5,audio_ma2,audio_ma3,audio_shared_lcd;
  uint64_t ma5_byte_ns;
  uint32_t audio_base,audio_data_offset;
- unsigned audio_site_count;
- uint32_t audio_site_pc[5];
  bool ready_poll_lcd_enabled;
  uint32_t ready_status_address,ready_control_address,ready_control_value;
  uint32_t ready_poll_phase,ready_poll_entry,ready_status_pc_offset,ready_control_pc_offset;
@@ -97,9 +94,6 @@ struct MSM5xxxPOCMachineState {
 };
 static unsigned audio_calls,trace_calls;
 static bool core_ok=true;
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState*s,uint32_t*p) {
- (void)s;*p=guest_pc;return precise;
-}
 static uint64_t msm5xxx_poc_backing_read(uint8_t*b,hwaddr o,unsigned n) {
  uint64_t v=0; memcpy(&v,b+o,n);return v;
 }
@@ -110,11 +104,11 @@ static void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState*s,hwaddr a,uint64
 /* Existing opaque guard/core is unchanged. Stub its dependencies/result boundary. */
 static MemTxResult opaque_access(MSM5xxxPOCMachineState*s,hwaddr o,unsigned n,bool write) {
  audio_calls++;
- if(n!=1 || (o!=0 && o!=s->audio_data_offset) || !cpu.neg.can_do_io || !core_ok)
+ if(n!=1 || (o!=0 && o!=s->audio_data_offset) || !vcpu ||
+    current_cpu!=&cpu || !cpu.running || !cpu.neg.can_do_io || !core_ok)
   return MEMTX_ERROR;
- /* site100 is write index, site200 is read data. */
- return ((write && guest_pc==0x100 && o==0) ||
-         (!write && guest_pc==0x200 && o==s->audio_data_offset)) ? MEMTX_OK : MEMTX_ERROR;
+ (void)write;
+ return MEMTX_OK;
 }
 static MemTxResult msm5xxx_poc_audio_opaque_read(void*s,hwaddr o,uint64_t*v,unsigned n,MemTxAttrs a) {
  (void)a;MemTxResult r=opaque_access(s,o,n,false);if(!r)*v=0x42;return r;
@@ -150,8 +144,7 @@ int main(void) {
  MSM5xxxPOCMachineState s={0}; uint64_t value=0; unsigned n;
  s.cpu=&cpu;cpu.running=true;cpu.neg.can_do_io=true;
  s.audio_enabled=true;s.audio_ma5=true;s.ma5_byte_ns=1000;
- s.audio_base=0x02c00000;s.audio_data_offset=4;s.audio_sites_enabled=true;
- s.audio_site_count=2;s.audio_site_pc[0]=0x100;s.audio_site_pc[1]=0x200;
+ s.audio_base=0x02c00000;s.audio_data_offset=4;
  assert(msm5xxx_poc_ma5_shared_lcd_port(&s)==2);
  assert(!s.audio_shared_lcd);
  register_ports(&s,false,false);
@@ -163,26 +156,20 @@ int main(void) {
  assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,1,1,0)==MEMTX_OK);
  guest_pc=0x200;
  assert(msm5xxx_poc_ma5_shared_lcd_read(p,4,&value,1,0)==MEMTX_OK && value==0x42);
- /* Every malformed owned access stays an error, even outside tiny span. */
- guest_pc=0x100;
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,1,2,0)==MEMTX_ERROR);
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,4,1,1,0)==MEMTX_ERROR);
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,8,1,1,0)==MEMTX_ERROR);
- assert(msm5xxx_poc_ma5_shared_lcd_read(p,0,&value,1,0)==MEMTX_ERROR);
+ /* Only byte accesses to the index/data addresses reach the audio device. */
+ assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,1,2,0)==MEMTX_OK);
+ assert(msm5xxx_poc_ma5_shared_lcd_write(p,8,1,1,0)==MEMTX_OK);
+ assert(msm5xxx_poc_ma5_shared_lcd_read(p,1,&value,1,0)==MEMTX_OK);
  core_ok=false;assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,1,1,0)==MEMTX_ERROR);core_ok=true;
  cpu.neg.can_do_io=false;assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,1,1,0)==MEMTX_ERROR);cpu.neg.can_do_io=true;
- assert(s.lcd_writes[2]==0 && s.lcd_reads[2]==0 && trace_calls==0);
- /* Known unowned transactions preserve original LCD width/backing/count/trace. */
- guest_pc=0x300;
- for(n=1;n<=4;n*=2) {
-  unsigned before=audio_calls;
-  assert(msm5xxx_poc_ma5_shared_lcd_write(p,4,0x12345678,n,0)==MEMTX_OK);
-  assert(msm5xxx_poc_ma5_shared_lcd_read(p,4,&value,n,0)==MEMTX_OK);
-  assert(value==(0x12345678u & (n==4?0xffffffffu:((1u<<(8*n))-1))));
-  assert(audio_calls==before);
- }
- assert(s.lcd_writes[2]==3 && s.lcd_reads[2]==3 && trace_calls==3);
+ assert(s.lcd_writes[2]==2 && s.lcd_reads[2]==1 && trace_calls==2);
+ /* The data address stays audio-owned across guest PCs. */
+ guest_pc=0x76543210;
+ assert(msm5xxx_poc_ma5_shared_lcd_read(p,4,&value,1,0)==MEMTX_OK && value==0x42);
+ assert(audio_calls==5);
+ assert(s.lcd_writes[2]==2 && s.lcd_reads[2]==1 && trace_calls==2);
  /* Original ready-poll path remains active on fallback. */
+ guest_pc=0x300;
  s.ready_poll_lcd_enabled=true;s.ready_control_address=s.audio_base;
  s.ready_control_value=7;s.ready_poll_entry=guest_pc;s.ready_control_pc_offset=0;
  s.ready_status_pc_offset=0;s.ready_status_address=s.audio_base+4;
@@ -191,17 +178,10 @@ int main(void) {
  s.lcd_backing[2][4]=1;
  assert(msm5xxx_poc_ma5_shared_lcd_read(p,4,&value,2,0)==MEMTX_OK && !(value&1));
  assert(s.ready_poll_responses==1);
- /* Debugger/non-vCPU and foreign CPU are ordinary LCD transactions. */
- guest_pc=0x100;vcpu=false;
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,2,1,0)==MEMTX_OK);vcpu=true;
- CPUState foreign={0};current_cpu=&foreign;
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,2,1,0)==MEMTX_OK);current_cpu=&cpu;
- cpu.running=false;assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,2,1,0)==MEMTX_OK);cpu.running=true;
- /* Unattributable true guest I/O errors only at intersecting tiny span. */
- precise=false;unsigned before=trace_calls;
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,4,2,1,0)==MEMTX_ERROR && trace_calls==before);
- assert(msm5xxx_poc_ma5_shared_lcd_read(p,0,&value,2,0)==MEMTX_ERROR);
- assert(msm5xxx_poc_ma5_shared_lcd_write(p,8,2,1,0)==MEMTX_OK);precise=true;
+ /* Non-vCPU access is rejected by the audio device after address selection. */
+ vcpu=false;
+ assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,2,1,0)==MEMTX_ERROR);vcpu=true;
+ assert(msm5xxx_poc_ma5_shared_lcd_write(p,4,2,1,0)==MEMTX_OK);
  /* Defaultoff and standalone2/128 never choose shared mapping. */
  s.ma5_byte_ns=0;assert(msm5xxx_poc_ma5_shared_lcd_port(&s)==-1);s.ma5_byte_ns=1000;
  s.audio_ma5=false;s.audio_ma2=true;s.audio_data_offset=2;

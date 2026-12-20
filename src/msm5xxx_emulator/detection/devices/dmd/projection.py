@@ -4,11 +4,10 @@ from .detector import find_dmd5100_profile
 def padding_sources_requested(profile, original, loaded, config, *, uart_can_pad: bool = False) -> tuple[bool, bool]:
     """Decide whether DMD admission needs independent tail-padding proofs."""
     read_760 = (isinstance(profile, dict) and profile.get("signature") == "dmd5100-paired-program-readback-760-v1")
-    chipset_ok = getattr(config, "chipset", None) in ("MSM5100", "MSM5105")
     console = (not read_760 and isinstance(loaded, bytes) and type(getattr(config, "flash_size", None)) is int and len(original) < config.flash_size and
-        chipset_ok and uart_can_pad)
+        uart_can_pad)
     indirect = (not read_760 and isinstance(loaded, bytes) and all(type(getattr(config, key, None)) is int for key in ("flash_size", "ram_base", "ram_size"))
-        and len(original) < config.flash_size and chipset_ok)
+        and len(original) < config.flash_size)
     return console, indirect
 
 def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: dict | None, reason: str | None = None, immutable_limit: int | None = None,
@@ -18,8 +17,6 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     if profile is None:
         return None, None if reason == "dmd5100-typed-driver-not-found" else reason
     read_760 = profile.get("signature") == "dmd5100-paired-program-readback-760-v1"
-    if read_760 and getattr(config, "chipset", None) not in ("MSM5100", "MSM5105"):
-        return None, "dmd5100-760-chipset-scope-unclosed"
     if read_760 and not allow_read_760:
         return None, "dmd5100-760-runtime-validation-pending"
     fields = ("load_address", "image_offset", "entry", "flash_size", "ram_base", "ram_size")
@@ -46,15 +43,14 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
     if (profile.get("signature") != ("dmd5100-paired-program-readback-760-v1" if read_760 else "dmd5100-paired-program-readback-v1") or (read_760 and (profile.get("read_base")
         != read_base or profile.get("halfword_count") != 0x1000)) or profile.get("admission") != "temporary-evidence-gated" or profile.get("mode") != 0 or any(not
         0 <= start < end <= limit for start, end in profile["source_intervals"]) or (read_760 and any(end > len(original) for _, end in profile["source_intervals"]))
-        or getattr(config, "dmd_download_address", None) != profile["entry_file_offset"] or not config.ram_base <= profile["completion_byte_address"] < config.ram_base
+        or not config.ram_base <= profile["completion_byte_address"] < config.ram_base
         + config.ram_size <= 0x100000000):
         return None, "dmd5100-source-owner-unclosed"
     current, _ = find_dmd5100_profile(loaded)
     if current != profile:
         return None, "dmd5100-loaded-profile-changed"
-    values = (profile["entry_file_offset"], profile["descriptor_file_offset"], profile["payload_file_offset"], profile["pair_count"])
-    name = "dmd5100-program-760=" if read_760 else "dmd5100-program="
-    return name + ":".join(f"{value:x}" for value in values), None
+    layout = ",dmd-programming-readback-760=on" if read_760 else ""
+    return "dmd-programming-ports=on" + layout, None
 
 def owner_conflict(config, input_profile, eeprom_window, uart_windows, ports):
     """Check the native DMD port windows against independently selected owners."""

@@ -134,10 +134,10 @@ def find_dmd5000_profile(image: bytes) -> dict | None:
 def capability(profile: dict) -> Capability:
     """Return typed ownership for the five native DMD port windows."""
     evidence = Evidence('dmd5000-footprint', profile, tuple(profile['entry'] + event[0] for event in _EVENTS), 'instruction')
-    value = ':'.join(f'{v:x}' for v in (profile['entry'], profile['descriptors'][0],
-        profile['payloads'][0], profile['descriptors'][1], profile['payloads'][1],
-        profile['pairs']))
-    return Capability('dmd5000_dual', (evidence.name,), (evidence,), properties=(('dmd5000-program', value),), claims=tuple(ResourceClaim('address', 'dmd5000',
+    return Capability('dmd5000_dual', (evidence.name,), (evidence,), properties=(
+        ('dmd-programming-ports', 'on'),
+        ('dmd-programming-readback-760', 'on'),
+    ), claims=tuple(ResourceClaim('address', 'dmd5000',
         port, port + 4, address_space='physical', phase= 'runtime') for port in _PORTS), parameters=(('profile', tuple(profile[key] for key in ('entry',
         'descriptors', 'payloads', 'pairs'))),))
 
@@ -158,8 +158,7 @@ def qemu_dual_property(original: bytes, loaded: bytes, config: object, *, layout
     if conflict:
         reason = 'input-owner-conflict' if conflict == 'invalid-window' else conflict
         return None, 'dmd5000-' + reason
-    property_pair, = capability(profile).properties
-    return '='.join(property_pair), None
+    return ','.join('='.join(pair) for pair in capability(profile).properties), None
 
 def board_revision_property(image: bytes, flash_size: int, keypad: dict | None, *, bus_qualified: bool):
     """Qualify the linked revision reader against an independent bus proof."""

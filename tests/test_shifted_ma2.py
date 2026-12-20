@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.audio.rules.shifted_ma2 import find_shifted_ma2
 from msm5xxx_emulator.detection.devices.audio.selection import ma2_eligible
-from msm5xxx_emulator.detection.devices.audio.transport_projection import qemu_audio_sites
+from msm5xxx_emulator.detection.devices.audio.transport_projection import qemu_audio_aperture
 
 
 def _put16(image: bytearray, at: int, value: int) -> None:
@@ -134,14 +134,8 @@ class ShiftedMa2SyntheticTests(unittest.TestCase):
                 self.assertEqual(profile["register_reader"], program["reader"])
                 self.assertEqual(profile["index_restore"], program["restore"])
                 self.assertTrue(ma2_eligible(profile, config))
-                self.assertEqual(qemu_audio_sites(profile),
-                                 f"r2/{program['reader'] + 0x10:x};"
-                                 f"w0/{program['pair'] + 0x18:x};"
-                                 f"w0/{program['block'] + 0x16:x};"
-                                 f"w0/{program['reader'] + 0xA:x};"
-                                 f"w0/{program['restore'] + 0x14:x};"
-                                 f"w2/{program['pair'] + 0x1E:x};"
-                                 f"w2/{program['block'] + 0x28:x}")
+                self.assertEqual(qemu_audio_aperture(profile),
+                                 f"audio-aperture={profile['base']:x}:2:ma2")
 
     def test_broken_page_fifo_alias_save_restore_port_and_delay_links_reject(self) -> None:
         corruptions = (

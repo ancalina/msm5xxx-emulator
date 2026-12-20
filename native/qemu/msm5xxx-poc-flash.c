@@ -491,32 +491,6 @@ const MemoryRegionOps msm5xxx_poc_raw_nand_data_ops = {
     .impl.max_access_size = 2,
 };
 /* split-source-end: a4cd6f108c3cddf8 */
-/* split-source: d0b2bd036d9aedf6 */
-
-
-/* An explicit experimental protocol class, independently relocated in firmware.
- * It shares the LCD aperture: no overlay, and foreign accesses retain backing.
- * Check the currently mapped NOR, after loader/state import, on each owned I/O. */
-bool msm5xxx_poc_audio_packet_nor(MSM5xxxPOCMachineState *s,
-                                        hwaddr address, uint8_t *data,
-                                        unsigned size)
-{
-    MemoryRegionSection section;
-    bool valid;
-
-    if (size > s->primary_nor_size || address > s->primary_nor_size - size) {
-        return false;
-    }
-    section = memory_region_find(get_system_memory(), address, size);
-    valid = section.mr == &s->nor &&
-            int128_ge(section.size, int128_make64(size));
-    if (section.mr) {
-        memory_region_unref(section.mr);
-    }
-    return valid && address_space_read(&address_space_memory, address,
-        MEMTXATTRS_UNSPECIFIED, data, size) == MEMTX_OK;
-}
-/* split-source-end: d0b2bd036d9aedf6 */
 /* split-source: 5fd53ecf85d738e8 */
 
 
