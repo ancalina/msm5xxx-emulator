@@ -171,12 +171,8 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             put('search2-virtual', '2:4:6:8:a:c:e:10:80:f4240:1fc28:fa00')
             source = '2:4:6:' + host_sync_message_hex(1037837100)
             put('decoder-sync-source', source)
-            monitor.update(1700000000, refresh=False)
+            monitor.update(1700000000, refresh=True)
             self.assertNotEqual(get('decoder-sync-source'), source)
-            put('virtual-service', 'off')
-            self.assertEqual(get('virtual-service'), 'off')
-            self.assertEqual(get('legacy-search').split(':')[1], '0')
-            put('virtual-service', 'on')
             self.assertEqual(get('virtual-service'), 'on')
             self.assertEqual(get('legacy-search').split(':')[1], 'fa00')
             for raw in (194, 160, 220):

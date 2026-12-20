@@ -80,6 +80,11 @@ static bool msm5xxx_poc_tx_frame_schedule(MSM5xxxPOCMachineState *s,
 static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate);
 static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s);
+static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s);
+static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
+                                                  unsigned size);
+static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
+                                               uint64_t value, unsigned size);
 static unsigned msm5xxx_poc_decoder_output_words(MSM5xxxPOCMachineState *s);
 static uint64_t msm5xxx_poc_decoder_output_read(void *opaque, hwaddr offset,
                                               unsigned size);
@@ -2487,12 +2492,141 @@ static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate)
 /* split-source: ec12544d5f0d44d6 */
 
 
+static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
+                                                 bool available)
+{
+    uint8_t *msm;
+
+    if (!s->decoder_register_model || !s->decoder_sync_enabled) {
+        return;
+    }
+    if (!available) {
+        timer_del(s->decoder_init_timer);
+        s->decoder_init_active = s->decoder_sync_have_frame = false;
+        s->rex_irq_pending[0] &= ~UINT32_C(0x110);
+        msm5xxx_poc_traffic_service_clear(s);
+        msm5xxx_poc_access_response_reset(s);
+        msm5xxx_poc_tx_init_cancel(s);
+        msm5xxx_poc_rex_irq_update(s);
+        return;
+    }
+    msm = memory_region_get_ram_ptr(&s->msm);
+    msm5xxx_poc_backing_write(msm, 0xa08, 0x40, 2);
+    s->decoder_init_active = true;
+    s->decoder_init_done = false;
+    s->decoder_init_mask = 0x10;
+    s->decoder_sync_have_frame = false;
+    s->decoder_sync_cursor = 8;
+    s->decoder_sync_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    s->decoder_sync_roll = s->decoder_sync_frames = 0;
+    s->decoder_radio_tick = 0;
+    s->decoder_paging_started = false;
+    s->decoder_paging_frames = 0;
+    s->decoder_register_word_count = 0;
+    s->decoder_register_command_cursor = 0;
+    msm5xxx_poc_access_response_reset(s);
+    s->rex_irq_pending[0] &= ~UINT32_C(0x110);
+    timer_mod(s->decoder_init_timer, s->decoder_sync_epoch +
+              (s->decoder_paging_enabled ? msm5xxx_radio_deadline(1) :
+               msm5xxx_combiner_deadline(1)));
+    msm5xxx_poc_rex_irq_update(s);
+}
+
+
+static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
+{
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t mode = msm5xxx_poc_backing_read(msm, 0xa08, 2);
+    uint64_t deadline;
+
+    if (!s->decoder_init_active || s->virtual_service_off ||
+        (mode != 0x40 && mode != 0x20)) {
+        return;
+    }
+    if (mode == 0x40) {
+        s->decoder_radio_tick++;
+        if (!s->decoder_paging_enabled || !(s->decoder_radio_tick % 4)) {
+            s->decoder_sync_roll++;
+            s->rex_irq_pending[0] |= 0x100;
+        }
+        if (s->decoder_paging_enabled ?
+            !(s->decoder_radio_tick % 12) :
+            !(s->decoder_sync_roll % 3)) {
+            if (s->decoder_paging_enabled && !s->decoder_paging_started) {
+                s->decoder_sync_have_frame = false;
+                s->decoder_paging_bootstraps++;
+            } else if (s->decoder_init_done) {
+                if (!msm5xxx_sync_decoder_frame(s->decoder_sync_message,
+                        s->decoder_sync_message_length, s->decoder_sync_frames,
+                        s->decoder_sync_words)) {
+                    s->decoder_init_active = s->decoder_sync_have_frame = false;
+                    s->decoder_init_rejections++;
+                    s->decoder_init_reject_reason = 5;
+                    msm5xxx_poc_rex_irq_update(s);
+                    return;
+                }
+                s->decoder_sync_frames++;
+                s->decoder_sync_have_frame = true;
+                s->decoder_sync_overruns += !!(s->rex_irq_pending[0] & 0x10);
+            }
+            if (!s->decoder_paging_enabled || s->decoder_paging_started) {
+                s->decoder_init_done = true;
+            }
+            s->decoder_init_fires++;
+            s->rex_irq_pending[0] |= 0x10;
+        }
+        deadline = s->decoder_paging_enabled ?
+                   msm5xxx_radio_deadline(s->decoder_radio_tick + 1) :
+                   msm5xxx_combiner_deadline(s->decoder_sync_roll + 1);
+    } else {
+        s->decoder_radio_tick++;
+        if (!(s->decoder_radio_tick % 4)) {
+            s->decoder_sync_roll++;
+            s->rex_irq_pending[0] |= 0x100;
+        }
+        if (!(s->decoder_radio_tick % 3) &&
+            s->decoder_paging_started &&
+            msm5xxx_poc_backing_read(msm, 0xa38, 2) == 0 &&
+            msm5xxx_poc_backing_read(msm, 0xa40, 2) == 96 &&
+            msm5xxx_poc_backing_read(msm, 0xa44, 2) == 0 &&
+            (s->decoder_register_word_count == 6 ||
+             s->decoder_register_word_count == 12)) {
+            if (!msm5xxx_poc_paging_frame(s,
+                    s->decoder_register_word_count == 6)) {
+                s->decoder_init_active = s->decoder_sync_have_frame = false;
+                s->decoder_init_rejections++;
+                s->decoder_init_reject_reason = 8;
+                msm5xxx_poc_rex_irq_update(s);
+                return;
+            }
+            s->decoder_paging_frames++;
+            s->decoder_sync_have_frame = true;
+            s->decoder_init_fires++;
+            s->rex_irq_pending[0] |= 0x10;
+        }
+        deadline = msm5xxx_radio_deadline(s->decoder_radio_tick + 1);
+    }
+    msm5xxx_poc_rex_irq_update(s);
+    if (deadline > INT64_MAX - s->decoder_sync_epoch) {
+        s->decoder_init_active = false;
+        s->decoder_init_rejections++;
+        s->decoder_init_reject_reason = 7;
+        return;
+    }
+    timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
+}
+
+
 static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
 {
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     uint32_t roll_mask, decoder_mask, sync_mask;
     uint64_t deadline;
 
+    if (s->decoder_register_model) {
+        msm5xxx_poc_decoder_register_tick(s);
+        return;
+    }
     if (!s->decoder_init_active) {
         msm5xxx_poc_traffic_service_clear(s);
         if (s->access_paging.initialized || s->access_paging.reply_pending ||
@@ -2747,6 +2881,169 @@ const MemoryRegionOps msm5xxx_poc_decoder_output_ops = {
 };
 /* split-source-end: ebb51fa7e93fbf38 */
 /* split-source: 2a9674f1324af425 */
+
+
+void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
+                                                hwaddr address, unsigned size,
+                                                bool write)
+{
+    unsigned index;
+    MSM5xxxPOCRegisterAccess *access;
+
+    if (!size || size > 4) {
+        return;
+    }
+    if (address >= 0x03000a00 && address < 0x03000a80) {
+        index = address - 0x03000a00;
+    } else if (address == 0x030000f4) {
+        index = 0x80;
+    } else if (address == 0x030000f8) {
+        index = 0x81;
+    } else if (address == 0x030000fc) {
+        index = 0x82;
+    } else {
+        return;
+    }
+    access = &s->decoder_register_access[index];
+    if (write) {
+        access->writes[size - 1]++;
+    } else {
+        access->reads[size - 1]++;
+    }
+}
+
+static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
+{
+    uint16_t mode = msm5xxx_poc_backing_read(
+        memory_region_get_ram_ptr(&s->msm), 0xa08, 2);
+
+    if (mode == 0x40) {
+        return 8;
+    }
+    if (mode == 0x20 && s->decoder_paging_started &&
+        (s->decoder_register_word_count == 6 ||
+         s->decoder_register_word_count == 12)) {
+        return s->decoder_register_word_count + 2;
+    }
+    return 0;
+}
+
+static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
+                                                   unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    unsigned words;
+
+    if (!size || size > 4 || offset >= 0x80 || size > 0x80 - offset) {
+        return 0;
+    }
+    msm5xxx_poc_decoder_register_access_record(s, 0x03000a00 + offset,
+                                                size, false);
+    if (!s->decoder_register_model) {
+        if (offset >= 8 && offset < 12) {
+            return msm5xxx_poc_decoder_init_read(s, offset - 8, size);
+        }
+        if (offset >= 0x58 && offset < 0x74) {
+            return msm5xxx_poc_decoder_output_read(s, offset - 0x58, size);
+        }
+        return msm5xxx_poc_backing_read(msm, 0xa00 + offset, size);
+    }
+    if (size == 2 && offset == 0x58) {
+        return s->decoder_sync_cursor;
+    }
+    words = msm5xxx_poc_decoder_register_words(s);
+    if (size == 2 && offset == 0x70 && s->decoder_sync_have_frame &&
+        s->decoder_sync_cursor < words) {
+        return s->decoder_sync_words[s->decoder_sync_cursor++];
+    }
+    return msm5xxx_poc_backing_read(msm, 0xa00 + offset, size);
+}
+
+static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
+                                                uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    unsigned words;
+
+    if (!size || size > 4 || offset >= 0x80 || size > 0x80 - offset) {
+        return;
+    }
+    msm5xxx_poc_decoder_register_access_record(s, 0x03000a00 + offset,
+                                                size, true);
+    if (!s->decoder_register_model) {
+        if (offset >= 8 && offset < 12) {
+            msm5xxx_poc_decoder_init_write(s, offset - 8, value, size);
+        } else if (offset >= 0x58 && offset < 0x74) {
+            msm5xxx_poc_decoder_output_write(s, offset - 0x58, value, size);
+        } else {
+            msm5xxx_poc_backing_write(msm, 0xa00 + offset, value, size);
+        }
+        return;
+    }
+    msm5xxx_poc_backing_write(msm, 0xa00 + offset, value, size);
+    if (offset == 8 && size == 2) {
+        uint16_t mode = value & 0x60;
+
+        if (mode == 0x40 && !s->virtual_service_off) {
+            timer_del(s->decoder_init_timer);
+            s->decoder_init_active = true;
+            s->decoder_init_done = false;
+            s->decoder_init_mask = 0x10;
+            s->decoder_sync_have_frame = false;
+            s->decoder_sync_cursor = 8;
+            s->decoder_sync_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+            s->decoder_sync_roll = s->decoder_sync_frames = 0;
+            s->decoder_radio_tick = 0;
+            s->decoder_paging_started = false;
+            s->decoder_paging_frames = 0;
+            s->decoder_register_word_count = 0;
+            s->decoder_register_command_cursor = 0;
+            memset(s->decoder_sync_words, 0, sizeof(s->decoder_sync_words));
+            s->rex_irq_pending[0] &= ~UINT32_C(0x110);
+            timer_mod(s->decoder_init_timer, s->decoder_sync_epoch +
+                      (s->decoder_paging_enabled ? msm5xxx_radio_deadline(1) :
+                       msm5xxx_combiner_deadline(1)));
+        } else if (mode == 0x20 && s->decoder_init_active) {
+            if (!s->decoder_paging_started) {
+                s->decoder_paging_frames = 0;
+                msm5xxx_poc_access_response_reset(s);
+            }
+            s->decoder_paging_started = true;
+            s->decoder_sync_have_frame = false;
+            s->decoder_sync_cursor = 14;
+            s->rex_irq_pending[0] &= ~UINT32_C(0x10);
+        } else {
+            timer_del(s->decoder_init_timer);
+            s->decoder_init_active = false;
+            s->decoder_sync_have_frame = false;
+            s->rex_irq_pending[0] &= ~UINT32_C(0x110);
+        }
+        msm5xxx_poc_rex_irq_update(s);
+    } else if (offset == 0x38 && size == 2 && value == 0) {
+        s->decoder_register_command_cursor = 0;
+        s->decoder_register_word_count = 0;
+    } else if (offset == 0x3c && size == 2) {
+        if (!s->decoder_register_command_cursor) {
+            /* shortcut: two paging rates are verified, extend for a new command header. */
+            s->decoder_register_word_count = value == 0x61ff ? 12 :
+                                             value == 0x61b5 ? 6 : 0;
+        }
+        s->decoder_register_command_cursor++;
+    } else if (offset == 0x58 && size == 2) {
+        words = msm5xxx_poc_decoder_register_words(s);
+        s->decoder_sync_cursor = value < words ? value : words;
+    }
+}
+
+const MemoryRegionOps msm5xxx_poc_decoder_register_ops = {
+    .read = msm5xxx_poc_decoder_register_read,
+    .write = msm5xxx_poc_decoder_register_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+};
 
 
 void msm5xxx_poc_decoder_init_complete(void *opaque)
@@ -3848,6 +4145,23 @@ void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
     }
     s->searcher_register_model = value;
 }
+
+bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
+}
+
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->msm.name) {
+        error_setg(errp, "decoder-register-model must be set before init");
+        return;
+    }
+    s->decoder_register_model = value;
+}
 /* split-source-end: 0a78c321f81cf5d8 */
 /* split-source: 9988c28c53cc5541 */
 
@@ -4305,7 +4619,8 @@ void msm5xxx_poc_set_virtual_service(Object *obj, const char *value,
                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    if (!s->search2_virtual && !s->legacy_decoder_enabled) {
+    if (!s->search2_virtual && !s->legacy_decoder_enabled &&
+        !s->decoder_register_model) {
         error_setg(errp, "virtual service is not configured");
         return;
     }
@@ -4314,11 +4629,13 @@ void msm5xxx_poc_set_virtual_service(Object *obj, const char *value,
             s->virtual_service_energy = s->search2_peak_energy;
             s->search2_peak_energy = 0;
             s->virtual_service_off = true;
+            msm5xxx_poc_decoder_register_service(s, false);
         }
     } else if (!strcmp(value, "on")) {
         if (s->virtual_service_off) {
             s->search2_peak_energy = s->virtual_service_energy;
             s->virtual_service_off = false;
+            msm5xxx_poc_decoder_register_service(s, true);
         }
     } else {
         error_setg(errp, "virtual-service requires on or off");

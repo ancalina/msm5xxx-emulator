@@ -4056,6 +4056,14 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(), 0x030000e4,
                                             &s->finger_status_region, 1);
     }
+    if (s->decoder_register_model &&
+        (!s->decoder_init_enabled || !s->decoder_sync_enabled ||
+         !s->search2_virtual || !s->chip_layout ||
+         !s->chip_layout->has_family ||
+         strcmp(s->chip_layout->family, "MSM5000-style"))) {
+        error_report("decoder-register-model requires virtual search and detected MSM5000 sync source");
+        exit(EXIT_FAILURE);
+    }
     if (s->decoder_init_enabled) {
         uint32_t pcs[] = {s->decoder_init_reader, s->decoder_init_write_pc,
                           s->decoder_init_isr};
@@ -4078,8 +4086,10 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_init_io(&s->decoder_init_region, OBJECT(machine),
                               &msm5xxx_poc_decoder_init_ops, s,
                               "msm5xxx-poc.decoder-init-probe", 4);
-        memory_region_add_subregion_overlap(get_system_memory(), 0x03000a08,
-                                            &s->decoder_init_region, 1);
+        if (!s->decoder_sync_enabled) {
+            memory_region_add_subregion_overlap(get_system_memory(), 0x03000a08,
+                                                &s->decoder_init_region, 1);
+        }
     }
     if (s->decoder_sync_enabled) {
         if (!s->decoder_init_timer || s->decoder_init_delay_ns != 80000000 ||
@@ -4098,11 +4108,11 @@ void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.combiner-position", 12);
         memory_region_add_subregion_overlap(get_system_memory(), 0x030000f4,
                                             &s->combiner_position_region, 1);
-        memory_region_init_io(&s->decoder_output_region, OBJECT(machine),
-                              &msm5xxx_poc_decoder_output_ops, s,
-                              "msm5xxx-poc.decoder-output", 0x1c);
-        memory_region_add_subregion_overlap(get_system_memory(), 0x03000a58,
-                                            &s->decoder_output_region, 1);
+        memory_region_init_io(&s->decoder_register_region, OBJECT(machine),
+                              &msm5xxx_poc_decoder_register_ops, s,
+                              "msm5xxx-poc.decoder-registers", 0x80);
+        memory_region_add_subregion_overlap(get_system_memory(), 0x03000a00,
+                                            &s->decoder_register_region, 2);
     }
     if (s->decoder_paging_enabled) {
         uint32_t pcs[] = {s->decoder_paging_isr, s->decoder_paging_reader,

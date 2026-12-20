@@ -72,7 +72,9 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             properties = dict(part.split("=", 1) for part in prop.split(","))
             self.assertEqual(set(properties), {
                 "search2-virtual", "search1-virtual", "finger-virtual",
-                "decoder-init-probe", "decoder-sync-source", "decoder-paging-source"})
+                "searcher-register-model", "decoder-init-probe",
+                "decoder-sync-source", "decoder-paging-source"})
+            self.assertEqual(properties["searcher-register-model"], "on")
             search = [int(x, 16) for x in properties["search2-virtual"].split(":")]
             self.assertEqual(len(search), 12)
             self.assertEqual(search[8:], [0x80, CELL["virtual_delay_ns"],

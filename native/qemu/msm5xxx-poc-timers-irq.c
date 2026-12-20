@@ -796,8 +796,12 @@ static uint64_t msm5xxx_poc_combiner_position_read(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = opaque;
     uint32_t mask;
 
+    msm5xxx_poc_decoder_register_access_record(s, 0x030000f4 + offset,
+                                                size, false);
     if (size == 1 && (offset == 4 || offset == 8) &&
-        s->combiner_position_latched && msm5xxx_poc_decoder_sync_gate(s, &mask)) {
+        s->combiner_position_latched &&
+        (s->decoder_register_model ? s->decoder_init_active :
+         msm5xxx_poc_decoder_sync_gate(s, &mask))) {
         return (s->combiner_position_snapshot >> (offset == 8 ? 8 : 0)) & 255;
     }
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
@@ -814,12 +818,16 @@ static void msm5xxx_poc_combiner_position_write(void *opaque, hwaddr offset,
     uint32_t mask;
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 
+    msm5xxx_poc_decoder_register_access_record(s, 0x030000f4 + offset,
+                                                size, true);
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                               0xf4 + offset, value, size);
     if (!offset) {
         s->combiner_position_latched = false;
         if (size == 1 && value == 0 && s->decoder_init_active &&
-            now >= s->decoder_sync_epoch && msm5xxx_poc_decoder_sync_gate(s, &mask)) {
+            now >= s->decoder_sync_epoch &&
+            (s->decoder_register_model ||
+             msm5xxx_poc_decoder_sync_gate(s, &mask))) {
             /* shortcut: shared ideal epoch, calibrate when TT/SLAM timing is measured. */
             s->combiner_position_snapshot = msm5xxx_combiner_position(now - s->decoder_sync_epoch);
             s->combiner_position_latched = true;

@@ -123,6 +123,10 @@ typedef struct {
     uint16_t decoder_sync_words[14],combiner_position_snapshot;
     uint8_t decoder_sync_message[MSM5XXX_SYNC_MAX_BYTES],decoder_sync_message_length;
     unsigned decoder_sync_cursor;
+    bool decoder_register_model,virtual_service_off;
+    uint16_t decoder_register_word_count;
+    unsigned decoder_register_command_cursor;
+    MSM5xxxPOCRegisterAccess decoder_register_access[0x83];
     QEMUTimer *tx_init_timer;
     uint32_t tx_init_route[7];
     uint64_t tx_init_delay_ns,tx_init_fires,tx_init_cancels;
@@ -194,6 +198,10 @@ typedef struct {
     bool searcher_register_model,search1_cancel_pending;
     MSM5xxxPOCRegisterAccess searcher_register_access[3][0x88];
 } MSM5xxxPOCMachineState;
+static void msm5xxx_poc_decoder_register_access_record(
+    MSM5xxxPOCMachineState *,hwaddr,unsigned,bool);
+static uint64_t msm5xxx_poc_decoder_init_read(void *,hwaddr,unsigned);
+static void msm5xxx_poc_decoder_init_write(void *,hwaddr,uint64_t,unsigned);
 #define MACHINE(state) (&(state)->parent)
 static unsigned irq_updates;
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s;irq_updates++; }
@@ -201,7 +209,7 @@ typedef struct {
     uint64_t (*read)(void *,hwaddr,unsigned);
     void (*write)(void *,hwaddr,uint64_t,unsigned);
     unsigned endianness;
-    struct { unsigned min_access_size,max_access_size; } valid,impl;
+    struct { unsigned min_access_size,max_access_size; bool unaligned; } valid,impl;
 } MemoryRegionOps;
 ''' + mmio + branch + functions + r'''
 static void set32(uint8_t *p, uint32_t v) {
@@ -1233,6 +1241,102 @@ static const uint8_t lengths[4]={33,19,9,9};
             puts("native fresh FIFO -> explicit assignment / clock-independent reply / reset PASS");
         }
     }
+
+    initialize_virtual(&s,&timer);
+    QEMUTimer model_timer={0};s.decoder_init_timer=&model_timer;
+    s.decoder_register_model=true;s.decoder_sync_enabled=true;
+    s.decoder_paging_enabled=false;
+    memcpy(s.decoder_sync_message,sync,sizeof(sync));
+    s.decoder_sync_message_length=sizeof(sync);
+    msm5xxx_poc_decoder_register_ops.write(&s,8,0x40,2);
+    assert(s.decoder_init_active&&model_timer.armed&&
+           s.decoder_init_mask==0x10);
+    uint64_t model_epoch=s.decoder_sync_epoch;
+    for(unsigned tick=1;tick<=24;tick++) {
+        now=model_epoch+msm5xxx_combiner_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_sync_frames==7&&s.decoder_sync_have_frame);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
+    for(unsigned word=0;word<8;word++)
+        (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
+    assert(s.decoder_sync_cursor==8&&
+           s.decoder_register_access[0x58].writes[1]==1&&
+           s.decoder_register_access[0x70].reads[1]==8);
+    s.virtual_service_off=true;
+    msm5xxx_poc_decoder_register_service(&s,false);
+    assert(!s.decoder_init_active&&!model_timer.armed);
+    s.virtual_service_off=false;
+    msm5xxx_poc_decoder_register_service(&s,true);
+    assert(s.decoder_init_active&&model_timer.armed&&
+           model_timer.deadline==
+           (int64_t)(now+msm5xxx_combiner_deadline(1)));
+
+    initialize_virtual(&s,&timer);
+    QEMUTimer paging_model_timer={0};s.decoder_init_timer=&paging_model_timer;
+    s.decoder_register_model=true;s.decoder_sync_enabled=true;
+    s.decoder_paging_enabled=true;
+    memcpy(s.decoder_sync_message,sync,sizeof(sync));
+    s.decoder_sync_message_length=sizeof(sync);
+    memcpy(s.decoder_paging_messages,messages,sizeof(messages));
+    memcpy(s.decoder_paging_lengths,lengths,sizeof(lengths));
+    msm5xxx_poc_decoder_register_ops.write(&s,8,0x40,2);
+    uint64_t paging_epoch=s.decoder_sync_epoch;
+    for(unsigned tick=1;tick<=12;tick++) {
+        now=paging_epoch+msm5xxx_radio_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_paging_bootstraps==1&&!s.decoder_sync_have_frame&&
+           s.rex_irq_pending[0]==0x110);
+    msm5xxx_poc_decoder_register_ops.write(&s,8,0x20,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x38,0,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x3c,0x61b5,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x40,96,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x44,0,2);
+    assert(s.decoder_register_word_count==6&&s.decoder_paging_started);
+    for(unsigned tick=13;tick<=15;tick++) {
+        now=paging_epoch+msm5xxx_radio_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_paging_frames==1&&s.decoder_sync_have_frame);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
+    for(unsigned word=0;word<8;word++)
+        (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
+    assert(s.decoder_sync_cursor==8&&
+           s.decoder_register_access[0x3c].writes[1]==1&&
+           s.decoder_register_access[0x70].reads[1]==8);
+    msm5xxx_poc_decoder_register_ops.write(&s,8,0x20,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x38,0,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x3c,0x61ff,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x40,96,2);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x44,0,2);
+    assert(s.decoder_register_word_count==12);
+    for(unsigned tick=16;tick<=18;tick++) {
+        now=paging_epoch+msm5xxx_radio_deadline(tick);
+        s.rex_irq_pending[0]=0;
+        msm5xxx_poc_decoder_init_complete(&s);
+    }
+    assert(s.decoder_paging_frames==2&&s.decoder_sync_have_frame);
+    msm5xxx_poc_decoder_register_ops.write(&s,0x58,0,2);
+    for(unsigned word=0;word<14;word++)
+        (void)msm5xxx_poc_decoder_register_ops.read(&s,0x70,2);
+    assert(s.decoder_sync_cursor==14&&
+           s.decoder_register_access[0x70].reads[1]==22);
+    s.virtual_service_off=true;
+    msm5xxx_poc_decoder_register_service(&s,false);
+    assert(!s.decoder_init_active&&!s.decoder_sync_have_frame&&
+           !paging_model_timer.armed);
+    s.virtual_service_off=false;
+    msm5xxx_poc_decoder_register_service(&s,true);
+    assert(s.decoder_init_active&&paging_model_timer.armed&&
+           s.decoder_radio_tick==0&&
+           msm5xxx_poc_backing_read(backing,0xa08,2)==0x40&&
+           paging_model_timer.deadline==
+           (int64_t)(now+msm5xxx_radio_deadline(1)));
+    puts("MSM5000 decoder register protocol / sync and paging FIFO / access sets PASS");
 
 }
 

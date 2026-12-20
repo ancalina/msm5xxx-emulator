@@ -1072,6 +1072,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion companion_lane_io;
     MemoryRegion sbi;
     MemoryRegion decoder_output_region, combiner_position_region;
+    MemoryRegion decoder_register_region;
     char *decoder_sync_description;
     bool decoder_sync_enabled, decoder_sync_have_frame, combiner_position_latched;
     uint32_t combiner_position_reader, combiner_roll_isr, decoder_sync_consumer;
@@ -1080,6 +1081,10 @@ struct MSM5xxxPOCMachineState {
     uint16_t decoder_sync_words[14], combiner_position_snapshot;
     uint8_t decoder_sync_message[MSM5XXX_SYNC_MAX_BYTES], decoder_sync_message_length;
     unsigned decoder_sync_cursor;
+    bool decoder_register_model;
+    uint16_t decoder_register_word_count;
+    unsigned decoder_register_command_cursor;
+    MSM5xxxPOCRegisterAccess decoder_register_access[0x83];
     char *decoder_traffic_description;
     char *decoder_traffic_frame_description;
     bool decoder_traffic_enabled;
@@ -2417,6 +2422,15 @@ void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
                                              Error **errp);
 char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
                                                        Error **errp);
+bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp);
+char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
+                                                      Error **errp);
+void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
+                                                hwaddr address, unsigned size,
+                                                bool write);
+extern const MemoryRegionOps msm5xxx_poc_decoder_register_ops;
 bool msm5xxx_poc_get_access_response_probe(Object *obj, Error **errp);
 void msm5xxx_poc_set_access_response_probe(Object *obj, bool value,
                                                  Error **errp);

@@ -851,6 +851,57 @@ char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
     return g_string_free(out, FALSE);
 }
 
+char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
+                                                      Error **errp)
+{
+    static const unsigned positions[] = {
+        0x030000f4, 0x030000f8, 0x030000fc
+    };
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    GString *out = g_string_new("[");
+    unsigned index, width;
+    bool first = true;
+
+    for (index = 0; index < G_N_ELEMENTS(s->decoder_register_access); index++) {
+        MSM5xxxPOCRegisterAccess *access = &s->decoder_register_access[index];
+        unsigned address = index < 0x80 ? 0x03000a00 + index :
+                           positions[index - 0x80];
+        bool used = false;
+
+        for (width = 0; width < 4; width++) {
+            used |= access->reads[width] || access->writes[width];
+        }
+        if (!used) {
+            continue;
+        }
+        if (!first) {
+            g_string_append_c(out, ',');
+        }
+        first = false;
+        g_string_append_printf(out,
+                               "{\"address\":\"0x%08x\",\"reads\":[",
+                               address);
+        for (width = 0; width < 4; width++) {
+            if (width) {
+                g_string_append_c(out, ',');
+            }
+            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                   access->reads[width]);
+        }
+        g_string_append(out, "],\"writes\":[");
+        for (width = 0; width < 4; width++) {
+            if (width) {
+                g_string_append_c(out, ',');
+            }
+            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                   access->writes[width]);
+        }
+        g_string_append(out, "]}");
+    }
+    g_string_append_c(out, ']');
+    return g_string_free(out, FALSE);
+}
+
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -892,6 +943,14 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         "Route the detected MSM5000 searcher and finger registers through the native model");
     object_class_property_add_str(oc, "searcher-register-access-summary",
                                   msm5xxx_poc_get_searcher_register_access_summary,
+                                  NULL);
+    object_class_property_add_bool(oc, "decoder-register-model",
+                                   msm5xxx_poc_get_decoder_register_model,
+                                   msm5xxx_poc_set_decoder_register_model);
+    object_class_property_set_description(oc, "decoder-register-model",
+        "Route detected MSM5000 sync and paging decoder registers through the native model");
+    object_class_property_add_str(oc, "decoder-register-access-summary",
+                                  msm5xxx_poc_get_decoder_register_access_summary,
                                   NULL);
     object_class_property_add_str(oc, "search1-virtual",
                                   msm5xxx_poc_get_search1_virtual,

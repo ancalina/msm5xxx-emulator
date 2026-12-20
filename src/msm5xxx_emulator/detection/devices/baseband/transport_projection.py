@@ -172,7 +172,7 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
     route = [transport["write_sites"][0], transport["consumer"]["loop_file_offset"], transport["irq_callback_slot"], transport["callback"], transport["task"],
         transport["irq_handler_slot"], transport["irq_handler"], transport["irq_wrapper"], transport["irq_mask"], scenario["virtual_delay_ns"], scenario["pilot_phase"],
         scenario["raw_energy"]]
-    properties = ["search2-virtual=" + words(route), "search1-virtual=" + words([legacy["first_store"], legacy["consumer"]["loop_file_offset"], abort["first_store"]]),
+    properties = ["search2-virtual=" + words(route), "searcher-register-model=on", "search1-virtual=" + words([legacy["first_store"], legacy["consumer"]["loop_file_offset"], abort["first_store"]]),
         "finger-virtual=" + words([finger["rss_word_read"], *finger["mask_tables"]]), "decoder-init-probe=" + words([decoder["reader"], decoder["init_write"],
         decoder["isr"], scenario["decoder_init_delay_ns"]]), "decoder-sync-source=" + words([clock["position_getter"], clock["roll_isr"], clock["sync_consumer"]])
         + ":" + sync, "decoder-paging-source=" + words([paging[key] for key in ("isr", "reader", "status_reader", "initializer", "wordcount_address", "consumer",
