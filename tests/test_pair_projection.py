@@ -25,7 +25,7 @@ class PairProjectionTests(unittest.TestCase):
         self.owner = SimpleNamespace(matrix_input_profile=self.profile)
 
     def test_numeric_contacts_use_both_source_permutations(self):
-        expected_rows = [4, 5, 6, 0, 1, 3, 2, 6, 0, 3, 1, 5]
+        expected_rows = [row for row, _column in self.cells]
         expected_senses = [13, 14, 11, 7, 14, 13, 11, 7, 14, 14, 13, 11]
         for bit, event, cell, row, sense in zip(range(11, 23), self.events,
                 self.cells, expected_rows, expected_senses):

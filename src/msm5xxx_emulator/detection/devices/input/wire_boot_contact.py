@@ -45,9 +45,9 @@ def _parse_boot_property(value):
     return address, read_pc, mask, width
 
 
-def wire_boot_contact_property(config, original, loaded, matrix, *,
-                               layout_claimed=False, eeprom_window=None):
-    """Bind the existing reset-linked boot read to a distinct matrix input."""
+def wire_boot_contact_profile(config, original, loaded, matrix, *,
+                              layout_claimed=False, eeprom_window=None):
+    """Confirm that the boot predicate reads one of the matrix columns."""
     if (type(matrix) is not dict or matrix.get("grammar") not in _GRAMMARS
             or type(matrix.get("rows")) is not int
             or matrix["rows"] != _ROWS[matrix["grammar"]]
@@ -78,8 +78,8 @@ def wire_boot_contact_property(config, original, loaded, matrix, *,
             or read_pc & 1 or read_pc in reads
             or mask not in (1, 2, 4, 8) or width not in (1, 2)):
         return None, "boot-contact-not-independent-matrix-wire"
-    return projected, {"address": address, "read_pc": read_pc,
-                       "mask": mask, "width": width}
+    return {"address": address, "read_pc": read_pc,
+            "mask": mask, "width": width}, None
 
 
 REQUIRES = {

@@ -123,7 +123,7 @@ class DirectSenseRowsTests(unittest.TestCase):
         self.assertEqual(profile['row_wire_order'], [2, 0, 4, 1, 3])
         self.assertEqual(profile['event_codes'],
                          [0x80 + column * 6 + row for column in range(4) for row in range(5)])
-        self.assertEqual(matrix_input_command(profile, (None, 4, 3), True)[2:], bytes((3, 7)))
+        self.assertEqual(matrix_input_command(profile, (None, 4, 3), True)[2:], bytes((4, 7)))
 
     def test_copied_unlabeled_grid_retains_physical_geometry(self):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
@@ -138,7 +138,7 @@ class DirectSenseRowsTests(unittest.TestCase):
         self.assertFalse(profile['labels_verified'])
         self.assertEqual(profile['event_codes'], list(range(0x80, 0x98)))
         self.assertTrue(any(at == 0x01000800 for at, _ in profile['ram_dependencies']))
-        self.assertEqual(matrix_input_command(profile, (None, 0, 0), True)[2:], bytes((2, 14)))
+        self.assertEqual(matrix_input_command(profile, (None, 0, 0), True)[2:], bytes((0, 14)))
         # A source table outside the proven reset-copy destination is rejected.
         for site in range(0x800, 0x8f0, 4):
             if struct.unpack_from('<I', image, site)[0] == 0x01000900:

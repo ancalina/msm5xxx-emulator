@@ -96,7 +96,7 @@ class ReleasedContactTests(unittest.TestCase):
     def test_unrelated_ram_literal_with_adjacent_byte_accesses_is_not_counter(self):
         image, config, matrix, sites = _fixture()
         property_value, profile = released_contact_property(image, config, matrix)
-        self.assertEqual(property_value, f"experimental-matrix-contact={sites['status']:x}:10")
+        self.assertEqual(property_value, "matrix-contact-input=300072c:10:10")
         self.assertEqual(profile["thresholds"], [5, 10])
 
     def test_linked_status_contact_and_queue_are_relocatable(self):
@@ -120,7 +120,7 @@ class ReleasedContactTests(unittest.TestCase):
                     ram_size=0x00800000, flash_size=len(moved))
                 image = bytes(moved)
             property_value, profile = released_contact_property(image, config, matrix)
-            self.assertEqual(property_value, f"experimental-matrix-contact={sites['status'] + delta:x}:10")
+            self.assertEqual(property_value, "matrix-contact-input=300072c:10:10")
             self.assertEqual(profile["inactive_level"], 0x10)
             self.assertEqual(profile["event"], 0x5e)
             self.assertEqual(profile["thresholds"], [5, 10])

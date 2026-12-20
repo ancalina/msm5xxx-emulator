@@ -1773,16 +1773,6 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "25f9712af65423d9",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "140e704224b58d59",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
     "86d62183c48da155",
     "static "
   ],
@@ -1813,16 +1803,6 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "7a0c02aeb9d13f72",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "463c9fe7e78d6541",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
     "31dc37238a148ce0",
     ""
   ],
@@ -1844,11 +1824,6 @@
   [
     "msm5xxx-poc-input.c",
     "b99a3837b9a48291",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "929034200c402916",
     ""
   ],
   [

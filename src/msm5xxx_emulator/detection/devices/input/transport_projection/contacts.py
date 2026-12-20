@@ -1,6 +1,54 @@
 from __future__ import annotations
 from msm5xxx_emulator.detection.contracts import fields_match
 
+def qemu_halfword_wire_property(row_ports: object, row_masks: object, *,
+                                five_columns: bool = False,
+                                row_wire_order: object = None,
+                                senses: object = None) -> str:
+    """Emit only the code-proved GPIO row layout; reads use physical latch state."""
+    ports = list(row_ports) if isinstance(row_ports, (list, tuple)) else []
+    masks = list(row_masks) if isinstance(row_masks, (list, tuple)) else []
+    fields = []
+    for index in range(2):
+        port = ports[index] if index < len(ports) else 0
+        mask = masks[index] if index < len(masks) else 0
+        fields.extend((port, mask))
+    if row_wire_order is not None or senses is not None:
+        rows = sum(mask.bit_count() for mask in masks[:2]
+                   if type(mask) is int and mask >= 0)
+        order = (list(range(rows)) if row_wire_order is None else
+                 list(row_wire_order) if isinstance(row_wire_order, (list, tuple))
+                 else [])
+        if (rows < 1 or rows > 8 or len(order) != rows
+                or any(type(row) is not int for row in order)
+                or sorted(order) != list(range(rows))):
+            raise ValueError("invalid detector-resolved matrix row order")
+        wire_to_host = [0] * rows
+        for host_row, wire_row in enumerate(order):
+            wire_to_host[wire_row] = host_row
+        row_map = sum(row << (4 * wire) for wire, row in enumerate(wire_to_host))
+        fields.append(row_map)
+        if senses is not None:
+            sense_values = list(senses) if isinstance(senses, (list, tuple)) else []
+            no_key = 0x1f if five_columns else 0x0f
+            if (not sense_values or len(set(sense_values)) != len(sense_values)
+                    or any(type(sense) is not int or not 0 <= sense <= no_key
+                           or sense == no_key
+                           or (no_key ^ sense).bit_count() != 1
+                           for sense in sense_values)):
+                raise ValueError("invalid detector-resolved matrix sense values")
+            fields.append(sum(1 << sense for sense in sense_values))
+    name = "matrix-halfword-five-wires" if five_columns else "matrix-halfword-wires"
+    return name + "=" + ":".join(f"{field:x}" for field in fields)
+
+def qemu_matrix_contact_property(address: object, mask: int = 0x10,
+                                released_level: int = 0x10) -> str | None:
+    """Emit the code-proved active-low contact pin on a matrix sense register."""
+    if (type(address) is not int or address not in (0x0300066c, 0x0300072c)
+            or mask != 0x10 or released_level != mask):
+        return None
+    return f"matrix-contact-input={address:x}:{mask:x}:{released_level:x}"
+
 def qemu_sd840_status_source(image: bytes, config: object, profile: dict[str, object],) -> bool:
     """Link GPIO720 bit 0 to this scanner's ordinary-key admission gate."""
     from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, facts_for, qemu_sd840_low5_contacts, struct
@@ -190,19 +238,25 @@ def qemu_mapped_scan_gate_property(image: bytes, config: object, matrix: dict) -
             return None, "mapped-gate-eeprom-pin-conflict"
     # Temporary scan-enabling policy verified through ordinary numeric UI input.
     # These levels do not identify a physical switch or its released default.
-    contact = f"experimental-matrix-contact={sites[0]:x}:10"
+    contact = qemu_matrix_contact_property(0x0300072c,
+                                           gates["contact_mask"], 0x10)
+    if contact is None:
+        return None, "unclosed-matrix-contact-register"
     return contact, None
 
 def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *, enabled: bool = True) -> tuple[str | None, str | None]:
     """Serialize closed classes; explicit opt-in retains raw mapped gate backing."""
-    from . import find_seven_row_scanners, qemu_mapped_scan_gate_property, struct
+    from . import find_seven_row_scanners, matrix_senses, qemu_mapped_scan_gate_property, struct
     grammar = profile.get("grammar")
     if grammar == "indirect-halfword-seven-row-ring32-v1":
         if (config.load_address != 0 or profile not in find_seven_row_scanners(image) or not config.ram_base <= profile["descriptor"] <= config.ram_base +
             config.ram_size - 0x38):
             return None, "seven-row-source-mismatch"
-        return "matrix-halfword=" + ":".join(f"{profile[k]:x}" for k in
-            ("descriptor", "presence_site", "sense_site", "row_select_mask")), None
+        prop = qemu_halfword_wire_property(
+            [0x03000724], [profile["row_select_mask"]],
+            row_wire_order=profile.get("row_wire_order", list(range(profile["rows"]))),
+            senses=matrix_senses(profile))
+        return prop, None
     automatic_mapped = (not enabled and grammar == "indirect-halfword-mapped-row-v1" and isinstance(profile.get("scan_gates"), dict))
     if not enabled and not automatic_mapped and not (grammar == "indirect-halfword-loop-six-row-v1" and profile.get("promotion") == "temporary-evidence-gated"):
         return None, "experimental-only-halfword-profile"
@@ -232,8 +286,15 @@ def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *
             return None, "unclosed-descriptor-copy"
         if[struct.unpack_from("<I", image, copy["source"] + off)[0] for off in (0, 8, 0x20, 0x34)] !=[0x3000720, 0x300072c, 0x3000728, 0x300072c]:
             return None, "descriptor-port-mismatch"
-        return f"matrix-halfword-loop={descriptor:x}:{contact:x}:{sites[0]:x}:{sites[1]:x}", None
-    value = f"matrix-halfword={descriptor:x}:{sites[0]:x}:{sites[1]:x}"
+        wires = qemu_halfword_wire_property(
+            profile["row_selection"]["ports"],
+            profile["row_selection"]["masks"], five_columns=True,
+            row_wire_order=list(range(6)),
+            senses=profile["single_key_column_sense"])
+        contact_property = qemu_matrix_contact_property(0x0300072c)
+        if contact_property is None:
+            return None, "unclosed-loop-contact-register"
+        return f"{wires},{contact_property}", None
     if grammar == "indirect-halfword-mapped-row-v1":
         mask = profile.get("row_select_mask")
         if (type(mask) is not int or not 0 < mask <= 65535 or mask.bit_count() != 7 or (not fields_match(profile, (('rows', 7), ('columns', 4), ('no_key', 15),
@@ -241,17 +302,20 @@ def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *
             return None, "invalid-mapped-row-contract"
         if (sites[0] == sites[1] or any(site < 2 or site + 2 > len(image) or image[site - 2:site + 2] != bytes.fromhex("706b0088") for site in sites)):
             return None, "sense-load-shape-mismatch"
-        value += f":{mask:x}"
+        profile.update(row_ports=[0x03000724], row_masks=[mask],
+                       row_wire_order=profile.get("row_wire_order", list(range(7))),
+                       sense_address=0x0300072c)
+        value = qemu_halfword_wire_property(
+            profile["row_ports"], profile["row_masks"],
+            row_wire_order=profile["row_wire_order"],
+            senses=profile["single_key_column_sense"])
         if automatic_mapped:
             gates, reason = qemu_mapped_scan_gate_property(image, config, profile)
             if gates is None:
                 return None, reason
             value += "," + gates
-        if mask == 0x3b03:
-            value += ',matrix-halfword-electrical=on'
-            profile.update(row_ports=[0x03000724], row_masks=[mask],
-                           row_wire_order=list(range(7)), row_active_level=0,
-                           sense_address=0x0300072c)
+        return value, None
+    value = f"matrix-halfword={descriptor:x}:{sites[0]:x}:{sites[1]:x}"
     return value, None
 
 def qemu_distributed_sideband_producer(image: bytes, config: object, profile: dict) -> tuple[dict | None, str | None]:
@@ -327,7 +391,7 @@ def qemu_distributed_matrix_property(image: bytes, config: object, profile: dict
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [address] +[p["address"] for p in ports]:
         return None, "conflicting-status-profile"
-    fields = [address, *sites]
+    fields = [address]
     for port in ports:
         fields.extend((port["address"], port["mask"]))
     sideband, reject = qemu_distributed_sideband_producer(image, config, profile)
@@ -343,7 +407,7 @@ def qemu_seven_row_matrix_property(image: bytes, config: object, profile: dict) 
     verified, reason = find_seven_row_input_profile(image, config.load_address)
     if verified != profile or reason != "accepted":
         raise ValueError("seven-row GPIO profile no longer matches source")
-    fields = [profile["register"], profile["presence_site"], profile["sense_site"]]
+    fields = [profile["register"]]
     for port in profile["gpio_ports"]:
         fields.extend((port["address"], port["mask"]))
     fields.append(profile["sideband_input"]["mask"])

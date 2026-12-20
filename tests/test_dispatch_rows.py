@@ -381,7 +381,7 @@ class DispatchRowScannerTests(unittest.TestCase):
                     self.assertEqual(position, (event, row, column))
                     self.assertEqual(matrix_input_command(profile, position, True),
                                      bytes((HOST_INPUT, 1,
-                                            profile["row_wire_order"][row],
+                                            row,
                                             (14, 13, 11, 7)[column])))
         prop, admitted = dispatch_row_property(bytes(image), self.config)
         self.assertTrue(prop.startswith("matrix-halfword-wires="))
@@ -439,7 +439,7 @@ class DispatchRowScannerTests(unittest.TestCase):
         self.assertNotIn('experimental-matrix-contact=', prop)
         self.config.board_status_input = SimpleNamespace(address=0x03000694, mask=4, default=4)
         claimed, retained = dispatch_row_property(bytes(image), self.config)
-        self.assertIn('experimental-matrix-contact=', claimed)
+        self.assertIn('matrix-contact-input=300066c:10:10', claimed)
         self.assertNotIn('board-status-input=', claimed)
         self.assertEqual(retained['auxiliary_reject_reason'], 'existing-board-status-owner')
         self.config.board_status_input = None
@@ -451,7 +451,7 @@ class DispatchRowScannerTests(unittest.TestCase):
             self.assertIsNone(profiles[0]["released_contact"])
             self.assertIsNone(profiles[0]['auxiliary_status'])
             prop, _ = dispatch_row_property(bytes(broken), self.config)
-            self.assertNotIn("experimental-matrix-contact=", prop)
+            self.assertNotIn("matrix-contact-input=", prop)
         high_path, _ = _fixture(contact=True, contact_high_to_low=True)
         self.assertEqual(find_dispatch_row_scanners(bytes(high_path), self.config), [])
 

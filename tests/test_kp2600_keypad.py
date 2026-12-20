@@ -38,7 +38,7 @@ class KP2600KeypadTests(unittest.TestCase):
         self.assertEqual(positions[21], (ord('0'), 4, 2))
         self.assertEqual(set(positions), set(range(11, 23)))
         self.assertEqual(qemu_kp2600_matrix_property(self.image, self.config, self.profile),
-                         'matrix-low5=19462c4:6d5e4:6d712:6d574:6d5d2')
+                         'matrix-halfword-five-wires=3000728:1f:3000724:4000:532104:68808000,matrix-contact-input=300072c:10:10')
 
     def test_rejects_mutated_scanner_timer_descriptor_and_route(self):
         for offset in (0x6d574, 0x6d616, 0x6d696, 0x6d6fe, 0x6d712,

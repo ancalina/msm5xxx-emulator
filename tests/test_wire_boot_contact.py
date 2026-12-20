@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from msm5xxx_emulator.detection.registry import device_domain
 
-wire_boot_contact_property = device_domain("input.wire_boot_contact").wire_boot_contact_property
+wire_boot_contact_profile = device_domain("input.wire_boot_contact").wire_boot_contact_profile
 
 
 def _fixture(*, address=0x0300066c, read_pc=0x80, mask=4, width=1,
@@ -35,16 +35,15 @@ class WireBootContactTests(unittest.TestCase):
     def _bind(self, profile, config, original, matrix, **kwargs):
         with patch("msm5xxx_emulator.detection.devices.external_bus.boot_contact_5100.find_boot_contact_release",
                    return_value=(deepcopy(profile), "synthetic")):
-            return wire_boot_contact_property(config, original, original, matrix, **kwargs)
+            return wire_boot_contact_profile(config, original, original, matrix, **kwargs)
 
-    def test_composes_same_address_and_independent_read_for_allowed_matrices(self):
-        expected = "experimental-boot-contact=300066c:80:4:1"
+    def test_shared_contact_uses_the_matrix_sense_register(self):
         for grammar in ("sparse-halfword-six-row-v1",
                         "sparse-halfword-seven-row-v1",
                         "table-row-halfword-seven-v1"):
             profile, config, original, matrix = _fixture(grammar=grammar)
-            prop, result = self._bind(profile, config, original, matrix)
-            self.assertEqual(prop, expected)
+            result, reason = self._bind(profile, config, original, matrix)
+            self.assertIsNone(reason)
             self.assertEqual(result, {"address": 0x0300066c, "read_pc": 0x80,
                                       "mask": 4, "width": 1})
 
@@ -82,7 +81,7 @@ class WireBootContactTests(unittest.TestCase):
                                         eeprom_window=(0x03000670, 32))[0])
         with patch("msm5xxx_emulator.detection.devices.external_bus.boot_contact_5100.find_boot_contact_release",
                    return_value=(profile, "synthetic")):
-            self.assertIsNone(wire_boot_contact_property(
+            self.assertIsNone(wire_boot_contact_profile(
                 config, original, original[:-1] + b"1", matrix)[0])
 
 

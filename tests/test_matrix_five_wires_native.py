@@ -19,16 +19,17 @@ class FiveWirePropertyTests(unittest.TestCase):
         source = read_native_source(Path(__file__).resolve().parents[1] /
                   "native/qemu/msm5xxx-poc.c")
         functions = "\n".join(_function(source, "msm5xxx_poc_" + name) for name in (
-            "matrix_wire_register", "matrix_wire_registers", "matrix_wire_field_count_valid",
+            "matrix_wire_register", "matrix_wire_registers",
             "format_matrix_halfword_wires", "get_matrix_halfword_wires",
-            "get_matrix_halfword_five_wires", "set_matrix_halfword",
+            "get_matrix_halfword_five_wires",
             "set_matrix_halfword_wires_common", "set_matrix_halfword_wires",
             "set_matrix_halfword_five_wires"))
         fields = sorted(set(re.findall(r"s->(\w+)", functions)))
         declarations = "\n".join(
-            "void *cpu;" if name == "cpu" else "uint32_t " + name +
-            ("[8]" if name == "matrix_input_wire_sites" else
-             "[2]" if name in {"matrix_input_wire_port", "matrix_input_wire_mask"} else "") + ";"
+            "void *cpu;" if name == "cpu" else
+            ("uint8_t " if name == "matrix_input_wire_row_map" else "uint32_t ") + name +
+            ("[3]" if name in {"matrix_input_wire_port", "matrix_input_wire_mask"} else
+             "[8]" if name == "matrix_input_wire_row_map" else "") + ";"
             for name in fields)
         program = r"""
 #include <assert.h>
@@ -68,18 +69,19 @@ static void reject(const char *text, bool five)
 }
 int main(void)
 {
-    const char *plain = "1801000:100:104:3000724:4000:3000728:1f";
-    const char *extra = "1801000:100:104:3000724:4000:3000728:1f:102";
+    const char *plain = "3000724:4000:3000728:1f";
+    const char *extra = "3000724:4000:3000728:1f:102";
     MSM5xxxPOCMachineState s = {0};
     Error *error = NULL;
-    msm5xxx_poc_set_matrix_halfword_five_wires(&s, extra, &error);
+    msm5xxx_poc_set_matrix_halfword_five_wires(&s, plain, &error);
     assert(!error && s.matrix_input_wires && s.matrix_input_rows == 6);
     assert(s.matrix_input_no_key == 31 && s.matrix_input_address == 0x0300072c);
     assert(s.matrix_input_sense_bitmap ==
            ((1U << 30) | (1U << 29) | (1U << 27) | (1U << 23) | (1U << 15)));
-    assert(s.matrix_input_wire_site_count == 3 && s.matrix_input_wire_sites[2] == 0x102);
+    assert(s.matrix_input_wire_port[0] == 0x03000724 &&
+           s.matrix_input_wire_port[1] == 0x03000728);
     char *value = msm5xxx_poc_get_matrix_halfword_five_wires(&s, NULL);
-    assert(!strcmp(value, extra));
+    assert(!strcmp(value, plain));
     g_free(value);
     value = msm5xxx_poc_get_matrix_halfword_wires(&s, NULL);
     assert(!*value);
@@ -104,15 +106,26 @@ int main(void)
     assert(!*value);
     g_free(value);
     reject(extra, false);
-    reject("1801000:100:104:3000724:4000:3000728:1f:100", true);
-    reject("1801000:100:104:3000724:4000:3000728:1f:103", true);
-    reject("1801000:100:104:3000724:4000:3000728:1f:102:102", true);
-    reject("1801000:100:104:3000724:4000:3000664:1f", true);
-    reject("1801000:100:104:3000728:4000:3000724:1f", true);
-    reject("1801000:100:104:3000724:4000:0:1f", true);
-    reject("1801000:100:104:3000724:4000:3000728:ff", true);
-    reject("1801000:100:104:3000724:4000:3000728:1f:fffffffe", true);
-    reject("1801000:100:100:3000724:4000:3000728:1f", true);
+    reject("3000724:4000:3000728:1f:100", true);
+    reject("3000724:4000:3000728:1f:103", true);
+    reject("3000724:4000:3000728:1f:102:102", true);
+    reject("3000724:4000:3000664:1f", true);
+    reject("3000724:4000:0:1f", true);
+    reject("3000724:4000:3000728:ff", true);
+    reject("3000724:4000:3000728:fffffffe", true);
+    reject("3000724:4000:3000724:1f", true);
+    const char *mapped = "3000728:1f:3000724:4000:453210:68800000";
+    s = (MSM5xxxPOCMachineState){0}; error = NULL;
+    msm5xxx_poc_set_matrix_halfword_five_wires(&s, mapped, &error);
+    assert(!error && s.matrix_input_wire_row_map_enabled &&
+           s.matrix_input_wire_sense_bitmap_enabled &&
+           s.matrix_input_wire_row_map[4] == 5 &&
+           s.matrix_input_wire_row_map[5] == 4 &&
+           s.matrix_input_sense_bitmap == 0x68800000);
+    value = msm5xxx_poc_get_matrix_halfword_five_wires(&s, NULL);
+    assert(!strcmp(value, mapped)); g_free(value);
+    reject("3000728:1f:3000724:4000:443210:68800000", true);
+    reject("3000728:1f:3000724:4000:453210:68800001", true);
     return 0;
 }
 """

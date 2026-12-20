@@ -786,8 +786,7 @@ void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
 /* split-source: 063233b2284a1a9d */
 
 
-/* Status shares the original GPIO backing and owns only its input mask.
- * Row734 contacts are physical pins; source checks retain diagnostic telemetry. */
+/* Status shares the original GPIO backing and owns only its input mask. */
 static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
                                                        hwaddr offset,
                                                        unsigned size)
@@ -798,27 +797,11 @@ static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
         s->board_status_input_address - MSM5XXX_POC_MSM_BASE + offset, size);
     CPUState *cpu = current_cpu;
 
-    if (s->matrix_input_row734 && !offset && (size == 1 || size == 2)) {
-        backing = (backing & ~(uint64_t)s->board_status_input_mask) |
-                  s->board_status_input_level;
-    }
-    if (offset || ((s->matrix_input_loop || s->matrix_input_row734 ||
-                    !s->matrix_input_halfword) && size != 2) ||
+    if (offset || ((!s->matrix_input_halfword) &&
+                   size != 2) ||
         !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) ||
         !cpu->running || !cpu->neg.can_do_io) {
         return backing;
-    }
-    if (s->matrix_input_row734) {
-        uint32_t pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-        uint32_t instruction;
-        if (!s->cpu->env.thumb || s->primary_nor_size < 4 ||
-            pc > s->primary_nor_size - 2) {
-            return backing;
-        }
-        instruction = msm5xxx_poc_guest_u32(pc & ~3U) >> ((pc & 2) * 8);
-        if ((instruction & 0xf800) != 0x8800) {
-            return backing; /* Opcode qualification is diagnostic for row734. */
-        }
     }
     if (msm5xxx_poc_guest_u32(s->board_status_input_descriptor + 4) !=
             s->board_status_input_address) {
@@ -859,12 +842,7 @@ const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops = {
 
 bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
 {
-    if (s->primary_nor_size < 2 ||
-        s->matrix_input_presence_site > s->primary_nor_size - 2 ||
-        s->matrix_input_sense_site > s->primary_nor_size - 2 ||
-        (s->matrix_input_sense_site2 &&
-         s->matrix_input_sense_site2 > s->primary_nor_size - 2) ||
-        s->board_status_input_descriptor) {
+    if (s->board_status_input_descriptor) {
         return true;
     }
     for (unsigned i = 0; i < 4; i++) {
@@ -896,15 +874,13 @@ bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
 /* split-source: 7eb032e8cd581335 */
 
 
-/* Temporary electrical approximation: opt-in distributed active-low rows.
- * Port order and ascending mask bits define rows; unrelated pins stay owned. */
+/* Byte and halfword matrices share one GPIO row and column circuit. */
 uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
                                             unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint64_t backing;
-    uint16_t output = 0, result;
-    unsigned row = 0;
+    uint16_t result;
 
     if (!size || size > sizeof(backing) ||
         offset > MSM5XXX_POC_MSM_SIZE ||
@@ -918,36 +894,11 @@ uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
         return backing;
     }
     backing |= s->matrix_input_sideband_mask;
-    if (s->matrix_input_pressed &&
-        s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
-        backing &= ~s->matrix_input_sideband_mask;
-        s->matrix_input_active_reads++;
+    if (!msm5xxx_poc_matrix_wire_sense(s, backing, &result)) {
+        s->matrix_input_rejections++;
+        return backing;
     }
-    /* Every bank belongs to the same circuit. Actual output latches select
-     * rows during presence, individual-row, and other firmware reads. */
-    for (unsigned port = 0; port < 3; port++) {
-        if (!s->matrix_input_gpio_mask[port]) {
-            continue;
-        }
-        unsigned value = msm5xxx_poc_halfword_backing_read(s,
-            s->matrix_input_gpio_port[port] - MSM5XXX_POC_MSM_BASE, 1);
-        for (unsigned bit = 1; bit <= 0x80; bit <<= 1) {
-            if (s->matrix_input_gpio_mask[port] & bit) {
-                if (value & bit) {
-                    output |= 1U << row;
-                }
-                row++;
-            }
-        }
-    }
-    result = (backing & ~0xfU) | 0xf;
-    if (s->matrix_input_pressed && s->matrix_input_row < s->matrix_input_rows &&
-        (s->matrix_input_sense == 14 || s->matrix_input_sense == 13 ||
-         s->matrix_input_sense == 11 || s->matrix_input_sense == 7) &&
-        !(output & (1U << s->matrix_input_row))) {
-        result = (backing & ~0xfU) | s->matrix_input_sense;
-    }
-    if (s->matrix_input_pressed && (result & 0xf) != 0xf) {
+    if (s->matrix_input_pressed && result != backing) {
         s->matrix_input_active_reads++;
     }
     return result;
@@ -1679,9 +1630,6 @@ void msm5xxx_poc_set_board_status_descriptor(Object *obj,
     uint64_t descriptor;
 
     if (s->matrix_input_gpio || s->matrix_input_row_mask ||
-        (s->matrix_input_low5 && s->matrix_input_descriptor != 0x01816618 &&
-         s->matrix_input_descriptor != 0x0181661c &&
-         s->matrix_input_descriptor != 0x01103684) ||
         qemu_strtou64(value, NULL, 16, &descriptor) || !descriptor ||
         descriptor > UINT32_MAX - 0x38 || descriptor & 3) {
         error_setg(errp, "board-status-descriptor requires aligned descriptor");
@@ -1699,16 +1647,14 @@ char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp)
 
     (void)errp;
     if (s->matrix_input_gpio && s->matrix_input_sideband_mask) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
-            s->matrix_input_address, s->matrix_input_presence_site,
-            s->matrix_input_sense_site, s->matrix_input_gpio_port[0],
+        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x",
+            s->matrix_input_address, s->matrix_input_gpio_port[0],
             s->matrix_input_gpio_mask[0], s->matrix_input_gpio_port[1],
             s->matrix_input_gpio_mask[1], s->matrix_input_gpio_port[2],
             s->matrix_input_gpio_mask[2], s->matrix_input_sideband_mask);
     }
-    return s->matrix_input_gpio ? g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x",
-        s->matrix_input_address, s->matrix_input_presence_site,
-        s->matrix_input_sense_site, s->matrix_input_gpio_port[0],
+    return s->matrix_input_gpio ? g_strdup_printf("%x:%x:%x:%x:%x:%x:%x",
+        s->matrix_input_address, s->matrix_input_gpio_port[0],
         s->matrix_input_gpio_mask[0], s->matrix_input_gpio_port[1],
         s->matrix_input_gpio_mask[1], s->matrix_input_gpio_port[2],
         s->matrix_input_gpio_mask[2]) : g_strdup("");
@@ -1721,50 +1667,53 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
                                        Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint64_t fields[10] = { 0 };
+    uint64_t fields[8] = { 0 };
     const char *field = value;
+    unsigned count = 0;
     unsigned rows = 0;
 
     if (s->matrix_input_enabled || s->board_status_input_descriptor) {
         goto invalid;
     }
-    for (unsigned i = 0; i < 9; i++) {
+    for (unsigned i = 0; i < 7; i++) {
         const char *end;
 
         if (!field || !g_ascii_isxdigit(*field) ||
             qemu_strtou64(field, &end, 16, &fields[i]) < 0 ||
             fields[i] > UINT32_MAX ||
-            (i == 8 ? (*end != 0 && *end != ':') : *end != ':')) {
+            (i == 6 ? (*end != 0 && *end != ':') : *end != ':')) {
             goto invalid;
         }
-        field = end + (i != 8);
+        field = end + (i != 6);
+        count++;
     }
-    if (*field == ':') {
+    if (*field) {
         const char *end;
 
-        field++;
-        if (!g_ascii_isxdigit(*field) ||
-            qemu_strtou64(field, &end, 16, &fields[9]) < 0 || *end ||
-            fields[9] > UINT8_MAX || (fields[9] & 0xf) ||
-            (fields[9] && (fields[9] & (fields[9] - 1)))) {
+        if (*field++ != ':') {
             goto invalid;
         }
+        if (!g_ascii_isxdigit(*field) ||
+            qemu_strtou64(field, &end, 16, &fields[7]) < 0 || *end ||
+            fields[7] > UINT8_MAX || (fields[7] & 0xf) ||
+            (fields[7] && (fields[7] & (fields[7] - 1)))) {
+            goto invalid;
+        }
+        count++;
     }
     if (fields[0] < MSM5XXX_POC_MSM_BASE ||
         fields[0] >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-        fields[1] & 1 || fields[2] & 1 || fields[1] == fields[2] ||
-        s->primary_nor_size < 2 || fields[1] > s->primary_nor_size - 2 ||
-        fields[2] > s->primary_nor_size - 2) {
+        (count != 7 && count != 8)) {
         goto invalid;
     }
     for (unsigned i = 0; i < 3; i++) {
-        uint64_t address = fields[3 + 2 * i], mask = fields[4 + 2 * i];
+        uint64_t address = fields[1 + 2 * i], mask = fields[2 + 2 * i];
 
         /* Six rows may all be on PORT0. Only trailing banks may be omitted. */
         if (i && !address && !mask) {
             continue;
         }
-        if (i && !fields[4 + 2 * (i - 1)]) {
+        if (i && !fields[2 + 2 * (i - 1)]) {
             goto invalid;
         }
         if (address < MSM5XXX_POC_MSM_BASE ||
@@ -1773,7 +1722,7 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
             goto invalid;
         }
         for (unsigned j = 0; j < i; j++) {
-            if (address == fields[3 + 2 * j]) {
+            if (address == fields[1 + 2 * j]) {
                 goto invalid;
             }
         }
@@ -1790,16 +1739,16 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
         goto invalid;
     }
     s->matrix_input_address = fields[0];
-    s->matrix_input_presence_site = fields[1];
-    s->matrix_input_sense_site = fields[2];
     for (unsigned i = 0; i < 3; i++) {
-        s->matrix_input_gpio_port[i] = fields[3 + 2 * i];
-        s->matrix_input_gpio_mask[i] = fields[4 + 2 * i];
+        s->matrix_input_gpio_port[i] = fields[1 + 2 * i];
+        s->matrix_input_gpio_mask[i] = fields[2 + 2 * i];
+        s->matrix_input_wire_port[i] = fields[1 + 2 * i];
+        s->matrix_input_wire_mask[i] = fields[2 + 2 * i];
     }
     s->matrix_input_gpio = true;
     s->matrix_input_rows = rows;
     s->matrix_input_no_key = 0xf;
-    s->matrix_input_sideband_mask = fields[9];
+    s->matrix_input_sideband_mask = fields[7];
     s->matrix_input_sense_bitmap = (1U << 14) | (1U << 13) |
         (1U << 11) | (1U << 7);
     s->matrix_input_host_enabled = true;
@@ -1808,7 +1757,7 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
 
 invalid:
     error_setg(errp, "matrix-gpio requires exclusive "
-               "ADDRESS:PRESENCE_PC:ROW_PC:PORT0:MASK0:PORT1:MASK1:PORT2:MASK2"
+               "SENSE_ADDRESS:PORT0:MASK0:PORT1:MASK1:PORT2:MASK2"
                "[:SIDEBAND_MASK]");
 }
 /* split-source-end: eadf2c52fe84e687 */

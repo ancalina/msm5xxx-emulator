@@ -1404,35 +1404,25 @@ struct MSM5xxxPOCMachineState {
     uint32_t matrix_input_wire_port[3];
     uint32_t matrix_input_wire_control[3];
     uint32_t matrix_input_wire_sense_override;
+    uint32_t matrix_input_wire_pc_sites[8];
+    unsigned matrix_input_wire_pc_site_count;
     uint16_t matrix_input_wire_mask[3];
-    uint32_t matrix_input_wire_sites[8];
-    uint8_t matrix_input_wire_site_count;
+    uint8_t matrix_input_wire_row_map[8];
+    bool matrix_input_wire_row_map_enabled;
+    bool matrix_input_wire_sense_bitmap_enabled;
     uint32_t matrix_key_irq_slot, matrix_key_irq_callback;
     uint16_t matrix_key_irq_mask;
     bool matrix_input_halfword;
-    bool matrix_input_low5;
-    bool matrix_input_sv130_low5;
-    bool matrix_input_kp_low5;
-    uint32_t matrix_input_kp_contact2;
-    bool matrix_input_row734, matrix_row734_boot_seen;
-    uint32_t matrix_row734_presence2, matrix_row734_sense2, matrix_row734_boot_site;
-    uint32_t matrix_row734_row_tables[2];
-    uint64_t matrix_row734_boot_reads, matrix_row734_normal_reads;
-    uint8_t matrix_row734_reason;
-    bool matrix_input_loop;
-    uint32_t matrix_input_contact_site;
-    bool experimental_matrix_contact_enabled;
-    uint32_t experimental_matrix_contact_site;
-    uint8_t experimental_matrix_contact_level;
-    bool matrix_input_electrical;
+    bool matrix_contact_input_enabled;
+    uint32_t matrix_contact_input_address;
+    uint8_t matrix_contact_input_mask;
+    uint8_t matrix_contact_input_level;
     uint16_t matrix_input_row_mask; /* Zero retains the legacy six-row class. */
     uint32_t matrix_input_descriptor;
-    uint32_t matrix_input_contact_precheck[3];
     uint32_t matrix_input_presence_site;
     bool matrix_input_enabled;
     uint32_t matrix_input_address;
     uint32_t matrix_input_sense_site;
-    uint32_t matrix_input_sense_site2;
     uint8_t matrix_input_no_key;
     uint8_t matrix_input_reset;
     uint8_t matrix_input_backing;
@@ -1848,7 +1838,6 @@ uint64_t msm5xxx_poc_ma5_irq_read(MSM5xxxPOCMachineState *s,
 void msm5xxx_poc_ma5_irq_write(MSM5xxxPOCMachineState *s,
                                      hwaddr offset, uint64_t value, unsigned size);
 extern const MemoryRegionOps msm5xxx_poc_ma5_trigger_ops;
-bool msm5xxx_poc_loop_status_matches(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_sd810_accessory_ops;
 extern const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops;
 uint64_t msm5xxx_poc_halfword_backing_read(MSM5xxxPOCMachineState *s,
@@ -1859,10 +1848,16 @@ void msm5xxx_poc_halfword_backing_write(MSM5xxxPOCMachineState *s,
 uint32_t msm5xxx_poc_matrix_wire_register(uint32_t port);
 uint32_t msm5xxx_poc_matrix_wire_registers(uint32_t port0,
                                                    uint32_t port1);
+void msm5xxx_poc_matrix_wire_complete_rows(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_matrix_wire_third_port_valid(
+    const MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_matrix_wire_board_status_descriptor_valid(
+    MSM5xxxPOCMachineState *s, uint64_t ram_start, uint64_t ram_end);
+bool msm5xxx_poc_matrix_wire_outputs_enabled(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
+                                   uint16_t backing, uint16_t *result);
 bool msm5xxx_poc_matrix_wire_board_shared(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_matrix_contact_site_valid(MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_matrix_wire_registers_valid(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_matrix_row734_reset(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_matrix_halfword_ops;
 extern const MemoryRegionOps msm5xxx_poc_matrix_encoded_row_ops;
 bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s);
@@ -2244,9 +2239,6 @@ char *msm5xxx_poc_get_intel_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_amd_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_mapped_primary_x16_nor(Object *obj,
                                                      Error **errp);
-char *msm5xxx_poc_get_matrix_row734(Object *obj, Error **errp);
-char *msm5xxx_poc_get_matrix_row734_state(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_row734(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_matrix_input(Object *obj, Error **errp);
 char *msm5xxx_poc_get_board_status_input(Object *obj, Error **errp);
 char *msm5xxx_poc_get_board_status_peer(Object *obj, Error **errp);
@@ -2290,6 +2282,10 @@ char *msm5xxx_poc_get_matrix_halfword_wire_registers(Object *obj,
                                                          Error **errp);
 void msm5xxx_poc_set_matrix_halfword_wire_registers(Object *obj,
     const char *value, Error **errp);
+char *msm5xxx_poc_get_matrix_halfword_wire_sites(Object *obj,
+                                                  Error **errp);
+void msm5xxx_poc_set_matrix_halfword_wire_sites(Object *obj,
+    const char *value, Error **errp);
 void msm5xxx_poc_set_matrix_halfword_wires(Object *obj,
     const char *value, Error **errp);
 void msm5xxx_poc_set_matrix_halfword_five_wires(Object *obj,
@@ -2298,22 +2294,10 @@ char *msm5xxx_poc_get_matrix_encoded_ports(Object *obj, Error **errp);
 void msm5xxx_poc_set_matrix_encoded_ports(Object *obj,
                                                   const char *value,
                                                   Error **errp);
-char *msm5xxx_poc_get_experimental_matrix_contact(Object *obj, Error **errp);
-void msm5xxx_poc_set_experimental_matrix_contact(Object *obj,
+char *msm5xxx_poc_get_matrix_contact_input(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_contact_input(Object *obj,
                                                        const char *value,
                                                        Error **errp);
-char *msm5xxx_poc_get_matrix_low5(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_low5(Object *obj, const char *value,
-                                         Error **errp);
-char *msm5xxx_poc_get_matrix_kp_low5(Object *obj, Error **errp);
-char *msm5xxx_poc_get_matrix_sv130(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_sv130(Object *obj, const char *value,
-                                         Error **errp);
-void msm5xxx_poc_set_matrix_kp_low5(Object *obj, const char *value,
-                                           Error **errp);
-char *msm5xxx_poc_get_matrix_loop(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_loop(Object *obj, const char *value,
-                                       Error **errp);
 char *msm5xxx_poc_get_matrix_external_wires(Object *obj, Error **errp);
 void msm5xxx_poc_set_matrix_external_wires(Object *obj,
                                                   const char *value,
@@ -2334,8 +2318,6 @@ void msm5xxx_poc_set_intel_adjacent_nv(Object *obj, const char *value,
                                              Error **errp);
 char *msm5xxx_poc_get_intel_adjacent_nv16(Object *obj, Error **errp);
 void msm5xxx_poc_set_intel_adjacent_nv16(Object *obj, const char *value, Error **errp);
-bool msm5xxx_poc_get_matrix_electrical(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_electrical(Object *obj, bool value, Error **errp);
 char *msm5xxx_poc_get_sharp_primary_nv(Object *obj, Error **errp);
 void msm5xxx_poc_set_sharp_primary_nv(Object *obj, const char *value, Error **errp);
 bool msm5xxx_poc_get_amd_adjacent_nv(Object *obj, Error **errp);

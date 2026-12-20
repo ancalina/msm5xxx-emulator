@@ -104,7 +104,7 @@ class DescendingRowsTests(unittest.TestCase):
 
     def test_rows_events_and_contacts_come_from_code(self):
         value, profile = self.property()
-        self.assertTrue(value.startswith("matrix-halfword-five-wires=1000100:606:"))
+        self.assertTrue(value.startswith("matrix-halfword-five-wires=3000724:"))
         self.assertTrue(value.endswith(",board-status-input=3000720:1:1,board-status-input-peer=3000725:8:8"))
         self.assertEqual((profile["row_ports"], profile["row_masks"], profile["row_wire_order"]),
                          ([0x03000724, 0x03000728], [0x4000, 31], [1, 2, 3, 4, 5, 0]))

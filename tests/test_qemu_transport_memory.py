@@ -29,7 +29,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                                     for i, event in enumerate(b'123456789*0#')])
         helper = MODULE.qemu_distributed_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-gpio=3000694:12:22:300066c:62:3000668:6:3000664:80', None))
+                         ('matrix-gpio=3000694:300066c:62:3000668:6:3000664:80', None))
         for changed, reason in (
             ({'grammar': 'unknown'}, 'unsupported-distributed-contract'),
             ({'register': 0x3000695}, 'invalid-gpio-ports'),

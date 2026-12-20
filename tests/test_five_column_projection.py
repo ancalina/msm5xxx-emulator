@@ -42,7 +42,7 @@ class FiveColumnProjectionTests(unittest.TestCase):
                 position = _matrix_input_position(self.owner, bit, None)
                 self.assertEqual(position, (event, row, column))
                 self.assertEqual(matrix_input_command(self.profile, position, True),
-                    bytes((HOST_INPUT, 1, self.order[row], 31 ^ (1 << column))))
+                    bytes((HOST_INPUT, 1, row, 31 ^ (1 << column))))
         self.assertEqual(matrix_input_command(self.profile, None, False),
                          bytes((HOST_INPUT, 0, 0, 0)))
 

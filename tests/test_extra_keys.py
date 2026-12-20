@@ -28,7 +28,7 @@ class ExtraKeysTests(unittest.TestCase):
         self.assertEqual(extra_key_events(owner), {23: 0x87, 24: 0x88})
         self.assertEqual(_matrix_input_position(owner, 23, None), (0x87, 1, 2))
         self.assertEqual(matrix_input_command(owner.matrix_input_profile,
-            _matrix_input_position(owner, 23, None), True), bytes((0x80, 1, 3, 27)))
+            _matrix_input_position(owner, 23, None), True), bytes((0x80, 1, 1, 27)))
         self.assertEqual(matrix_input_command(owner.matrix_input_profile, None, False), bytes((0x80, 0, 0, 0)))
 
     def test_duplicates_fillers_invalid_wiring_and_capacity(self):
@@ -117,7 +117,7 @@ class ExtraKeysTests(unittest.TestCase):
             self.assertEqual(key['accessible_name'], UI_TEXT['ko']['_key_text'][language]['soft-left'])
         self.assertTrue(transport.set_key(23, True))
         self.assertTrue(transport.set_key(23, False))
-        self.assertEqual(packets, [bytes((0x80, 1, 2, 27)), bytes((0x80, 0, 0, 0))])
+        self.assertEqual(packets, [bytes((0x80, 1, 0, 27)), bytes((0x80, 0, 0, 0))])
 
 
 class SharedCallKeyTests(unittest.TestCase):

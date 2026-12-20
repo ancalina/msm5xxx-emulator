@@ -11,6 +11,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start, _thumb_success
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.startup_layouts import layouts
 from .startup_copy import reset_linked_input_copy
+from .transport_projection.contacts import qemu_halfword_wire_property
 
 
 GRAMMAR = "table-row-halfword-seven-v1"
@@ -459,10 +460,10 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
         if any(not 0 <= at <= min(len(image), config.flash_size) - size
                for at, size in profile['dependencies']):
             return None, None
-        fields = (profile['descriptor'], profile['presence_site'], profile['sense_site'],
-                  profile['row_ports'][0], profile['row_masks'][0],
-                  profile['row_ports'][1], profile['row_masks'][1])
-        value = 'matrix-halfword-wires=' + ':'.join(f'{field:x}' for field in fields)
+        value = qemu_halfword_wire_property(
+            profile['row_ports'], profile['row_masks'],
+            row_wire_order=profile['row_wire_order'],
+            senses=profile['single_key_column_sense'])
         value += ',matrix-halfword-wire-registers=' + ':'.join(
             f'{field:x}' for field in profile['wire_registers'])
         from .matrix_switch import matrix_switch_input
@@ -493,9 +494,10 @@ def table_row_property(image, config, *, status_descriptor_claimed=False):
     profile["dependencies"] = sorted(set(profile["dependencies"]) | set(copy.evidence))
     # The copied table proves ascending physical pins. Keep its pull-ups and
     # contacts visible at every sense reader, including the pre-scan path.
-    fields = (profile["descriptor"], profile["presence_site"], profile["sense_site"],
-              profile["row_ports"][0], profile["row_masks"][0], 0, 0)
-    value = "matrix-halfword-wires=" + ":".join(f"{field:x}" for field in fields)
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"],
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     auxiliary = _status_contact(image, profile, config)
     if auxiliary is not None:
         profile['auxiliary_status'] = auxiliary

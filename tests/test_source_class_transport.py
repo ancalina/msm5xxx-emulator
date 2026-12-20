@@ -213,7 +213,7 @@ class SourceClassTransportTests(unittest.TestCase):
 
     def test_row_source_roles_and_conflicting_owners(self):
         image,p=row_fixture();c=config(len(image))
-        expected='matrix-row734=1001000:12:22:32:42:52:1001100:1001120'
+        expected='matrix-halfword-five-wires=3000734:9f:0:0,board-status-input=3000720:4:4'
         self.assertEqual(qemu_row734_property(image,c,p),(expected,None))
         self.assertIsNone(qemu_row734_property(image,c,p,input_claimed=True)[0])
         self.assertEqual(qemu_row734_property(image,c,p,eeprom_window=(0x3000660,32)),(expected,None))
@@ -378,7 +378,7 @@ class SourceClassTransportTests(unittest.TestCase):
                 nor,reason=find_protected_nor_profile(image,cfg.ram_base,cfg.ram_size,0)
                 self.assertIsNotNone(nor,reason)
                 wire,reason=qemu_row734_property(image,cfg,row)
-                self.assertIsNone(reason);self.assertEqual(len(wire.split('=')[1].split(':')),8)
+                self.assertIsNone(reason);self.assertTrue(wire.startswith('matrix-halfword-five-wires=3000734:9f:0:0,'))
                 props,reason=qemu_protected_nor_properties(image,cfg,nor)
                 self.assertIsNone(reason);self.assertIn(',protected-nor-source=',props)
                 self.assertNotIn('cache=unsafe',props)
