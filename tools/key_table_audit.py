@@ -19,6 +19,7 @@ from msm5xxx_emulator.detection.devices.input.key_table_index import (
     discover_scanner_entries, indexed_grid_candidates, indexed_table_references,
     input_path_evidence, scanner_grid_candidates,
 )
+from msm5xxx_emulator.detection.devices.input.key_table_finder import select_scanner_key_table
 from msm5xxx_emulator.detection.devices.input.rules import detect_input_profile
 from msm5xxx_emulator.qemu.transport import Transport, detector_firmware_image
 
@@ -56,6 +57,7 @@ def compact_row(row, index, digest):
                        for reference in row.get('references', ())],
         'profile': row.get('profile'),
         'selected_matrix': bool(row.get('selected_matrix')),
+        'firmware_mapping': bool(row.get('firmware_mapping')),
         'proven': bool(row.get('proven')),
         'data_candidates': row.get('data_candidates',
                                    sum(end - start + 1 for start, end in row.get('data_ranges', ()))),
@@ -95,8 +97,17 @@ def completed_hashes(path):
 def record_memory_error(row):
     row['references'] = []
     row['data_candidates'] = 0
+    row['firmware_mapping'] = False
     row['error'] = 'MemoryError: per-image analysis reached the 3 GiB address-space limit'
     return row
+
+
+def owner_note_changed(path, initial_mtime_ns):
+    try:
+        current_mtime_ns = Path(path).stat().st_mtime_ns
+    except FileNotFoundError:
+        return False
+    return initial_mtime_ns is None or current_mtime_ns > initial_mtime_ns
 
 
 def ranges_from_bitmap(bitmap, base=0):
@@ -148,7 +159,7 @@ def select_input_profiles(path, config, state):
     return captured
 
 
-def scan_data(view, native, chunk_size=64 * 1024 * 1024):
+def scan_data(view, native, chunk_size=8 * 1024 * 1024):
     """Chunk scans to cap memory; overlap prevents grids crossing chunk edges."""
     if chunk_size < 1 or chunk_size % 128:
         raise ValueError('chunk size must be a positive multiple of 128')
@@ -255,8 +266,13 @@ def main():
         resume_hashes, resume_paths = completed_entries(resume_path, hash_legacy=False)
         completed.update(resume_hashes)
         completed_paths.update(resume_paths)
+    owner_note = Path(__file__).resolve().parents[2] / 'OWNER-NOTE.md'
+    owner_note_mtime = owner_note.stat().st_mtime_ns if owner_note.is_file() else None
     with args.output.open('a') as output:
         for index, entry in enumerate(entries):
+            if owner_note_changed(owner_note, owner_note_mtime):
+                print('OWNER-NOTE changed; output is resumable', flush=True)
+                break
             number = index + 1
             if index % shard_count != shard_index:
                 continue
@@ -312,6 +328,8 @@ def main():
                     if isinstance(scanner, dict):
                         row['references'].extend(grid_record(grid) for _, grid in
                                                  scanner_grid_candidates(image, scanner, config))
+                        row['firmware_mapping'] = (
+                            select_scanner_key_table(image, scanner, config) is not None)
                     row['references'].extend(independent_references(image, config))
                     strict = extract_key_table(image, scanner, config) if scanner is not None and config is not None else None
                     row['proven'] = strict is not None

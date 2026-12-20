@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 
 from tools.key_table_audit import (
-    completed_entries, completed_hashes, compact_row, file_sha256, parse_shard,
-    record_memory_error,
+    completed_entries, completed_hashes, compact_row, file_sha256, owner_note_changed,
+    parse_shard, record_memory_error,
 )
 
 
@@ -25,12 +25,14 @@ class KeyTableAuditTests(unittest.TestCase):
                             'stride': 4, 'column_major': True, 'geometry_source': 'index',
                             'evidence': ('synthetic',), 'runtime_address': 0x100}],
             'profile': 'synthetic-profile', 'selected_matrix': True, 'proven': False,
+            'firmware_mapping': True,
             'data_ranges': [(10, 12)], 'data_encodings': {'ignored-large-field': [10, 12]},
         }
         compact = compact_row(row, 7, 'a' * 64)
         self.assertEqual(compact['index'], 7)
         self.assertEqual(compact['sha256'], 'a' * 64)
         self.assertEqual(compact['data_candidates'], 3)
+        self.assertTrue(compact['firmware_mapping'])
         self.assertEqual(set(compact['references'][0]), {
             'address', 'rows', 'columns', 'width', 'stride', 'column_major', 'geometry_source'})
         self.assertNotIn('data_ranges', compact)
@@ -59,7 +61,19 @@ class KeyTableAuditTests(unittest.TestCase):
         record_memory_error(row)
         self.assertEqual(row['references'], [])
         self.assertEqual(row['data_candidates'], 0)
+        self.assertFalse(row['firmware_mapping'])
         self.assertTrue(row['error'].startswith('MemoryError:'))
+
+    def test_owner_note_change_stops_at_next_image(self):
+        with tempfile.TemporaryDirectory() as directory:
+            note = Path(directory) / 'OWNER-NOTE.md'
+            self.assertFalse(owner_note_changed(note, None))
+            note.write_text('synthetic note')
+            self.assertTrue(owner_note_changed(note, None))
+            initial = note.stat().st_mtime_ns
+            self.assertFalse(owner_note_changed(note, initial))
+            note.touch()
+            self.assertTrue(owner_note_changed(note, initial))
 
 
 if __name__ == '__main__':

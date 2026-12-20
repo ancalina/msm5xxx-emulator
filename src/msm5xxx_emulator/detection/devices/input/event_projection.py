@@ -1,9 +1,20 @@
 """Project detector input evidence into host key events."""
 from __future__ import annotations
 
-REQUIRES = { "SAMSUNG_RING32_KEY_EVENTS": ("input.selection", "SAMSUNG_RING32_KEY_EVENTS"), }
+REQUIRES = {
+    "SAMSUNG_RING32_KEY_EVENTS": ("input.selection", "SAMSUNG_RING32_KEY_EVENTS"),
+    "evidenced_key_events": ("input.selection", "evidenced_key_events"),
+}
 
 def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int, int, int] | None:
+    profile = self.matrix_input_profile
+    event = event_code if event_code is not None else _firmware_key_event(bit)
+    if event is None and isinstance(profile, dict):
+        event = evidenced_key_events(profile).get(bit)
+    if isinstance(profile, dict) and event is not None and profile.get("firmware_key_table") is not None:
+        position = _firmware_table_position(profile, event)
+        if position is not None:
+            return position
     if event_code is None and 23 <= bit <= 28:
         event_code = extra_key_events(self).get(bit)
         if event_code is None:
@@ -20,11 +31,35 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
 
 SHARED_CALL_KEY_EVENTS = {2: 0x52, 3: 0x50, 7: 0x51}
 
+def _firmware_key_event(bit: int) -> int | None:
+    if bit in SHARED_CALL_KEY_EVENTS:
+        return SHARED_CALL_KEY_EVENTS[bit]
+    if 11 <= bit <= 22:
+        return b"123456789*0#"[bit - 11]
+    return None
+
+def _firmware_table_position(profile, event_code: int) -> tuple[int, int, int] | None:
+    table = profile.get("firmware_key_table")
+    if not isinstance(table, dict) or table.get("tier") not in ("proven", "code-referenced"):
+        return None
+    rows, columns = profile.get("rows"), profile.get("columns")
+    codes = table.get("codes")
+    if (type(rows) is not int or type(columns) is not int or rows < 1 or columns < 1
+            or table.get("rows") != rows or table.get("columns") != columns
+            or not isinstance(codes, (list, tuple)) or len(codes) != rows * columns
+            or any(type(code) is not int for code in codes) or codes.count(event_code) != 1):
+        return None
+    index = codes.index(event_code)
+    return event_code, index % rows, index // rows
+
 def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | None:
     """A user-entered event byte goes to its one cell in the detected ROM key table, even
     when no key semantics were proven for it."""
     if profile is None or type(event_code) is not int or event_code in {0, 0xFF, profile.get("no_key")}:
         return None
+    position = _firmware_table_position(profile, event_code)
+    if position is not None:
+        return position
     if profile.get("grammar") in ("encoded-two-port-keypad-v1", "encoded-inline-two-port-keypad-v1"):
         tokens, codes = profile.get("event_tokens"), profile.get("event_codes")
         if (not 0 < event_code < 255 or not isinstance(tokens, list) or not isinstance(codes, list)

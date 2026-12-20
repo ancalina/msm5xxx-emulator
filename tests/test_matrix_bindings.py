@@ -51,6 +51,19 @@ class MatrixBindingTests(unittest.TestCase):
         self.assertTrue(self.backend.session_key(11, True))
         self.assertEqual(self.t.matrix_held[11], (ord('1'), 0, 0))
 
+    def test_code_referenced_table_keeps_saved_mapping_and_editor_override(self):
+        self.t.matrix_input_profile["firmware_key_table"] = {
+            "tier": "code-referenced", "rows": 6, "columns": 5,
+            "width": 1, "codes": list(b"123456789*0#") + [0] * 18,
+        }
+        self.s.save_key_event(11, ord("2"))
+        binding = next(item for item in self.s.matrix_bindings() if item["bit"] == 11)
+        self.assertEqual((binding["row"], binding["column"], binding["source"]),
+                         (1, 0, "key_mapping"))
+        self.backend.session_set_matrix_binding(5, 4, 11)
+        self.assertTrue(self.backend.session_key(11, True))
+        self.assertEqual(self.t.matrix_held[11], (0, 5, 4))
+
     def test_hidden_key_visibility_reassignment_reset_and_sha_identity(self):
         self.assertNotIn(28, self.backend.session_keys())
         roles = self.backend.ui_layout(all_keys=True)['keys']
