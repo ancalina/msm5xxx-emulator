@@ -94,6 +94,9 @@ typedef struct {
     uint64_t ram_size;
 } MachineState;
 typedef struct {
+    uint64_t reads[4],writes[4];
+} MSM5xxxPOCRegisterAccess;
+typedef struct {
     MachineState parent;
     bool rex_irq_enabled,rex_irq_c80;
     unsigned rex_irq_bank_count;
@@ -188,6 +191,8 @@ typedef struct {
     uint64_t search1_submits,search1_completions,search1_result_reads,search1_rejections;
     uint32_t search1_reject_reason,search1_reject_pc,search1_reject_access,search1_reject_value;
     uint32_t search1_abort_pc;uint64_t search1_aborts;
+    bool searcher_register_model,search1_cancel_pending;
+    MSM5xxxPOCRegisterAccess searcher_register_access[3][0x88];
 } MSM5xxxPOCMachineState;
 #define MACHINE(state) (&(state)->parent)
 static unsigned irq_updates;
@@ -212,6 +217,7 @@ static void bl(unsigned pc,unsigned target) {
 }
 static void initialize(MSM5xxxPOCMachineState *s,QEMUTimer *timer) {
     memset(s,0,sizeof(*s)); memset(ram,0,sizeof(ram)); memset(backing,0,sizeof(backing));
+    msm5xxx_fingers_reset(&s->fingers);
     *timer=(QEMUTimer){0};s->search2_timer=timer;
     s->cpu=&test_cpu;current_cpu=&test_cpu;raw_pc_delta=0;unwind_available=true;pc_relative=true;
     s->rex_irq_enabled=true;s->rex_irq_bank_count=2;s->rex_irq_backing=backing;
@@ -422,6 +428,109 @@ int main(void) {
     assert(s.search1_rejections==2&&s.search1_reject_reason==4&&s.search1_reject_pc==0x706);
     assert(s.search1_reject_access==0x10044&&s.search1_reject_value==1);
 
+
+    /* Register-only MSM5000 path: six halfwords complete a search and latch a finger. */
+    initialize_virtual(&s,&timer);QEMUTimer register_search1_timer={0};
+    s.searcher_register_model=true;s.search1_enabled=true;s.finger_enabled=true;
+    current_pc=0;
+    s.search2_pilot_phase=0x3ffff;s.finger_masks_i=0x1000100;s.finger_masks_q=0x1000500;
+    set16(ram+0x100+511*2,0x4000);set16(ram+0x500+511*2,0x4000);
+    msm5xxx_poc_fingers_ops.write(&s,0x18,4,1); /* 0x03000078 bank 2 */
+    msm5xxx_poc_fingers_ops.write(&s,0x2c,4,1); /* 0x0300008c gain */
+    msm5xxx_poc_fingers_ops.write(&s,0x10,1,1); /* 0x03000070 enable */
+    msm5xxx_poc_fingers_ops.write(&s,0x14,1,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x34,0xbe,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x38,0x7f,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x3c,0,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x40,0x40,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x44,0,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x48,0x40,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x50,0xff,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x54,1,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x58,0,1);
+    msm5xxx_poc_fingers_ops.write(&s,0x4c,0x21,1); /* 0x030000AC */
+    assert(s.fingers.bank[2].registers[12]==0x21);
+    msm5xxx_poc_fingers_ops.write(&s,0x5c,0x16,1); /* 0x030000BC */
+    assert(s.fingers.bank[2].registers[13]==0x16);
+    uint16_t register_packet[]={0xffbe,0x4000,0x4000,4,63,0xe000};
+    msm5xxx_poc_search2_ops.write(&s,4,register_packet[0],2);
+    assert(s.search2.queue_sub==1 && !s.search2.queued_records);
+    msm5xxx_poc_search2_ops.write(&s,0,8,1);
+    assert(!s.search2.queue_sub && !s.search2.queued_records);
+    for (unsigned i=0;i<6;i++) {
+        msm5xxx_poc_search2_ops.write(&s,4,register_packet[i],2);
+        if (i<5) assert(!timer.armed);
+    }
+    assert(s.search2_submits==1 && timer.armed && !s.search2_rejected);
+    now=timer.deadline;msm5xxx_poc_search2_complete(&s);
+    assert(s.search2_completions==1 && !s.search2.active && s.search2.status==2);
+    assert(s.fingers.bank[0].rssi==0 && s.fingers.bank[2].rssi==64000);
+    assert(msm5xxx_poc_search2_ops.read(&s,8,1)==2);
+    assert(msm5xxx_poc_search2_ops.read(&s,8,1)==0);
+    assert(msm5xxx_poc_search2_ops.read(&s,0,2)==(s.search2_position&0xffff));
+    assert(msm5xxx_poc_search2_ops.read(&s,4,2)==(s.search2_position>>16));
+    assert(msm5xxx_poc_search2_ops.read(&s,12,2)==64000);
+    msm5xxx_poc_search2_ops.write(&s,0,4,1);
+    assert(!s.search2.result_records && !s.search2.result_sub);
+    assert(msm5xxx_poc_fingers_ops.read(&s,0x2c,2)==64000);
+    assert(msm5xxx_poc_fingers_ops.read(&s,0x50,2)==511);
+    assert(msm5xxx_poc_fingers_ops.read(&s,0x58,1)==0);
+    assert(msm5xxx_poc_finger_status_ops.read(&s,0,1)==32);
+    assert(s.searcher_register_access[1][4].writes[1]==7);
+    assert(s.searcher_register_access[1][8].reads[0]==2);
+    assert(s.searcher_register_access[2][0x2c].reads[1]==1);
+    assert(s.searcher_register_access[2][0x4c].writes[0]==1);
+    assert(s.searcher_register_access[2][0x5c].writes[0]==1);
+    assert(s.searcher_register_access[2][0x84].reads[0]==1);
+    msm5xxx_poc_finger_status_ops.write(&s,0,0x36,1);
+    assert(msm5xxx_poc_backing_read(backing,0xe4,1)==0x36);
+    assert(s.searcher_register_access[2][0x84].writes[0]==1);
+
+    initialize_virtual(&s,&timer);s.finger_enabled=true;
+    backing[0xe4]=0x72;
+    assert(!s.searcher_register_model);
+    assert(msm5xxx_poc_finger_status_ops.read(&s,0,1)==0x72);
+    assert(s.searcher_register_access[2][0x84].reads[0]==1);
+    msm5xxx_poc_finger_status_ops.write(&s,0,0x31,1);
+    assert(backing[0xe4]==0x31);
+
+    /* Searcher 1 accepts the traced byte sequence without looking at the PC. */
+    initialize_virtual(&s,&timer);s.searcher_register_model=true;
+    current_pc=0;
+    s.search1_enabled=true;s.search1_timer=&register_search1_timer;
+    s.search2_peak_energy=64000;s.search2_pilot_phase=0x1fc28;
+    const uint8_t register_bytes[]={0,1,0x20,1,0x32,0xad,0,0x10,0x7e,0x3f,0x52,0x13,0x3f,0x76,0,0,0};
+    for (unsigned i=0;i<17;i++) {
+        msm5xxx_poc_search1_ops.write(&s,search1_offsets[i],register_bytes[i],1);
+        if (i<16) assert(!register_search1_timer.armed);
+    }
+    assert(s.search1_submits==1 && s.search1_active && register_search1_timer.armed);
+    now=register_search1_timer.deadline;msm5xxx_poc_search1_complete(&s);
+    assert(s.search1_completions==1 && s.search1_have_results && (s.search2.status&1));
+    msm5xxx_poc_search1_write(&s,0x48,0,1);
+    (void)msm5xxx_poc_search1_read(&s,0x44,2);
+    assert(s.search1_result_reads==1);
+    for (unsigned i=0;i<4;i++)
+        msm5xxx_poc_search1_ops.write(&s,search1_offsets[i],register_bytes[i],1);
+    for (unsigned i=8;i<17;i++)
+        msm5xxx_poc_search1_ops.write(&s,search1_offsets[i],register_bytes[i],1);
+    assert(s.search1_submits==2);
+    assert(s.search1_active && register_search1_timer.armed);
+    msm5xxx_poc_search1_ops.write(&s,0x40,0,1);
+    assert(s.search1_cancel_pending && register_search1_timer.armed);
+    msm5xxx_poc_search1_ops.write(&s,0x44,0,1);
+    assert(!s.search1_active && !s.search1_have_results && !s.search1_cancel_pending);
+    assert(!register_search1_timer.armed && s.search1_aborts==1 && !(s.search2.status&1));
+
+    /* Reset empties queued/status state; unsupported access widths leave state alone. */
+    msm5xxx_search2_reset(&s.search2);
+    msm5xxx_poc_search2_ops.write(&s,4,register_packet[0],1);
+    assert(!s.search2.queue_sub && s.searcher_register_access[1][4].writes[0]==1);
+    msm5xxx_poc_search1_ops.write(&s,0x40,0x100,2);
+    assert(!s.search1_sub && s.searcher_register_access[0][0x40].writes[1]==1);
+    s.finger_enabled=true;
+    msm5xxx_poc_fingers_ops.write(&s,0x10,0x100,2);
+    assert(!s.fingers.bank[0].seen && s.finger_fallback_writes==1);
 
     initialize(&s,&timer);s.search2_virtual=true;s.primary_nor_size=sizeof(rom);
     QEMUTimer decoder_timer={0};s.decoder_init_timer=&decoder_timer;

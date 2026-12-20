@@ -793,6 +793,64 @@ static char *get_verification_lcd_pending(Object *obj, Error **errp)
     return g_strdup_printf("%u", s->lcd_trace_buffer ? s->lcd_trace_buffer->len : 0);
 }
 
+char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
+                                                       Error **errp)
+{
+    static const char *const names[] = {"search1", "search2", "fingers"};
+    static const unsigned bases[] = {0x03000000, 0x03000800, 0x03000060};
+    static const unsigned lengths[] = {0x50, 0x1c, 0x88};
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    GString *out = g_string_new("{");
+    unsigned block, offset, width;
+
+    for (block = 0; block < G_N_ELEMENTS(names); block++) {
+        bool first = true;
+
+        if (block) {
+            g_string_append_c(out, ',');
+        }
+        g_string_append_printf(out, "\"%s\":[", names[block]);
+        for (offset = 0; offset < lengths[block]; offset++) {
+            MSM5xxxPOCRegisterAccess *access =
+                &s->searcher_register_access[block][offset];
+            bool used = false;
+
+            for (width = 0; width < 4; width++) {
+                used |= access->reads[width] || access->writes[width];
+            }
+            if (!used) {
+                continue;
+            }
+            if (!first) {
+                g_string_append_c(out, ',');
+            }
+            first = false;
+            g_string_append_printf(out,
+                                   "{\"address\":\"0x%08x\",\"reads\":[",
+                                   bases[block] + offset);
+            for (width = 0; width < 4; width++) {
+                if (width) {
+                    g_string_append_c(out, ',');
+                }
+                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                       access->reads[width]);
+            }
+            g_string_append(out, "],\"writes\":[");
+            for (width = 0; width < 4; width++) {
+                if (width) {
+                    g_string_append_c(out, ',');
+                }
+                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                       access->writes[width]);
+            }
+            g_string_append(out, "]}");
+        }
+        g_string_append_c(out, ']');
+    }
+    g_string_append_c(out, '}');
+    return g_string_free(out, FALSE);
+}
+
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -827,6 +885,14 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_search2_virtual);
     object_class_property_set_description(oc, "search2-virtual",
         "Experimental ideal single-pilot search with explicit phase, raw energy and virtual delay");
+    object_class_property_add_bool(oc, "searcher-register-model",
+                                   msm5xxx_poc_get_searcher_register_model,
+                                   msm5xxx_poc_set_searcher_register_model);
+    object_class_property_set_description(oc, "searcher-register-model",
+        "Route the detected MSM5000 searcher and finger registers through the native model");
+    object_class_property_add_str(oc, "searcher-register-access-summary",
+                                  msm5xxx_poc_get_searcher_register_access_summary,
+                                  NULL);
     object_class_property_add_str(oc, "search1-virtual",
                                   msm5xxx_poc_get_search1_virtual,
                                   msm5xxx_poc_set_search1_virtual);

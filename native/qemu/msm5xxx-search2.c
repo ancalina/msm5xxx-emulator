@@ -31,6 +31,8 @@ bool msm5xxx_search2_read(MSM5xxxSearch2 *s, unsigned offset,
     }
     if (offset == 8 && width == 1) {
         *value = s->status;
+        /* shortcut: status reads clear bits; upgrade after an MMIO/IRQ trace
+         * establishes the device's acknowledgement rule. */
         s->status = 0;
     } else if (offset == 12 && width == 2) {
         if (!s->result_records) {
@@ -243,8 +245,10 @@ bool msm5xxx_fingers_write(MSM5xxxFingers *s, unsigned offset,
 {
     static const unsigned offsets[] = {
         0x70, 0x74, 0x94, 0x98, 0x9c, 0xa0,
-        0xa4, 0xa8, 0xb0, 0xb4, 0xb8, 0x90,
+        0xa4, 0xa8, 0xb0, 0xb4, 0xb8, 0x90, 0xac, 0xbc,
     };
+    /* shortcut: retain 0xAC and 0xBC without latch effects until a consumer
+     * trace establishes how those bytes participate in bank state. */
     unsigned i, reg;
     bool supported = true;
 
