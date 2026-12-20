@@ -273,8 +273,7 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
         return s->search2.epoch;
     case 0x104:
         return s->search2.status | (s->search2.dump_enable << 8) |
-               (s->search2.active << 16) | (s->search2_probe_done << 17) |
-               (s->search2_probe_rejected << 18);
+               (s->search2.active << 16) | (s->search2_rejected << 18);
     case 0x108:
         return s->search2_reject_reason;
     case 0x10c:

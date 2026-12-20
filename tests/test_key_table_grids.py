@@ -15,7 +15,7 @@ from msm5xxx_emulator.detection.devices.input.key_table_index import (
 from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
 from test_generic_key_table import fixture
-from test_sbi_raw_input import _ThumbImage
+from thumb_fixture import _ThumbImage
 
 
 class KeyTableGridTests(unittest.TestCase):

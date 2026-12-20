@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.input.generic_table import extract_key_table
-from test_sbi_raw_input import _ThumbImage
+from thumb_fixture import _ThumbImage
 
 
 def fixture():

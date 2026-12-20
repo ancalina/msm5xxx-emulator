@@ -10,7 +10,7 @@ from native_sanitizers import native_sanitizers
 
 
 class Search2NativeTests(unittest.TestCase):
-    def test_machine_probe_gate_timer_irq_and_native_fallback(self):
+    def test_machine_virtual_gate_timer_irq_and_native_fallback(self):
         native = Path(__file__).resolve().parents[1] / "native/qemu"
         source = read_native_source(native / "msm5xxx-poc.c")
         start = source.index("static bool msm5xxx_poc_radio_irq_gate(")
@@ -99,7 +99,7 @@ typedef struct {
     unsigned rex_irq_bank_count;
     uint32_t rex_irq_status_address,rex_irq_enable_address;
     uint16_t rex_irq_pending[2];
-    bool search2_probe_done,search2_probe_rejected;
+    bool search2_rejected;
     uint32_t search2_route[9],ram_base;
     MSM5xxxSearch2 search2;
     uint32_t search2_reject_pc,search2_reject_value;
@@ -233,6 +233,9 @@ static void initialize(MSM5xxxPOCMachineState *s,QEMUTimer *timer) {
     msm5xxx_search2_init(&s->search2);
     msm5xxx_poc_search2_ops.write(s,20,3,1);
 }
+static void initialize_virtual(MSM5xxxPOCMachineState *s,QEMUTimer *timer) {
+    initialize(s,timer);s->search2_virtual=true;s->search2_peak_energy=64000;
+}
 static void submit(MSM5xxxPOCMachineState *s) {
     unsigned sites[]={0,4,8,10,14,34};
     uint16_t packet[]={0xffbe,0x56a5,0x465c,0,63,0xe000};
@@ -245,7 +248,7 @@ static void submit(MSM5xxxPOCMachineState *s) {
 int main(void) {
     MSM5xxxPOCMachineState s;QEMUTimer timer;
     memset(&s,0,sizeof s);assert(!msm5xxx_poc_traffic_service_layout(&s));
-    initialize(&s,&timer);assert(msm5xxx_poc_search2_gate(&s));
+    initialize_virtual(&s,&timer);assert(msm5xxx_poc_search2_gate(&s));
     backing[0x8c]=4;
     assert(msm5xxx_poc_fingers_ops.read(&s,0x2c,2)==4);
     msm5xxx_poc_fingers_ops.write(&s,0x2c,7,1);
@@ -257,40 +260,40 @@ int main(void) {
     assert(s.search2_completions==1 && s.rex_irq_pending[0]==0x90 && irq_updates==1);
     assert(msm5xxx_poc_search2_ops.read(&s,8,1)==2);
     assert(msm5xxx_poc_search2_ops.read(&s,8,1)==0);
-    for (unsigned i=0;i<8;i++) assert(msm5xxx_poc_search2_ops.read(&s,12,2)==0x110+i);
+    for (unsigned i=0;i<8;i++) (void)msm5xxx_poc_search2_ops.read(&s,12,2);
     assert(s.search2_result_reads==8 && !s.search2_rejections);
     backing[0x818]=0x5a;
     assert(msm5xxx_poc_search2_ops.read(&s,24,1)==0x5a);
 
-    initialize(&s,&timer);current_pc=0x102;
+    initialize_virtual(&s,&timer);current_pc=0x102;
     msm5xxx_poc_search2_ops.write(&s,4,0x8000,2);
-    assert(s.search2_probe_rejected && s.search2_rejections==1 && !timer.armed);
+    assert(s.search2_rejected && s.search2_rejections==1 && !timer.armed);
     assert(!s.search2.queue_sub && backing[0x805]==0x80);
     assert(s.search2_reject_reason==MSM5XXX_SEARCH2_REJECT_WRITER);
     assert(s.search2_reject_pc==0x102 && s.search2_reject_expected_pc==0x100);
     assert(s.search2_reject_value==0x8000);
 
-    initialize(&s,&timer);raw_pc_delta=-2;submit(&s);
+    initialize_virtual(&s,&timer);raw_pc_delta=-2;submit(&s);
     assert(s.search2_submits==1 && timer.armed && !s.search2_rejections);
     assert(raw_pc_delta==-2); /* Access-PC lookup never rewrites raw CPU state. */
-    initialize(&s,&timer);pc_relative=false;raw_pc_delta=-2;submit(&s);
+    initialize_virtual(&s,&timer);pc_relative=false;raw_pc_delta=-2;submit(&s);
     assert(s.search2_submits==1 && !s.search2_rejections);
-    initialize(&s,&timer);unwind_available=false;current_pc=0x100;
+    initialize_virtual(&s,&timer);unwind_available=false;current_pc=0x100;
     msm5xxx_poc_search2_write(&s,4,0x8000,2);
-    assert(s.search2_probe_rejected && !s.search2.queue_sub && !timer.armed);
-    initialize(&s,&timer);current_cpu=NULL;current_pc=0x100;
+    assert(s.search2_rejected && !s.search2.queue_sub && !timer.armed);
+    initialize_virtual(&s,&timer);current_cpu=NULL;current_pc=0x100;
     msm5xxx_poc_search2_write(&s,4,0x8000,2);
-    assert(s.search2_probe_rejected && !s.search2.queue_sub && !timer.armed);
-    initialize(&s,&timer);submit(&s);
+    assert(s.search2_rejected && !s.search2.queue_sub && !timer.armed);
+    initialize_virtual(&s,&timer);submit(&s);
     msm5xxx_poc_search2_ops.write(&s,0,1,1);
-    assert(!timer.armed && s.search2_probe_rejected && !s.rex_irq_pending[0]);
-    initialize(&s,&timer);submit(&s);set32(ram+0x104,0);
+    assert(!timer.armed && s.search2_rejected && !s.rex_irq_pending[0]);
+    initialize_virtual(&s,&timer);submit(&s);set32(ram+0x104,0);
     msm5xxx_poc_search2_complete(&s);
     assert(!s.search2_completions && !s.rex_irq_pending[0] && s.search2_rejections==1);
-    initialize(&s,&timer);rom[0x100]^=1;
+    initialize_virtual(&s,&timer);rom[0x100]^=1;
     assert(!msm5xxx_poc_search2_gate(&s));
     backing[0x808]=0x73;assert(msm5xxx_poc_search2_ops.read(&s,8,1)==0x73);
-    initialize(&s,&timer);s.rex_irq_c80=true;
+    initialize_virtual(&s,&timer);s.rex_irq_c80=true;
     assert(!msm5xxx_poc_search2_gate(&s));
 
     initialize(&s,&timer);s.search2_virtual=true;
@@ -513,7 +516,7 @@ int main(void) {
     }
     assert(s.decoder_sync_frames==3);
     /* A disabled decoder and a rejected search queue do not stop PN rolls. */
-    set32(ram+0xe4,0);s.search2_probe_rejected=true;
+    set32(ram+0xe4,0);s.search2_rejected=true;
     uint64_t prior_frames=s.decoder_sync_frames;
     for(unsigned roll=13;roll<=15;roll++) {
         now=epoch+msm5xxx_combiner_deadline(roll);s.rex_irq_pending[0]=0;

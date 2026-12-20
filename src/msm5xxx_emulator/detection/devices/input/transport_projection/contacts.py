@@ -242,9 +242,7 @@ def qemu_mapped_scan_gate_property(image: bytes, config: object, matrix: dict) -
                                            gates["contact_mask"], 0x10)
     if contact is None:
         return None, "unclosed-matrix-contact-register"
-    if status_owner is not None:
-        return contact, None
-    return f"{contact},experimental-matrix-status={sites[1]:x}:2", None
+    return contact, None
 
 def qemu_halfword_matrix_property(image: bytes, config: object, profile: dict, *, enabled: bool = True) -> tuple[str | None, str | None]:
     """Serialize closed classes; explicit opt-in retains raw mapped gate backing."""

@@ -33,9 +33,6 @@ uint16_t msm5xxx_poc_sbi_status_value(MSM5xxxPOCMachineState *s)
 
 static void msm5xxx_poc_sbi_reject(MSM5xxxPOCMachineState *s)
 {
-    if (s->sbi_raw_input_enabled && !s->sbi_raw_input_reject_reason) {
-        s->sbi_raw_input_reject_reason = "controller-validation-rejected";
-    }
     s->sbi_status = MSM5XXX_POC_SBI_REJECTED;
     s->sbi_read_pending = false;
     s->sbi_read_full = false;
@@ -54,17 +51,8 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
     if (offset + size > MSM5XXX_POC_SBI_SIZE) {
         return 0;
     }
-    if (s->sbi_raw_input_enabled &&
-        msm5xxx_poc_sbi_raw_input_peek(s, offset, size, &backing)) {
-        return backing;
-    }
     s->sbi_reads++;
     backing = msm5xxx_poc_backing_read(s->sbi_backing, offset, size);
-    if (s->sbi_raw_input_enabled &&
-        !msm5xxx_poc_sbi_raw_input_read_allowed(s, offset, size)) {
-        msm5xxx_poc_sbi_reject(s);
-        return backing;
-    }
 
     if (s->sbi_status == MSM5XXX_POC_SBI_CANDIDATE) {
         if (offset != 0 || size != 2) {
@@ -145,12 +133,6 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
         return;
     }
     s->sbi_writes++;
-    if (s->sbi_raw_input_enabled &&
-        !msm5xxx_poc_sbi_raw_input_write_allowed(s, offset, value, size)) {
-        msm5xxx_poc_backing_write(s->sbi_backing, offset, value, size);
-        msm5xxx_poc_sbi_reject(s);
-        return;
-    }
     first_event = offset == bootstrap_offsets[0] &&
                   size == bootstrap_sizes[0] &&
                   value == bootstrap_values[0];
@@ -635,13 +617,8 @@ void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp)
 
 void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp)
 {
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->sbi_raw_input_enabled && !value) {
-        error_setg(errp, "sbi-raw-input-profile requires sbi=on");
-        return;
-    }
-    s->sbi_enabled = value;
+    (void)errp;
+    MSM5XXX_POC_MACHINE(obj)->sbi_enabled = value;
 }
 /* split-source-end: 43bcab1d7263197c */
 /* split-source: 2621fc44948d30bc */
@@ -658,13 +635,8 @@ bool msm5xxx_poc_get_sbi_bootstrap_only(Object *obj, Error **errp)
 void msm5xxx_poc_set_sbi_bootstrap_only(Object *obj, bool value,
                                                 Error **errp)
 {
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->sbi_raw_input_enabled && value) {
-        error_setg(errp, "sbi-raw-input-profile excludes bootstrap-only mode");
-        return;
-    }
-    s->sbi_bootstrap_only = value;
+    (void)errp;
+    MSM5XXX_POC_MACHINE(obj)->sbi_bootstrap_only = value;
 }
 /* split-source-end: a21dceff23a88c27 */
 /* split-source: e8352619b035d880 */

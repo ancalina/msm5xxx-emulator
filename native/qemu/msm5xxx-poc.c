@@ -555,7 +555,7 @@ static void msm5xxx_poc_reset(void *opaque)
     msm5xxx_fingers_reset(&s->fingers);
     s->finger_latches = s->finger_reads = s->finger_fallback_writes = 0;
     msm5xxx_search2_reset(&s->search2);
-    s->search2_probe_done = s->search2_probe_rejected = false;
+    s->search2_rejected = false;
     s->search2_submits = s->search2_completions = s->search2_result_reads = 0;
     s->legacy_search_hits = 0;
     s->legacy_rf_shift = s->legacy_rf_integer = 0;
@@ -1666,45 +1666,6 @@ void msm5xxx_poc_init(MachineState *machine)
             pin_collision || status_collision) {
             error_report("matrix-contact-input requires an unowned active-low "
                          "sense-register bit");
-            exit(EXIT_FAILURE);
-        }
-    }
-    /* Status diagnostic requires this EEPROM owner and an unowned input bit. */
-    if (s->experimental_matrix_status_enabled) {
-        uint64_t address = MSM5XXX_POC_MSM_BASE + 0x728;
-        uint64_t base = s->eeprom_gpio_base;
-        uint32_t site = s->experimental_matrix_status_site;
-        bool ready = s->ready_poll_enabled && !s->ready_poll_lcd_enabled;
-        bool owner_conflict =
-            (s->board_revision_enabled &&
-             (uint64_t)s->board_revision_address < address + 2 &&
-             (uint64_t)s->board_revision_address + 4 > address) ||
-            (s->board_status_input_enabled &&
-             (uint64_t)s->board_status_input_address < address + 2 &&
-             (uint64_t)s->board_status_input_address +
-                 (s->board_status_input_descriptor ? 2 : 1) > address) ||
-            (ready && ((s->ready_status_address >= address &&
-                        s->ready_status_address < address + 2) ||
-                       (s->ready_pulse_address >= address &&
-                        s->ready_pulse_address < address + 2) ||
-                       (s->ready_poll_control_enabled &&
-                        s->ready_control_address >= address &&
-                        s->ready_control_address < address + 2)));
-        bool pin_collision =
-            (base + s->eeprom_data_offset == address && (s->eeprom_data_mask & 2)) ||
-            (base + s->eeprom_clock_offset == address && (s->eeprom_clock_mask & 2)) ||
-            (base + s->eeprom_direction_offset == address && (s->eeprom_data_mask & 2));
-
-        if (!s->matrix_input_halfword || !s->matrix_input_row_mask ||
-            s->matrix_input_gpio ||
-            !s->eeprom_gpio_enabled || base > address ||
-            base + MSM5XXX_POC_EEPROM_GPIO_SIZE < address + 2 ||
-            s->primary_nor_size < 2 || (site & 1) ||
-            site > s->primary_nor_size - 2 ||
-            site == s->matrix_input_presence_site || site == s->matrix_input_sense_site ||
-            owner_conflict || pin_collision) {
-            error_report("experimental-matrix-status requires exclusive mapped "
-                         "halfword EEPROM read ownership and unowned bit 0x02");
             exit(EXIT_FAILURE);
         }
     }
@@ -3116,17 +3077,6 @@ void msm5xxx_poc_init(MachineState *machine)
             );
         }
     }
-    s->sbi_raw_input_realized = true;
-    if (s->sbi_raw_input_enabled) {
-        if (!msm5xxx_poc_sbi_raw_input_valid(s)) {
-            error_report("sbi-raw-input-profile requires full SBI, a byte input "
-                         "and a read PC inside primary NOR");
-            exit(EXIT_FAILURE);
-        }
-        qemu_register_reset(msm5xxx_poc_sbi_raw_input_reset, s);
-        s->sbi_raw_input_registered = true;
-        msm5xxx_poc_sbi_raw_input_reset(s);
-    }
     s->sbi_status = s->sbi_enabled ? MSM5XXX_POC_SBI_OBSERVING :
                                      MSM5XXX_POC_SBI_DISABLED;
     if (s->sbi_enabled) {
@@ -3863,7 +3813,7 @@ void msm5xxx_poc_init(MachineState *machine)
             s->rex_irq_status_address != 0x03000c80 ||
             s->legacy_masks_i > s->primary_nor_size - 1024 ||
             s->legacy_masks_q > s->primary_nor_size - 1024 ||
-            s->search2_probe_description || s->search2_virtual_description) {
+            s->search2_virtual_description) {
             error_report("legacy search requires C80 and bounded PN tables");
             exit(EXIT_FAILURE);
         }
@@ -3915,7 +3865,7 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("legacy-decoder requires the legacy search receiver");
         exit(EXIT_FAILURE);
     }
-    if (s->search2_probe_description || s->search2_virtual_description) {
+    if (s->search2_virtual_description) {
         const unsigned code_fields[] = {0, 1, 3, 4, 6, 7};
         const unsigned code_sizes[] = {36, 22, 0x32, 0x80, 0x174, 0x260};
 
@@ -3923,7 +3873,7 @@ void msm5xxx_poc_init(MachineState *machine)
             s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000620 ||
             s->rex_irq_enable_address != 0x03000628) {
-            error_report("search2-probe requires the legacy native W1C controller");
+            error_report("search2-virtual requires the legacy native W1C controller");
             exit(EXIT_FAILURE);
         }
         for (i = 0; i < G_N_ELEMENTS(code_fields); i++) {
@@ -3931,7 +3881,7 @@ void msm5xxx_poc_init(MachineState *machine)
 
             if (pc & 1 || pc >= s->primary_nor_size ||
                 code_sizes[i] > s->primary_nor_size - pc) {
-                error_report("search2-probe code outside primary NOR");
+                error_report("search2-virtual code outside primary NOR");
                 exit(EXIT_FAILURE);
             }
         }
@@ -3940,7 +3890,7 @@ void msm5xxx_poc_init(MachineState *machine)
 
             if (slot & 3 || slot < s->ram_base || machine->ram_size < 4 ||
                 slot - s->ram_base > machine->ram_size - 4) {
-                error_report("search2-probe slot outside RAM");
+                error_report("search2-virtual slot outside RAM");
                 exit(EXIT_FAILURE);
             }
         }
@@ -3948,7 +3898,7 @@ void msm5xxx_poc_init(MachineState *machine)
                                        msm5xxx_poc_search2_complete, s);
         memory_region_init_io(&s->search2_region, OBJECT(machine),
                               &msm5xxx_poc_search2_ops, s,
-                              "msm5xxx-poc.search2-probe", 0x1c);
+                              "msm5xxx-poc.search2-virtual", 0x1c);
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000800,
                                             &s->search2_region, 1);
     }
@@ -4511,9 +4461,6 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
         qemu_unregister_reset(msm5xxx_poc_watchdog_reset, s);
         timer_free(s->watchdog_timer);
     }
-    if (s->sbi_raw_input_registered) {
-        qemu_unregister_reset(msm5xxx_poc_sbi_raw_input_reset, s);
-    }
     if (s->uart_console_mapped) {
         qemu_unregister_reset(msm5xxx_poc_uart_console_reset, s);
     }
@@ -4566,7 +4513,6 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
         timer_free(s->legacy_roll_timer);
     }
     g_free(s->legacy_decoder_description);
-    g_free(s->search2_probe_description);
     g_free(s->search2_virtual_description);
     if (s->search1_timer) {
         timer_free(s->search1_timer);

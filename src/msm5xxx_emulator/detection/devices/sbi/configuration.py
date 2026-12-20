@@ -8,7 +8,7 @@ def configuration_fields(layout, drivers, storage):
 
 def capture_boot(layout, auto_relative):
     from . import detect_profiles
-    source = detect_profiles(layout.primary_image, layout.ram_base, layout.ram_size, layout.chipset)
+    source = detect_profiles(layout.primary_image, layout.chipset)
     board_adc_address = source.board_adc_position
     if board_adc_address is not None:
         auto_relative.add("board_adc_address")

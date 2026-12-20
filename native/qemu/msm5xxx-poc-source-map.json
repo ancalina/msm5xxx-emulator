@@ -2728,43 +2728,8 @@
     "static "
   ],
   [
-    "msm5xxx-poc-input.c",
-    "6ac302118f6fcfab",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "3880786556ace20e",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "86784121d73bfdc4",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "47ea65ff9a09a4b8",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "9be7dd3f138eba61",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "69fd6d4bc1ae421a",
-    "static "
-  ],
-  [
     "msm5xxx-poc-sbi-pmic.c",
     "3f52c2f050ac66d4",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "5ae3494368ca1a0c",
     "static "
   ],
   [
@@ -4956,21 +4921,6 @@
     "static "
   ],
   [
-    "msm5xxx-poc-input.c",
-    "d2a2f075f366f8e9",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "a577a34cd2ed9ddd",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "4236927432eb5780",
-    "static "
-  ],
-  [
     "msm5xxx-poc-sbi-pmic.c",
     "2621fc44948d30bc",
     "static "
@@ -5382,16 +5332,6 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "25e56ec4e42198f9",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "463de0ba176f4bc3",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-input.c",
     "5a690575da75cfdb",
     "static "
   ],
@@ -5708,16 +5648,6 @@
   [
     "msm5xxx-poc-flash.c",
     "f690c0e2377c7525",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-radio-dsp.c",
-    "ddff26322bf7ce94",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-radio-dsp.c",
-    "3059a7d49d578d6f",
     "static "
   ],
   [

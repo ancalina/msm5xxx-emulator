@@ -1163,7 +1163,6 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion search2_region;
     MSM5xxxSearch2 search2;
     QEMUTimer *search2_timer;
-    char *search2_probe_description;
     char *search2_virtual_description;
     bool search2_virtual;
     uint32_t search2_position, search2_pending_position, search2_pilot_phase;
@@ -1177,7 +1176,7 @@ struct MSM5xxxPOCMachineState {
     uint64_t search2_rejections;
     uint32_t search2_reject_pc, search2_reject_value;
     uint32_t search2_reject_reason, search2_reject_expected_pc;
-    bool search2_probe_done, search2_probe_rejected;
+    bool search2_rejected;
     MemoryRegion dc0;
     MemoryRegion lcd_aperture;
     MemoryRegion lcd029_region;
@@ -1255,10 +1254,6 @@ struct MSM5xxxPOCMachineState {
     bool sbi_bootstrap_only;
     bool sbi_bootstrap_repeat;
     uint32_t sbi_bootstrap_repeat_pc;
-    bool sbi_raw_input_enabled, sbi_raw_input_realized, sbi_raw_input_registered;
-    uint32_t sbi_raw_input_pc, sbi_raw_input_last_pc;
-    uint8_t sbi_raw_input_mask, sbi_raw_input_value;
-    const char *sbi_raw_input_reject_reason;
     uint8_t sbi_backing[MSM5XXX_POC_SBI_SIZE];
     MSM5xxxPOCSBIStatus sbi_status;
     unsigned sbi_bootstrap_phase;
@@ -1413,9 +1408,6 @@ struct MSM5xxxPOCMachineState {
     uint32_t matrix_contact_input_address;
     uint8_t matrix_contact_input_mask;
     uint8_t matrix_contact_input_level;
-    bool experimental_matrix_status_enabled;
-    uint32_t experimental_matrix_status_site;
-    uint8_t experimental_matrix_status_level;
     uint16_t matrix_input_row_mask; /* Zero retains the legacy six-row class. */
     uint32_t matrix_input_descriptor;
     uint32_t matrix_input_presence_site;
@@ -1939,16 +1931,7 @@ extern const MemoryRegionOps msm5xxx_poc_combiner_position_ops;
 extern const MemoryRegionOps msm5xxx_poc_decoder_output_ops;
 void msm5xxx_poc_decoder_init_complete(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_decoder_init_ops;
-bool msm5xxx_poc_sbi_raw_input_valid(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_sbi_raw_input_reset(void *opaque);
-bool msm5xxx_poc_sbi_raw_input_read_allowed(
-    MSM5xxxPOCMachineState *s, hwaddr offset, unsigned size);
-bool msm5xxx_poc_sbi_raw_input_write_allowed(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value, unsigned size);
 uint16_t msm5xxx_poc_sbi_status_value(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_sbi_raw_input_peek(MSM5xxxPOCMachineState *s,
-                                          hwaddr offset, unsigned size,
-                                          uint64_t *value);
 bool msm5xxx_poc_legacy_low24_gate(MSM5xxxPOCMachineState *s,
                                           uint32_t entry, uint32_t *descriptor);
 bool msm5xxx_poc_legacy_fifo_copy_gate(MSM5xxxPOCMachineState *s,
@@ -2196,10 +2179,6 @@ void msm5xxx_poc_set_audio_packet_clear_pulse(Object *obj, bool value,
 bool msm5xxx_poc_get_sbi_a00(Object *obj, Error **errp);
 void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp);
-char *msm5xxx_poc_get_sbi_raw_input_profile(Object *obj, Error **errp);
-void msm5xxx_poc_set_sbi_raw_input_profile(Object *obj, const char *value,
-                                                 Error **errp);
-char *msm5xxx_poc_get_sbi_raw_input_status(Object *obj, Error **errp);
 bool msm5xxx_poc_get_sbi_bootstrap_only(Object *obj, Error **errp);
 void msm5xxx_poc_set_sbi_bootstrap_only(Object *obj, bool value,
                                                 Error **errp);
@@ -2309,10 +2288,6 @@ char *msm5xxx_poc_get_matrix_contact_input(Object *obj, Error **errp);
 void msm5xxx_poc_set_matrix_contact_input(Object *obj,
                                                        const char *value,
                                                        Error **errp);
-char *msm5xxx_poc_get_experimental_matrix_status(Object *obj, Error **errp);
-void msm5xxx_poc_set_experimental_matrix_status(Object *obj,
-                                                       const char *value,
-                                                       Error **errp);
 char *msm5xxx_poc_get_matrix_external_wires(Object *obj, Error **errp);
 void msm5xxx_poc_set_matrix_external_wires(Object *obj,
                                                   const char *value,
@@ -2401,9 +2376,6 @@ void msm5xxx_poc_set_memory_profile(Object *obj, const char *value,
 char *msm5xxx_poc_get_ram_reserved(Object *obj, Error **errp);
 void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
                                          Error **errp);
-char *msm5xxx_poc_get_search2_probe(Object *obj, Error **errp);
-void msm5xxx_poc_set_search2_probe(Object *obj, const char *value,
-                                        Error **errp);
 char *msm5xxx_poc_get_search2_virtual(Object *obj, Error **errp);
 void msm5xxx_poc_set_search2_virtual(Object *obj, const char *value,
                                           Error **errp);

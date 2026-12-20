@@ -966,22 +966,6 @@ uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset,
             value |= (uint64_t)s->eeprom_data_mask << shift;
         }
     }
-    /* Explicit diagnostic electrical approximation after the actual owner read. */
-    if (s->experimental_matrix_status_enabled && size == 2 &&
-        (uint64_t)s->eeprom_gpio_base + offset == MSM5XXX_POC_MSM_BASE + 0x728 &&
-        qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu) &&
-        current_cpu->running && current_cpu->neg.can_do_io &&
-        /* shortcut: the source site identifies status bit 1 only; upgrade
-         * when scanner code binds it to a row/column wire. */
-        (CPU_GET_CLASS(current_cpu)->get_pc(current_cpu) & ~1U) ==
-            s->experimental_matrix_status_site) {
-        if (msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x24) !=
-                MSM5XXX_POC_MSM_BASE + 0x728) {
-            s->matrix_input_rejections++;
-            return value;
-        }
-        return (value & ~(uint64_t)2) | s->experimental_matrix_status_level;
-    }
     return value;
 }
 /* split-source-end: 9490ef2c7c2443b3 */

@@ -259,7 +259,6 @@ typedef struct {
     char *ma2_hw_dll, *ma3_hw_dll, *ma5_hw_dll, *ma_hw_helper, *ma_hw_wine;
     char *ma7_hw_so, *ma7_hw_fallback_so, *ma7_ma5_rom;
     bool uart_console_mapped;
-    bool sbi_raw_input_registered;
     MSM5xxxSmallPageNand small_nand;
     void *small_nand_timer, *small_nand_blk;
     uint8_t *small_nand_raw;
@@ -319,7 +318,6 @@ typedef struct {
     void *search2_timer;
     void *legacy_decoder_timer, *legacy_roll_timer;
     char *legacy_decoder_description;
-    char *search2_probe_description;
     char *search2_virtual_description;
     uint8_t audio_index, audio_backing[4], audio_readback[4];
     MSM5xxxAudioPacketSink audio_packet_sink;
@@ -444,7 +442,6 @@ static void msm5xxx_boot_control_cleanup(void *control) { assert(false); }
 static void msm5xxx_poc_spi_nv_sync(MSM5xxxPOCMachineState *state) {
     (void)state; assert(false);
 }
-static void msm5xxx_poc_sbi_raw_input_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_uart_console_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_dmd5100_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_small_nand_reset(void *opaque) { assert(false); }
@@ -479,7 +476,7 @@ static void timer_free(void *timer) {
     assert(timer == s.ma5_audio_timer || timer == s.search2_timer || timer == s.search1_timer || timer == s.decoder_init_timer || timer == s.tx_init_timer || timer == s.legacy_decoder_timer || timer == s.legacy_roll_timer); timer_frees++;
 }
 static void g_free(void *value) {
-    if (value) { assert(value == s.search2_probe_description || value == s.search2_virtual_description || value == s.search1_description || value == s.finger_description || value == s.decoder_init_description || value == s.decoder_sync_description || value == s.decoder_paging_description || value == s.decoder_traffic_description || value == s.decoder_traffic_frame_description || value == s.tx_init_description || value == s.traffic_service_description || value == s.legacy_decoder_description); description_frees++; }
+    if (value) { assert(value == s.search2_virtual_description || value == s.search1_description || value == s.finger_description || value == s.decoder_init_description || value == s.decoder_sync_description || value == s.decoder_paging_description || value == s.decoder_traffic_description || value == s.decoder_traffic_frame_description || value == s.tx_init_description || value == s.traffic_service_description || value == s.legacy_decoder_description); description_frees++; }
 }
 static void AUD_set_active_out(void *voice, bool active) {
     (void)voice; assert(!active && core_held);
@@ -639,13 +636,12 @@ int main(void) {
     s.legacy_decoder_timer = &s.legacy_decoder_timer;
     s.legacy_roll_timer = &s.legacy_roll_timer;
     s.legacy_decoder_description = "legacy-decoder";
-    s.search2_probe_description = "probe";
     s.search2_virtual_description = "virtual";
     lifecycle_lock = true;
     msm5xxx_poc_instance_finalize(&s);
     lifecycle_lock = false;
     assert(!active_watch && !s.audio_pcm_watch && removals == 1);
-    assert(timer_frees == 7 && description_frees == 12);
+    assert(timer_frees == 7 && description_frees == 11);
 
     const GIOCondition errors[] = {G_IO_HUP, G_IO_ERR, G_IO_NVAL};
     for (unsigned i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {

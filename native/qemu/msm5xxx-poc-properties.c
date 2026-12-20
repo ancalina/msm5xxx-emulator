@@ -822,11 +822,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "legacy-decoder",
                                   msm5xxx_poc_get_legacy_decoder,
                                   msm5xxx_poc_set_legacy_decoder);
-    object_class_property_add_str(oc, "search2-probe",
-                                  msm5xxx_poc_get_search2_probe,
-                                  msm5xxx_poc_set_search2_probe);
-    object_class_property_set_description(oc, "search2-probe",
-        "Diagnostic one-packet search transport with explicit samples and virtual delay");
     object_class_property_add_str(oc, "search2-virtual",
                                   msm5xxx_poc_get_search2_virtual,
                                   msm5xxx_poc_set_search2_virtual);
@@ -913,13 +908,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                    msm5xxx_poc_set_sbi);
     object_class_property_set_description(
         oc, "sbi", "Enable detector-approved runtime-admitted SBI registers");
-    object_class_property_add_str(oc, "sbi-raw-input-profile",
-                                  msm5xxx_poc_get_sbi_raw_input_profile,
-                                  msm5xxx_poc_set_sbi_raw_input_profile);
-    object_class_property_set_description(oc, "sbi-raw-input-profile",
-        "Limited source-bound uncalibrated virtual raw input READ_PC:MASK:VALUE");
-    object_class_property_add_str(oc, "sbi-raw-input-status",
-                                  msm5xxx_poc_get_sbi_raw_input_status, NULL);
     object_class_property_add_str(oc, "sbi-battery-input",
                                   msm5xxx_poc_get_sbi_battery_input,
                                   msm5xxx_poc_set_sbi_battery_input);
@@ -1392,11 +1380,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_matrix_contact_input);
     object_class_property_set_description(oc, "matrix-contact-input",
         "Active-low contact bit on the selected keypad sense register");
-    object_class_property_add_str(oc, "experimental-matrix-status",
-                                  msm5xxx_poc_get_experimental_matrix_status,
-                                  msm5xxx_poc_set_experimental_matrix_status);
-    object_class_property_set_description(oc, "experimental-matrix-status",
-        "Explicit mapped-matrix status electrical approximation; no default level");
     object_class_property_add_str(oc, "matrix-gpio",
                                   msm5xxx_poc_get_matrix_gpio,
                                   msm5xxx_poc_set_matrix_gpio);

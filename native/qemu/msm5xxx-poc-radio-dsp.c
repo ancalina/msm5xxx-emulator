@@ -456,7 +456,7 @@ static bool msm5xxx_poc_search2_gate(MSM5xxxPOCMachineState *s)
     uint8_t code[sizeof(writer)];
     uint32_t callback;
 
-    if (!msm5xxx_poc_radio_irq_gate(s) || s->search2_probe_rejected) {
+    if (!msm5xxx_poc_radio_irq_gate(s) || s->search2_rejected) {
         return false;
     }
     callback = msm5xxx_poc_guest_u32(s->search2_route[2]);
@@ -480,7 +480,7 @@ static void msm5xxx_poc_search2_reject(MSM5xxxPOCMachineState *s,
                                       uint32_t value, uint32_t expected_pc)
 {
     s->search2_rejections++;
-    s->search2_probe_rejected = true;
+    s->search2_rejected = true;
     s->search2_reject_reason = reason;
     s->search2_reject_pc = pc;
     s->search2_reject_value = value;
@@ -495,21 +495,18 @@ static void msm5xxx_poc_search2_start(MSM5xxxPOCMachineState *s)
     MSM5xxxSearch2Job job;
     MSM5xxxSearch2Parameters parameters;
 
-    if (s->search2.active || !s->search2.queued_records ||
+    if (!s->search2_virtual || s->search2.active || !s->search2.queued_records ||
         s->search2.result_records == MSM5XXX_SEARCH2_DEPTH ||
-        s->search2_probe_rejected) {
+        s->search2_rejected) {
         return;
     }
     if (!msm5xxx_search2_begin(&s->search2, &job) ||
         !msm5xxx_search2_decode(&job, &parameters) ||
-        (!s->search2_virtual && (!parameters.dump ||
-                                !(s->search2.dump_enable & 2))) ||
-        (s->search2_virtual &&
-         !msm5xxx_search2_virtual_result(&parameters, s->search2_position,
-                                         s->search2_pilot_phase,
-                                         s->search2_peak_energy,
-                                         s->search2_samples,
-                                         &s->search2_pending_position))) {
+        !msm5xxx_search2_virtual_result(&parameters, s->search2_position,
+                                        s->search2_pilot_phase,
+                                        s->search2_peak_energy,
+                                        s->search2_samples,
+                                        &s->search2_pending_position)) {
         msm5xxx_poc_search2_reject(s, MSM5XXX_SEARCH2_REJECT_PARAMETERS,
                                   0, 0, 0);
         return;
@@ -589,8 +586,7 @@ static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
     bool precise_pc = msm5xxx_poc_mmio_access_pc(s, &pc);
 
     msm5xxx_poc_backing_write(backing, 0x800 + offset, value, size);
-    if (offset == 4 && size == 2 &&
-        (s->search2_virtual || !s->search2_probe_done) &&
+    if (offset == 4 && size == 2 && s->search2_virtual &&
         msm5xxx_poc_search2_gate(s)) {
         uint32_t expected_pc = s->search2_route[0] + sites[s->search2.queue_sub];
 
@@ -606,7 +602,6 @@ static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
         }
         if (!s->search2.queue_sub) {
             s->search2_submits++;
-            s->search2_probe_done = true;
             s->search2.dump_enable = backing[0x814] & 3;
             msm5xxx_poc_search2_start(s);
         }
@@ -3510,54 +3505,6 @@ void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
     s->mdsp_irq_mask = fields[2];
 }
 /* split-source-end: 5eb78c584c8b35ee */
-/* split-source: ddff26322bf7ce94 */
-
-
-char *msm5xxx_poc_get_search2_probe(Object *obj, Error **errp)
-{
-    return g_strdup(MSM5XXX_POC_MACHINE(obj)->search2_probe_description);
-}
-/* split-source-end: ddff26322bf7ce94 */
-/* split-source: 3059a7d49d578d6f */
-
-
-void msm5xxx_poc_set_search2_probe(Object *obj, const char *value,
-                                        Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t values[18];
-    unsigned i;
-
-    if (s->search2_timer || s->search2_virtual_description ||
-        g_strv_length(fields) != G_N_ELEMENTS(values)) {
-        error_setg(errp, "search2-probe needs 9 route fields, delay-ns, 8 explicit words before init");
-        return;
-    }
-    for (i = 0; i < G_N_ELEMENTS(values); i++) {
-        const char *end;
-
-        if (qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
-            values[i] > (i < 9 ? UINT32_MAX : (i > 9 ? UINT16_MAX : UINT64_MAX))) {
-            error_setg(errp, "invalid search2-probe field");
-            return;
-        }
-    }
-    if (values[8] != 0x80 || !values[9] || values[9] > NANOSECONDS_PER_SECOND) {
-        error_setg(errp, "search2-probe requires row6 mask and a bounded explicit virtual delay");
-        return;
-    }
-    for (i = 0; i < 9; i++) {
-        s->search2_route[i] = values[i];
-    }
-    s->search2_delay_ns = values[9];
-    for (i = 0; i < 8; i++) {
-        s->search2_samples[i] = values[i + 10];
-    }
-    g_free(s->search2_probe_description);
-    s->search2_probe_description = g_strdup(value);
-}
-/* split-source-end: 3059a7d49d578d6f */
 /* split-source: 7a3d34ed1fe5eebd */
 
 
@@ -3577,9 +3524,9 @@ void msm5xxx_poc_set_search2_virtual(Object *obj, const char *value,
     uint64_t values[12];
     unsigned i;
 
-    if (s->search2_timer || s->search2_probe_description ||
+    if (s->search2_timer ||
         g_strv_length(fields) != G_N_ELEMENTS(values)) {
-        error_setg(errp, "search2-virtual needs 9 route fields, delay-ns, pilot-phase, raw-energy before init; exclusive with search2-probe");
+        error_setg(errp, "search2-virtual needs 9 route fields, delay-ns, pilot-phase, raw-energy before init");
         return;
     }
     for (i = 0; i < G_N_ELEMENTS(values); i++) {

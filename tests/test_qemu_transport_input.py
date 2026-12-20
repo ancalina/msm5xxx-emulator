@@ -961,11 +961,10 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         with mock.patch.object(INPUT_PROJECTION, 'eeprom_gpio_profile', return_value=(owner, None)):
             self.assertEqual(helper(bytes(image), config, profile, enabled=False),
                              ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880,'
-                              'matrix-contact-input=300072c:10:10,'
-                              'experimental-matrix-status=42:2', None))
+                              'matrix-contact-input=300072c:10:10', None))
             self.assertEqual(helper(bytes(image), config, profile, enabled=True),
                              ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880', None))
-            # A source-proven lid owner replaces only the status diagnostic.
+            # A source-proven lid owner preserves the contact projection.
             from msm5xxx_emulator.core.config import BoardStatusInput
             lid = BoardStatusInput(0x3000728, 2, 2)
             owned = SimpleNamespace(**dict(vars(config), board_status_input=lid))
