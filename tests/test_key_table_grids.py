@@ -33,7 +33,9 @@ class KeyTableGridTests(unittest.TestCase):
                                      '930000e0 010080e0 0470d0e7 1080bde8 10030000')
         image[0x100:0x100 + len(literal_code)] = literal_code
         image[0x300:0x30c] = bytes(range(0x30, 0x3a)) + b'XY'
-        self.assertIn(0x100, discover_scanner_entries(bytes(image), 'arm'))
+        entries = tuple(discover_scanner_entries(bytes(image), 'arm'))
+        self.assertIn(0x100, entries)
+        self.assertEqual(entries, tuple(sorted(set(entries))))
         self.assertTrue(indexed_grid_candidates(bytes(image), 0x100, ((4, 3),), isa='arm'))
         scanner = {'rows': 4, 'columns': 3, 'sense_site': 0x10c}
         self.assertTrue(any(grid.isa == 'arm' for _, grid in scanner_grid_candidates(bytes(image), scanner)))
@@ -175,7 +177,7 @@ class KeyTableGridTests(unittest.TestCase):
         found = indexed_grid_candidates(bytes(image), 0x100, ((4, 3), (5, 4)))
         self.assertTrue(any(g.address == 0x2f8 and g.rows == 4 and g.columns == 3 for _, g in found))
         image[0x2f8:0x304] = bytes(12)
-        self.assertEqual(discover_scanner_entries(bytes(image)), ())
+        self.assertEqual(tuple(discover_scanner_entries(bytes(image))), ())
         image[0x2d0:0x2e4] = b''.join(code.to_bytes(2, 'little') for code in range(0x120, 0x12a))
         self.assertIn(0x100, discover_scanner_entries(bytes(image)))
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import gc
+import heapq
 import hashlib
 import json
 from pathlib import Path
@@ -77,8 +78,7 @@ def completed_entries(path, hash_legacy=True):
     with path.open() as source:
         for line in source:
             row = json.loads(line)
-            error = row.get('error')
-            if error and not error.startswith('MemoryError:'):
+            if row.get('error'):
                 continue
             if row.get('path'):
                 completed_paths.add(row['path'])
@@ -112,17 +112,34 @@ def owner_note_changed(path, initial_mtime_ns):
 
 def ranges_from_bitmap(bitmap, base=0):
     """Compress exactly the set bits into inclusive address intervals."""
-    ranges = []
+    return list(iter_ranges_from_bitmap(bitmap, base))
+
+
+def iter_ranges_from_bitmap(bitmap, base=0):
+    """Yield inclusive intervals without retaining every match in a window."""
+    if isinstance(bitmap, memoryview):
+        # The native scanner writes only 0/1; bytes.find skips zero runs in C.
+        bitmap = bitmap.tobytes()
+        at = 0
+        while at < len(bitmap):
+            start = bitmap.find(b'\x01', at)
+            if start < 0:
+                break
+            end = bitmap.find(b'\x00', start)
+            if end < 0:
+                end = len(bitmap)
+            yield base + start, base + end - 1
+            at = end + 1
+        return
     start = None
     for index, value in enumerate(bitmap):
         if value and start is None:
             start = base + index
         elif not value and start is not None:
-            ranges.append((start, base + index - 1))
+            yield start, base + index - 1
             start = None
     if start is not None:
-        ranges.append((start, base + len(bitmap) - 1))
-    return ranges
+        yield start, base + len(bitmap) - 1
 
 
 class _SelectionCaptured(Exception):
@@ -160,13 +177,14 @@ def select_input_profiles(path, config, state):
 
 
 def scan_data(view, native, chunk_size=8 * 1024 * 1024):
-    """Chunk scans to cap memory; overlap prevents grids crossing chunk edges."""
+    """Stream the union of window matches; overlap protects grids at chunk edges."""
     if chunk_size < 1 or chunk_size % 128:
         raise ValueError('chunk size must be a positive multiple of 128')
     # shortcut: 512 bytes covers the 384-byte halfword window and 240-byte max grid;
     # widen if the supported grid span or native search window grows.
     overlap = 512
-    result = {'dmss-byte': [], 'dmss-halfword': [], 'consecutive-halfword-unverified': []}
+    candidate_count = 0
+    last_candidate = None
     for start, end in view.contiguous_ranges(phase='reset', bank='primary'):
         core_start = start
         while core_start < end:
@@ -175,28 +193,26 @@ def scan_data(view, native, chunk_size=8 * 1024 * 1024):
             scan_end = min(end, core_end + overlap)
             data = view.read(scan_start, scan_end - scan_start, phase='reset', bank='primary')
             if data:
-                for mode, name in enumerate(result):
+                streams = []
+                for mode in range(3):
                     bitmap = ctypes.create_string_buffer(len(data))
                     if native(data, len(data), mode, bitmap) != 0:
                         raise ValueError('native grid scan failed')
-                    for low, high in ranges_from_bitmap(memoryview(bitmap).cast('B'), scan_start):
-                        low, high = max(low, core_start), min(high, core_end - 1)
-                        if low <= high:
-                            result[name].append((low, high))
+                    streams.append(iter_ranges_from_bitmap(
+                        memoryview(bitmap).cast('B'), scan_start))
+                for low, high in heapq.merge(*streams):
+                    low, high = max(low, core_start), min(high, core_end - 1)
+                    if low > high:
+                        continue
+                    if last_candidate is None or low > last_candidate + 1:
+                        candidate_count += high - low + 1
+                    elif high > last_candidate:
+                        candidate_count += high - last_candidate
+                    if last_candidate is None or high > last_candidate:
+                        last_candidate = high
             data = None
             core_start = core_end
-    return result
-
-
-def merge_ranges(ranges):
-    """Merge inclusive intervals without filling gaps."""
-    merged = []
-    for start, end in sorted(ranges):
-        if merged and start <= merged[-1][1] + 1:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    return merged
+    return candidate_count
 
 
 def grid_record(grid):
@@ -207,16 +223,17 @@ def grid_record(grid):
 
 def independent_references(image, config):
     """Close direct GPIO loops or calls into a verified input queue."""
-    base = getattr(config, 'load_address', 0) if config is not None else 0
+    if config is None:
+        return []
+    base = config.load_address
     targets = ()
-    if config is not None:
-        profile = detect_input_profile(image, base)
-        if profile is not None:
-            target = profile[1] - base
-            # shortcut: only the closed byte-ring consumer is supported;
-            # add other consumers when their argument path is proved.
-            if _ring_queue(image, target, config):
-                targets = (target,)
+    profile = detect_input_profile(image, base)
+    if profile is not None:
+        target = profile[1] - base
+        # shortcut: only the closed byte-ring consumer is supported;
+        # add other consumers when their argument path is proved.
+        if _ring_queue(image, target, config):
+            targets = (target,)
     dimensions = tuple((rows, columns) for rows in range(4, 9) for columns in range(3, 9))
     found = []
     facts = facts_for(image)
@@ -298,7 +315,7 @@ def main():
                 print(f'{number}/{len(entries)} skipped sha256-complete', flush=True)
                 continue
             image = loaded = view = config = None
-            selection = scanner = strict = data_encodings = data_ranges = None
+            selection = scanner = strict = None
             try:
                 try:
                     config = detect(path)
@@ -333,16 +350,12 @@ def main():
                     row['references'].extend(independent_references(image, config))
                     strict = extract_key_table(image, scanner, config) if scanner is not None and config is not None else None
                     row['proven'] = strict is not None
-                    data_encodings = scan_data(loaded.image_view, native)
-                    data_ranges = merge_ranges(interval for values in data_encodings.values()
-                                              for interval in values)
-                    row['data_candidates'] = sum(end - start + 1 for start, end in data_ranges)
+                    row['data_candidates'] = scan_data(loaded.image_view, native)
             except MemoryError:
                 record_memory_error(row)
             except Exception as exc:
                 row['error'] = f'{type(exc).__name__}: {exc}'
             image = loaded = view = config = selection = scanner = strict = None
-            data_encodings = data_ranges = None
             with _cache_lock:
                 _cache.clear()
             gc.collect()

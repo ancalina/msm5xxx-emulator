@@ -7,7 +7,7 @@ from pathlib import Path
 
 from tools.key_table_audit import (
     completed_entries, completed_hashes, compact_row, file_sha256, owner_note_changed,
-    parse_shard, record_memory_error,
+    independent_references, parse_shard, record_memory_error,
 )
 
 
@@ -50,11 +50,12 @@ class KeyTableAuditTests(unittest.TestCase):
                               json.dumps({'path': 'failed', 'sha256': 'c' * 64, 'error': 'retry'}) + '\n' +
                               json.dumps({'path': 'memory', 'sha256': 'd' * 64,
                                           'error': 'MemoryError: limit'}) + '\n')
-            self.assertEqual(completed_hashes(output), {digest, 'b' * 64, 'd' * 64})
+            self.assertEqual(completed_hashes(output), {digest, 'b' * 64})
             hashes, paths = completed_entries(output, hash_legacy=False)
-            self.assertEqual(hashes, {'b' * 64, 'd' * 64})
+            self.assertEqual(hashes, {'b' * 64})
             self.assertIn(str(image), paths)
-            self.assertIn('memory', paths)
+            self.assertNotIn('memory', paths)
+            self.assertNotIn('failed', paths)
 
     def test_memory_error_row_releases_partial_findings(self):
         row = {'references': [{'address': 10}], 'data_candidates': 14}
@@ -63,6 +64,9 @@ class KeyTableAuditTests(unittest.TestCase):
         self.assertEqual(row['data_candidates'], 0)
         self.assertFalse(row['firmware_mapping'])
         self.assertTrue(row['error'].startswith('MemoryError:'))
+
+    def test_non_executable_image_has_no_independent_code_references(self):
+        self.assertEqual(independent_references(b'synthetic image', None), [])
 
     def test_owner_note_change_stops_at_next_image(self):
         with tempfile.TemporaryDirectory() as directory:

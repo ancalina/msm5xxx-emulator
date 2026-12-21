@@ -381,8 +381,10 @@ def discover_scanner_entries(image, isa='thumb', runtime_base=0):
                 regions.append((lo, hi))
         at = image.find(digits[0], at + 1)
     starts = [lo for lo, _ in regions]
-    entries = set()
-    halfword_regions = {}
+    alignment = 2 if isa == 'thumb' else 4
+    entry_count = (len(image) + alignment - 1) // alignment
+    entry_bits = bytearray((entry_count + 7) // 8)
+    halfword_regions = bytearray((len(image) + 255) // 256)
     from capstone import arm as a
     from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 
@@ -483,11 +485,13 @@ def discover_scanner_entries(image, isa='thumb', runtime_base=0):
             continue
         if not ascii_near and not gpio_near and 0 <= image_address < len(image):
             block = image_address // 256
-            if block not in halfword_regions:
+            state = halfword_regions[block]
+            if state == 0:
                 lo, hi = max(0, block * 256 - 256), min(len(image), block * 256 + 512)
                 values = {image[q] | image[q + 1] << 8 for q in range(lo, hi - 1)}
-                halfword_regions[block] = any(all(n + d in values for d in range(1, 10)) for n in values)
-            halfword_near = halfword_regions[block]
+                state = 2 if any(all(n + d in values for d in range(1, 10)) for n in values) else 1
+                halfword_regions[block] = state
+            halfword_near = state == 2
         else:
             halfword_near = False
         if ascii_near or gpio_near or halfword_near:
@@ -497,8 +501,15 @@ def discover_scanner_entries(image, isa='thumb', runtime_base=0):
                 entry = _arm_function_start(image, pc)
                 if entry is None:
                     entry = pc
-            entries.add(entry)
-    return tuple(sorted(entries))
+            if not 0 <= entry < len(image) or entry % alignment:
+                continue
+            slot = entry // alignment
+            entry_bits[slot >> 3] |= 1 << (slot & 7)
+    for byte_index, bits in enumerate(entry_bits):
+        while bits:
+            bit = (bits & -bits).bit_length() - 1
+            yield (byte_index * 8 + bit) * alignment
+            bits &= bits - 1
 
 
 def references_input_path(image, entry, load_site, targets, isa='thumb'):
