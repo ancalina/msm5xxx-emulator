@@ -79,7 +79,9 @@ struct MSM5xxxPOCMachineState {
  uint32_t audio_site_pc[5];
  uint64_t lcd_reads[4],lcd_writes[4];
  uint8_t lcd_backing[4][4096];
- bool lcd_busy[4]; uint64_t lcd_busy_started[4];
+ bool lcd_busy[4], lcd_status_active[4], lcd_status_read_pending[4];
+ bool lcd_busy_timing_started[4];
+ uint64_t lcd_busy_started[4];
  MSM5xxxPOCLCDPort lcd_port[4]; MemoryRegion lcd[4];
  uint32_t intel_x16_nor_base,intel_x16_nor_size,raw_nand_data_address;
  bool raw_nand_main_enabled;
@@ -173,20 +175,42 @@ int main(void) {
   assert(audio_calls==before);
  }
  assert(s.lcd_writes[2]==3 && s.lcd_reads[2]==3 && trace_calls==3);
- /* LCD command value 8 exposes busy bit 3 until the device interval ends,
-  * regardless of the guest PC; data writes do not rearm it. */
+ /* Each LCD command value 8 arms one status response. Busy timing starts on
+  * the first backing bit-3 response; unarmed reads retain data backing. */
  MSM5xxxPOCLCDPort *status_port=&s.lcd_port[1];
+ s.lcd_backing[1][0xc]=0xaa;
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xaa &&
+        !s.lcd_status_active[1] && !s.lcd_busy[1]);
+ msm5xxx_poc_lcd_write(status_port,8,2,2);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xaa &&
+        !s.lcd_status_active[1] && !s.lcd_busy[1]);
+ s.lcd_backing[1][0xc]=0;
  instruction_count=17;
  msm5xxx_poc_lcd_write(status_port,8,8,2);
- assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==8);
+ assert(s.lcd_status_active[1] && s.lcd_status_read_pending[1] &&
+        msm5xxx_poc_lcd_read(status_port,0xc,2)==0 &&
+        !s.lcd_status_read_pending[1] && s.lcd_busy[1] &&
+        !s.lcd_busy_timing_started[1]);
+ s.lcd_backing[1][0xc]=8;
+ msm5xxx_poc_lcd_write(status_port,8,8,2);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==8 &&
+        s.lcd_busy_timing_started[1]);
  guest_pc=0xdeadbeef;
  instruction_count+=MSM5XXX_POC_LCD_BUSY_CYCLES-1;
- assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==8);
+ msm5xxx_poc_lcd_write(status_port,8,8,2);
+ assert(s.lcd_status_read_pending[1] &&
+        msm5xxx_poc_lcd_read(status_port,0xc,2)==8 && s.lcd_busy[1]);
  instruction_count++;
+ msm5xxx_poc_lcd_write(status_port,8,8,2);
  assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0 && !s.lcd_busy[1]);
+ msm5xxx_poc_lcd_write(status_port,8,8,2);
+ assert(s.lcd_status_active[1] && msm5xxx_poc_lcd_read(status_port,0xc,2)==0 &&
+        !s.lcd_busy[1]);
  msm5xxx_poc_lcd_write(status_port,0xc,0xffff,2);
- assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xfff7 && !s.lcd_busy[1]);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xffff && !s.lcd_busy[1]);
  msm5xxx_poc_lcd_write(status_port,8,9,2);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xffff && !s.lcd_busy[1]);
+ msm5xxx_poc_lcd_write(status_port,8,8,2);
  assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xfff7 && !s.lcd_busy[1]);
  /* Debugger/non-vCPU and foreign CPU are ordinary LCD transactions. */
  guest_pc=0x100;vcpu=false;

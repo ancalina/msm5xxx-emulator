@@ -1268,6 +1268,9 @@ struct MSM5xxxPOCMachineState {
     uint64_t lcd_reads[MSM5XXX_POC_LCD_PORTS];
     uint64_t lcd_writes[MSM5XXX_POC_LCD_PORTS];
     bool lcd_busy[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_status_active[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_status_read_pending[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_busy_timing_started[MSM5XXX_POC_LCD_PORTS];
     uint64_t lcd_busy_started[MSM5XXX_POC_LCD_PORTS];
     bool lcd_trace_enabled;
     bool lcd_trace_overflow;

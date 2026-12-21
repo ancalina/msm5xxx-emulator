@@ -1285,13 +1285,24 @@ static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
     value = msm5xxx_poc_backing_read(
         s->lcd_backing[port->index], offset, size
     );
-    if (port->index == 1 && offset == 0x0c && size == 2) {
-        if (s->lcd_busy[port->index] &&
-            icount_get_raw() - s->lcd_busy_started[port->index] >=
-                MSM5XXX_POC_LCD_BUSY_CYCLES) {
-            s->lcd_busy[port->index] = false;
+    if (port->index == 1 && offset == 0x0c && size == 2 &&
+        s->lcd_status_active[port->index] &&
+        s->lcd_status_read_pending[port->index]) {
+        if (s->lcd_busy[port->index] && (value & 8u)) {
+            uint64_t now = icount_get_raw();
+
+            if (!s->lcd_busy_timing_started[port->index]) {
+                s->lcd_busy_started[port->index] = now;
+                s->lcd_busy_timing_started[port->index] = true;
+            } else if (now - s->lcd_busy_started[port->index] >=
+                       MSM5XXX_POC_LCD_BUSY_CYCLES) {
+                s->lcd_busy[port->index] = false;
+            }
         }
-        value = (value & ~8u) | (s->lcd_busy[port->index] ? 8u : 0u);
+        if (!s->lcd_busy[port->index]) {
+            value &= ~8u;
+        }
+        s->lcd_status_read_pending[port->index] = false;
     }
     return value;
 }
@@ -1316,8 +1327,12 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
         s->lcd_backing[port->index], offset, value, size
     );
     if (port->index == 1 && offset == 0x8 && size == 2 && value == 8) {
-        s->lcd_busy[port->index] = true;
-        s->lcd_busy_started[port->index] = icount_get_raw();
+        s->lcd_status_read_pending[port->index] = true;
+        if (!s->lcd_status_active[port->index]) {
+            s->lcd_status_active[port->index] = true;
+            s->lcd_busy[port->index] = true;
+            s->lcd_busy_timing_started[port->index] = false;
+        }
     }
 }
 /* split-source-end: 1abdc7ecedad3766 */

@@ -606,6 +606,9 @@ static void msm5xxx_poc_reset(void *opaque)
     }
     memset(s->lcd_backing, 0, sizeof(s->lcd_backing));
     memset(s->lcd_busy, 0, sizeof(s->lcd_busy));
+    memset(s->lcd_status_active, 0, sizeof(s->lcd_status_active));
+    memset(s->lcd_status_read_pending, 0, sizeof(s->lcd_status_read_pending));
+    memset(s->lcd_busy_timing_started, 0, sizeof(s->lcd_busy_timing_started));
     memset(s->lcd_busy_started, 0, sizeof(s->lcd_busy_started));
     msm5xxx_poc_direct_lcd_reset(s);
     if (s->boot_upload_enabled && s->boot_upload.program) {
