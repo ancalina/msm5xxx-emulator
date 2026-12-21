@@ -73,7 +73,7 @@ def main():
             no_matrix += 1
             no_matrix_code += code
         errors += bool(row.get('error'))
-        firmware_mapped += bool(row.get('firmware_mapping'))
+        firmware_mapped += bool(row.get('selected_matrix') and row.get('firmware_mapping'))
     spots = json.loads(args.spots.read_text())
     with args.coverage.open('x') as out:
         out.write('# Offline key-table coverage\n\n')

@@ -13,7 +13,8 @@ class KeyTableReportTests(unittest.TestCase):
         ref = {'address': 0x100, 'rows': 4, 'columns': 3, 'width': 1,
                'stride': 4, 'column_major': True, 'geometry_source': 'index'}
         rows = [
-            {'path': 'a', 'selected_matrix': True, 'profile': 'p', 'proven': True},
+            {'path': 'a', 'selected_matrix': True, 'profile': 'p', 'proven': True,
+             'firmware_mapping': True},
             {'path': 'b', 'selected_matrix': False, 'references': [ref, dict(ref, stride=5)],
              'firmware_mapping': True},
             {'path': 'c', 'selection_error': 'vector', 'data_candidates': 3},
