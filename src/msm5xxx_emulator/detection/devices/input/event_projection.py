@@ -8,6 +8,10 @@ REQUIRES = {
 
 def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int, int, int] | None:
     profile = self.matrix_input_profile
+    if event_code is None and 23 <= bit <= 28:
+        event_code = extra_key_events(self).get(bit)
+        if event_code is None:
+            return None
     event = event_code if event_code is not None else _firmware_key_event(bit)
     if event is None and isinstance(profile, dict):
         event = evidenced_key_events(profile).get(bit)
@@ -15,10 +19,6 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
         position = _firmware_table_position(profile, event)
         if position is not None:
             return position
-    if event_code is None and 23 <= bit <= 28:
-        event_code = extra_key_events(self).get(bit)
-        if event_code is None:
-            return None
     position = _evidenced_matrix_position(self, bit, event_code)
     profile = self.matrix_input_profile
     if (position is None and event_code is None and bit in SHARED_CALL_KEY_EVENTS
