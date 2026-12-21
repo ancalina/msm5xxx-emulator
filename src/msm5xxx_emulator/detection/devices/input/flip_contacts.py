@@ -6,6 +6,7 @@ from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.contracts import match_thumb_pattern
 from msm5xxx_emulator.detection.facts import facts_for
 
+# shortcut: only these linked Thumb poll/key grammars are recognized; extend when another code-backed layout is proven.
 # level = (port[8] & 2) == 2; post 6 when it became set, 8 when it became clear.
 _POLL = bytes.fromhex('64490120097a02231940022900d000200006000e05905e490598c97b88422dd005985b49c873'
                       '7bf095f90004000c009005990620002900d1082007063f0e5449087b032802d1ff20fff730fe381cfff7')

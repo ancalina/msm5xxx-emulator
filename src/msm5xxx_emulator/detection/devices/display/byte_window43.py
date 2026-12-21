@@ -161,6 +161,7 @@ def find_selector_window43(image):
     return matches[0]
 
 
+# shortcut: only nested counted halfword loops are admitted; extend after another linear raster is proved in code.
 def find_linear_window43(image):
     """Find the 43/42 window and counted halfword raster on the 0x02800000/+4 port."""
     facts = facts_for(image)

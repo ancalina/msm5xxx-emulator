@@ -82,6 +82,7 @@ def find_embedded_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, 
 
 def _second_chip_partitions(image: bytes, flash_size: int) -> list[tuple[int, int, int, int]]:
     """Partitions inside the uniform sectors of an 8 MiB dual-boot chip that ends the NOR space."""
+    # shortcut: only uniform-sector 8 MiB geometry is admitted; extend when another code-linked layout is proven.
     from . import FUJITSU_MB84VD2219X_IDS, find_all, struct
     size, sector = 0x800000, 0x10000
     profiles = []
@@ -110,6 +111,7 @@ def _second_chip_partitions(image: bytes, flash_size: int) -> list[tuple[int, in
         profiles.append((command_base, size, *FUJITSU_MB84VD2219X_IDS))
     return profiles
 
+# shortcut: only this linked two-cycle Thumb writer is admitted; extend after another programmer sequence is proven.
 def _per_word_unlock_writer_base_at(image: bytes, entry: int) -> int | None:
     """Return the address bus base proved by a linked two-cycle x16 programmer."""
     if (type(entry) is not int or entry < 0 or entry & 1 or

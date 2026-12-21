@@ -35,7 +35,8 @@ def evidenced_key_events(profile: dict[str, object]) -> dict[int, int]:
             and confirm.get("raw_dequeue") == profile.get("raw_dequeue")
             and type(confirm.get("converter")) is int):
             return {**SAMSUNG_RING32_KEY_EVENTS, 8: 0x55, 10: 0x54}
-        # The event table distinguishes navigation from volume contacts; cell 18 is the model's extra side key.
+        # shortcut: accept only these two side-key event codes; extend after another code-backed table is proven.
+        # The event table distinguishes navigation from volume contacts; cell 18 reports the side key.
         if (profile.get("grammar") == "direct-low-nibble-6-row-v1" and tuple(events) in {(0x63, 0x66, 0x31, 0x34, 0x37, 0x2A, 0x5B, 0x53,
             0x32, 0x35, 0x38, 0x30, 0x65, 0x50, 0x33, 0x36, 0x39, 0x23, side, 0x64, 0x52, 0x00, 0x54, 0x55) for side in (0x87, 0x88)}):
             return {**SAMSUNG_RING32_KEY_EVENTS, 1: 0x63, 5: 0x53, 8: 0x55, 9: 0x64, 10: 0x54}
