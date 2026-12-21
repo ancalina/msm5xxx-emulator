@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from msm5xxx_emulator.tools import condition_report
 import msm5xxx_emulator.detection.devices.storage.rules as storage_detection
+import msm5xxx_emulator.detection.devices.storage.rules.fujitsu as storage_fujitsu
 from msm5xxx_emulator.core.config import LinkerLayout
 from msm5xxx_emulator.detection.layout_queries import (
     has_dual_sdram_bootstrap, has_high_bank_reader_bootstrap, infer_ram_base,
@@ -1136,8 +1137,6 @@ class DetectionTests(unittest.TestCase):
 
         def build():
             image = bytearray(b"\xff" * (base + size))
-            image[0x2800:0x280D] = b"fs_fujitsu.c\0"
-            image[0x3000:0x3009] = b"Test NOR\0"
             struct.pack_into(f"<{sectors + 2}I", image, 0x4000, 0x3000, sectors, *(0x10000,) * sectors)
             info = 0x4008 + sectors * 4
             struct.pack_into("<2H4I", image, info, 0x98, 0x9C, 0, 1, start, sectors * 0x10000)
@@ -1148,21 +1147,49 @@ class DetectionTests(unittest.TestCase):
             return image, info
 
         def find(image, program=writer):
-            with patch.object(storage_detection, "find_fujitsu_x16_bulk_write",
-                              side_effect=lambda _, address: program if address == base else None):
+            with patch.object(storage_fujitsu, "_per_word_unlock_writer_base_at",
+                              side_effect=lambda _, address: base if address == program else None):
                 return find_embedded_fujitsu_x16_nor(bytes(image), len(image))
 
         image, info = build()
         self.assertEqual(find(image), (base, size, 0x0004, 0x005F))
         self.assertIsNone(find(image, None))
         self.assertIsNone(find(image, writer + 2))
-        self.assertIsNone(find(image[:base]))
+        self.assertEqual(find(image[:base]), (base, size, 0x0004, 0x005F))
         for offset, value in ((0x4008, 0x20000), (0x6000, base + 1), (info + 0xC, base),
                               (info + 0xC, base + size - sectors * 0x10000), (info + 0x14, 0x2000)):
             with self.subTest(offset=offset, value=value):
                 image, _ = build()
                 struct.pack_into("<I", image, offset, value)
                 self.assertIsNone(find(image))
+
+    def test_per_word_fujitsu_writer_requires_two_unlock_cycles(self) -> None:
+        base, entry = 0x800000, 0x100
+        image = bytearray(b"\xff" * 0x400)
+        image[entry:entry + 24] = bytes.fromhex(
+            "f8b5041c8818171c3c4a1268ff32c13293695b00984205d8"
+        )
+        image[entry + 0x50:entry + 0x54] = bytes.fromhex("aa215181")
+        image[entry + 0x56:entry + 0x5E] = bytes.fromhex("55219982a0215181")
+        image[entry + 0xA8:entry + 0xAC] = bytes.fromhex("aa215181")
+        image[entry + 0xAE:entry + 0xB6] = bytes.fromhex("55219982a0215181")
+        struct.pack_into("<H", image, entry + 0x4E, 0x4A2B)
+        struct.pack_into("<H", image, entry + 0x54, 0x4B2A)
+        for offset in (0x4A, 0x64, 0x6C, 0xA2, 0xBE, 0xC6, 0xD4, 0xE8, 0xF2):
+            displacement = 0x300 - (entry + offset) - 4
+            encoded = displacement & ((1 << 23) - 1)
+            struct.pack_into("<2H", image, entry + offset,
+                             0xF000 | (encoded >> 12),
+                             0xF800 | (encoded >> 1 & 0x7FF))
+        struct.pack_into("<2I", image, entry + 0xFC,
+                         base + 0xAAA0, base + 0x5540)
+        self.assertEqual(storage_fujitsu._per_word_unlock_writer_base_at(
+            bytes(image), entry
+        ), base)
+        image[entry + 0xAE] = 0x54
+        self.assertIsNone(storage_fujitsu._per_word_unlock_writer_base_at(
+            bytes(image), entry
+        ))
 
     def test_primary_fsd_amd_nor_requires_linked_writer_and_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x4000)
