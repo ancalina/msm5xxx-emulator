@@ -173,8 +173,8 @@ int main(void) {
   assert(audio_calls==before);
  }
  assert(s.lcd_writes[2]==3 && s.lcd_reads[2]==3 && trace_calls==3);
- /* LCD command/data writes expose busy bit 3 until the device interval ends,
-  * regardless of the guest PC. */
+ /* LCD command value 8 exposes busy bit 3 until the device interval ends,
+  * regardless of the guest PC; data writes do not rearm it. */
  MSM5xxxPOCLCDPort *status_port=&s.lcd_port[1];
  instruction_count=17;
  msm5xxx_poc_lcd_write(status_port,8,8,2);
@@ -185,9 +185,9 @@ int main(void) {
  instruction_count++;
  assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0 && !s.lcd_busy[1]);
  msm5xxx_poc_lcd_write(status_port,0xc,0xffff,2);
- assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xffff);
- instruction_count+=MSM5XXX_POC_LCD_BUSY_CYCLES;
- assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xfff7);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xfff7 && !s.lcd_busy[1]);
+ msm5xxx_poc_lcd_write(status_port,8,9,2);
+ assert(msm5xxx_poc_lcd_read(status_port,0xc,2)==0xfff7 && !s.lcd_busy[1]);
  /* Debugger/non-vCPU and foreign CPU are ordinary LCD transactions. */
  guest_pc=0x100;vcpu=false;
  assert(msm5xxx_poc_ma5_shared_lcd_write(p,0,2,1,0)==MEMTX_OK);vcpu=true;

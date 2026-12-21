@@ -1315,8 +1315,7 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(
         s->lcd_backing[port->index], offset, value, size
     );
-    if (port->index == 1 && size == 2 &&
-        (offset == 0x8 || offset == 0x0c)) {
+    if (port->index == 1 && offset == 0x8 && size == 2 && value == 8) {
         s->lcd_busy[port->index] = true;
         s->lcd_busy_started[port->index] = icount_get_raw();
     }
