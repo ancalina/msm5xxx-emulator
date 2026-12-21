@@ -44,9 +44,6 @@ from msm5xxx_emulator.detection.contracts import (
     loaded_source_matches as _loaded_source_matches,
     source_class_limit as _firmware_source_class_limit,
 )
-_ready_poll_domain = device_domain('ready_poll')
-qemu_ready_poll_property = _ready_poll_domain.ready_poll_property
-qemu_runtime_ready_poll_property = _ready_poll_domain.runtime_ready_poll_property
 eeprom_gpio_profile = device_domain('eeprom').eeprom_gpio_profile
 qemu_watchdog_property = device_domain('watchdog.rules').watchdog_property
 small_page_nand_profile = device_domain('storage.small_page_nand').small_page_nand_profile
@@ -416,12 +413,6 @@ def qemu_loaded_uart_console_property(
     return device_domain("uart_console").qemu_loaded_uart_console_property(
         profile, original, loaded, config, ram_claimed=ram_claimed,
         nor_overlay=nor_overlay)
-
-
-def qemu_uart2_tx_property(original: bytes, loaded: bytes, config: object,
-                           *, claimed: bool = False) -> str | None:
-    uart2_tx_property = device_domain('uart2.rules').uart2_tx_property
-    return uart2_tx_property(original, loaded, config, claimed=claimed)
 
 
 def qemu_sbi_property(config: object) -> tuple[str | None, str | None]:
@@ -1041,25 +1032,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         # Keep the established property slot while admission waits for the
         # final persistent/loader bytes below.
         sbi_slot = len(machine)
-        ready_property, ready_reject, ready_owner = qemu_runtime_ready_poll_property(
-            detector_image, self.config)
-        if ready_owner == "indexed-lcd":
-            self.config.detection_notes.append(
-                "QEMU closed indexed LCD bridge status enabled; "
-                "source-PC and selector bound, synchronous display writes"
-            )
-        elif ready_owner == "arm-tx":
-            self.config.detection_notes.append(
-                "QEMU source-closed ARM UART TX-empty pulse enabled; "
-                "existing Thumb consumer retained, no inbound RX data"
-            )
-        if ready_property is not None:
-            machine += f",{ready_property}"
-        elif ready_reject is not None:
-            self.config.detection_notes.append(
-                f"QEMU ready-poll bridge rejected: {ready_reject}; "
-                "native fallback retained"
-            )
         uart_property, uart_reject = qemu_uart_console_property(
             getattr(self.config, "uart_console", None), len(self.decoder.image)
         )
@@ -1579,11 +1551,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     upper_x16_profile, intel_profile, amd_profile,
                     self.config.upper_flash_address, self.config.secondary_flash_address,
                     self.config.native_nand_profile, self.config.nand_image)))
-        uart2_tx_property = qemu_uart2_tx_property(
-            detector_image, primary_seed, self.config,
-            claimed=ram_reserved is not None)
-        if uart2_tx_property is not None:
-            machine += "," + uart2_tx_property
         machine = device_domain('uart_console.selection').project_loaded_console(self, machine, detector_image, primary_seed, uart_property, uart_deferred, ram_reserved, mapped_primary_profile, upper_x16_profile, intel_profile, sharp_intel, amd_profile)
         if ram_reserved is not None:
             try:

@@ -1,7 +1,7 @@
 """Machine properties carrying detected chip-layout facts to QEMU."""
 from __future__ import annotations
 
-_BLOCKS = ("uart", "irq", "timer", "gpio", "sbi", "watchdog")
+_BLOCKS = ("uart", "uart-secondary", "irq", "timer", "gpio", "sbi", "watchdog")
 
 
 def machine_properties(image, config) -> list[str]:
@@ -13,7 +13,7 @@ def machine_properties(image, config) -> list[str]:
     if family and family != "unknown":
         properties.append(f"chip-family={family}")
     for name in _BLOCKS:
-        block = getattr(layout, name, None)
+        block = getattr(layout, name.replace("-", "_"), None)
         if block is None:
             continue
         variant = getattr(block, "variant", None)

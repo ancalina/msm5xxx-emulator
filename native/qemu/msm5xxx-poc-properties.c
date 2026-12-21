@@ -995,11 +995,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         oc, "sbi-bootstrap-repeat",
         "Source-closed write PC for repeated exact SBI bootstrap validation"
     );
-    object_class_property_add_str(oc, "uart2-tx-ready",
-                                 msm5xxx_poc_get_uart2_tx_ready,
-                                 msm5xxx_poc_set_uart2_tx_ready);
-    object_class_property_set_description(oc, "uart2-tx-ready",
-        "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
     object_class_property_add_str(oc, "ldr-unaligned-range",
@@ -1310,29 +1305,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_watchdog_mask, msm5xxx_poc_set_watchdog_mask, NULL, NULL);
     object_class_property_add(oc, "watchdog-timeout-ms", "uint32",
         msm5xxx_poc_get_watchdog_timeout_ms, msm5xxx_poc_set_watchdog_timeout_ms, NULL, NULL);
-    object_class_property_add_str(oc, "ready-poll",
-                                  msm5xxx_poc_get_ready_poll,
-                                  msm5xxx_poc_set_ready_poll);
-    object_class_property_set_description(
-        oc, "ready-poll", "Detector-provided byte-ready/pulse protocol");
-    object_class_property_add_str(oc, "ready-poll-sites",
-                                  msm5xxx_poc_get_ready_poll_sites,
-                                  msm5xxx_poc_set_ready_poll_sites);
-    object_class_property_set_description(
-        oc, "ready-poll-sites",
-        "Detector-provided shared byte-ready/pulse protocol sites");
-    object_class_property_add_str(oc, "ready-poll-control",
-                                  msm5xxx_poc_get_ready_poll_control,
-                                  msm5xxx_poc_set_ready_poll_control);
-    object_class_property_set_description(
-        oc, "ready-poll-control",
-        "Detector-provided byte-ready/pulse/control protocol");
-    object_class_property_add_str(oc, "lcd-status-poll",
-                                  msm5xxx_poc_get_lcd_status_poll,
-                                  msm5xxx_poc_set_lcd_status_poll);
-    object_class_property_set_description(
-        oc, "lcd-status-poll",
-        "Detector-provided LCD halfword busy-status protocol");
     object_class_property_add_str(oc, "board-revision",
                                   msm5xxx_poc_get_board_revision,
                                   msm5xxx_poc_set_board_revision);

@@ -21,15 +21,13 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
 static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
                                                  uint64_t value, unsigned size,
                                                  MemTxAttrs attrs);
-static uint64_t msm5xxx_poc_uart2_tx_ready_read(void *opaque, hwaddr offset,
-                                               unsigned size);
-static void msm5xxx_poc_uart2_tx_ready_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size);
+/* split-source: 6d324af0a7fa7c8d */
+
+
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
                                                unsigned size);
 static void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,
                                             uint64_t value, unsigned size);
-static bool msm5xxx_poc_parse_uart2_tx_ready(const char *value, uint32_t *pc);
 /* split-source: f119c596c03bbbf6 */
 
 
@@ -109,9 +107,7 @@ static MemTxResult msm5xxx_poc_uart_console_mirror(
     memory_region_set_enabled(&s->uart_console_region, false);
     section = memory_region_find(get_system_memory(),
                                   (hwaddr)s->uart_console_base + offset, size);
-    passive = (section.mr == &s->msm ||
-               (offset == 8 && size == 1 && section.mr == &s->ready_status &&
-                s->ready_status_address == s->uart_console_base + offset)) &&
+    passive = section.mr == &s->msm &&
               int128_ge(section.size, int128_make64(size));
     if (section.mr) {
         memory_region_unref(section.mr);
@@ -511,66 +507,6 @@ char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
         s->uart_console_last_byte, s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
 }
 /* split-source-end: b08c62c3e70b9aac */
-/* split-source: 2c0463b2f8a94391 */
-
-
-bool msm5xxx_poc_uart2_tx_ready_conflict(const MSM5xxxPOCMachineState *s)
-{
-    return s->uart2_tx_ready_enabled &&
-           (s->uart_console_enabled ||
-            (s->ready_poll_enabled &&
-             (s->ready_status_address == 0x030007c0 ||
-              s->ready_pulse_address == 0x030007c0)) ||
-            (s->board_status_input_enabled &&
-             s->board_status_input_address <= 0x030007c0 &&
-             (uint64_t)s->board_status_input_address + 4 > 0x030007c0));
-}
-/* split-source-end: 2c0463b2f8a94391 */
-/* split-source: e21b14e6c7d97d54 */
-
-
-/* This virtual TX sink drains synchronously. Source-bound readiness owns
- * one byte and one read PC; it never grants RX or configuration semantics. */
-static uint64_t msm5xxx_poc_uart2_tx_ready_read(void *opaque, hwaddr offset,
-                                               unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint32_t pc;
-    uint8_t value = s->uart2_tx_ready_backing;
-    if (offset || size != 1) {
-        return 0;
-    }
-    if (s->uart2_tx_ready_enabled && msm5xxx_poc_mmio_access_pc(s, &pc) &&
-        pc == s->uart2_tx_ready_pc) {
-        value |= 1;
-    }
-    return value;
-}
-/* split-source-end: e21b14e6c7d97d54 */
-/* split-source: d21583b71e50bf91 */
-
-
-static void msm5xxx_poc_uart2_tx_ready_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    if (!offset && size == 1) {
-        s->uart2_tx_ready_backing = value;
-    }
-}
-/* split-source-end: d21583b71e50bf91 */
-/* split-source: 0d8c8650669dc1c0 */
-
-
-const MemoryRegionOps msm5xxx_poc_uart2_tx_ready_ops = {
-    .read = msm5xxx_poc_uart2_tx_ready_read,
-    .write = msm5xxx_poc_uart2_tx_ready_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 1 },
-    .impl = { .min_access_size = 1, .max_access_size = 1 },
-};
-/* split-source-end: 0d8c8650669dc1c0 */
-/* split-source: 6d324af0a7fa7c8d */
 
 
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
@@ -633,70 +569,9 @@ const MemoryRegionOps msm5xxx_poc_external_uart_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 1 },
 };
 /* split-source-end: 2aa28da1456d222c */
-/* split-source: 419cedff7d1a18aa */
-
-
-char *msm5xxx_poc_get_uart2_tx_ready(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->uart2_tx_ready_enabled ?
-        g_strdup_printf("%x", s->uart2_tx_ready_pc) : g_strdup("");
-}
-/* split-source-end: 419cedff7d1a18aa */
-/* split-source: 5ce740ac49576873 */
-
-
-static bool msm5xxx_poc_parse_uart2_tx_ready(const char *value, uint32_t *pc)
-{
-    unsigned long parsed;
-    size_t i, length = value ? strlen(value) : 0;
-    if (!length || length > 8) {
-        return false;
-    }
-    for (i = 0; i < length; i++) {
-        if (!g_ascii_isxdigit(value[i])) {
-            return false;
-        }
-    }
-    if (qemu_strtoul(value, NULL, 16, &parsed) || parsed < 2 ||
-        parsed > 0x01fffffe || (parsed & 1)) {
-        return false;
-    }
-    *pc = parsed;
-    return true;
-}
-/* split-source-end: 5ce740ac49576873 */
-/* split-source: 50f15ec65d6f26a1 */
-
-
-void msm5xxx_poc_set_uart2_tx_ready(Object *obj, const char *value,
-                                           Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t pc;
-    if (!msm5xxx_poc_parse_uart2_tx_ready(value, &pc)) {
-        error_setg(errp, "uart2-tx-ready requires an even ROM read PC in hex");
-        return;
-    }
-    s->uart2_tx_ready_pc = pc;
-    s->uart2_tx_ready_enabled = true;
-}
-/* split-source-end: 50f15ec65d6f26a1 */
 
 
 /* One independently clocked UART selected by the detected chip layout. */
-typedef struct POCUARTBlock {
-    MemoryRegion region;
-    QEMUTimer *timer;
-    MSM5xxxPOCMachineState *machine;
-    MSM5xxxUART registers;
-    hwaddr base;
-    uint64_t last_ns, accepted;
-    uint8_t last_byte;
-    bool enabled, irq;
-} POCUARTBlock;
-
-static POCUARTBlock poc_uart_instance;
 /* shortcut: current chip-layout UART variants only; extend when it recognizes another. */
 static const struct {
     const char *variant;
@@ -705,6 +580,7 @@ static const struct {
     { "7ac", 0x030007ac },
     { "f0c", 0x03000f0c },
     { "b0c", 0x03000b0c },
+    { "e8c", 0x03000e8c },
     { "800-f0c", 0x80000f0c },
 };
 
@@ -724,7 +600,7 @@ static bool poc_uart_layout_base(const MSM5xxxPOCBlockLayout *layout,
     return false;
 }
 
-static void poc_uart_update_irq(POCUARTBlock *u)
+static void poc_uart_update_irq(MSM5xxxPOCUARTBlock *u)
 {
     bool irq = msm5xxx_uart_irq(&u->registers);
     MSM5xxxPOCMachineState *s = u->machine;
@@ -744,7 +620,7 @@ static void poc_uart_update_irq(POCUARTBlock *u)
     }
 }
 
-static void poc_uart_tick(POCUARTBlock *u)
+static void poc_uart_tick(MSM5xxxPOCUARTBlock *u)
 {
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     msm5xxx_uart_advance(&u->registers, now - u->last_ns);
@@ -765,7 +641,7 @@ static void poc_uart_timer(void *opaque)
 
 static uint64_t poc_uart_read(void *opaque, hwaddr offset, unsigned size)
 {
-    POCUARTBlock *u = opaque;
+    MSM5xxxPOCUARTBlock *u = opaque;
     uint16_t value = 0;
     poc_uart_tick(u);
     msm5xxx_uart_read(&u->registers, offset, &value);
@@ -776,7 +652,7 @@ static uint64_t poc_uart_read(void *opaque, hwaddr offset, unsigned size)
 static void poc_uart_write(void *opaque, hwaddr offset, uint64_t value,
                            unsigned size)
 {
-    POCUARTBlock *u = opaque;
+    MSM5xxxPOCUARTBlock *u = opaque;
     poc_uart_tick(u);
     if (offset != 0 && offset != 24 && offset != 28 && offset != 32 &&
         offset != 36) {
@@ -804,16 +680,25 @@ static const MemoryRegionOps poc_uart_ops = {
 
 static char *poc_uart_get_state(Object *obj, Error **errp)
 {
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     GString *state = g_string_new("[");
-    POCUARTBlock *u = &poc_uart_instance;
+    bool comma = false;
 
-    if (u->enabled) {
+    for (unsigned i = 0; i < ARRAY_SIZE(s->uart_blocks); i++) {
+        MSM5xxxPOCUARTBlock *u = &s->uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
+        if (comma) {
+            g_string_append_c(state, ',');
+        }
         g_string_append_printf(state,
             "{\"base\":%u,\"txcount\":%u,\"rxcount\":%u,"
             "\"txbusy\":%s,\"irqlevel\":%s,\"acceptedcount\":%" G_GUINT64_FORMAT
             ",\"lastbyte\":%u}", (unsigned)u->base, u->registers.tx_count,
             u->registers.rx_count, u->registers.tx_busy ? "true" : "false",
             u->irq ? "true" : "false", u->accepted, u->last_byte);
+        comma = true;
     }
     g_string_append_c(state, ']');
     return g_string_free(state, false);
@@ -827,27 +712,33 @@ static void poc_uart_block_class_init(ObjectClass *oc)
 
 static void poc_uart_block_init(MSM5xxxPOCMachineState *s)
 {
-    POCUARTBlock *u = &poc_uart_instance;
-    const MSM5xxxPOCBlockLayout *layout = s->chip_layout
-                                          ? &s->chip_layout->uart : NULL;
+    const MSM5xxxPOCBlockLayout *layouts[] = {
+        s->chip_layout ? &s->chip_layout->uart : NULL,
+        s->chip_layout ? &s->chip_layout->uart_secondary : NULL,
+    };
 
-    u->enabled = poc_uart_layout_base(layout, &u->base);
-    if (!u->enabled) {
-        return;
+    for (unsigned i = 0; i < ARRAY_SIZE(layouts); i++) {
+        MSM5xxxPOCUARTBlock *u = &s->uart_blocks[i];
+        u->enabled = poc_uart_layout_base(layouts[i], &u->base);
+        if (!u->enabled) {
+            continue;
+        }
+        u->machine = s;
+        u->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, poc_uart_timer, u);
+        memory_region_init_io(&u->region, OBJECT(s), &poc_uart_ops, u,
+                              "msm5xxx-poc.uart-block", 0x38);
+        memory_region_add_subregion_overlap(get_system_memory(), u->base,
+                                            &u->region, 4);
     }
-    u->machine = s;
-    u->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, poc_uart_timer, u);
-    memory_region_init_io(&u->region, OBJECT(s), &poc_uart_ops, u,
-                          "msm5xxx-poc.uart-block", 0x38);
-    memory_region_add_subregion_overlap(get_system_memory(), u->base,
-                                        &u->region, 4);
 }
 
 static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
 {
-    POCUARTBlock *u = &poc_uart_instance;
-
-    if (u->enabled) {
+    for (unsigned i = 0; i < ARRAY_SIZE(s->uart_blocks); i++) {
+        MSM5xxxPOCUARTBlock *u = &s->uart_blocks[i];
+        if (!u->enabled) {
+            continue;
+        }
         timer_del(u->timer);
         msm5xxx_uart_reset(&u->registers);
         poc_uart_update_irq(u);

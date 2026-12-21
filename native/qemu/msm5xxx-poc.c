@@ -605,11 +605,12 @@ static void msm5xxx_poc_reset(void *opaque)
         s->raw_nand_rejections = 0;
     }
     memset(s->lcd_backing, 0, sizeof(s->lcd_backing));
+    memset(s->lcd_busy, 0, sizeof(s->lcd_busy));
+    memset(s->lcd_busy_started, 0, sizeof(s->lcd_busy_started));
     msm5xxx_poc_direct_lcd_reset(s);
     if (s->boot_upload_enabled && s->boot_upload.program) {
         msm5xxx_boot_upload_reset(&s->boot_upload);
     }
-    s->uart2_tx_ready_backing = 0;
     memset(s->lcd_reads, 0, sizeof(s->lcd_reads));
     memset(s->lcd_writes, 0, sizeof(s->lcd_writes));
     msm5xxx_display_bridge_reset(s->display_bridge);
@@ -621,17 +622,6 @@ static void msm5xxx_poc_reset(void *opaque)
     if (s->lcd_trace_buffer && !s->display_bridge && !s->verification_lossless) {
         g_byte_array_set_size(s->lcd_trace_buffer, 0);
     }
-    s->ready_status_backing = 0;
-    s->ready_pulse_backing = 0;
-    s->ready_control_backing = 0;
-    s->ready_poll_status = s->ready_poll_enabled ?
-        MSM5XXX_POC_READY_OBSERVING : MSM5XXX_POC_READY_DISABLED;
-    s->ready_poll_active_entry = s->ready_poll_entry;
-    s->ready_poll_phase = 0;
-    s->ready_poll_first_icount = 0;
-    s->ready_poll_reads = 0;
-    s->ready_poll_cycles = 0;
-    s->ready_poll_responses = 0;
     s->dmd_5500_pending = false;
     s->dmd_5500_starts = 0;
     s->dmd_5500_responses = 0;
@@ -1498,10 +1488,6 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("direct-lcd excludes NOR/NAND owners");
         exit(1);
     }
-    if (msm5xxx_poc_uart2_tx_ready_conflict(s)) {
-        error_report("uart2-tx-ready conflicts with another status owner");
-        exit(1);
-    }
     if (msm5xxx_poc_direct_lcd_audio_conflict(s)) {
         error_report("direct-lcd conflicts with audio ownership");
         exit(1);
@@ -1660,7 +1646,6 @@ void msm5xxx_poc_init(MachineState *machine)
         const unsigned offsets[] = { 0x720, 0x728, 0x72c };
         for (unsigned port_index = 0; port_index < sizeof(offsets) / sizeof(offsets[0]); port_index++) {
             uint64_t address = MSM5XXX_POC_MSM_BASE + offsets[port_index];
-            bool ready = s->ready_poll_enabled && !s->ready_poll_lcd_enabled;
             if ((s->board_revision_enabled &&
                  (uint64_t)s->board_revision_address < address + 2 &&
                  (uint64_t)s->board_revision_address + 4 > address) ||
@@ -1668,15 +1653,7 @@ void msm5xxx_poc_init(MachineState *machine)
                  !msm5xxx_poc_loop_status_matches(s) &&
                  (uint64_t)s->board_status_input_address < address + 2 &&
                  (uint64_t)s->board_status_input_address +
-                    (s->board_status_input_descriptor ? 2 : 1) > address) ||
-                (ready &&
-                 ((s->ready_status_address >= address &&
-                   s->ready_status_address < address + 2) ||
-                  (s->ready_pulse_address >= address &&
-                   s->ready_pulse_address < address + 2) ||
-                  (s->ready_poll_control_enabled &&
-                   s->ready_control_address >= address &&
-                   s->ready_control_address < address + 2)))) {
+                    (s->board_status_input_descriptor ? 2 : 1) > address)) {
                 error_report("matrix-halfword-loop conflicts with an MMIO owner");
                 exit(EXIT_FAILURE);
             }
@@ -2889,7 +2866,7 @@ void msm5xxx_poc_init(MachineState *machine)
                         s->board_status_input_enabled ||
                         s->raw_nand_main_enabled || s->small_nand_enabled ||
                         s->board_revision_enabled || s->eeprom_gpio_enabled ||
-                        s->matrix_input_enabled || s->ready_poll_enabled;
+                        s->matrix_input_enabled;
 
         for (offset = 0; offset < 0x3c && !conflict; offset++) {
             MemoryRegionSection section = memory_region_find(
@@ -2942,12 +2919,7 @@ void msm5xxx_poc_init(MachineState *machine)
              (uint64_t)s->eeprom_gpio_base + MSM5XXX_POC_EEPROM_GPIO_SIZE >
                 0x03000720) ||
             s->matrix_input_loop || s->matrix_input_kp_low5 ||
-            s->matrix_input_sv130_low5 || s->matrix_input_row734 ||
-            (s->ready_poll_enabled &&
-             (s->ready_status_address == 0x03000720 ||
-              s->ready_pulse_address == 0x03000720 ||
-              (s->ready_poll_control_enabled &&
-               s->ready_control_address == 0x03000720)));
+            s->matrix_input_sv130_low5 || s->matrix_input_row734;
         memory_region_unref(section.mr);
         if (conflict) {
             error_report("GPIO input contract conflicts with another GPIO owner");
@@ -3335,13 +3307,6 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion(get_system_memory(), 0x02820000,
                                     &s->direct_lcd_control);
     }
-    if (s->uart2_tx_ready_enabled) {
-        memory_region_init_io(&s->uart2_tx_ready_region, OBJECT(machine),
-                              &msm5xxx_poc_uart2_tx_ready_ops, s,
-                              "msm5xxx-poc.uart2-tx-ready", 1);
-        memory_region_add_subregion_overlap(get_system_memory(), 0x030007c0,
-                                            &s->uart2_tx_ready_region, 2);
-    }
     if (s->lcd_trace_enabled) {
         memory_region_init_ram(&s->lcd_trace, NULL,
                                "msm5xxx-poc.lcd-trace",
@@ -3399,30 +3364,6 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
         qemu_chr_fe_init(&s->audio_stream_chr, chr, &error_fatal);
-    }
-    s->ready_poll_status = s->ready_poll_enabled ?
-        MSM5XXX_POC_READY_OBSERVING : MSM5XXX_POC_READY_DISABLED;
-    if (s->ready_poll_enabled && !s->ready_poll_lcd_enabled) {
-        memory_region_init_io(&s->ready_status, OBJECT(machine),
-                              &msm5xxx_poc_ready_status_ops, s,
-                              "msm5xxx-poc.ready-status", 1);
-        memory_region_add_subregion_overlap(get_system_memory(),
-                                            s->ready_status_address,
-                                            &s->ready_status, 1);
-        memory_region_init_io(&s->ready_pulse, OBJECT(machine),
-                              &msm5xxx_poc_ready_pulse_ops, s,
-                              "msm5xxx-poc.ready-pulse", 1);
-        memory_region_add_subregion_overlap(get_system_memory(),
-                                            s->ready_pulse_address,
-                                            &s->ready_pulse, 1);
-        if (s->ready_poll_control_enabled) {
-            memory_region_init_io(&s->ready_control, OBJECT(machine),
-                                  &msm5xxx_poc_ready_control_ops, s,
-                                  "msm5xxx-poc.ready-control", 1);
-            memory_region_add_subregion_overlap(get_system_memory(),
-                                                s->ready_control_address,
-                                                &s->ready_control, 1);
-        }
     }
     s->uart_console_realized = true;
     if (s->uart_console_enabled) {

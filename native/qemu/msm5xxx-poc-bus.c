@@ -155,13 +155,10 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x3c:
         return s->lcd_trace_overflow;
     case 0x40:
-        return s->ready_poll_status;
     case 0x44:
-        return s->ready_poll_reads;
     case 0x48:
-        return s->ready_poll_cycles;
     case 0x4c:
-        return s->ready_poll_responses;
+        return 0;
     case 0x50:
         return s->rex_irq_ticks;
     case 0x54:

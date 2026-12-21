@@ -1046,12 +1046,6 @@ static bool msm5xxx_poc_lcd_claimed_by_small_nand(
     if (msm5xxx_poc_ma5_shared_lcd_port(s) == (int)port_index) {
         return false;
     }
-    if (s->ready_poll_enabled &&
-        (msm5xxx_poc_addr_in_lcd_port(s->ready_status_address, base) ||
-         (s->ready_poll_control_enabled &&
-          msm5xxx_poc_addr_in_lcd_port(s->ready_control_address, base)))) {
-        return false;
-    }
     return true;
 }
 

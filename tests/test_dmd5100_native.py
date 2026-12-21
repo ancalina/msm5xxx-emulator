@@ -31,6 +31,7 @@ class DMD5100NativeTests(unittest.TestCase):
 #include <assert.h>
 #include <errno.h>
 #include <glib.h>
+#include "msm5xxx-uart.h"
 typedef uint64_t hwaddr;
 typedef int MemTxResult;
 #define MEMTX_OK 0
@@ -42,6 +43,7 @@ typedef struct { bool enabled,readonly; } MemoryRegion;
 typedef struct { bool thumb; uint32_t cpsr,regs[16]; struct { uint64_t sctlr_el[4]; uint32_t fcseidr_ns,fcseidr_s; } cp15; } CPUEnv;
 typedef struct { CPUEnv env; } ARMCPU;
 static uint32_t cpsr_read(CPUEnv *env){return env->cpsr;}
+typedef struct QEMUTimer QEMUTimer;
 typedef struct MSM5xxxPOCMachineState MSM5xxxPOCMachineState;
 ''' + declarations + r'''
 struct MSM5xxxPOCMachineState {
@@ -478,7 +480,8 @@ int main(void){
             path=Path(temporary);(path/'check.c').write_text(code)
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
                             '-fsanitize=undefined','-fno-sanitize-recover=all',
-                            str(path/'check.c'),'-o',str(path/'check'),*flags],check=True,timeout=30)
+                            '-I',str(repo/'native/qemu'),str(path/'check.c'),
+                            '-o',str(path/'check'),*flags],check=True,timeout=30)
             subprocess.run([str(path/'check')],check=True,timeout=10)
         init=function('msm5xxx_poc_init')
         self.assertLess(init.index('msm5xxx_poc_boot_keysense_init(machine'),init.index('msm5xxx_poc_dmd5100_topology(s)'))

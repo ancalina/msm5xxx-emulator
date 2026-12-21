@@ -1196,13 +1196,6 @@ int main(void) {
     assert(partial_owner_rejected(&s));s.board_revision_enabled=false;
     s.board_status_input_enabled=true;s.board_status_input_address=0x3000729;
     assert(partial_owner_rejected(&s));s.board_status_input_enabled=false;
-    s.ready_poll_enabled=true;s.ready_status_address=0x300072c;
-    assert(partial_owner_rejected(&s));s.ready_status_address=0x3000800;
-    s.ready_pulse_address=0x3000721;assert(partial_owner_rejected(&s));
-    s.ready_pulse_address=0x3000801;s.ready_poll_control_enabled=true;
-    s.ready_control_address=0x3000728;assert(partial_owner_rejected(&s));
-    s.ready_poll_enabled=false;
-
     property=msm5xxx_poc_get_matrix_loop(&s,&err);
     assert(!strcmp(property,"1801000:2:4:6"));free(property);
     assert(!strcmp(msm5xxx_poc_get_matrix_halfword(&s,&err),""));

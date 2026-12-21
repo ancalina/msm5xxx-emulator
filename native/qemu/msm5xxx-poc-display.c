@@ -170,9 +170,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
         cc->get_pc(CPU(s->cpu)), instructions, instructions >> 32
     );
     msm5xxx_poc_lcd_stream_append(
-        s, MSM5XXX_POC_DEVICE_STREAM_TELEMETRY, s->ready_poll_status,
-        s->ready_poll_phase | (s->ready_poll_cycles << 8),
-        s->ready_poll_reads, s->ready_poll_responses
+        s, MSM5XXX_POC_DEVICE_STREAM_TELEMETRY, 0, 0, 0, 0
     );
     msm5xxx_poc_audio_pcm_telemetry(s);
     msm5xxx_display_bridge_checkpoint(s->display_bridge);
@@ -1279,9 +1277,6 @@ static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
     MSM5xxxPOCLCDPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
     uint64_t value;
-    uint32_t address;
-    CPUClass *cc;
-    uint64_t now;
 
     if (offset + size > MSM5XXX_POC_LCD_SIZE) {
         return 0;
@@ -1290,34 +1285,13 @@ static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
     value = msm5xxx_poc_backing_read(
         s->lcd_backing[port->index], offset, size
     );
-    address = msm5xxx_poc_lcd_bases[port->index] + offset;
-    if (!s->ready_poll_lcd_enabled || size != 2 ||
-        address != s->ready_status_address || s->ready_poll_phase != 1) {
-        return value;
-    }
-    cc = CPU_GET_CLASS(s->cpu);
-    if (cc->get_pc(CPU(s->cpu)) !=
-        s->ready_poll_entry + s->ready_status_pc_offset) {
-        return value;
-    }
-    s->ready_poll_phase = 0;
-    s->ready_poll_reads++;
-    if (!(value & s->ready_status_mask)) {
-        return value;
-    }
-    s->ready_poll_cycles++;
-    now = icount_get_raw();
-    if (s->ready_poll_status == MSM5XXX_POC_READY_OBSERVING) {
-        s->ready_poll_status = MSM5XXX_POC_READY_CANDIDATE;
-        s->ready_poll_first_icount = now;
-    } else if (s->ready_poll_status == MSM5XXX_POC_READY_CANDIDATE &&
-               now - s->ready_poll_first_icount >=
-                   MSM5XXX_POC_READY_POLL_DELAY) {
-        s->ready_poll_status = MSM5XXX_POC_READY_ACCEPTED;
-    }
-    if (s->ready_poll_status == MSM5XXX_POC_READY_ACCEPTED) {
-        s->ready_poll_responses++;
-        return value & ~s->ready_status_mask;
+    if (port->index == 1 && offset == 0x0c && size == 2) {
+        if (s->lcd_busy[port->index] &&
+            icount_get_raw() - s->lcd_busy_started[port->index] >=
+                MSM5XXX_POC_LCD_BUSY_CYCLES) {
+            s->lcd_busy[port->index] = false;
+        }
+        value = (value & ~8u) | (s->lcd_busy[port->index] ? 8u : 0u);
     }
     return value;
 }
@@ -1330,22 +1304,9 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCLCDPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
-    uint32_t address;
 
     if (offset + size > MSM5XXX_POC_LCD_SIZE) {
         return;
-    }
-    address = msm5xxx_poc_lcd_bases[port->index] + offset;
-    if (s->ready_poll_lcd_enabled && size == 2 &&
-        address == s->ready_control_address &&
-        value == s->ready_control_value &&
-        s->ready_poll_status != MSM5XXX_POC_READY_REJECTED) {
-        CPUClass *cc = CPU_GET_CLASS(s->cpu);
-
-        if (cc->get_pc(CPU(s->cpu)) ==
-            s->ready_poll_entry + s->ready_control_pc_offset) {
-            s->ready_poll_phase = 1;
-        }
     }
     s->lcd_writes[port->index]++;
     msm5xxx_poc_lcd_trace_write(
@@ -1354,6 +1315,11 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(
         s->lcd_backing[port->index], offset, value, size
     );
+    if (port->index == 1 && size == 2 &&
+        (offset == 0x8 || offset == 0x0c)) {
+        s->lcd_busy[port->index] = true;
+        s->lcd_busy_started[port->index] = icount_get_raw();
+    }
 }
 /* split-source-end: 1abdc7ecedad3766 */
 /* split-source: e92ad018a8a75a3e */
@@ -2130,75 +2096,6 @@ void msm5xxx_poc_set_lcd_trace_chardev(Object *obj, const char *value,
     s->lcd_trace_chardev = g_strdup(value);
 }
 /* split-source-end: be3ab87bb55cad93 */
-/* split-source: 3e401aaef82be77c */
-
-
-char *msm5xxx_poc_get_lcd_status_poll(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->ready_poll_lcd_enabled) {
-        return g_strdup("");
-    }
-    return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x",
-                           s->ready_status_address, s->ready_status_mask,
-                           s->ready_control_address, s->ready_control_value,
-                           s->ready_poll_entry, s->ready_status_pc_offset,
-                           s->ready_control_pc_offset);
-}
-/* split-source-end: 3e401aaef82be77c */
-/* split-source: f5fce87654854aa1 */
-
-
-void msm5xxx_poc_set_lcd_status_poll(Object *obj, const char *value,
-                                            Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, mask, command, command_value, entry;
-    unsigned read_offset, write_offset, i;
-    char trailing;
-
-    if (s->ready_poll_enabled ||
-        sscanf(value, "%x:%x:%x:%x:%x:%x:%x%c", &status, &mask,
-               &command, &command_value, &entry, &read_offset,
-               &write_offset, &trailing) != 7 ||
-        (status & 1) || (command & 1) || status != command + 4 ||
-        !mask || mask > UINT8_MAX || (mask & (mask - 1)) ||
-        command_value > UINT16_MAX || (entry & 1) ||
-        (read_offset & 1) || (write_offset & 1) ||
-        write_offset >= read_offset || read_offset > 0x1000 ||
-        read_offset + 2 > s->primary_nor_size ||
-        entry > s->primary_nor_size - read_offset - 2) {
-        error_setg(
-            errp,
-            "lcd-status-poll must be STATUS:ONE_BIT_MASK:COMMAND:"
-            "COMMAND_VALUE:ENTRY:READ_OFF:WRITE_OFF"
-        );
-        return;
-    }
-    for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
-        hwaddr base = msm5xxx_poc_lcd_bases[i];
-
-        if (command >= base && command <= base + MSM5XXX_POC_LCD_SIZE - 2 &&
-            status >= base && status <= base + MSM5XXX_POC_LCD_SIZE - 2) {
-            break;
-        }
-    }
-    if (i == MSM5XXX_POC_LCD_PORTS) {
-        error_setg(errp, "lcd-status-poll addresses must share one LCD port");
-        return;
-    }
-    s->ready_status_address = status;
-    s->ready_status_mask = mask;
-    s->ready_control_address = command;
-    s->ready_control_value = command_value;
-    s->ready_poll_entry = entry;
-    s->ready_status_pc_offset = read_offset;
-    s->ready_control_pc_offset = write_offset;
-    s->ready_poll_lcd_enabled = true;
-    s->ready_poll_enabled = true;
-}
-/* split-source-end: f5fce87654854aa1 */
 /* split-source: ec901c8d5f27c62c */
 
 

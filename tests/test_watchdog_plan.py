@@ -1,39 +1,27 @@
 """Synthetic device composition and source coverage for watchdog planning."""
 import unittest
 
-from msm5xxx_emulator.detection.capabilities import (
-    Capability, Decision, Evidence, ResourceClaim, build_machine_plan,
-)
+from msm5xxx_emulator.detection.capabilities import Capability, Decision, Evidence, ResourceClaim, build_machine_plan
 from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
-from msm5xxx_emulator.detection.devices.ready_poll import ready_poll_plan
 from msm5xxx_emulator.detection.registry import device_domain
 find_watchdog_profile = device_domain('watchdog.rules').find_watchdog_profile
 watchdog_plan = device_domain('watchdog.rules').watchdog_plan
-from test_ready_plan import config, poll_image
 from test_watchdog import fixture
 
 
 class WatchdogPlanTests(unittest.TestCase):
     def devices(self):
         image, service, _ = fixture()
-        poll = poll_image(entry=0x1200, pulse=0x03000700)
-        image[:4] = poll[:4]
-        image[0x1200:len(poll)] = poll[0x1200:]
-        image = bytes(image)
         profile, reason = find_watchdog_profile(image)
         self.assertIsNotNone(profile, reason)
         return image, service, watchdog_plan(profile, image)
 
-    def test_native_forwarding_allows_ready_and_watchdog_on_one_byte(self):
-        image, _, watchdog = self.devices()
-        ready = ready_poll_plan(image, config(image))
-        self.assertEqual(len(ready.plan.capabilities), 1)
-        combined = build_machine_plan(
-            Decision('accepted', capability=item)
-            for item in watchdog.plan.capabilities + ready.plan.capabilities)
-        self.assertEqual(combined.status, 'accepted')
-        self.assertEqual(len(combined.plan.capabilities), 2)
+    def test_watchdog_owns_its_byte_without_ready_forwarding(self):
+        _, _, watchdog = self.devices()
+        claim = watchdog.plan.capabilities[0].claims[0]
+        self.assertEqual((claim.start, claim.end, claim.shared_resource,
+                          claim.semantics), (0x03000700, 0x03000701, None, None))
 
     def test_byte_backend_cannot_share_unforwarded_gpio_bits(self):
         _, _, watchdog = self.devices()

@@ -6,7 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection import registry
-from msm5xxx_emulator.detection.chip_layout import BlockLayout, ChipLayout, chip_layout
+from msm5xxx_emulator.detection.chip_layout import (
+    BlockLayout, ChipLayout, Evidence, _FOUND_KEYS, _add_access_evidence,
+    chip_layout,
+)
+from msm5xxx_emulator.detection.register_access import RegisterAccess
 
 
 class ChipLayoutMachinePropertiesTests(unittest.TestCase):
@@ -64,6 +68,32 @@ class ChipLayoutMachinePropertiesTests(unittest.TestCase):
             ["chip-layout-uart=b0c:03000b0c", "chip-layout-watchdog=wdog-v1"],
         )
 
+    def test_secondary_uart_is_selected_by_status_register_access(self) -> None:
+        image = self._image(0x03000f14, 0x03000e94, 0x03000c80)
+        layout = chip_layout(image)
+        self.assertEqual((layout.uart.variant, layout.uart.base),
+                         ("f0c", 0x03000f0c))
+        self.assertEqual((layout.uart_secondary.variant, layout.uart_secondary.base),
+                         ("e8c", 0x03000e8c))
+        self.assertEqual(
+            registry.block_machine_properties(image, SimpleNamespace(chip_layout=layout)),
+            [
+                "chip-family=MSM5100-style",
+                "chip-layout-uart=f0c:03000f0c",
+                "chip-layout-uart-secondary=e8c:03000e8c",
+                "chip-layout-irq=c80:03000c80",
+            ],
+        )
+
+    def test_secondary_uart_access_is_kept_alongside_primary_uart(self) -> None:
+        found = {name: {} for name in _FOUND_KEYS}
+        found["uart"][("f0c", 0x03000f0c)] = Evidence(0x03000f14, 0, None)
+        access = RegisterAccess(0, "thumb", 0x03000e94, 1, "read")
+
+        _add_access_evidence(found, (access,))
+
+        self.assertIn(("e8c", 0x03000e8c), found["uart"])
+
     def test_native_chip_layout_parsers(self) -> None:
         core = Path(__file__).resolve().parents[1] / "native/qemu"
         harness = r'''#include "msm5xxx-poc-blocks.h"
@@ -85,6 +115,11 @@ int main(void)
     assert(msm5xxx_poc_chip_layout_parse_block("b0c:03000b0c", &layout.uart) == NULL);
     assert(layout.uart.present && strcmp(layout.uart.variant, "b0c") == 0);
     assert(layout.uart.has_base && layout.uart.base == 0x03000b0cu);
+
+    assert(msm5xxx_poc_chip_layout_parse_block("e8c:03000e8c", &layout.uart_secondary) == NULL);
+    assert(layout.uart_secondary.present && layout.uart_secondary.has_base &&
+           strcmp(layout.uart_secondary.variant, "e8c") == 0 &&
+           layout.uart_secondary.base == 0x03000e8cu);
 
     assert(msm5xxx_poc_chip_layout_parse_block("wdog-v1", &layout.watchdog) == NULL);
     assert(layout.watchdog.present && strcmp(layout.watchdog.variant, "wdog-v1") == 0);
