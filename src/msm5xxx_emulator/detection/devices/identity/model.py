@@ -7,6 +7,14 @@ from msm5xxx_emulator.detection.devices.identity.chipset import detect_chipset
 
 MODEL_RE = re.compile(rb"(?:" rb"(?:SCH|SPH)-[A-Z]\d{3,4}|LG-[A-Z]{1,3}\d{3,4}|SCP-?\d{3,4}|" rb"IM-\d{4}|(?:PG|PH|PT)-[A-Z]\d{3,4}[A-Z]?|C-\d{3,4}|"
     rb"CX-\d{3,4}[A-Z]?|KTFT-[A-Z]\d{3,4}" rb")(?![A-Z0-9])")
+_MODEL_FIELD_RE = re.compile(rb"(?<![A-Z0-9])(?:MODEL(?:[ _-]?(?:NAME|ID|NUMBER|NO))?|PRODUCT[ _-]?NAME|DEVICE[ _-]?(?:NAME|MODEL))"
+    rb"(?:(?:[ \t]*[:=][ \t]*\x00{0,4})|(?:\x00{1,4}))([A-Z][A-Z0-9._/-]{2,23})(?![A-Z0-9])", re.I)
+_CDM_RECORD_RE = re.compile(rb"(?<![A-Z0-9])CDM-?(\d{4})\x00UTSTARCOM INCORPORATED\x00", re.I)
+_APPEAL_RECORD_RE = re.compile(rb"APPEAL TELELCOM\x00(V[0-9]{3,4})\x00", re.I)
+_USER_AGENT_MODEL_RE = re.compile(rb";\s*([A-Z][A-Z0-9-]{2,23});\s*CELLPHONE\)", re.I)
+_BREW_DEVICE_RECORD_RE = re.compile(rb"DeviceID\x00{1,4}([A-Z0-9._-]{3,32})\x00{1,4}Name\x00{1,4}"
+    rb"([A-Z0-9._/-]{3,32})\x00{1,4}Manufacturer\x00{1,4}([A-Z][A-Z0-9 .,&'-]{2,40})"
+    rb"\x00{1,4}Status\x00{1,4}Version(?:\x00|$)", re.I)
 PRODUCT_TUPLE_RE = re.compile(rb"(?<![A-Z0-9])([A-Z][A-Z0-9]{1,7})\x00{1,4}" rb"([A-Z]\d{3,4})\x00{1,5}(MSM\d{4})\x00")
 MOBILE_TYPE_RE = re.compile(rb"m_MobileType:\s*([A-Z][A-Z0-9]{1,7})-([A-Z]{1,3}\d{3,4});" rb"([A-Z0-9]+)")
 
@@ -45,12 +53,19 @@ def embedded_model_scores(image: bytes) -> dict[str, int]:
         scores[candidate] = score
     return scores
 
-def verified_embedded_model(image: bytes, scores: dict[str, int] | None = None) -> str | None:
-    ranked = sorted((scores if scores is not None else embedded_model_scores(image)).items(), key=lambda item: (-item[1], item[0]),)
+def _score_verified_model(scores: dict[str, int]) -> str | None:
+    ranked = sorted(scores.items(), key=lambda item: (-item[1], item[0]))
     if not ranked or ranked[0][1] < 6:
         return None
     second_score = ranked[1][1] if len(ranked) > 1 else -1
     return ranked[0][0] if ranked[0][1] - second_score >= 3 else None
+
+def verified_embedded_model(image: bytes, scores: dict[str, int] | None = None) -> str | None:
+    scored = _score_verified_model(scores if scores is not None else embedded_model_scores(image))
+    if scored is not None:
+        return scored
+    code_references = _model_code_reference_offsets(image)
+    return next(iter(code_references)) if len(code_references) == 1 else None
 
 def structured_mobiletype_model(image: bytes, chipset: str | None = None, *, evidence_offsets: list[int] | None = None) -> str | None:
     """Return one product label closed by tuple and labelled MobileType data."""
@@ -89,6 +104,119 @@ _PRODUCT_ALLOCATOR = bytes.fromhex("80b40c4f021c9108386849000b1801219207920f002a
 _AT_PRODUCT_RE = re.compile(rb"([A-Za-z][A-Za-z .,&-]{1,63})\x00(" + MODEL_RE.pattern + rb") *\x00{1,3}OK\x00CONNECT\x00RING\x00NO CARRIER\x00")
 _AT_SWVER_RE = re.compile(rb"([A-Za-z][A-Za-z .,&'-]{1,63})\x00(" + MODEL_RE.pattern + rb")\x00S/W VER:[^\x00]{0,24}\x00OK\x00CONNECT\x00RING\x00NO CARRIER\x00")
 _AT_SWVER_COMPANY = (b"ELECTRONICS", b"CORPORATION", b"INCORPORATED", b"CO. LTD", b"CO.,LTD")
+
+def _model_field_records(image: bytes) -> dict[str, tuple[int, ...]]:
+    records: dict[str, set[int]] = {}
+    for match in _MODEL_FIELD_RE.finditer(image):
+        value = match.group(1)
+        if sum(48 <= byte <= 57 for byte in value) < 2:
+            continue
+        model = canonical_model(value)
+        records.setdefault(model, set()).update((match.start(), match.start(1)))
+    return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
+
+# shortcut: accept these typed text records only; add a parser when IDA finds another referenced field layout.
+def _usb_descriptor_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
+    records: dict[str, set[int]] = {}
+    position = image.find(b"\x03", 1)
+    while position >= 1:
+        start = position - 1
+        length = image[start]
+        position = image.find(b"\x03", position + 1)
+        if length < 8 or length > 96 or length & 1 or start + length > len(image):
+            continue
+        raw = image[start + 2:start + length]
+        if any(raw[index] for index in range(1, len(raw), 2)):
+            continue
+        text = raw[::2].upper()
+        for match in MODEL_RE.finditer(text):
+            model = canonical_model(match.group())
+            records.setdefault(model, set()).update((start, start + 2 + 2 * match.start()))
+    return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
+
+def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
+    records: dict[str, set[int]] = {}
+    for match in _BREW_DEVICE_RECORD_RE.finditer(image):
+        value = match.group(2)
+        if sum(48 <= byte <= 57 for byte in value) < 2:
+            continue
+        model = canonical_model(value)
+        records.setdefault(model, set()).update((match.start(), match.start(2)))
+    return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
+
+# shortcut: Thumb PC-relative references and literal pointers only; add indexed-table tracing if IDA finds a table-only identity.
+def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
+    """Find names reached by Thumb PC-relative code references or literal pointers."""
+    candidates: dict[str, set[int]] = {}
+
+    def add(value: bytes, offset: int) -> None:
+        model = canonical_model(value)
+        candidates.setdefault(model, set()).add(offset)
+
+    upper = image.upper()
+    for match in MODEL_RE.finditer(upper):
+        add(match.group(), match.start())
+    for match in _USER_AGENT_MODEL_RE.finditer(upper):
+        if sum(48 <= byte <= 57 for byte in match.group(1)) >= 2:
+            add(match.group(1), match.start(1))
+    for match in MOBILE_TYPE_RE.finditer(image):
+        add(match.group(1) + b"-" + match.group(2), match.start(1))
+    for model, offsets in _model_field_records(image).items():
+        candidates.setdefault(model, set()).update(offsets)
+    for parsed in (_usb_descriptor_model_records(image), _brew_device_model_records(image)):
+        for model, offsets in parsed.items():
+            candidates.setdefault(model, set()).update(offsets)
+    for match in _CDM_RECORD_RE.finditer(upper):
+        add(b"CDM-" + match.group(1), match.start())
+    for match in _APPEAL_RECORD_RE.finditer(upper):
+        add(match.group(1), match.start(1))
+
+    def string_start(offset: int) -> int:
+        start = offset
+        while start > 0 and offset - start < 256 and 0x20 <= image[start - 1] <= 0x7e:
+            start -= 1
+        return start
+
+    def thumb_adr(target: int) -> bool:
+        first = max(0, target - 1024) & ~1
+        for pc in range(first, min(target + 1, len(image) - 1), 2):
+            word = int.from_bytes(image[pc:pc + 2], "little")
+            if word & 0xf800 == 0xa000 and ((pc + 4) & ~3) + (word & 0xff) * 4 == target:
+                return True
+        return False
+
+    def thumb_literal_cell(cell: int) -> bool:
+        first = max(0, cell - 1024) & ~1
+        for pc in range(first, min(cell + 1, len(image) - 1), 2):
+            word = int.from_bytes(image[pc:pc + 2], "little")
+            if word & 0xf800 == 0x4800 and ((pc + 4) & ~3) + (word & 0xff) * 4 == cell:
+                return True
+        return False
+
+    references: dict[str, tuple[int, ...]] = {}
+    for model, offsets in candidates.items():
+        reached = []
+        for offset in offsets:
+            targets = {offset, string_start(offset)}
+            if any(thumb_adr(target) for target in targets):
+                reached.append(offset)
+                continue
+            for target in targets:
+                for value in {target, target | 1}:
+                    needle = value.to_bytes(4, "little")
+                    cell_at = 0
+                    while (cell := image.find(needle, cell_at)) >= 0:
+                        cell_at = cell + 1
+                        if thumb_literal_cell(cell):
+                            reached.append(offset)
+                            break
+                    if reached and reached[-1] == offset:
+                        break
+                if reached and reached[-1] == offset:
+                    break
+        if reached:
+            references[model] = tuple(sorted(set(reached)))
+    return references
 
 def _company_key(value: str) -> tuple[str, ...]:
     return tuple(word for word in re.findall(r"[A-Z0-9]+", value.upper()) if word not in {"CO", "LTD", "INC", "CORPORATION", "INCORPORATED"})
@@ -297,7 +425,8 @@ def _browser_product_model(image: bytes) -> tuple[str | None, str]:
         return None, 'browser-product-ambiguous'
     return complete[0] if complete else (None, 'browser-product-none')
 
-def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None) -> list[tuple[str, str, int, tuple[int, ...]]]:
+def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None,
+                    code_references: dict[str, tuple[int, ...]] | None = None) -> list[tuple[str, str, int, tuple[int, ...]]]:
     """Collect independent identity observations and their firmware offsets."""
     observations = []
     upper = image.upper()
@@ -308,6 +437,21 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None) -
         # Context-bound repeated literals are useful, but inherited strings are common.
         if score >= 5:
             observations.append((model, "embedded", score, tuple(offsets.get(model, ()))))
+    for model, field_offsets in _model_field_records(image).items():
+        observations.append((model, "model-field", 5, field_offsets))
+    for model, field_offsets in _brew_device_model_records(image).items():
+        observations.append((model, "brew-device-name", 5, field_offsets))
+    for model, field_offsets in _usb_descriptor_model_records(image).items():
+        observations.append((model, "usb-descriptor", 5, field_offsets))
+    for match in _USER_AGENT_MODEL_RE.finditer(upper):
+        value = match.group(1)
+        if sum(48 <= byte <= 57 for byte in value) >= 2:
+            observations.append((canonical_model(value), "user-agent-model", 5, (match.start(1),)))
+    for match in MOBILE_TYPE_RE.finditer(image):
+        model = canonical_model(match.group(1) + b"-" + match.group(2))
+        observations.append((model, "mobiletype-record", 5, (match.start(1),)))
+    for model, reference_offsets in (code_references or {}).items():
+        observations.append((model, "code-reference", 8, reference_offsets))
     swver_records = []
     for match in _AT_SWVER_RE.finditer(image):
         company = match.group(1).upper()
@@ -318,13 +462,13 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None) -
         model = next(iter(swver_models))
         observations.append((model, "at-revision-identity", 6, tuple(offset for _, offset in swver_records)))
     # Manufacturer-bound CDM labels are corroborated by a distinct version record.
-    cdm_records = list(re.finditer(rb"(?<![A-Z0-9])CDM-?(\d{4})\x00UTSTARCOM INCORPORATED\x00", upper))
+    cdm_records = list(_CDM_RECORD_RE.finditer(upper))
     if len(cdm_records) == 1:
         record = cdm_records[0]
         version = upper.find(b"UTSTARCOM INCORPORATED\x00S/W VER:")
         if version >= 0 and version // 0x1000 != record.start() // 0x1000:
             observations.append(("CDM-" + record.group(1).decode("ascii"), "manufacturer-cdm", 6, (record.start(), version)))
-    appeal_records = list(re.finditer(rb"APPEAL TELELCOM\x00(V[0-9]{3,4})\x00", upper))
+    appeal_records = list(_APPEAL_RECORD_RE.finditer(upper))
     if len(appeal_records) == 1:
         record = appeal_records[0]
         token = record.group(1)
@@ -361,8 +505,11 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None) -
 def detect_model(image: bytes, path: Path, scores: dict[str, int] | None = None, chipset: str | None = None, *, notes: list[str] | None = None) -> str | None:
     """Aggregate firmware observations, preserving verified embedded identities."""
     scores = scores if scores is not None else embedded_model_scores(image)
-    verified = verified_embedded_model(image, scores)
-    observations = _model_evidence(image, scores, chipset)
+    verified = _score_verified_model(scores)
+    code_references = {} if verified is not None else _model_code_reference_offsets(image)
+    if verified is None and len(code_references) == 1:
+        verified = next(iter(code_references))
+    observations = _model_evidence(image, scores, chipset, code_references)
     families: dict[tuple[str, str], int] = {}
     for model, kind, weight, _ in observations:
         # Mobile type and embedded literals overlap; count their family once.
