@@ -1,6 +1,7 @@
 """Firmware model identity detection."""
 from __future__ import annotations
 from pathlib import Path
+import functools
 import re
 from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
 from msm5xxx_emulator.detection.devices.identity.chipset import detect_chipset
@@ -15,49 +16,13 @@ _NUMERIC_MODEL_LABEL_RE = re.compile(rb"(?<![A-Z0-9])(?:MODEL(?:[ _.-]*(?:ID|NO\
 _NUMERIC_MODEL_VALUE_RE = re.compile(rb"(0x[0-9A-F]{2,8}|[0-9]{2,8})(?![A-Z0-9])", re.I)
 # Populated only by unique same-image pairs of a labelled ID and a verified code name.
 _NUMERIC_MODEL_NAMES: dict[int, str] = {
-    1: "SCH-A562",
-    3: "SCH-V122",
-    19: "SK-5400",
-    20: "LG-SD1020",
-    22: "SCP-7200",
-    25: "SCH-X150",
-    26: "SCH-X250",
-    27: "SCH-X460",
-    29: "SCH-X290",
-    30: "SCH-X430",
-    31: "SCH-X570",
-    32: "SCH-X590",
-    36: "SCH-X600",
-    38: "SCH-X700",
-    40: "SCH-E100",
-    41: "SCH-V300",
-    43: "SCH-X730",
-    45: "SCH-A612",
-    47: "SCH-E110",
-    48: "SCH-E120",
-    49: "SCH-E130",
-    52: "SCH-E200",
-    53: "SCH-V310",
-    55: "SCH-X820",
-    56: "SCH-X800",
-    57: "SCH-E140",
-    58: "SCH-E160",
-    59: "SCH-E170",
-    61: "SCH-E250",
-    63: "SCH-E300",
-    64: "SCH-E370",
-    68: "SCH-V330",
-    69: "SCH-V420",
-    75: "SCH-V450",
-    85: "SCH-V540",
-    90: "SCH-V490",
-    97: "SCH-E580",
-    125: "SPH-A840",
-    237: "SCP-7500",
-    310: "SPH-A640",
-    2400: "SCP-2400",
-    6600: "SCP-6600",
-    7007: "SPH-W6300",
+    1: "SCH-A562", 3: "SCH-V122", 19: "SK-5400", 20: "LG-SD1020", 22: "SCP-7200", 25: "SCH-X150", 26: "SCH-X250",
+    27: "SCH-X460", 29: "SCH-X290", 30: "SCH-X430", 31: "SCH-X570", 32: "SCH-X590", 36: "SCH-X600", 38: "SCH-X700",
+    40: "SCH-E100", 41: "SCH-V300", 43: "SCH-X730", 45: "SCH-A612", 47: "SCH-E110", 48: "SCH-E120", 49: "SCH-E130",
+    52: "SCH-E200", 53: "SCH-V310", 55: "SCH-X820", 56: "SCH-X800", 57: "SCH-E140", 58: "SCH-E160", 59: "SCH-E170",
+    61: "SCH-E250", 63: "SCH-E300", 64: "SCH-E370", 68: "SCH-V330", 69: "SCH-V420", 75: "SCH-V450", 85: "SCH-V540",
+    90: "SCH-V490", 97: "SCH-E580", 125: "SPH-A840", 237: "SCP-7500", 310: "SPH-A640", 2400: "SCP-2400",
+    6600: "SCP-6600", 7007: "SPH-W6300",
 }
 _CDM_RECORD_RE = re.compile(rb"(?<![A-Z0-9])CDM-?(\d{4})\x00UTSTARCOM INCORPORATED\x00", re.I)
 _APPEAL_RECORD_RE = re.compile(rb"APPEAL TELELCOM\x00(V[0-9]{3,4})\x00", re.I)
@@ -160,9 +125,27 @@ _AT_PRODUCT_RE = re.compile(rb"([A-Za-z][A-Za-z .,&-]{1,63})\x00(" + MODEL_RE.pa
 _AT_SWVER_RE = re.compile(rb"([A-Za-z][A-Za-z .,&'-]{1,63})\x00(" + MODEL_RE.pattern + rb")\x00S/W VER:[^\x00]{0,24}\x00OK\x00CONNECT\x00RING\x00NO CARRIER\x00")
 _AT_SWVER_COMPANY = (b"ELECTRONICS", b"CORPORATION", b"INCORPORATED", b"CO. LTD", b"CO.,LTD")
 
+@functools.lru_cache(maxsize=1)
+def _upper(image: bytes) -> bytes:
+    return image.upper()
+
+def _anchored_matches(pattern: re.Pattern, image: bytes, word: bytes, back: int = 0, span: int = 0):
+    """Case-insensitive matches of pattern, tried only around occurrences of a word every match contains."""
+    upper = _upper(image)
+    seen = set()
+    at = upper.find(word)
+    while at >= 0:
+        matches = pattern.finditer(image, max(0, at - back), at + len(word) + span) if back else (pattern.match(image, at),)
+        for match in matches:
+            if match is not None and match.start() not in seen:
+                seen.add(match.start())
+                yield match
+        at = upper.find(word, at + 1)
+
+@functools.lru_cache(maxsize=1)
 def _model_field_records(image: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
-    for match in _MODEL_FIELD_RE.finditer(image):
+    for match in (match for word in (b"MODEL", b"PRODUCT", b"DEVICE") for match in _anchored_matches(_MODEL_FIELD_RE, image, word)):
         value = match.group(1)
         if sum(48 <= byte <= 57 for byte in value) < 2:
             continue
@@ -171,6 +154,7 @@ def _model_field_records(image: bytes) -> dict[str, tuple[int, ...]]:
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
 # shortcut: accept these typed text records only; add a parser when IDA finds another referenced field layout.
+@functools.lru_cache(maxsize=1)
 def _usb_descriptor_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
     position = image.find(b"\x03", 1)
@@ -189,9 +173,10 @@ def _usb_descriptor_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
             records.setdefault(model, set()).update((start, start + 2 + 2 * match.start()))
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
+@functools.lru_cache(maxsize=1)
 def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
-    for match in _BREW_DEVICE_RECORD_RE.finditer(image):
+    for match in _anchored_matches(_BREW_DEVICE_RECORD_RE, image, b"DEVICEID"):
         value = match.group(2)
         if sum(48 <= byte <= 57 for byte in value) < 2:
             continue
@@ -199,9 +184,10 @@ def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
         records.setdefault(model, set()).update((match.start(), match.start(2)))
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
+# shortcut: labels with at most 32 bytes between ID/NO/NUMBER and MODEL; widen the window if a firmware needs it.
 def _numeric_model_id_records(image: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
-    for label in _NUMERIC_MODEL_LABEL_RE.finditer(image):
+    for label in _anchored_matches(_NUMERIC_MODEL_LABEL_RE, image, b"MODEL", 32, 32):
         raw_suffix = image[label.end():label.end() + 64]
         suffix = raw_suffix.lstrip(b"\x00 \t:=#")
         value = _NUMERIC_MODEL_VALUE_RE.match(suffix)
@@ -228,7 +214,7 @@ def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
     upper = image.upper()
     for match in MODEL_RE.finditer(upper):
         add(match.group(), match.start())
-    for match in _USER_AGENT_MODEL_RE.finditer(upper):
+    for match in (_USER_AGENT_MODEL_RE.finditer(upper) if b"CELLPHONE)" in upper else ()):
         if sum(48 <= byte <= 57 for byte in match.group(1)) >= 2:
             add(match.group(1), match.start(1))
     for match in MOBILE_TYPE_RE.finditer(image):
@@ -238,7 +224,7 @@ def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
     for parsed in (_usb_descriptor_model_records(image), _brew_device_model_records(image)):
         for model, offsets in parsed.items():
             candidates.setdefault(model, set()).update(offsets)
-    for match in _CDM_RECORD_RE.finditer(upper):
+    for match in (_CDM_RECORD_RE.finditer(upper) if b"UTSTARCOM INCORPORATED\x00" in upper else ()):
         add(b"CDM-" + match.group(1), match.start())
     for match in _APPEAL_RECORD_RE.finditer(upper):
         add(match.group(1), match.start(1))
@@ -259,20 +245,32 @@ def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
                 pointer_records.setdefault(target, set()).add(record)
                 pointer_records.setdefault(target | 1, set()).add(record)
 
+    def referenced(target: int, opcode: int) -> bool:
+        """True when a Thumb ADR (0xa0) or LDR literal (0x48) at some halfword reaches target."""
+        if target & 3:
+            return False
+        for imm in range(256):
+            base = target - imm * 4
+            for pc in (base - 4, base - 2):
+                if 0 <= pc < len(image) - 1 and image[pc] == imm and image[pc + 1] & 0xf8 == opcode:
+                    return True
+        return False
+
+    # Search backwards from the few candidate strings instead of decoding every halfword.
     reached: dict[str, set[int]] = {}
-    for pc in range(0, len(image) - 1, 2):
-        word = image[pc] | image[pc + 1] << 8
-        if word & 0xf800 == 0xa000:
-            target = ((pc + 4) & ~3) + (word & 0xff) * 4
-            records = target_records.get(target, ())
-        elif word & 0xf800 == 0x4800:
-            cell = ((pc + 4) & ~3) + (word & 0xff) * 4
-            value = int.from_bytes(image[cell:cell + 4], "little") if cell <= len(image) - 4 else -1
-            records = pointer_records.get(value, ())
-        else:
-            continue
-        for model, offset in records:
-            reached.setdefault(model, set()).add(offset)
+    for target, records in target_records.items():
+        if referenced(target, 0xa0):
+            for model, offset in records:
+                reached.setdefault(model, set()).add(offset)
+    for value, records in pointer_records.items():
+        needle = value.to_bytes(4, "little") if 0 <= value < 1 << 32 else None
+        cell = image.find(needle) if needle else -1
+        while cell >= 0:
+            if cell & 3 == 0 and referenced(cell, 0x48):
+                for model, offset in records:
+                    reached.setdefault(model, set()).add(offset)
+                break
+            cell = image.find(needle, cell + 1)
 
     references = {model: tuple(sorted(offsets)) for model, offsets in reached.items()}
     return references
@@ -502,7 +500,7 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None,
         observations.append((model, "brew-device-name", 5, field_offsets))
     for model, field_offsets in _usb_descriptor_model_records(image).items():
         observations.append((model, "usb-descriptor", 5, field_offsets))
-    for match in _USER_AGENT_MODEL_RE.finditer(upper):
+    for match in (_USER_AGENT_MODEL_RE.finditer(upper) if b"CELLPHONE)" in upper else ()):
         value = match.group(1)
         if sum(48 <= byte <= 57 for byte in value) >= 2:
             observations.append((canonical_model(value), "user-agent-model", 5, (match.start(1),)))
