@@ -297,29 +297,6 @@ def timeout_bit0_fixture(status_base: int = 0x030007B0,
     return bytes(code)
 
 
-def lcd_halfword_fixture(prefix: bytes = b"") -> bytes:
-    helper = len(prefix)
-    entry = helper + 22
-    callsite = entry + 2
-    displacement = helper - callsite - 4
-    branch = struct.pack(
-        "<2H", 0xF000 | (displacement >> 12 & 0x7FF),
-        0xF800 | (displacement >> 1 & 0x7FF),
-    )
-    code = bytearray(prefix + bytes.fromhex(
-        "0521c90508818889704700bf380100020843021c00b50820"
-    ) + branch + bytes.fromhex(
-        "0009fad206200521c90508818a8108bc1847"
-    ))
-    caller = len(code)
-    displacement = entry - 8 - caller - 4
-    code.extend(struct.pack(
-        "<2H", 0xF000 | (displacement >> 12 & 0x7FF),
-        0xF800 | (displacement >> 1 & 0x7FF),
-    ))
-    return bytes(code)
-
-
 class ReadyPollDetectionTests(unittest.TestCase):
     def test_exact_poll_returns_firmware_addresses(self) -> None:
         self.assertEqual(find_ready_poll_profile(fixture()), {
@@ -480,9 +457,9 @@ class ReadyPollDetectionTests(unittest.TestCase):
         for member in [profile, *variants]:
             self.assertNotIn("followup_entry", member)
             self.assertNotIn("uart_rx_empty_read_pc_offset", member)
-        from msm5xxx_emulator.detection.devices.ready_poll.projection import ready_poll_property
-        self.assertEqual(ready_poll_property(profile), (
-            "ready-poll-sites=3000f14:8:3000700:8,,10,,c,,e;c0,,0,,6,,8;d8,,0,,6,,8", None))
+        self.assertEqual((profile["status_address"], profile["mask"],
+                          profile["pulse_address"]),
+                         (0x03000f14, 8, 0x03000700))
 
     def test_timeout_bit0_helper_admits_both_loop_heads(self) -> None:
         profile = find_ready_poll_profile(timeout_bit0_fixture())
@@ -497,9 +474,6 @@ class ReadyPollDetectionTests(unittest.TestCase):
                             and member["pulse_set_pc_offset"] == 6
                             and member["pulse_clear_pc_offset"] == 8
                             for member in profile["variants"]))
-        from msm5xxx_emulator.detection.devices.ready_poll.projection import ready_poll_property
-        self.assertEqual(ready_poll_property(profile), (
-            "ready-poll-sites=30007b4:1:3000600:1c,,0,,6,,8;34,,0,,6,,8", None))
         near = bytearray(timeout_bit0_fixture())
         near[0x20] ^= 1
         self.assertIsNone(find_ready_poll_profile(bytes(near)))
@@ -513,13 +487,11 @@ class ReadyPollDetectionTests(unittest.TestCase):
         self.assertEqual(signatures[0], "thumb-lsrs-bcc-pulse-rotated-v1")
         self.assertEqual(signatures[1:], ["thumb-lsrs-bhs-timeout-pulse-v1",
                                           "thumb-lsrs-bhs-timeout-pulse-v1"])
-        from msm5xxx_emulator.detection.devices.ready_poll.projection import ready_poll_property
-        serialized, reason = ready_poll_property(profile)
-        self.assertIsNone(reason)
         base = len(arithmetic_rotated_fixture())
-        self.assertTrue(serialized.startswith("ready-poll-sites=30007b4:8:3000600:"))
-        self.assertIn(f"{base + 0x1C:x},,0,,6,,8", serialized)
-        self.assertIn(f"{base + 0x34:x},,0,,6,,8", serialized)
+        self.assertEqual(profile["status_address"], 0x030007b4)
+        self.assertEqual(profile["pulse_address"], 0x03000600)
+        self.assertEqual([member["entries"] for member in profile["variants"]][1:],
+                         [[base + 0x1c], [base + 0x34]])
 
     def test_arithmetic_rotated_poll_requires_closed_producer_and_unique_caller(self) -> None:
         for subtract, pulse, status in (
@@ -791,110 +763,6 @@ class ReadyPollDetectionTests(unittest.TestCase):
         self.assertIsNone(find_ready_poll_profile(
             fixture() + control_fixture()
         ))
-
-    def test_lcd_halfword_poll_requires_exact_helper_and_caller(self) -> None:
-        self.assertEqual(find_ready_poll_profile(lcd_halfword_fixture()), {
-            "signature": "thumb-lcd-halfword-busy-clear-v1",
-            "admission": "experimental-only",
-            "status_address": 0x0280000C,
-            "mask": 0x08,
-            "command_address": 0x02800008,
-            "command_value": 0x08,
-            "status_read_pc_offset": 6,
-            "command_write_pc_offset": 4,
-            "entries": [0],
-        })
-        near = bytearray(lcd_halfword_fixture())
-        near[-4] ^= 1
-        self.assertIsNone(find_ready_poll_profile(bytes(near)))
-        near = bytearray(lcd_halfword_fixture())
-        near[12] ^= 1
-        self.assertEqual(find_ready_poll_profile(bytes(near))["signature"],
-                         "thumb-lcd-halfword-busy-clear-v1")
-        near = bytearray(lcd_halfword_fixture())
-        near[14] ^= 1
-        self.assertIsNone(find_ready_poll_profile(bytes(near)))
-        self.assertIsNone(find_ready_poll_profile(
-            lcd_halfword_fixture(lcd_halfword_fixture())
-        ))
-        self.assertEqual(
-            find_ready_poll_profile(lcd_halfword_fixture(fixture()))["signature"],
-            "thumb-lsrs-bhs-pulse-v1",
-        )
-
-
-class TransportGateTests(unittest.TestCase):
-    def test_variants_preserve_sites_and_reject_malformed_ownership(self) -> None:
-        from copy import deepcopy
-        from tests.test_qemu_input_transport import MODULE
-
-        uart = find_ready_poll_profile(uart_csr_sr_fixture())
-        uart["entries"] = [0x27D4]
-        uart["uart_rx_empty_read_pc_offset"] = 0xA0
-        rotated = find_ready_poll_profile(arithmetic_rotated_fixture())
-        rotated["entries"] = [0x1158]
-        profile = {
-            "signature": "thumb-byte-ready-pulse-variants-v1",
-            "admission": "temporary-evidence-gated",
-            "status_address": 0x030007B4,
-            "mask": 8,
-            "pulse_address": 0x03000600,
-            "variants": [uart, rotated],
-        }
-        self.assertEqual(MODULE.qemu_ready_poll_property(profile), (
-            "ready-poll-sites=30007b4:8:3000600:"
-            "27d4,,2,,c,,10,,a0;1158,,14,,10,,12", None))
-        framed = deepcopy(profile)
-        framed["variants"][0]["uart_rx_empty_frame_read_pc_offset"] = 0x100
-        self.assertEqual(MODULE.qemu_ready_poll_property(framed), (
-            "ready-poll-sites=30007b4:8:3000600:"
-            "27d4,,2,,c,,10,,a0,,100;1158,,14,,10,,12", None))
-        plain = deepcopy(profile)
-        plain["variants"][0] = {
-            **find_ready_poll_profile(fixture()), "entries": [0x27D4],
-        }
-        self.assertEqual(MODULE.qemu_ready_poll_property(plain), (
-            "ready-poll-sites=30007b4:8:3000600:"
-            "27d4,,2,,c,,10;1158,,14,,10,,12", None))
-
-        invalid = []
-        bad = deepcopy(profile)
-        bad["admission"] = "experimental-only"
-        invalid.append(("admission", bad, "unsupported-admission"))
-        bad = deepcopy(profile)
-        bad["variants"][0] = deepcopy(profile)
-        invalid.append(("nested", bad, "unsupported-variant"))
-        bad = deepcopy(profile)
-        bad["variants"][1]["pulse_address"] += 4
-        invalid.append(("contract", bad, "variant-contract-mismatch"))
-        bad = deepcopy(profile)
-        bad["variants"][1]["entries"] = [0x27D4]
-        invalid.append(("duplicate", bad, "duplicate-variant-entry"))
-        for label, field, value in (
-                ("odd", "status_read_pc_offset", 3),
-                ("oversized", "uart_rx_empty_read_pc_offset", 0x1002),
-                ("duplicate-offset", "status_read_pc_offset", 0xC)):
-            bad = deepcopy(profile)
-            bad["variants"][0][field] = value
-            invalid.append((label, bad, "malformed-variant-offsets"))
-        bad = deepcopy(profile)
-        bad["variants"][0]["entries"] = [0xFFFFFFFE]
-        invalid.append(("wrap", bad, "wrapped-variant-pc"))
-        bad = deepcopy(profile)
-        # Rotated read aliases the UART read without duplicating its entry.
-        bad["variants"][1]["entries"] = [0x27D4 + 2 - 0x14]
-        invalid.append(("ownership", bad, "overlapping-variant-sites"))
-        bad = deepcopy(plain)
-        bad["variants"][0]["entries"] = [0x100 * index for index in range(1, 9)]
-        invalid.append(("total-count", bad, "entry-count-limit"))
-        bad = deepcopy(framed)
-        bad["variants"][0]["uart_rx_empty_frame_read_pc_offset"] = 0xA0
-        invalid.append(("frame-alias", bad, "malformed-variant-offsets"))
-        for label, bad, reason in invalid:
-            with self.subTest(reason=label):
-                self.assertEqual(MODULE.qemu_ready_poll_property(bad),
-                                 (None, reason))
-
 
 if __name__ == "__main__":
     unittest.main()

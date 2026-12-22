@@ -134,12 +134,12 @@ def find_watchdog_profile(image: bytes) -> tuple[dict[str, object] | None, str]:
     return profile, "watchdog-byte-pulse-periodic-and-rebuild-reset-owner-closed"
 
 def watchdog_pulse_claim(address: int, owner: str = 'watchdog-pulse') -> ResourceClaim:
-    """Claim the native byte port and its explicit ready-poll forwarding.
+    """Claim the native byte port used by the watchdog.
 
     The backend owns byte readback, even when its watchdog uses one bit.
     Disjoint pin masks alone cannot make another provider share that byte.
     """
-    return ResourceClaim('address', owner, address, address + 1, shared_resource='watchdog-ready-pulse', semantics='byte-pulse-forwarding')
+    return ResourceClaim('address', owner, address, address + 1)
 
 def _watchdog_decision(context) -> Decision:
     """Bind pulse ownership to the supplied image and requested timeout."""

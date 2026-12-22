@@ -1,4 +1,4 @@
-"""UART consumer refinements for ready-poll source members."""
+"""UART consumer refinements for firmware status-poll members."""
 from __future__ import annotations
 import struct
 from ...facts import facts_for

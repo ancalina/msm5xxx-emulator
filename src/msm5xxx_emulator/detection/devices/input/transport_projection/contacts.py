@@ -174,7 +174,7 @@ def qemu_sv130_initial_ram_seed(image: bytes, config: object, profile: dict[str,
 
 def qemu_mapped_scan_gate_property(image: bytes, config: object, matrix: dict) -> tuple[str | None, str | None]:
     """Qualify provisional scan levels without assigning physical contact roles."""
-    from . import _required_board_contact_matrix_status_matches, eeprom_gpio_profile, qemu_board_revision_property, qemu_ready_poll_property, struct
+    from . import _required_board_contact_matrix_status_matches, eeprom_gpio_profile, qemu_board_revision_property, struct
     gates = matrix.get("scan_gates")
     if (config.load_address != 0 or not isinstance(gates, dict) or gates.get("grammar") != "mapped-halfword-contact-status-gates-v1" or gates.get("promotion")
         != "temporary-evidence-gated" or gates.get("runtime_admitted") is not False or gates.get("physical_role", False) is not None or gates.get ("default_level",
@@ -219,13 +219,8 @@ def qemu_mapped_scan_gate_property(image: bytes, config: object, matrix: dict) -
     if not _required_board_contact_matrix_status_matches(image, status_owner, gates, sites[1]):
         return None, 'conflicting-status-profile'
     revision, _ = qemu_board_revision_property(config)
-    ready = getattr(config, "ready_poll", None)
-    ready_property, _ = qemu_ready_poll_property(ready)
     for address in (0x03000728, 0x0300072c):
         if (revision and config.board_revision_register < address + 2 and config.board_revision_register + 4 > address):
-            return None, "mapped-gate-mmio-owner-conflict"
-        if (ready_property and not ready_property.startswith("lcd-status-poll=") and any(type(ready.get(k)) is int and address <= ready[k] < address + 2 for k
-            in ("status_address", "pulse_address", "control_address"))):
             return None, "mapped-gate-mmio-owner-conflict"
     eeprom, _ = eeprom_gpio_profile(image, config)
     if eeprom is None:

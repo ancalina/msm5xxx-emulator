@@ -1,9 +1,8 @@
-"""Evidence and machine projection for ready-poll devices."""
+"""Closed firmware recognizers for UART polling paths."""
 from .helpers import _THUMB_BL, _UART_RX_EMPTY_READ
 from .semantic import _called_mmio_candidates, _find_control_ready_poll_profile
 from .uart_profiles import _find_control_uart_rx_empty_profile
 from .display import find_ready_poll_profile, find_arm_tx_empty_ready_poll_profile
-from .projection import (ready_poll_property, ready_poll_plan, ready_poll_runtime_plan, runtime_ready_poll_property,)
 
 def capture_profile(image: bytes, *, unresolved_startup_mapping=False):
     profile = find_ready_poll_profile(image)

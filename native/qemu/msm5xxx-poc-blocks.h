@@ -73,19 +73,19 @@ void msm5xxx_poc_block_register(MSM5xxxPOCBlock *block);
  *        | decoder (+0xa08/+0xa58/+0xd00),             |
  *        | sbi-a80 (+0xa80), dc0 (+0xdc4),             |
  *        | dmd-5500 (+0xe01ae/+0xf0124), dynamic       |
- *        | (board-rev, eeprom, rex-irq, ready-*,       |
+ *        | (board-rev, eeprom, rex-irq,                 |
  *        | matrix, boot-contact, companion, raw-nand). |
  *        | Off-chip: pause-timer (0x04800020+4).       | Off-chip; disjoint.
  *     2  | tone (+0x6b8), sd810-acc (+0x724),          | Legacy MMIO; overlap
  *        | sleep-counter (+0x740), a80-clock (+0x7a0), | rejected at init.
- *        | uart2-tx-ready (+0x7c0), a80-irq (+0xa80),  |
+ *        | a80-irq (+0xa80),                          |
  *        | uart-console (dyn, 0x24/0x38),              |
  *        | board-status/peer (dyn), small-nand-ready.  |
  *     3  | pmic-control (dyn, 2/4),                    | Legacy MMIO; overlap
  *        | uart-console-rearm (base+0x10, 4),          | rejected at init.
  *        | dmd5100 (dyn ports, 4).                     |
- *     4  | watchdog (dyn register, 1).                 | Legacy MMIO; overlap
- *        |                                             | rejected at init.
+ *     4  | watchdog (dyn register, 1), chip-layout UART| Legacy MMIO; overlap
+ *        | blocks (detected base, 0x38).                | rejected at init.
  *     5  | Overlay register bank (this API).           | Fixed bank tier;
  *        |                                             | disjoint ranges only.
  *    10  | Off-chip only: boot-gpio-inputs (0x48000040)| Off-chip; disjoint.
@@ -151,6 +151,7 @@ typedef struct MSM5xxxPOCChipLayout {
     bool has_family;
     char family[32];
     MSM5xxxPOCBlockLayout uart;
+    MSM5xxxPOCBlockLayout uart_secondary;
     MSM5xxxPOCBlockLayout irq;
     MSM5xxxPOCBlockLayout timer;
     MSM5xxxPOCBlockLayout gpio;

@@ -415,6 +415,8 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 /* split-source-end: 96fba5f5f8c9e148 */
 /* split-source: ce09c97a2b1a75b4 */
 #define MSM5XXX_POC_LCD_SIZE 0x1000
+/* shortcut: 200000 guest instructions of busy time; upgrade when the controller timing is identified. */
+#define MSM5XXX_POC_LCD_BUSY_CYCLES 200000
 
 /* split-source-end: ce09c97a2b1a75b4 */
 /* split-source: 182bc70102716335 */
@@ -565,21 +567,6 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 #define MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW UINT8_MAX
 
 /* split-source-end: d8da66f9c73e0a2b */
-/* split-source: 17402a5758f9579c */
-#define MSM5XXX_POC_READY_POLL_DELAY 200000
-
-/* split-source-end: 17402a5758f9579c */
-/* split-source: 5a80412d6f6c5120 */
-#define MSM5XXX_POC_READY_POLL_MAX_SITES 8
-
-/* split-source-end: 5a80412d6f6c5120 */
-/* split-source: 4da6bbcb9e59cd5a */
-#define MSM5XXX_POC_UART_SR_IDLE 0x0c
-
-/* split-source-end: 4da6bbcb9e59cd5a */
-/* split-source: 6a744aae1846a339 */
-
-/* split-source-end: 6a744aae1846a339 */
 /* split-source: a0fece8d50646bf4 */
 #define MSM5XXX_POC_DMD5500_START 0x030f0124
 
@@ -729,18 +716,6 @@ typedef enum MSM5xxxPOCSBIStatus {
     MSM5XXX_POC_SBI_REJECTED,
 } MSM5xxxPOCSBIStatus;
 /* split-source-end: 0e57cd2f3a1b5a0d */
-/* split-source: 75a711c7ca75744b */
-
-
-typedef enum MSM5xxxPOCReadyPollStatus {
-    MSM5XXX_POC_READY_DISABLED,
-    MSM5XXX_POC_READY_OBSERVING,
-    MSM5XXX_POC_READY_CANDIDATE,
-    MSM5XXX_POC_READY_ACCEPTED,
-    MSM5XXX_POC_READY_REJECTED,
-} MSM5xxxPOCReadyPollStatus;
-/* split-source-end: 75a711c7ca75744b */
-/* split-source: 8f4c1fdcd3b20f69 */
 
 
 typedef enum MSM5xxxPOCRexGateStatus {
@@ -751,7 +726,6 @@ typedef enum MSM5xxxPOCRexGateStatus {
     MSM5XXX_POC_REX_GATE_CALLBACK_WAIT,
     MSM5XXX_POC_REX_GATE_ACCEPTED,
 } MSM5xxxPOCRexGateStatus;
-/* split-source-end: 8f4c1fdcd3b20f69 */
 /* split-source: aaed058e915cb675 */
 
 
@@ -773,21 +747,7 @@ typedef struct MSM5xxxPOCLCDPort {
     unsigned index;
 } MSM5xxxPOCLCDPort;
 /* split-source-end: 90cce0ff97b5a6fb */
-/* split-source: 449edf5461896736 */
-
-
-typedef struct MSM5xxxPOCReadyPollSite {
-    uint32_t entry;
-    uint32_t read_offset;
-    uint32_t set_offset;
-    uint32_t clear_offset;
-    uint32_t rx_empty_offset;
-    uint32_t rx_frame_offset;
-} MSM5xxxPOCReadyPollSite;
-/* split-source-end: 449edf5461896736 */
 /* split-source: 366b0082abfc2ee4 */
-
-
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     unsigned index;
@@ -809,6 +769,17 @@ typedef struct {
     uint64_t reads[4];
     uint64_t writes[4];
 } MSM5xxxPOCRegisterAccess;
+
+typedef struct {
+    MemoryRegion region;
+    QEMUTimer *timer;
+    MSM5xxxPOCMachineState *machine;
+    MSM5xxxUART registers;
+    hwaddr base;
+    uint64_t last_ns, accepted;
+    uint8_t last_byte;
+    bool enabled, irq;
+} MSM5xxxPOCUARTBlock;
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1198,9 +1169,6 @@ struct MSM5xxxPOCMachineState {
     bool audio_ram_overlap_enabled;
     MemoryRegion lcd[MSM5XXX_POC_LCD_PORTS];
     MemoryRegion lcd_trace;
-    MemoryRegion ready_status;
-    MemoryRegion ready_pulse;
-    MemoryRegion ready_control;
     MemoryRegion board_revision;
     bool dmd5100_enabled, dmd5100_mapped, dmd5100_ram_verified;
     bool dmd5000_dual, dmd5000_released;
@@ -1296,6 +1264,11 @@ struct MSM5xxxPOCMachineState {
     uint8_t lcd_backing[MSM5XXX_POC_LCD_PORTS][MSM5XXX_POC_LCD_SIZE];
     uint64_t lcd_reads[MSM5XXX_POC_LCD_PORTS];
     uint64_t lcd_writes[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_busy[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_status_active[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_status_read_pending[MSM5XXX_POC_LCD_PORTS];
+    bool lcd_busy_timing_started[MSM5XXX_POC_LCD_PORTS];
+    uint64_t lcd_busy_started[MSM5XXX_POC_LCD_PORTS];
     bool lcd_trace_enabled;
     bool lcd_trace_overflow;
     bool verification_lossless;
@@ -1310,10 +1283,7 @@ struct MSM5xxxPOCMachineState {
     bool display_native;
     MSM5xxxDisplayBridge *display_bridge;
     QEMUTimer *lcd_trace_timer;
-    bool uart2_tx_ready_enabled;
-    uint32_t uart2_tx_ready_pc;
-    uint8_t uart2_tx_ready_backing;
-    MemoryRegion uart2_tx_ready_region;
+    MSM5xxxPOCUARTBlock uart_blocks[2];
     bool uart_console_enabled, uart_console_mapped, uart_console_rejected;
     bool uart_console_realized;
     bool uart_console_halfword_controls;
@@ -1329,37 +1299,8 @@ struct MSM5xxxPOCMachineState {
     uint8_t uart_console_last_byte;
     const char *uart_console_reject_reason;
     MemoryRegion uart_console_region;
-    bool ready_poll_enabled;
-    bool ready_poll_control_enabled;
-    bool ready_poll_lcd_enabled;
-    uint32_t ready_status_address;
-    uint8_t ready_status_mask;
-    uint32_t ready_pulse_address;
-    uint32_t ready_control_address;
-    uint16_t ready_control_value;
-    uint32_t ready_poll_entry;
-    MSM5xxxPOCReadyPollSite ready_poll_sites[MSM5XXX_POC_READY_POLL_MAX_SITES];
-    bool ready_poll_sites_explicit;
-    unsigned ready_poll_site_count;
-    uint32_t ready_poll_active_entry;
-    uint32_t ready_poll_active_set_offset;
-    uint32_t ready_poll_active_clear_offset;
-    uint32_t ready_status_pc_offset;
-    uint32_t ready_pulse_set_pc_offset;
-    uint32_t ready_pulse_clear_pc_offset;
-    uint32_t ready_uart_rx_empty_read_pc_offset;
-    uint32_t ready_uart_rx_empty_frame_read_pc_offset;
-    bool ready_uart_rx_empty_enabled;
-    uint32_t ready_control_pc_offset;
-    uint8_t ready_status_backing;
-    uint8_t ready_pulse_backing;
-    uint8_t ready_control_backing;
-    MSM5xxxPOCReadyPollStatus ready_poll_status;
-    unsigned ready_poll_phase;
-    uint64_t ready_poll_first_icount;
-    uint64_t ready_poll_reads;
-    uint64_t ready_poll_cycles;
-    uint64_t ready_poll_responses;
+    bool ready_poll_enabled, ready_poll_control_enabled, ready_poll_lcd_enabled;
+    uint32_t ready_status_address, ready_pulse_address, ready_control_address;
     bool board_revision_enabled;
     uint32_t board_revision_address;
     uint32_t board_revision_value;
@@ -1786,9 +1727,6 @@ bool msm5xxx_poc_watchdog_valid(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_watchdog_expire(void *opaque);
 void msm5xxx_poc_watchdog_reset(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_watchdog_ops;
-extern const MemoryRegionOps msm5xxx_poc_ready_status_ops;
-extern const MemoryRegionOps msm5xxx_poc_ready_pulse_ops;
-extern const MemoryRegionOps msm5xxx_poc_ready_control_ops;
 hwaddr msm5xxx_poc_dmd5100_port_address(MSM5xxxPOCMachineState *s, unsigned index);
 bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
                                          uint32_t *pc);
@@ -1998,8 +1936,6 @@ bool msm5xxx_poc_sharp_boot_block(const MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_sharp_primary_valid(const MSM5xxxPOCMachineState *s);
 bool msm5xxx_poc_amd_mapping_valid(const MSM5xxxPOCMachineState *s,
                                          uint64_t ram_size);
-bool msm5xxx_poc_uart2_tx_ready_conflict(const MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_uart2_tx_ready_ops;
 bool msm5xxx_poc_direct_lcd_audio_conflict(const MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_direct_lcd_reset(MSM5xxxPOCMachineState *s);
 extern const MemoryRegionOps msm5xxx_poc_direct_lcd_ops;
@@ -2186,9 +2122,6 @@ void msm5xxx_poc_set_audio_packet_clear_pulse(Object *obj, bool value,
 bool msm5xxx_poc_get_sbi_a00(Object *obj, Error **errp);
 void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp);
-char *msm5xxx_poc_get_uart2_tx_ready(Object *obj, Error **errp);
-void msm5xxx_poc_set_uart2_tx_ready(Object *obj, const char *value,
-                                           Error **errp);
 bool msm5xxx_poc_get_direct_lcd(Object *obj, Error **errp);
 void msm5xxx_poc_set_direct_lcd(Object *obj, bool value, Error **errp);
 bool msm5xxx_poc_get_upper_x8_nor(Object *obj, Error **errp);
@@ -2211,18 +2144,6 @@ char *msm5xxx_poc_get_audio_stream_chardev(Object *obj, Error **errp);
 void msm5xxx_poc_set_audio_stream_chardev(Object *obj,
                                                   const char *value,
                                                   Error **errp);
-char *msm5xxx_poc_get_ready_poll(Object *obj, Error **errp);
-void msm5xxx_poc_set_ready_poll(Object *obj, const char *value,
-                                       Error **errp);
-char *msm5xxx_poc_get_ready_poll_sites(Object *obj, Error **errp);
-void msm5xxx_poc_set_ready_poll_sites(Object *obj, const char *value,
-                                              Error **errp);
-char *msm5xxx_poc_get_ready_poll_control(Object *obj, Error **errp);
-void msm5xxx_poc_set_ready_poll_control(Object *obj, const char *value,
-                                               Error **errp);
-char *msm5xxx_poc_get_lcd_status_poll(Object *obj, Error **errp);
-void msm5xxx_poc_set_lcd_status_poll(Object *obj, const char *value,
-                                            Error **errp);
 char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp);
 char *msm5xxx_poc_get_record_x16_nor(Object *obj, Error **errp);

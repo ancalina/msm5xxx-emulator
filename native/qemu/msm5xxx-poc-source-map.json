@@ -676,26 +676,6 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "17402a5758f9579c",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "5a80412d6f6c5120",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "4da6bbcb9e59cd5a",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "6a744aae1846a339",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
     "a0fece8d50646bf4",
     ""
   ],
@@ -866,27 +846,12 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "75a711c7ca75744b",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "8f4c1fdcd3b20f69",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
     "aaed058e915cb675",
     ""
   ],
   [
     "msm5xxx-poc-internal.h",
     "90cce0ff97b5a6fb",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "449edf5461896736",
     ""
   ],
   [
@@ -1015,16 +980,6 @@
     "msm5xxx-poc-input.c",
     "e906a6e00090d78d",
     "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "871de15dbf3bd947",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "0dffa22b79cf2095",
-    ""
   ],
   "\n\nstatic bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);",
   [
@@ -1209,26 +1164,6 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "246eaf76525ab2f8",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "2a0f5651c88c5638",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "91f05d65c703c759",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "867915553c973b28",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
     "aee11dcd725818b6",
     "static "
   ],
@@ -1260,31 +1195,6 @@
   [
     "msm5xxx-poc-timers-irq.c",
     "e4144a942d8785d2",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "caf38f7e9077aafa",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "d83428314f71896e",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "7be16d52178c60cc",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "0b2d042527445b1c",
-    ""
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "f95cf0968716fb1b",
     "static "
   ],
   [
@@ -3119,26 +3029,6 @@
     "static "
   ],
   [
-    "msm5xxx-poc-uart.c",
-    "2c0463b2f8a94391",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "e21b14e6c7d97d54",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "d21583b71e50bf91",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "0d8c8650669dc1c0",
-    "static "
-  ],
-  [
     "msm5xxx-poc-display.c",
     "3199b5943bab4d43",
     "static "
@@ -4921,21 +4811,6 @@
     "static "
   ],
   [
-    "msm5xxx-poc-uart.c",
-    "419cedff7d1a18aa",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "5ce740ac49576873",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "50f15ec65d6f26a1",
-    "static "
-  ],
-  [
     "msm5xxx-poc-display.c",
     "12ce538cccfc3d43",
     "static "
@@ -5013,46 +4888,6 @@
   [
     "msm5xxx-poc-audio.c",
     "ebfc51d78e2a3483",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "de43582e3a3d0e4c",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "67c42450a70af5f1",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "b87f3bdc97ad3522",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "3511040ca5d69747",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "59647339583b3c3d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-timers-irq.c",
-    "0d80925920c09a5d",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "3e401aaef82be77c",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-display.c",
-    "f5fce87654854aa1",
     "static "
   ],
   [

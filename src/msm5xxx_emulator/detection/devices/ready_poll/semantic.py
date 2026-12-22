@@ -224,7 +224,7 @@ def _find_rotated_uart_csr_sr_profile(image: bytes, rotated: dict[str, object]) 
     """Close the mapped byte-UART clock setup and empty-RX drain together."""
     # This class has no incoming UART data. Accepted SR reads use the existing
     # UART idle response at all PCs, keeping CSR writes out of SR readback.
-    # Other status maps retain the original ready-poll response.
+    # Other UART status maps are left to their register-file model.
     if rotated["status_address"] not in (0x030007B4, 0x030003B4):
         return None
     entry = rotated["entries"][0]
