@@ -61,6 +61,21 @@ int main(void) {
     assert(early_sbi_read(&s, 0, 2) == 0x3125);
     now = deadline; early_sbi_complete(&s);
     assert(early_sbi_read(&s, 0, 2) == 0x3120);
+
+    EarlySBI contract = {0};
+    early_sbi_write(&contract, 0, 0x45, 1);
+    early_sbi_write(&contract, 0, 0xc5, 1);
+    early_sbi_write(&contract, 4, 0x085f, 2);
+    early_sbi_write(&contract, 12, 0x041f, 2);
+    early_sbi_write(&contract, 16, 0, 1);
+    early_sbi_write(&contract, 16, 1, 1);
+    assert(early_sbi_read(&contract, 0, 2) == 0x5f25);
+    now = deadline; early_sbi_complete(&contract);
+    assert(early_sbi_read(&contract, 0, 2) == 0x5f20);
+    early_sbi_write(&contract, 12, 0x0900, 2);
+    assert(early_sbi_read(&contract, 0, 2) == 0x5f25);
+    now = deadline; early_sbi_complete(&contract);
+    assert(early_sbi_read(&contract, 0, 2) == 0x5f20);
     return 0;
 }
 '''
@@ -71,28 +86,14 @@ int main(void) {
             subprocess.run([str(path / 'test')], check=True)
 
     def test_selection_preserves_attached_adc(self):
-        config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)
+        config = SimpleNamespace(board_adc_reader_address=None)
         with patch('msm5xxx_emulator.detection.devices.sbi.block.find_bootstraps', return_value=((0, 'synthetic'),)):
             self.assertEqual(machine_properties(b'', config), ['early-sbi-controller=on'])
             config.board_adc_reader_address = 2
             self.assertEqual(machine_properties(b'', config), [])
 
-    def test_bootstrap_profile_match_is_source_bound_and_type_strict(self):
-        from msm5xxx_emulator.detection.devices.sbi.bootstrap import bootstrap_profile_matches
-        profile = {
-            'signature': 'thumb-sbi-bootstrap-only-v1',
-            'admission': 'temporary-evidence-gated', 'accepted': True,
-            'base_address': 0x03000780, 'bootstrap': [(0, 1, 0x45)],
-            'validation': [(0, 2, 0x041f)], 'entries': [0x20],
-        }
-        with patch('msm5xxx_emulator.detection.devices.sbi.bootstrap.find_sbi_bootstrap_profile',
-                   return_value=profile):
-            self.assertTrue(bootstrap_profile_matches(b'synthetic', profile))
-            self.assertFalse(bootstrap_profile_matches(
-                b'synthetic', {**profile, 'accepted': 1}))
-
     def test_unrelated_and_truncated_code_does_not_select(self):
-        config = SimpleNamespace(board_adc_reader_address=None, sbi_bootstrap_profile=None)
+        config = SimpleNamespace(board_adc_reader_address=None)
         unrelated = struct.pack('<HH', 0x2046, 0x7008) + bytes(20)
         for image in (b'', unrelated, unrelated[:3]):
             with self.subTest(length=len(image)):

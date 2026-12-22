@@ -979,22 +979,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_sbi_battery_input);
     object_class_property_set_description(oc, "sbi-battery-input",
         "Live SBI battery mux and ADC byte; a00: selects queued PMIC input; empty restores board input");
-    object_class_property_add_bool(
-        oc, "sbi-bootstrap-only", msm5xxx_poc_get_sbi_bootstrap_only,
-        msm5xxx_poc_set_sbi_bootstrap_only
-    );
-    object_class_property_set_description(
-        oc, "sbi-bootstrap-only",
-        "Reject post-bootstrap SBI semantics after exact validation"
-    );
-    object_class_property_add_str(
-        oc, "sbi-bootstrap-repeat", msm5xxx_poc_get_sbi_bootstrap_repeat,
-        msm5xxx_poc_set_sbi_bootstrap_repeat
-    );
-    object_class_property_set_description(
-        oc, "sbi-bootstrap-repeat",
-        "Source-closed write PC for repeated exact SBI bootstrap validation"
-    );
     object_class_property_add_str(oc, "uart2-tx-ready",
                                  msm5xxx_poc_get_uart2_tx_ready,
                                  msm5xxx_poc_set_uart2_tx_ready);

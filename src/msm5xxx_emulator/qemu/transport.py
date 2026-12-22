@@ -424,14 +424,6 @@ def qemu_uart2_tx_property(original: bytes, loaded: bytes, config: object,
     return uart2_tx_property(original, loaded, config, claimed=claimed)
 
 
-def qemu_sbi_property(config: object) -> tuple[str | None, str | None]:
-    return device_domain('sbi').bootstrap_property(config)
-
-
-def qemu_sbi_repeat_property(image: bytes, config: object) -> str | None:
-    return device_domain('sbi').repeat_property(image, config)
-
-
 qemu_board_revision_property = device_domain('boot.transport_projection').qemu_board_revision_property
 
 
@@ -1386,8 +1378,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise ValueError(f"QEMU external bus plan rejected: {external_reject}")
-        legacy_battery = (self._battery_default_raw is not None and ',sbi=on' in sbi_fragment
-                          and 'sbi-bootstrap-only=on' not in sbi_fragment)
+        legacy_battery = (self._battery_default_raw is not None and
+                          ',sbi=on' in sbi_fragment)
         a00_battery = self._battery_default_raw is not None and ',sbi-a00=on' in sbi_fragment
         dc0_battery = bool(getattr(self.config, 'dc0_board_adc_profile', None) and
                            self.config.dc0_board_adc_profile.get('accepted'))

@@ -4371,8 +4371,6 @@ static void msm5xxx_poc_instance_init(Object *obj)
 
     s->sbi_enabled = false;
     s->tx_init_last_mode = UINT8_MAX;
-    s->sbi_bootstrap_only = false;
-    s->sbi_bootstrap_repeat = false;
     s->lcd_trace_enabled = false;
     s->audio_pcm_enabled = true;
     s->ram_base = MSM5XXX_POC_RAM_BASE;

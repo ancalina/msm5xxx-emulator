@@ -10,11 +10,5 @@ EVENTS = BOOTSTRAP_EVENTS + VALIDATION_EVENTS
 APERTURE = (BASE, BASE + 0x11)
 _UNCONDITIONAL = (a.ARM_CC_AL, a.ARM_CC_INVALID)
 
-def compatibility_events():
-    """Return mutable legacy profile arrays without exposing canonical tuples."""
-    return ([list(event[1:]) for event in BOOTSTRAP_EVENTS],[list(event[1:]) for event in VALIDATION_EVENTS])
-
 def _native_status(control: int = 0x085F) -> int:
     return (((control & 0x00C0) << 8) | ((control & 0x003F) << 8) | ((control & 0x0600) >> 3) | ((control & 0x0800) >> 6))
-
-SBI_BOOTSTRAP, SBI_BOOTSTRAP_VALIDATION = compatibility_events()

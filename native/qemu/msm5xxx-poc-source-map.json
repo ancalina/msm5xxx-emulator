@@ -4921,16 +4921,6 @@
     "static "
   ],
   [
-    "msm5xxx-poc-sbi-pmic.c",
-    "2621fc44948d30bc",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-sbi-pmic.c",
-    "a21dceff23a88c27",
-    "static "
-  ],
-  [
     "msm5xxx-poc-uart.c",
     "419cedff7d1a18aa",
     "static "
@@ -4953,16 +4943,6 @@
   [
     "msm5xxx-poc-display.c",
     "b152cceaadbfcf95",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-sbi-pmic.c",
-    "e8352619b035d880",
-    "static "
-  ],
-  [
-    "msm5xxx-poc-sbi-pmic.c",
-    "ff0452e41171a563",
     "static "
   ],
   [

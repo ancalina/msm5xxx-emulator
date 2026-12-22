@@ -1260,9 +1260,6 @@ struct MSM5xxxPOCMachineState {
     unsigned sbi_a00_count;
     uint32_t sbi_a00_completion;
     bool sbi_enabled;
-    bool sbi_bootstrap_only;
-    bool sbi_bootstrap_repeat;
-    uint32_t sbi_bootstrap_repeat_pc;
     uint8_t sbi_backing[MSM5XXX_POC_SBI_SIZE];
     MSM5xxxPOCSBIStatus sbi_status;
     unsigned sbi_bootstrap_phase;
@@ -2189,17 +2186,11 @@ void msm5xxx_poc_set_audio_packet_clear_pulse(Object *obj, bool value,
 bool msm5xxx_poc_get_sbi_a00(Object *obj, Error **errp);
 void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp);
-bool msm5xxx_poc_get_sbi_bootstrap_only(Object *obj, Error **errp);
-void msm5xxx_poc_set_sbi_bootstrap_only(Object *obj, bool value,
-                                                Error **errp);
 char *msm5xxx_poc_get_uart2_tx_ready(Object *obj, Error **errp);
 void msm5xxx_poc_set_uart2_tx_ready(Object *obj, const char *value,
                                            Error **errp);
 bool msm5xxx_poc_get_direct_lcd(Object *obj, Error **errp);
 void msm5xxx_poc_set_direct_lcd(Object *obj, bool value, Error **errp);
-char *msm5xxx_poc_get_sbi_bootstrap_repeat(Object *obj, Error **errp);
-void msm5xxx_poc_set_sbi_bootstrap_repeat(Object *obj, const char *value,
-                                               Error **errp);
 bool msm5xxx_poc_get_upper_x8_nor(Object *obj, Error **errp);
 void msm5xxx_poc_set_upper_x8_nor(Object *obj, bool value,
                                          Error **errp);

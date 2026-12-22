@@ -34,7 +34,7 @@ class ChipResetTests(unittest.TestCase):
             with tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_CHIP_QEMU'], '-M',
-                    'msm5xxx-poc,sbi=on,sbi-bootstrap-only=on,'
+                    'msm5xxx-poc,sbi=on,'
                     'ready-poll=3000f14:8:3000700:100,dc0-board-adc-value=255' + profile + irq,
                     '-icount', 'shift=6,sleep=off',
                     '-device', 'loader,addr=0,data=0xeafffffe,data-len=4,cpu-num=0',

@@ -1,4 +1,4 @@
-"""Focused static admission checks for the SBI bootstrap-only bridge."""
+"""Focused static evidence checks for the SBI bootstrap controller."""
 from __future__ import annotations
 
 from corpus import snippet
@@ -11,12 +11,17 @@ from capstone import arm as a
 
 from msm5xxx_emulator.detection.fact_context import FirmwareFacts
 from msm5xxx_emulator.detection.devices.sbi.bootstrap import (
-    _marker_has_base_store, _owner_starts, find_sbi_bootstrap_profile, bootstrap_layout_at,
+    _marker_has_base_store, _owner_starts, find_bootstraps,
 )
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 
 
-class SbiBootstrapProfileTest(unittest.TestCase):
+def _matches(image):
+    matches = find_bootstraps(bytes(image), 'thumb')
+    return matches or find_bootstraps(bytes(image), 'arm') or None
+
+
+class SbiBootstrapDetectionTest(unittest.TestCase):
     def test_owner_start_index_matches_closed_ranges_and_reuses_each_isa(self) -> None:
         class Facts:
             def __init__(self) -> None:
@@ -210,12 +215,12 @@ class SbiBootstrapProfileTest(unittest.TestCase):
         for layout, mutation in (("arithmetic", 0x28), ("direct", 0x30)):
             with self.subTest(layout=layout):
                 image, entry = self._image(layout)
-                profile = find_sbi_bootstrap_profile(image)
+                profile = _matches(image)
                 self.assertIsNotNone(profile)
                 assert profile is not None
-                self.assertEqual(profile["entries"], [entry])
+                self.assertEqual(profile, (entry,))
                 image[entry + mutation] ^= 1
-                self.assertIsNone(find_sbi_bootstrap_profile(image))
+                self.assertIsNone(_matches(image))
 
     def test_inline_marker_register_allocation_does_not_need_a_catalog_row(self):
         for register in (2, 7):
@@ -223,9 +228,9 @@ class SbiBootstrapProfileTest(unittest.TestCase):
             image[:4] = bytes(4)
             struct.pack_into('<H', image, entry, 0x2045 | register << 8)
             struct.pack_into('<H', image, entry + 4, 0x7008 | register)
-            profile = find_sbi_bootstrap_profile(bytes(image))
+            profile = _matches(bytes(image))
             self.assertIsNotNone(profile)
-            self.assertEqual(profile['entries'], [entry])
+            self.assertEqual(profile, (entry,))
 
     def test_inline_transaction_retains_proved_prefix_payload_registers(self):
         image, entry = self._image('direct', 0x80)
@@ -242,64 +247,33 @@ class SbiBootstrapProfileTest(unittest.TestCase):
         for offset in (0xA, 0xE):
             word, = struct.unpack_from('<H', image, entry + offset)
             struct.pack_into('<H', image, entry + offset, word & 0xF8FF | 0x500)
-        profile = find_sbi_bootstrap_profile(bytes(image))
+        profile = _matches(bytes(image))
         self.assertIsNotNone(profile)
-        self.assertEqual(profile['entries'], [entry])
-        self.assertEqual(profile['layout'], 'thumb-sbi-bootstrap-preserved-register-v1')
+        self.assertEqual(profile, (entry,))
         struct.pack_into('<H', image, 0x64, 0xE000)
-        self.assertIsNone(find_sbi_bootstrap_profile(bytes(image)))
+        self.assertIsNone(_matches(bytes(image)))
 
-    def test_layout_metadata_comes_from_event_and_address_evidence(self) -> None:
-        expected = {
-            'arithmetic': 'thumb-sbi-bootstrap-literal-arithmetic-v1',
-            'direct': 'thumb-sbi-bootstrap-direct-literal-v1',
-            'reloaded': 'thumb-sbi-bootstrap-reloaded-literal-v1',
-        }
-        for source, layout in expected.items():
-            with self.subTest(source=source):
-                image, entry = self._image(source)
-                profile = find_sbi_bootstrap_profile(bytes(image))
-                self.assertIsNotNone(profile)
-                assert profile is not None
-                self.assertEqual(profile['entries'], [entry])
-                self.assertEqual(profile['layout'], layout)
-
-    def test_new_layouts_relocate_and_preserve_wire_contract(self) -> None:
+    def test_evidence_relocates_with_code(self) -> None:
         for layout in ("arithmetic", "direct", "reloaded", "preserved"):
             image, entry = self._image(layout)
             for shift in (0, 0x204):
                 with self.subTest(layout=layout, shift=shift):
-                    profile = find_sbi_bootstrap_profile(bytes(shift) + image)
+                    profile = _matches(bytes(shift) + image)
                     self.assertIsNotNone(profile)
-                    self.assertEqual(profile['entries'], [entry + shift])
-                    self.assertEqual(profile['signature'], 'thumb-sbi-bootstrap-only-v1')
-                    self.assertEqual(profile['admission'], 'temporary-evidence-gated')
-                    self.assertEqual(profile['bootstrap'], [[0,1,0x45],[0,1,0xC5],
-                                     [4,2,0x085F],[12,2,0x041F],[16,1,0],[16,1,1]])
-                    self.assertEqual(profile['validation'], [[0,2,None],[12,2,0x0900],[0,2,None]])
-                    self.assertNotIn('C11', profile['layout'])
-                    self.assertNotIn('N200', profile['layout'])
+                    self.assertEqual(profile, (entry + shift,))
 
     def test_arm_and_thumb_share_the_typed_native_transaction(self) -> None:
         image, entry = self._arm_image()
-        profile = find_sbi_bootstrap_profile(image)
+        profile = _matches(image)
         self.assertIsNotNone(profile)
         assert profile is not None
-        self.assertEqual(profile['entries'], [entry])
-        self.assertEqual(profile['bootstrap'], [[0, 1, 0x45], [0, 1, 0xC5],
-                         [4, 2, 0x085F], [12, 2, 0x041F], [16, 1, 0], [16, 1, 1]])
-        self.assertEqual(profile['validation'], [[0, 2, None], [12, 2, 0x0900],
-                         [0, 2, None]])
-        profile['bootstrap'][0][2] = 0
-        refreshed = find_sbi_bootstrap_profile(image)
-        self.assertIsNotNone(refreshed)
-        assert refreshed is not None
-        self.assertEqual(refreshed['bootstrap'][0], [0, 1, 0x45])
+        self.assertEqual(profile, (entry,))
+        self.assertEqual(_matches(image), (entry,))
 
     def test_opaque_call_and_unresolved_scalar_store_cannot_hide_between_events(self) -> None:
-        self.assertIsNone(find_sbi_bootstrap_profile(
+        self.assertIsNone(_matches(
             self._arm_image(with_intervening_call=True)[0]))
-        self.assertIsNone(find_sbi_bootstrap_profile(
+        self.assertIsNone(_matches(
             self._arm_image(with_unknown_access=True)[0]))
 
     def test_unresolved_stack_store_cannot_hide_between_events(self) -> None:
@@ -308,17 +282,17 @@ class SbiBootstrapProfileTest(unittest.TestCase):
         site = image.find(unknown_store)
         self.assertGreaterEqual(site, 0)
         image[site:site + 4] = struct.pack('<I', 0xE5CD0000)  # STRB r0,[sp]
-        self.assertIsNone(find_sbi_bootstrap_profile(bytes(image)))
+        self.assertIsNone(_matches(bytes(image)))
 
     def test_bulk_memory_and_execution_state_changes_cannot_hide_between_events(self):
         for instruction in (0xE8A50001, 0xE8B50008, 0xE121F005):
             image, _ = self._arm_image(with_unknown_access=True)
             site = image.find(struct.pack('<I', 0xE5C50000))
             struct.pack_into('<I', image, site, instruction)
-            self.assertIsNone(find_sbi_bootstrap_profile(bytes(image)))
+            self.assertIsNone(_matches(bytes(image)))
 
     def test_unrelated_loop_cannot_repeat_bootstrap_events(self) -> None:
-        self.assertIsNone(find_sbi_bootstrap_profile(
+        self.assertIsNone(_matches(
             self._arm_image(with_event_loop=True)[0]))
 
     def test_event_values_poll_direction_and_source_bounds(self) -> None:
@@ -333,31 +307,31 @@ class SbiBootstrapProfileTest(unittest.TestCase):
             for offset in (0, writer[layout], poll[layout]):
                 with self.subTest(layout=layout, offset=offset):
                     changed = bytearray(image); changed[entry + offset] ^= 1
-                    self.assertIsNone(find_sbi_bootstrap_profile(bytes(changed)))
-            self.assertIsNone(find_sbi_bootstrap_profile(
+                    self.assertIsNone(_matches(bytes(changed)))
+            self.assertIsNone(_matches(
                 bytes(image[:entry + last_read[layout] + 1])))
             # A software instruction after the last native-observed read does
             # not alter this bounded hardware contract.
             if layout == 'reloaded':
                 changed = bytearray(image); changed[entry + 0x44] ^= 1
-                self.assertIsNotNone(find_sbi_bootstrap_profile(bytes(changed)))
-        self.assertIsNone(find_sbi_bootstrap_profile(
+                self.assertIsNotNone(_matches(bytes(changed)))
+        self.assertIsNone(_matches(
             bytes(self._image('reloaded')[0]) * 2))
         first, _ = self._image('reloaded'); second, _ = self._image('preserved')
-        self.assertIsNone(find_sbi_bootstrap_profile(bytes(first) + bytes(second)))
+        self.assertIsNone(_matches(bytes(first) + bytes(second)))
 
     def test_preserved_prefix_supplies_registers_and_rejects_odd_alignment(self) -> None:
-        self.assertIsNone(bootstrap_layout_at(bytes(4), -2))
+        self.assertIsNone(_matches(bytes(4)))
         image, entry = self._image('preserved', 0x80)
-        self.assertIsNotNone(find_sbi_bootstrap_profile(bytes(image)))
+        self.assertIsNotNone(_matches(bytes(image)))
         # The supplied straight-line producers close the local transaction
         # independently of an enclosing function's direct-call nomination.
         changed = bytearray(image); changed[:4] = bytes(4)
-        self.assertIsNotNone(find_sbi_bootstrap_profile(bytes(changed)))
-        self.assertIsNone(find_sbi_bootstrap_profile(bytes(image[2:])))
-        self.assertIsNone(find_sbi_bootstrap_profile(b'\0' + bytes(image)))
+        self.assertIsNotNone(_matches(bytes(changed)))
+        self.assertIsNone(_matches(bytes(image[2:])))
+        self.assertIsNone(_matches(b'\0' + bytes(image)))
         image, entry = self._image('reloaded', 0x20)
-        self.assertIsNotNone(find_sbi_bootstrap_profile(bytes(image)))
+        self.assertIsNotNone(_matches(bytes(image)))
 
     def test_closed_local_marker_does_not_need_a_direct_call_owner(self) -> None:
         image, entry = self._image('direct', 0x80)
@@ -365,17 +339,16 @@ class SbiBootstrapProfileTest(unittest.TestCase):
         # only direct-call edge. Local typed evidence is the contract here.
         struct.pack_into('<I', image, 0, 0xEAFFFFFE)
         struct.pack_into('<H', image, entry - 0x10, 0x46C0)
-        profile = find_sbi_bootstrap_profile(bytes(image))
+        profile = _matches(bytes(image))
         self.assertIsNotNone(profile)
         assert profile is not None
-        self.assertEqual(profile['entries'], [entry])
-        self.assertEqual(profile['layout'], 'thumb-sbi-bootstrap-direct-literal-v1')
+        self.assertEqual(profile, (entry,))
         bad_port = bytearray(image)
         struct.pack_into('<I', bad_port, 0x200, 0x03000784)
         bad_poll = bytearray(image)
         bad_poll[entry + 0x26] ^= 1
         for changed in (bad_port, bad_poll, image[:entry + 0x34]):
-            self.assertIsNone(find_sbi_bootstrap_profile(bytes(changed)))
+            self.assertIsNone(_matches(bytes(changed)))
 
     def test_thumb_marker_register_is_taken_from_the_instruction(self) -> None:
         image = bytearray(0x20)
@@ -418,7 +391,7 @@ class SbiBootstrapProfileTest(unittest.TestCase):
             return original(facts, address, *args, **kwargs)
 
         with patch.object(FirmwareFacts, 'function', counted):
-            profile = find_sbi_bootstrap_profile(bytes(image))
+            profile = _matches(bytes(image))
         self.assertIsNotNone(profile)
         self.assertIn(entry, analysed)
         self.assertTrue(set(decoys + (overwritten_marker,)).isdisjoint(analysed))
@@ -441,11 +414,10 @@ class SbiBootstrapProfileTest(unittest.TestCase):
         # Move the complete transaction and its pool after an unrelated owner
         # prefix. No call or reset edge targets the transaction marker.
         moved[0x60:0x1C4] = transaction[0x20:0x184]
-        profile = find_sbi_bootstrap_profile(bytes(moved))
+        profile = _matches(bytes(moved))
         self.assertIsNotNone(profile)
         assert profile is not None
-        self.assertEqual(profile['entries'], [0x60])
-        self.assertEqual(profile['layout'], 'arm-sbi-bootstrap-immediate-v1')
+        self.assertEqual(profile, (0x60,))
 
     def test_thumb_local_marker_accepts_literal_plus_immediate_base(self) -> None:
         image, entry = self._image('direct', 0x80)
@@ -465,7 +437,7 @@ class SbiBootstrapProfileTest(unittest.TestCase):
             immediate = (pool - new_pc) // 4
             struct.pack_into('<H', image, new_site,
                              (instruction & 0xFF00) | immediate)
-        profile = find_sbi_bootstrap_profile(bytes(image))
+        profile = _matches(bytes(image))
         self.assertIsNotNone(profile)
         assert profile is not None
-        self.assertEqual(profile['entries'], [entry])
+        self.assertEqual(profile, (entry,))
