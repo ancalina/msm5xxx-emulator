@@ -292,19 +292,6 @@ class CodeReferencedModelTests(unittest.TestCase):
         self.assertEqual(verified_embedded_model(bytes(raw)), text)
         self.assertTrue(any('usb-descriptor SPH-Z1234' in note for note in notes))
 
-    def test_numeric_model_id_requires_one_proven_unambiguous_mapping(self):
-        identity_model = device_domain('identity.model')
-        table = {16: 'TEST-1616', 7777: 'TEST-1234', 8888: 'TEST-5678'}
-        with patch.object(identity_model, '_NUMERIC_MODEL_NAMES', table):
-            raw = b'MODEL ID\x007777\x00'
-            self.assertEqual(detect_model(raw, Path('unrelated.bin')), 'TEST-1234')
-            self.assertEqual(verified_embedded_model(raw), 'TEST-1234')
-            self.assertEqual(verified_embedded_model(b'MODEL NUMBER:0x10'), 'TEST-1616')
-            self.assertIsNone(verified_embedded_model(b'MODEL ID\x009999\x00'))
-            conflict = b'MODEL ID\x007777\x00MODEL ID\x008888\x00'
-            self.assertIsNone(detect_model(conflict, Path('unrelated.bin')))
-            self.assertIsNone(verified_embedded_model(conflict))
-
 
 # Separate namespace: browser product software label, not the AT model alias.
 def browser_fixture(start=0x100, label=b'CDM-1234/T10'):

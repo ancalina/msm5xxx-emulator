@@ -10,20 +10,6 @@ MODEL_RE = re.compile(rb"(?:" rb"(?:SCH|SPH)-[A-Z]\d{3,4}|LG-[A-Z]{1,3}\d{3,4}|S
     rb"CX-\d{3,4}[A-Z]?|KTFT-[A-Z]\d{3,4}" rb")(?![A-Z0-9])")
 _MODEL_FIELD_RE = re.compile(rb"(?<![A-Z0-9])(?:MODEL(?:[ _-]?(?:NAME|ID|NUMBER|NO))?|PRODUCT[ _-]?NAME|DEVICE[ _-]?(?:NAME|MODEL))"
     rb"(?:(?:[ \t]*[:=][ \t]*\x00{0,4})|(?:\x00{1,4}))([A-Z][A-Z0-9._/-]{2,23})(?![A-Z0-9])", re.I)
-# shortcut: ASCII-labelled IDs with two or more digits only; add binary records when corpus evidence requires it.
-_NUMERIC_MODEL_LABEL_RE = re.compile(rb"(?<![A-Z0-9])(?:MODEL(?:[ _.-]*(?:ID|NO\.?|NUMBER))?|"
-    rb"(?:ID|NO\.?|NUMBER)[ _.-]*MODEL)(?![A-Z0-9])", re.I)
-_NUMERIC_MODEL_VALUE_RE = re.compile(rb"(0x[0-9A-F]{2,8}|[0-9]{2,8})(?![A-Z0-9])", re.I)
-# Populated only by unique same-image pairs of a labelled ID and a verified code name.
-_NUMERIC_MODEL_NAMES: dict[int, str] = {
-    1: "SCH-A562", 3: "SCH-V122", 19: "SK-5400", 20: "LG-SD1020", 22: "SCP-7200", 25: "SCH-X150", 26: "SCH-X250",
-    27: "SCH-X460", 29: "SCH-X290", 30: "SCH-X430", 31: "SCH-X570", 32: "SCH-X590", 36: "SCH-X600", 38: "SCH-X700",
-    40: "SCH-E100", 41: "SCH-V300", 43: "SCH-X730", 45: "SCH-A612", 47: "SCH-E110", 48: "SCH-E120", 49: "SCH-E130",
-    52: "SCH-E200", 53: "SCH-V310", 55: "SCH-X820", 56: "SCH-X800", 57: "SCH-E140", 58: "SCH-E160", 59: "SCH-E170",
-    61: "SCH-E250", 63: "SCH-E300", 64: "SCH-E370", 68: "SCH-V330", 69: "SCH-V420", 75: "SCH-V450", 85: "SCH-V540",
-    90: "SCH-V490", 97: "SCH-E580", 125: "SPH-A840", 237: "SCP-7500", 310: "SPH-A640", 2400: "SCP-2400",
-    6600: "SCP-6600", 7007: "SPH-W6300",
-}
 _CDM_RECORD_RE = re.compile(rb"(?<![A-Z0-9])CDM-?(\d{4})\x00UTSTARCOM INCORPORATED\x00", re.I)
 _APPEAL_RECORD_RE = re.compile(rb"APPEAL TELELCOM\x00(V[0-9]{3,4})\x00", re.I)
 _USER_AGENT_MODEL_RE = re.compile(rb";\s*([A-Z][A-Z0-9-]{2,23});\s*CELLPHONE\)", re.I)
@@ -82,10 +68,7 @@ def verified_embedded_model(image: bytes, scores: dict[str, int] | None = None) 
     code_references = _model_code_reference_offsets(image)
     if len(code_references) == 1:
         return next(iter(code_references))
-    if code_references:
-        return None
-    numeric_models = _numeric_model_id_records(image)
-    return next(iter(numeric_models)) if len(numeric_models) == 1 else None
+    return None
 
 def structured_mobiletype_model(image: bytes, chipset: str | None = None, *, evidence_offsets: list[int] | None = None) -> str | None:
     """Return one product label closed by tuple and labelled MobileType data."""
@@ -182,24 +165,6 @@ def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
             continue
         model = canonical_model(value)
         records.setdefault(model, set()).update((match.start(), match.start(2)))
-    return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
-
-# shortcut: labels with at most 32 bytes between ID/NO/NUMBER and MODEL; widen the window if a firmware needs it.
-def _numeric_model_id_records(image: bytes) -> dict[str, tuple[int, ...]]:
-    records: dict[str, set[int]] = {}
-    for label in _anchored_matches(_NUMERIC_MODEL_LABEL_RE, image, b"MODEL", 32, 32):
-        raw_suffix = image[label.end():label.end() + 64]
-        suffix = raw_suffix.lstrip(b"\x00 \t:=#")
-        value = _NUMERIC_MODEL_VALUE_RE.match(suffix)
-        if value is None:
-            continue
-        token = value.group(1).decode("ascii")
-        number = int(token, 16) if token.lower().startswith("0x") else int(token, 10)
-        model = _NUMERIC_MODEL_NAMES.get(number)
-        if model is None:
-            continue
-        value_at = label.end() + len(raw_suffix) - len(suffix) + value.start()
-        records.setdefault(model, set()).update((label.start(), value_at))
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
 # shortcut: Thumb PC-relative references and literal pointers only; add indexed-table tracing if IDA finds a table-only identity.
@@ -509,8 +474,6 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None,
         observations.append((model, "mobiletype-record", 5, (match.start(1),)))
     for model, reference_offsets in (code_references or {}).items():
         observations.append((model, "code-reference", 8, reference_offsets))
-    for model, field_offsets in _numeric_model_id_records(image).items():
-        observations.append((model, "numeric-model-id", 8, field_offsets))
     swver_records = []
     for match in _AT_SWVER_RE.finditer(image):
         company = match.group(1).upper()
@@ -568,10 +531,6 @@ def detect_model(image: bytes, path: Path, scores: dict[str, int] | None = None,
     code_references = {} if verified is not None else _model_code_reference_offsets(image)
     if verified is None and len(code_references) == 1:
         verified = next(iter(code_references))
-    if verified is None and not code_references:
-        numeric_models = _numeric_model_id_records(image)
-        if len(numeric_models) == 1:
-            verified = next(iter(numeric_models))
     observations = _model_evidence(image, scores, chipset, code_references)
     families: dict[tuple[str, str], int] = {}
     for model, kind, weight, _ in observations:
