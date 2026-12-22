@@ -45,7 +45,7 @@ from msm5xxx_emulator.detection.devices.eeprom import (
     EEPROM_24LC64_CLASS_B_BOUND,
     EEPROM_24LC64_CLASS_B_READ_PREFIX,
     EEPROM_24LC64_CLASS_B_WRITE_PREFIX,
-    EEPROM_24LCXX_F6F7_WRITE_PREFIX,
+    EEPROM_24LCXX_SHARED_BYTE_WRITE_PREFIX,
     find_24lc64_class_b_driver,
 )
 
@@ -69,15 +69,13 @@ from msm5xxx_emulator.detection.devices.eeprom import (
     EEPROM_24LC64_CLASS_A_WRITE_PREFIX,
     EEPROM_24LCXX_READ_SIGNATURE,
     EEPROM_24LCXX_WRITE_PREFIX,
-    EEPROM_24LCXX_X430_INIT_SIGNATURE,
-    EEPROM_24LCXX_X430_READ_PREFIX,
-    EEPROM_24LCXX_X430_WRITE_PREFIX,
-    EEPROM_24LCXX_X270_INIT_SIGNATURE,
-    EEPROM_24LCXX_X270_READ_PREFIX,
-    EEPROM_24LCXX_X270_WRITE_PREFIX,
-    EEPROM_24LCXX_X7700_INIT_SIGNATURE,
-    EEPROM_24LCXX_X7700_READ_PREFIX,
-    EEPROM_24LCXX_X7700_WRITE_PREFIX,
+    EEPROM_24LCXX_INIT_SIGNATURE,
+    EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX,
+    EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX,
+    EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX,
+    EEPROM_24LCXX_NESTED_BYTE_WRITE_PREFIX,
+    EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX,
+    EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX,
     find_24lcxx_driver,
 )
 from corpus import FIRMWARE_ROOT
@@ -806,20 +804,20 @@ class DetectionTests(unittest.TestCase):
             for note in rejected.detection_notes
         ))
 
-    def test_24lcxx_x430_variant_requires_unique_pair_and_geometry(self) -> None:
+    def test_24lcxx_split_bank_shape_requires_unique_pair_and_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x1800)
         write = 0x40
         read = 0x800
         initializer = 0xC00
         geometry = 0x01184CDC
-        image[write:write + len(EEPROM_24LCXX_X430_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_X430_WRITE_PREFIX
+        image[write:write + len(EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX
         )
-        image[read:read + len(EEPROM_24LCXX_X430_READ_PREFIX)] = (
-            EEPROM_24LCXX_X430_READ_PREFIX
+        image[read:read + len(EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX)] = (
+            EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX
         )
-        image[initializer:initializer + len(EEPROM_24LCXX_X430_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X430_INIT_SIGNATURE
+        image[initializer:initializer + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         for position in (write, read):
             struct.pack_into("<I", image, position + 0x3E8, geometry)
@@ -834,26 +832,26 @@ class DetectionTests(unittest.TestCase):
         self.assertIsNone(find_24lcxx_driver(bytes(bad_geometry)))
 
         duplicate_initializer = bytearray(image)
-        duplicate_initializer[0xD00:0xD00 + len(EEPROM_24LCXX_X430_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X430_INIT_SIGNATURE
+        duplicate_initializer[0xD00:0xD00 + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         struct.pack_into("<I", duplicate_initializer, 0xD14, geometry)
         self.assertIsNone(find_24lcxx_driver(bytes(duplicate_initializer)))
 
-    def test_24lcxx_x270_variant_requires_unique_pair_and_geometry(self) -> None:
+    def test_24lcxx_nested_byte_shape_requires_unique_pair_and_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x2000)
         write = 0x40
         read = 0x800
         initializer = 0xC00
         geometry = 0x01176784
-        image[write:write + len(EEPROM_24LCXX_X270_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_X270_WRITE_PREFIX
+        image[write:write + len(EEPROM_24LCXX_NESTED_BYTE_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_NESTED_BYTE_WRITE_PREFIX
         )
-        image[read:read + len(EEPROM_24LCXX_X270_READ_PREFIX)] = (
-            EEPROM_24LCXX_X270_READ_PREFIX
+        image[read:read + len(EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX)] = (
+            EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX
         )
-        image[initializer:initializer + len(EEPROM_24LCXX_X270_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X270_INIT_SIGNATURE
+        image[initializer:initializer + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         for position in (write, read):
             struct.pack_into("<I", image, position + 0x3EC, geometry)
@@ -871,20 +869,20 @@ class DetectionTests(unittest.TestCase):
         duplicate_marker[0x1F00:0x1F0B] = b"NV24LCXX.C\0"
         self.assertIsNone(find_24lcxx_driver(bytes(duplicate_marker)))
 
-    def test_24lcxx_f6f7_variant_requires_paired_geometry(self) -> None:
+    def test_24lcxx_shared_byte_shape_requires_paired_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x2000)
         write = 0x40
         read = 0x800
         initializer = 0xC00
         geometry = 0x010BC7B8
-        image[write:write + len(EEPROM_24LCXX_F6F7_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_F6F7_WRITE_PREFIX
+        image[write:write + len(EEPROM_24LCXX_SHARED_BYTE_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_SHARED_BYTE_WRITE_PREFIX
         )
-        image[read:read + len(EEPROM_24LCXX_X270_READ_PREFIX)] = (
-            EEPROM_24LCXX_X270_READ_PREFIX
+        image[read:read + len(EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX)] = (
+            EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX
         )
-        image[initializer:initializer + len(EEPROM_24LCXX_X270_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X270_INIT_SIGNATURE
+        image[initializer:initializer + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         struct.pack_into("<I", image, write + 0x3E8, geometry)
         struct.pack_into("<I", image, read + 0x3EC, geometry)
@@ -921,22 +919,23 @@ class DetectionTests(unittest.TestCase):
 
         struct.pack_into("<I", image, read + 0x3EC, geometry)
         struct.pack_into("<I", image, low_write + 0x80, 0x03000728)
-        self.assertIsNone(find_24lcxx_driver(bytes(image)))
+        self.assertEqual(find_24lcxx_driver(bytes(image)),
+                         (read, write, geometry))
 
-    def test_24lcxx_x7700_variant_requires_full_pair_and_geometry(self) -> None:
+    def test_24lcxx_descriptor_byte_shape_requires_full_pair_and_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x2200)
         write = 0x40
         read = 0x800
         initializer = 0xC00
         geometry = 0x010CDB5C
-        image[write:write + len(EEPROM_24LCXX_X7700_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_X7700_WRITE_PREFIX
+        image[write:write + len(EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX
         )
-        image[read:read + len(EEPROM_24LCXX_X7700_READ_PREFIX)] = (
-            EEPROM_24LCXX_X7700_READ_PREFIX
+        image[read:read + len(EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX)] = (
+            EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX
         )
-        image[initializer:initializer + len(EEPROM_24LCXX_X7700_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X7700_INIT_SIGNATURE
+        image[initializer:initializer + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         struct.pack_into("<I", image, write + 0x3EC, geometry)
         struct.pack_into("<I", image, read + 0x3E8, geometry)
@@ -951,20 +950,20 @@ class DetectionTests(unittest.TestCase):
         self.assertIsNone(find_24lcxx_driver(bytes(bad_geometry)))
 
         duplicate_write = bytearray(image)
-        duplicate_write[0x1200:0x1200 + len(EEPROM_24LCXX_X7700_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_X7700_WRITE_PREFIX
+        duplicate_write[0x1200:0x1200 + len(EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX
         )
         self.assertIsNone(find_24lcxx_driver(bytes(duplicate_write)))
 
         duplicate_read = bytearray(image)
-        duplicate_read[0x1400:0x1400 + len(EEPROM_24LCXX_X7700_READ_PREFIX)] = (
-            EEPROM_24LCXX_X7700_READ_PREFIX
+        duplicate_read[0x1400:0x1400 + len(EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX)] = (
+            EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX
         )
         self.assertIsNone(find_24lcxx_driver(bytes(duplicate_read)))
 
         duplicate_initializer = bytearray(image)
-        duplicate_initializer[0x1800:0x1800 + len(EEPROM_24LCXX_X7700_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X7700_INIT_SIGNATURE
+        duplicate_initializer[0x1800:0x1800 + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         struct.pack_into("<I", duplicate_initializer, 0x1814, geometry)
         self.assertIsNone(find_24lcxx_driver(bytes(duplicate_initializer)))
@@ -973,18 +972,18 @@ class DetectionTests(unittest.TestCase):
         no_marker[0x2100:0x2116] = b"\xff" * 0x16
         self.assertIsNone(find_24lcxx_driver(bytes(no_marker)))
 
-    def test_24lcxx_f7f6_variant_requires_paired_geometry(self) -> None:
+    def test_24lcxx_shadow_byte_shape_requires_paired_geometry(self) -> None:
         image = bytearray(b"\xff" * 0x2200)
         write, read, initializer = 0x40, 0x800, 0xC00
         geometry = 0x01208494
-        image[write:write + len(EEPROM_24LCXX_X7700_WRITE_PREFIX)] = (
-            EEPROM_24LCXX_X7700_WRITE_PREFIX
+        image[write:write + len(EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX)] = (
+            EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX
         )
-        image[read:read + len(EEPROM_24LCXX_X430_READ_PREFIX)] = (
-            EEPROM_24LCXX_X430_READ_PREFIX
+        image[read:read + len(EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX)] = (
+            EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX
         )
-        image[initializer:initializer + len(EEPROM_24LCXX_X7700_INIT_SIGNATURE)] = (
-            EEPROM_24LCXX_X7700_INIT_SIGNATURE
+        image[initializer:initializer + len(EEPROM_24LCXX_INIT_SIGNATURE)] = (
+            EEPROM_24LCXX_INIT_SIGNATURE
         )
         for position in (write + 0x3EC, read + 0x3E8,
                          initializer + 0x14):

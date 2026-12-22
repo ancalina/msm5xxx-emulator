@@ -12,6 +12,7 @@ from msm5xxx_emulator.detection.devices.eeprom.wire_rules import (
     _call_effect_contexts,
     _byte_ack_sample,
     _descriptor_runtime_context,
+    _single_bit_line_masks,
 )
 from msm5xxx_emulator.detection.devices.eeprom.gpio_facts import (
     _gpio_output_transitions,
@@ -35,6 +36,22 @@ def _thumb(words, literals=()):
 
 
 class GPIODataflowTests(unittest.TestCase):
+    def test_line_mask_requires_set_and_clear_transitions(self):
+        facts = _thumb((
+            0x8821, 0x2220, 0x4311, 0x8021,
+            0x8821, 0x2220, 0x4391, 0x8021, 0x4770,
+        ))
+        function = facts.function(
+            CodeAddress(0, 'thumb'),
+            initial_registers={arm.ARM_REG_R4: 0x03000720},
+            symbolic_registers={},
+        )
+        self.assertEqual(
+            _single_bit_line_masks(
+                facts, (function,), 0x03000720, width=2),
+            {0x20},
+        )
+
     def test_descriptor_backing_bytes_must_be_supplied(self):
         expected = (0x03000720, 0x03000720, 0x0300072C)
         image = bytearray(0x100)

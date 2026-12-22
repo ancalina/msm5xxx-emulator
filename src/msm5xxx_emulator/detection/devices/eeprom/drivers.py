@@ -5,9 +5,9 @@ from ...facts import CodeAddress, facts_for
 from ...signatures import find_all
 from .catalog import (EEPROM_24LCXX_WRITE_PREFIX, EEPROM_24LCXX_READ_SIGNATURE, EEPROM_24LC64_CLASS_A_WRITE_PREFIX, EEPROM_24LC64_CLASS_A_READ_PREFIX,
     EEPROM_24LC64_CLASS_A_SENTINEL, EEPROM_24LC64_CLASS_B_WRITE_PREFIX, EEPROM_24LC64_CLASS_B_READ_PREFIX, EEPROM_24LC64_CLASS_B_BOUND,
-    EEPROM_24LCXX_X430_WRITE_PREFIX, EEPROM_24LCXX_X430_READ_PREFIX, EEPROM_24LCXX_X430_INIT_SIGNATURE, EEPROM_24LCXX_X270_WRITE_PREFIX,
-    EEPROM_24LCXX_X270_READ_PREFIX, EEPROM_24LCXX_X270_INIT_SIGNATURE, EEPROM_24LCXX_F6F7_WRITE_PREFIX, EEPROM_24LCXX_X7700_WRITE_PREFIX,
-    EEPROM_24LCXX_X7700_READ_PREFIX, EEPROM_24LCXX_X7700_INIT_SIGNATURE, EEPROM_24LCXX_HALFWORD_READ_PREFIX)
+    EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX, EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX, EEPROM_24LCXX_NESTED_BYTE_WRITE_PREFIX,
+    EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, EEPROM_24LCXX_SHARED_BYTE_WRITE_PREFIX, EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX,
+    EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX, EEPROM_24LCXX_HALFWORD_READ_PREFIX)
 import struct
 
 def eeprom_24lcxx_write_at(image: bytes, position: int) -> bool:
@@ -62,13 +62,13 @@ def find_24lc64_class_b_driver(image: bytes) -> tuple[int, int, int] | None:
         return None
     return read, write, 0x2000
 
-def _eeprom_24lcxx_variant_geometry_at(image: bytes, position: int, ldr_offset: int, literal_offset: int, geometry: int) -> bool:
+def _eeprom_geometry_literal_at(image: bytes, position: int, ldr_offset: int, literal_offset: int, geometry: int) -> bool:
     facts = facts_for(image)
     literal = facts.literal(CodeAddress(facts.base + position + ldr_offset, 'thumb'))
     return (literal is not None and literal.value == geometry and literal.pool == facts.base + position + literal_offset)
 
 def _paired_eeprom_driver(image: bytes, write_prefix: bytes, read_prefix: bytes, init_prefix: bytes, write_pool: int, read_pool: int, *, unique_marker: bool =
-    True, initializer_literal: bool = False, gpio_proof=None) -> tuple[int, int, int] | None:
+    True, initializer_literal: bool = False) -> tuple[int, int, int] | None:
     """Bind unique read/write entries to one initialized geometry global.
 
     Compiler differences are parameters of this evidence query. The GPIO
@@ -93,56 +93,29 @@ def _paired_eeprom_driver(image: bytes, write_prefix: bytes, read_prefix: bytes,
     else:
         raw = facts.view.read(facts.base + initializer + 0x14, 4)
         geometry = int.from_bytes(raw, 'little') if raw is not None else None
-    if (geometry is None or geometry & 3 or not 0x00800000 <= geometry < 0x02000000 or not _eeprom_24lcxx_variant_geometry_at(image, write, 0xE, write_pool,
-        geometry) or not _eeprom_24lcxx_variant_geometry_at(image, read, 0xC, read_pool, geometry) or gpio_proof is not None and not gpio_proof(image, write,
-        read)):
+    if (geometry is None or geometry & 3 or not 0x00800000 <= geometry < 0x02000000 or not _eeprom_geometry_literal_at(image, write, 0xE, write_pool,
+        geometry) or not _eeprom_geometry_literal_at(image, read, 0xC, read_pool, geometry)):
         return None
     return read, write, geometry
 
-def find_24lcxx_x430_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_X430_WRITE_PREFIX, EEPROM_24LCXX_X430_READ_PREFIX, EEPROM_24LCXX_X430_INIT_SIGNATURE, 0x3E8, 0x3E8)
+def find_24lcxx_split_bank_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX, EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3E8, 0x3E8)
 
-def find_24lcxx_x270_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_X270_WRITE_PREFIX, EEPROM_24LCXX_X270_READ_PREFIX, EEPROM_24LCXX_X270_INIT_SIGNATURE, 0x3EC, 0x3EC)
+def find_24lcxx_nested_byte_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_NESTED_BYTE_WRITE_PREFIX, EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3EC, 0x3EC)
 
-def find_24lcxx_f6f7_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_F6F7_WRITE_PREFIX, EEPROM_24LCXX_X270_READ_PREFIX, EEPROM_24LCXX_X270_INIT_SIGNATURE, 0x3E8, 0x3EC,
-        gpio_proof=_eeprom_f6f7_gpio_shape)
+def find_24lcxx_shared_byte_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_SHARED_BYTE_WRITE_PREFIX, EEPROM_24LCXX_NESTED_BYTE_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3E8, 0x3EC)
 
-def _eeprom_f6f7_gpio_shape(image: bytes, write: int, read: int) -> bool:
-    """Require the paired byte-level GPIO leaves and their local call shape."""
-    facts = facts_for(image)
-    start = max(0, write - 0x400)
-    end = min(len(image) - 4, read + 0x1000)
-    calls: dict[int, int] = {}
-    for site, target in facts.call_candidates('thumb'):
-        position = site - facts.base
-        target -= facts.base
-        if (start <= position < end and 0 <= target <= len(image) - 4):
-            calls[target] = calls.get(target, 0) + 1
-    def literals(target: int) -> set[int]:
-        values = set()
-        for position in range(target, min(len(image) - 2, target + 0x100), 2):
-            word = struct.unpack_from("<H", image, position)[0]
-            register = word >> 8 & 7
-            value = facts.thumb_literal_value(position, register)
-            if word & 0xF800 == 0x4800 and value is not None:
-                values.add(value)
-        return values
-    writers = [target for target, count in calls.items() if count == 16 and image[target:target + 4] == b"\xf0\xb5\x07\x1c" and {0x03000660, 0x03000668} <=
-        literals(target)]
-    readers = [target for target, count in calls.items() if count == 2 and image[target:target + 4] == b"\xf0\xb5\x00\x27" and 0x03000668 in literals(target)]
-    return len(writers) == len(readers) == 1
-
-def find_24lcxx_x7700_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_X7700_WRITE_PREFIX, EEPROM_24LCXX_X7700_READ_PREFIX, EEPROM_24LCXX_X7700_INIT_SIGNATURE, 0x3EC, 0x3E8,
+def find_24lcxx_descriptor_byte_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX, EEPROM_24LCXX_DESCRIPTOR_BYTE_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3EC, 0x3E8,
         unique_marker=False)
 
-def find_24lcxx_f7f6_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_X7700_WRITE_PREFIX, EEPROM_24LCXX_X430_READ_PREFIX, EEPROM_24LCXX_X7700_INIT_SIGNATURE, 0x3EC, 0x3E8)
+def find_24lcxx_shadow_byte_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_DESCRIPTOR_BYTE_WRITE_PREFIX, EEPROM_24LCXX_SPLIT_BANK_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3EC, 0x3E8)
 
-def find_24lcxx_halfword_driver(image: bytes) -> tuple[int, int, int] | None:
-    return _paired_eeprom_driver(image, EEPROM_24LCXX_X430_WRITE_PREFIX, EEPROM_24LCXX_HALFWORD_READ_PREFIX, EEPROM_24LCXX_X430_INIT_SIGNATURE, 0x3E8, 0x3E8,
+def find_24lcxx_descriptor_halfword_driver(image: bytes) -> tuple[int, int, int] | None:
+    return _paired_eeprom_driver(image, EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX, EEPROM_24LCXX_HALFWORD_READ_PREFIX, EEPROM_24LCXX_INIT_SIGNATURE, 0x3E8, 0x3E8,
         unique_marker=False, initializer_literal=True)
 
 def find_24lcxx_driver(image: bytes) -> tuple[int, int, int] | None:
@@ -163,5 +136,5 @@ def find_24lcxx_driver(image: bytes) -> tuple[int, int, int] | None:
                 if (not geometry & 3 and 0x00800000 <= geometry < 0x02000000 and read_operation & 0xF800 == 0x4800 and (read_operation >> 8) & 7 == 0 and
                     read_literal + 4 <= len(image) and struct.unpack_from("<I", image, read_literal)[0] == geometry):
                     return reads[0], write, geometry
-    return (find_24lc64_class_a_driver(image) or find_24lcxx_x430_driver(image) or find_24lcxx_x270_driver(image) or find_24lcxx_f6f7_driver(image) or
-        find_24lcxx_x7700_driver(image) or find_24lcxx_f7f6_driver(image) or find_24lcxx_halfword_driver(image))
+    return (find_24lc64_class_a_driver(image) or find_24lcxx_split_bank_driver(image) or find_24lcxx_nested_byte_driver(image) or find_24lcxx_shared_byte_driver(image) or
+        find_24lcxx_descriptor_byte_driver(image) or find_24lcxx_shadow_byte_driver(image) or find_24lcxx_descriptor_halfword_driver(image))

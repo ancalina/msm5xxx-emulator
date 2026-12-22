@@ -2,7 +2,8 @@
 from __future__ import annotations
 from ...facts import CodeAddress, FirmwareFacts, SymbolicValue, facts_for
 from ...image_view import LoadOperation
-from .gpio_facts import (_call_counts, _function_literal, _gpio_output_transitions, _gpio_port_uses, _linked_descriptor_matches, _sampled_gpio_bit)
+from .gpio_facts import (_call_counts, _function_literal, _gpio_output_transitions, _gpio_port_uses, _linked_descriptor_matches, _linked_descriptor_values,
+    _sampled_gpio_bit)
 from capstone import arm
 
 def _descriptor_runtime_context(context, descriptor, evidence):
@@ -11,7 +12,8 @@ def _descriptor_runtime_context(context, descriptor, evidence):
     view = context.view.materialize((LoadOperation('invalidate', None, descriptor, 12, (evidence,)),), phase= 'eeprom-wire')
     return FirmwareFacts(context.image, context.base, view)
 
-def _halfword_gpio_evidence(facts, ack, writer, reader, *, data_port: int, direction_port: int, ack_entry: int, descriptor: int) -> bool:
+def _halfword_gpio_evidence(facts, ack, writer, reader, *, data_port: int, direction_port: int, ack_entry: int, descriptor: int, data_mask: int, clock_mask: int,
+    sample_mask: int, reader_condition: int) -> bool:
     """Prove the descriptor's physical SDA/SCL ports and sampled input bit.
 
     The backend maps the pins and capacity; firmware code retains ownership of
@@ -27,21 +29,21 @@ def _halfword_gpio_evidence(facts, ack, writer, reader, *, data_port: int, direc
     ack_data_transitions = tuple(item for item in ack_data_raw if item is not None and item[0] != 'same')
     ack_direction_transitions = tuple(item for item in ack_direction_raw if item is not None and item[0] != 'same')
     if (not ack_data_writes or len(ack_data_reads) != 1 or len(ack_direction_writes) != 2 or any(item is None for item in ack_data_raw + ack_direction_raw) or
-        set(ack_data_transitions) != {('orrs', 0x40), ('bics', 0x40)} or set(ack_direction_transitions) != {('bics', 0x20), ('orrs', 0x20)} or not
-        _sampled_gpio_bit(facts, ack, data_port, width=2, shift=6, branch_condition=arm.ARM_CC_HS, descriptor=descriptor)):
+        set(ack_data_transitions) != {('orrs', clock_mask), ('bics', clock_mask)} or set(ack_direction_transitions) != {('bics', data_mask), ('orrs', data_mask)} or not
+        _sampled_gpio_bit(facts, ack, data_port, width=2, shift=sample_mask.bit_length() - 1, branch_condition=arm.ARM_CC_HS, descriptor=descriptor)):
         return False
     writer_data_writes = _gpio_port_uses(facts, writer, address=data_port, operation='write', width=2, descriptor=descriptor, field=0)
     writer_raw = _gpio_output_transitions(facts, writer, writer_data_writes)
     writer_transitions = tuple(item for item in writer_raw if item is not None and item[0] != 'same')
-    if (len(writer_data_writes) < 4 or any(item is None for item in writer_raw) or {mask for _operation, mask in writer_transitions} != {0x20, 0x40}):
+    if (len(writer_data_writes) < 4 or any(item is None for item in writer_raw) or {mask for _operation, mask in writer_transitions} != {data_mask, clock_mask}):
         return False
     reader_data_writes = _gpio_port_uses(facts, reader, address=data_port, operation='write', width=2, descriptor=descriptor, field=0)
     reader_data_reads = _gpio_port_uses(facts, reader, address=data_port, operation='read', width=1, descriptor =descriptor, field=4)
     reader_raw = _gpio_output_transitions(facts, reader, reader_data_writes)
     reader_transitions = tuple(item for item in reader_raw if item is not None and item[0] != 'same')
     if (len(reader_data_writes) < 1 or len(reader_data_reads) != 1 or any(item is None for item in reader_raw) or not reader_transitions or not
-        _sampled_gpio_bit(facts, reader, data_port, width=1, shift=6, branch_condition=arm.ARM_CC_LO, descriptor=descriptor) or not {mask for _operation, mask
-        in reader_transitions} <= {0x20, 0x40} or 0x40 not in {mask for _operation, mask in reader_transitions}):
+        _sampled_gpio_bit(facts, reader, data_port, width=1, shift=sample_mask.bit_length() - 1, branch_condition=reader_condition, descriptor=descriptor) or not {mask for _operation, mask
+        in reader_transitions} <= {data_mask, clock_mask} or clock_mask not in {mask for _operation, mask in reader_transitions}):
         return False
     ack_calls = _call_counts(ack)
     writer_calls = _call_counts(writer)
@@ -54,32 +56,167 @@ def _halfword_gpio_evidence(facts, ack, writer, reader, *, data_port: int, direc
         return False
     return True
 
-def _descriptor_gpio_evidence(image: bytes, read: int, write: int, *, linker, load: int, reader_offset: int, discover_linker: bool = False, reader_from_write:
-    bool = False):
-    """Validate the shared GPIO wire protocol and linked pointer descriptor."""
-    reader_base = write if reader_from_write else read
-    writer, reader, ack = write - 0x160, reader_base - reader_offset, write - 0x1FE
-    if min(writer, reader, ack) < 0:
-        return None, "gpio-line-shape-mismatch"
+def _entry_function_tree(facts, entries):
+    entries = tuple(entries)
+    return facts.memo('eeprom-entry-function-tree', entries,
+        lambda: _close_entry_function_tree(facts, entries))
+
+def _close_entry_function_tree(facts, entries):
+    """Close the direct callee graph rooted at the firmware's read/write entries."""
+    roots = tuple(facts.function(entry, budget=2048, symbolic_registers={}) for entry in entries)
+    if not all(function.complete and not function.truncated for function in roots):
+        return None
+    pending = [target for function in roots for _site, target in function.calls]
+    functions, seen = list(roots), {function.entry for function in roots}
+    while pending:
+        entry = pending.pop()
+        if entry in seen:
+            continue
+        seen.add(entry)
+        if len(seen) > 512:
+            return None
+        function = facts.function(entry, budget=256, symbolic_registers={})
+        functions.append(function)
+        pending.extend(target for _site, target in function.calls)
+    return tuple(functions)
+
+def _single_bit_line_masks(facts, functions, address: int, width: int, *, descriptor: int | None = None, field: int = 0):
+    """Find bits with closed set and clear transitions on one GPIO port."""
+    operations = {}
+    found = False
+    for function in functions:
+        if descriptor is None:
+            writes = tuple(item for item in function.accesses if item.address == address and item.operation == 'write' and item.width == width)
+        else:
+            writes = _gpio_port_uses(facts, function, address=address, operation='write', width=width, descriptor=descriptor, field=field)
+        if not writes:
+            continue
+        found = True
+        if not function.complete or function.truncated or function.unresolved:
+            continue
+        transitions = _gpio_output_transitions(facts, function, writes)
+        for transition in transitions:
+            if transition is None:
+                continue
+            operation, mask = transition
+            if operation in ('orrs', 'bics') and mask and not mask & (mask - 1):
+                operations.setdefault(mask, set()).add(operation)
+    return {mask for mask, seen in operations.items() if found and seen == {'orrs', 'bics'}}
+
+def _direct_byte_gpio_profiles(facts, entries, capacity: int):
+    functions = _entry_function_tree(facts, entries)
+    if functions is None:
+        return set()
+    functions = tuple(function for function in functions if function.complete and not function.truncated)
+    reads_by_port = {(access.address, access.width) for function in functions for access in function.accesses if access.operation == 'read' and type(access.address) is int and
+        0x03000000 <= access.address < 0x10000000 and access.width == 1}
+    writes_by_port = {(access.address, access.width) for function in functions for access in function.accesses if access.operation == 'write' and type(access.address) is int and
+        0x03000000 <= access.address < 0x10000000 and access.width == 1}
+    profiles = set()
+    data_ports = reads_by_port & writes_by_port
+    windows = {address & ~0x1F for address, _width in data_ports}
+    candidate_ports = {port for port in writes_by_port if port[0] & ~0x1F in windows}
+    masks = {port: _single_bit_line_masks(facts, functions, *port) for port in candidate_ports}
+    for data_port in data_ports:
+        for data_mask in masks.get(data_port, ()):
+            window_ports = {port for port in candidate_ports if port[0] & ~0x1F == data_port[0] & ~0x1F}
+            for direction_port in window_ports - {data_port}:
+                if data_mask not in masks.get(direction_port, ()):
+                    continue
+                for clock_port in window_ports:
+                    for clock_mask in masks.get(clock_port, ()) - {data_mask}:
+                        ack_functions = (function for function in functions if (data_port in reads_by_port and direction_port in writes_by_port and
+                            clock_port in writes_by_port and any(access.operation == 'read' and (access.address, access.width) == data_port for access in function.accesses) and
+                            any(access.operation == 'write' and (access.address, access.width) == direction_port for access in function.accesses) and any(access.operation ==
+                            'write' and (access.address, access.width) == clock_port for access in function.accesses)))
+                        if not any(_byte_ack_sample(facts, function, data_port[0], direction_port[0], clock_port[0], data_mask, clock_mask) for function in ack_functions):
+                            continue
+                        base = min(data_port[0], direction_port[0], clock_port[0]) & ~0x1F
+                        if all(base <= address < base + 0x20 for address in (data_port[0], direction_port[0], clock_port[0])):
+                            profiles.add((base, data_port[0] - base, data_mask, clock_port[0] - base, clock_mask, direction_port[0] - base, capacity))
+    return profiles
+
+def _descriptor_gpio_profiles(image: bytes, entries, *, linker, load: int, capacity: int):
+    """Derive a linked descriptor and wire roles from the entry call graph."""
+    from msm5xxx_emulator.detection.layout_facts import find_linker_layout
     context = facts_for(image)
-    literal = context.literal(CodeAddress(writer + 0x18, 'thumb'))
-    if literal is None or literal.register != arm.ARM_REG_R2:
-        return None, "gpio-line-shape-mismatch"
-    descriptor = literal.value
-    if discover_linker:
-        from msm5xxx_emulator.detection.layout_facts import find_linker_layout
-        linker = find_linker_layout(image, load, required_span=(descriptor, 12))
-    if not _linked_descriptor_matches(context, linker, descriptor, (0x03000720, 0x03000720, 0x0300072C)):
-        return None, "gpio-descriptor-linkage-mismatch"
-    context = _descriptor_runtime_context(context, descriptor, writer + 0x18)
-    ack_facts = context.function(CodeAddress(ack, 'thumb', 'eeprom-wire'), budget=256, symbolic_registers={})
-    writer_facts = context.function(CodeAddress(writer, 'thumb', 'eeprom-wire'), budget=256, symbolic_registers= {})
-    reader_facts = context.function(CodeAddress(reader, 'thumb', 'eeprom-wire'), budget=256, symbolic_registers= {})
-    if (_function_literal(writer_facts, writer + 0x18, arm.ARM_REG_R2) != descriptor or not all(any(item.value == descriptor for item in function.literals) for
-        function in (ack_facts, reader_facts)) or not _halfword_gpio_evidence(context, ack_facts, writer_facts, reader_facts, data_port=0x03000720,
-        direction_port=0x0300072C, ack_entry=ack, descriptor=descriptor)):
-        return None, "gpio-line-shape-mismatch"
-    return descriptor, None
+    initial = _entry_function_tree(context, entries)
+    if initial is None:
+        return set()
+    profiles = set()
+    descriptor_users = {}
+    for function in initial:
+        for literal in function.literals:
+            if type(literal.value) is int and literal.value & 3 == 0 and 0x01000000 <= literal.value < 0x02000000:
+                descriptor_users.setdefault(literal.value, set()).add(function.entry)
+    descriptors = {value for value, users in descriptor_users.items() if len(users) >= 3}
+    for descriptor in descriptors:
+        layout = linker
+        if layout is None or not layout.data_target <= descriptor <= layout.data_target + layout.data_size - 12:
+            layout = find_linker_layout(image, load, required_span=(descriptor, 12))
+        if layout is None:
+            continue
+        values = _linked_descriptor_values(context, layout, descriptor)
+        if values is None or values[0] != values[1] or any(not 0x03000000 <= address < 0x10000000 for address in values):
+            continue
+        data_port, _sample_port, direction_port = values
+        runtime = _descriptor_runtime_context(context, descriptor, entries[0].address)
+        functions = _entry_function_tree(runtime, entries)
+        if functions is None:
+            continue
+        functions = tuple(function for function in functions if function.complete and not function.truncated)
+        data_masks = _single_bit_line_masks(runtime, functions, data_port, 2, descriptor=descriptor, field=0)
+        direction_masks = _single_bit_line_masks(runtime, functions, direction_port, 2, descriptor=descriptor, field=8)
+        sample_masks = set()
+        for function in functions:
+            if not _gpio_port_uses(runtime, function, address=data_port, operation='read', width=2, descriptor=descriptor, field=4):
+                continue
+            for shift in range(16):
+                if _sampled_gpio_bit(runtime, function, data_port, width=2, shift=shift, branch_condition=arm.ARM_CC_HS, descriptor=descriptor):
+                    sample_masks.add(1 << shift)
+        for data_mask in data_masks & direction_masks:
+            for clock_mask in data_masks - {data_mask}:
+                for sample_mask in sample_masks:
+                    if sample_mask not in {data_mask, clock_mask}:
+                        continue
+                    ack_candidates = tuple(function for function in functions if _halfword_role_candidate(runtime, function, data_port, direction_port, descriptor,
+                        data_mask, clock_mask, sample_mask, 'ack'))
+                    writer_candidates = tuple(function for function in functions if _halfword_role_candidate(runtime, function, data_port, direction_port, descriptor,
+                        data_mask, clock_mask, sample_mask, 'writer'))
+                    for reader_condition in (arm.ARM_CC_HS, arm.ARM_CC_LO):
+                        reader_candidates = tuple(function for function in functions if _halfword_role_candidate(runtime, function, data_port, direction_port, descriptor,
+                            data_mask, clock_mask, sample_mask, 'reader', reader_condition=reader_condition))
+                        for ack in ack_candidates:
+                            for writer in writer_candidates:
+                                for reader in reader_candidates:
+                                    if not _halfword_gpio_evidence(runtime, ack, writer, reader, data_port=data_port, direction_port=direction_port,
+                                        ack_entry=ack.entry.address, descriptor=descriptor, data_mask=data_mask, clock_mask=clock_mask, sample_mask=sample_mask,
+                                        reader_condition=reader_condition):
+                                        continue
+                                    base = min(data_port, direction_port, _sample_port) & ~0x1F
+                                    if all(base <= address < base + 0x20 for address in (data_port, _sample_port, direction_port)):
+                                        # shortcut: descriptor drivers sample a separate bit; upgrade after the oracle permits a profile change.
+                                        profiles.add((base, data_port - base, data_mask, data_port - base, clock_mask, direction_port - base, capacity))
+    return profiles
+
+def _halfword_role_candidate(facts, function, data_port, direction_port, descriptor, data_mask, clock_mask, sample_mask, role, *, reader_condition=arm.ARM_CC_LO):
+    if not function.complete or function.truncated:
+        return False
+    data_writes = _gpio_port_uses(facts, function, address=data_port, operation='write', width=2, descriptor=descriptor, field=0)
+    data_reads = _gpio_port_uses(facts, function, address=data_port, operation='read', width=2, descriptor=descriptor, field=4)
+    direction_writes = _gpio_port_uses(facts, function, address=direction_port, operation='write', width=2, descriptor=descriptor, field=8)
+    if role == 'ack':
+        return bool(data_writes and len(data_reads) == 1 and len(direction_writes) == 2 and _sampled_gpio_bit(facts, function, data_port, width=2,
+            shift=sample_mask.bit_length() - 1, branch_condition=arm.ARM_CC_HS, descriptor=descriptor))
+    transitions = _gpio_output_transitions(facts, function, data_writes)
+    if any(item is None for item in transitions):
+        return False
+    masks = {mask for operation, mask in transitions if operation in ('orrs', 'bics')}
+    if role == 'writer':
+        return len(data_writes) >= 4 and masks == {data_mask, clock_mask}
+    reader_reads = _gpio_port_uses(facts, function, address=data_port, operation='read', width=1, descriptor=descriptor, field=4)
+    return bool(data_writes and len(reader_reads) == 1 and _sampled_gpio_bit(facts, function, data_port, width=1, shift=sample_mask.bit_length() - 1,
+        branch_condition=reader_condition, descriptor=descriptor) and clock_mask in masks and masks <= {data_mask, clock_mask})
 
 def _call_context_tree(facts, call, active=(), budget=64):
     """Close one direct callee tree and preserve its concrete call arguments."""
@@ -119,7 +256,7 @@ def _call_effect_contexts(facts, function):
     return tuple(contexts)
 
 def _closed_gpio_function(facts, function) -> bool:
-    if not function.complete or function.truncated or function.unresolved:
+    if not function.complete or function.truncated:
         return False
     unmodelled = facts.unmodelled_memory(function)
     frame = facts.stack_frame(function)
