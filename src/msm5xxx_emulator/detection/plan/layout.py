@@ -12,7 +12,7 @@ def _scan_drivers(layout):
     ready_poll = device_domain('ready_poll.configuration').capture(layout)
     uart_console = device_domain('uart_console.configuration').capture(layout, ready_poll)
     (rex_static_controller_candidate, rex_static_c40_controller_observation) = (device_domain("rex.capture").capture_static(layout))
-    guest_owned_status_72c, sd810_profile, board_status_input = device_domain('input.capture').capture_status(layout)
+    guest_owned_status_72c, board_gpio_status_profile, board_status_input = device_domain('input.capture').capture_status(layout)
     (width, height,) = device_domain('display.capture').capture_hint(layout)
     revision = device_domain('identity.configuration').revision_text(layout.image)
     auto_relative: set[str] = set()
@@ -83,7 +83,7 @@ def _scan_drivers(layout):
         overlays=overlays, page_panel=page_panel, ready_poll=ready_poll, revision=revision, rex_basic_irq_profile=rex_basic_irq_profile, rex_idle_address=rex_idle_address,
         rex_irq_arm_address=rex_irq_arm_address, rex_irq_route=rex_irq_route, rex_static_c40_controller_observation=rex_static_c40_controller_observation,
         rex_static_controller_candidate=rex_static_controller_candidate, rex_tick_address=rex_tick_address, rex_tick_ms=rex_tick_ms, runtime_position=runtime_position,
-        runtime_signature=runtime_signature, pmic_control_profile=pmic_control_profile, sd810_profile=sd810_profile, spi_nv_profile=spi_nv_profile,
+        runtime_signature=runtime_signature, pmic_control_profile=pmic_control_profile, board_gpio_status_profile=board_gpio_status_profile, spi_nv_profile=spi_nv_profile,
         uart_console=uart_console, uis_idle_body_address=uis_idle_body_address, uis_idle_entry_address=uis_idle_entry_address, width=width)
 
 def _scan_resources(layout, drivers):

@@ -134,7 +134,7 @@ static uint64_t chip_irq_read(void *opaque, hwaddr offset, unsigned size)
     for (unsigned i = 0; i < size; i++) {
         hwaddr byte = offset + i;
         uint8_t part = chip_irq.registers_data[byte];
-        if (s->sd810_fold_irq_enabled && byte >= 8 && byte < 10) {
+        if (s->gpio_input_edge_irq_enabled && byte >= 8 && byte < 10) {
             part = s->rex_irq_backing[byte];
         }
         for (unsigned bank = 0; bank < chip_irq.banks; bank++) {
@@ -161,7 +161,7 @@ static void chip_irq_write(void *opaque, hwaddr offset, uint64_t value,
         unsigned byte = offset + i;
         uint8_t part = value >> (8 * i);
         if (!msm5xxx_irq_ack_byte(chip_irq.pending, chip_irq.banks, byte, part)) {
-            if (s->sd810_fold_irq_enabled && byte >= 8 && byte < 10) {
+            if (s->gpio_input_edge_irq_enabled && byte >= 8 && byte < 10) {
                 chip_irq.registers_data[byte] = s->rex_irq_backing[byte] & ~part;
             } else {
                 chip_irq.registers_data[byte] = part;

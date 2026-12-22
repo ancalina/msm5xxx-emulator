@@ -1004,7 +1004,7 @@
     "2e5635744971a25d",
     "static "
   ],
-  "\n\nstatic void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,\n                                         unsigned old_level, unsigned new_level);",
+  "\n\nstatic void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,\n                                         unsigned old_level, unsigned new_level);",
   "\n\nstatic void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);",
   [
     "msm5xxx-poc-input.c",

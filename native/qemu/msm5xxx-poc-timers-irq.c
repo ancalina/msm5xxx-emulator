@@ -643,7 +643,7 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
         msm5xxx_poc_ma5_irq_write(s, offset, value, size);
         return;
     }
-    if (s->sd810_fold_irq_enabled && offset == 8 && size == 2) {
+    if (s->gpio_input_edge_irq_enabled && offset == 8 && size == 2) {
         /* GPIO0 status is W1C; preserve the other bits' existing behavior. */
         value = msm5xxx_poc_fold_gpio_ack(s->rex_irq_backing[8], value);
     }

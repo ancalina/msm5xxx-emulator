@@ -53,5 +53,5 @@ class KP2100KeypadTest(unittest.TestCase):
         self.assertIsNone(qemu_kp2100_low5_property(image, config, altered))
         self.assertIsNone(qemu_lg_matrix_irq_property(config, altered))
         wrong = copy.copy(config)
-        wrong.model = "LG-SD810"
+        wrong.model = None
         self.assertIsNotNone(qemu_kp2100_low5_property(image, wrong, profile))

@@ -4,9 +4,9 @@ static void msm5xxx_poc_input_stream_write(MSM5xxxPOCMachineState *s);
 static uint16_t msm5xxx_poc_halfword_sense(uint16_t backing, uint16_t output,
                                            bool pressed, unsigned row,
                                            unsigned sense);
-static uint64_t msm5xxx_poc_sd810_accessory_read(void *opaque, hwaddr offset,
+static uint64_t msm5xxx_poc_gpio_accessory_read(void *opaque, hwaddr offset,
                                                   unsigned size);
-static void msm5xxx_poc_sd810_accessory_write(void *opaque, hwaddr offset,
+static void msm5xxx_poc_gpio_accessory_write(void *opaque, hwaddr offset,
                                                uint64_t value, unsigned size);
 static uint16_t msm5xxx_poc_matrix_wire_backing_read(
     MSM5xxxPOCMachineState *s, uint32_t address);
@@ -38,7 +38,7 @@ static uint64_t msm5xxx_poc_matrix_external_read(void *opaque, hwaddr offset,
                                                 unsigned size);
 static void msm5xxx_poc_matrix_external_write(void *opaque, hwaddr offset,
                                               uint64_t value, unsigned size);
-static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
+static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level);
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
 static uint64_t msm5xxx_poc_boot_keysense_read(void *opaque, hwaddr offset,
@@ -180,7 +180,7 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
                     (s->board_status_input_backing & ~s->board_status_input_mask) |
                     s->board_status_input_level;
                 s->board_status_input_events++;
-                msm5xxx_poc_sd810_fold_edge(s, old_level, record[1]);
+                msm5xxx_poc_gpio_status_edge_irq(s, old_level, record[1]);
             }
             s->matrix_input_buffer_length = 0;
             msm5xxx_poc_board_status_stream_write(s, peer);
@@ -295,11 +295,10 @@ static uint16_t msm5xxx_poc_halfword_sense(uint16_t backing, uint16_t output,
 /* split-source: 1d06255de650f138 */
 
 
-/* SD810 uses a separate active-low hands-free accessory contact on the
- * GPIO output/input halfword. Preserve the output latch on writes; project
- * the disconnected contact only on guest halfword reads after the firmware
- * has initialized its port descriptor. */
-static uint64_t msm5xxx_poc_sd810_accessory_read(void *opaque, hwaddr offset,
+/* The GPIO accessory contact is active low. Preserve the output latch on
+ * writes; project the disconnected contact only after the guest descriptor
+ * points at the accessory input register. */
+static uint64_t msm5xxx_poc_gpio_accessory_read(void *opaque, hwaddr offset,
                                                   unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -307,7 +306,8 @@ static uint64_t msm5xxx_poc_sd810_accessory_read(void *opaque, hwaddr offset,
                                                0x724 + offset, size);
     CPUState *cpu = current_cpu;
 
-    if (!offset && size == 2 && qemu_in_vcpu_thread() && cpu == CPU(s->cpu) &&
+    if (!offset && size == 2 && s->board_status_input_descriptor &&
+        qemu_in_vcpu_thread() && cpu == CPU(s->cpu) &&
         cpu->running && cpu->neg.can_do_io &&
         msm5xxx_poc_guest_u32(s->board_status_input_descriptor + 0x14) ==
             MSM5XXX_POC_MSM_BASE + 0x724) {
@@ -319,7 +319,7 @@ static uint64_t msm5xxx_poc_sd810_accessory_read(void *opaque, hwaddr offset,
 /* split-source: 9528dd1cdce2379b */
 
 
-static void msm5xxx_poc_sd810_accessory_write(void *opaque, hwaddr offset,
+static void msm5xxx_poc_gpio_accessory_write(void *opaque, hwaddr offset,
                                                uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -330,9 +330,9 @@ static void msm5xxx_poc_sd810_accessory_write(void *opaque, hwaddr offset,
 /* split-source: 0042fcae855e47da */
 
 
-const MemoryRegionOps msm5xxx_poc_sd810_accessory_ops = {
-    .read = msm5xxx_poc_sd810_accessory_read,
-    .write = msm5xxx_poc_sd810_accessory_write,
+const MemoryRegionOps msm5xxx_poc_gpio_accessory_ops = {
+    .read = msm5xxx_poc_gpio_accessory_read,
+    .write = msm5xxx_poc_gpio_accessory_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid.min_access_size = 1,
     .valid.max_access_size = 2,
@@ -1084,24 +1084,24 @@ const MemoryRegionOps msm5xxx_poc_matrix_external_ops = {
 /* split-source: e8a1669be0268c46 */
 
 
-/* The SD810 GPIO0 input is edge triggered. Only project an edge after the
+/* The BoardGPIO GPIO0 input is edge triggered. Only project an edge after the
  * guest has installed the proven GPIO callback and parent route. */
-static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s,
+static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level)
 {
     uint8_t *msm;
     unsigned enabled, rising;
 
-    if (!s->sd810_fold_irq_enabled || old_level == new_level ||
+    if (!s->gpio_input_edge_irq_enabled || old_level == new_level ||
         !s->rex_irq_c80 || !s->rex_irq_route_active ||
         s->ma5_irq_configured ||
-        msm5xxx_poc_guest_u32(s->sd810_fold_group) != 0x03000c88 ||
-        msm5xxx_poc_guest_u32(s->sd810_fold_group + 4) != 0x03000ca4 ||
-        msm5xxx_poc_guest_u32(s->sd810_fold_group + 8) != 0x03000cb0 ||
-        msm5xxx_poc_guest_u32(s->sd810_fold_vector) != s->sd810_fold_callback ||
-        msm5xxx_poc_guest_u32(s->sd810_fold_parent_slot) !=
-            s->sd810_fold_parent_handler ||
-        !(msm5xxx_poc_guest_u32(s->sd810_fold_group + 0x10) & 1)) {
+        msm5xxx_poc_guest_u32(s->gpio_input_edge_group) != 0x03000c88 ||
+        msm5xxx_poc_guest_u32(s->gpio_input_edge_group + 4) != 0x03000ca4 ||
+        msm5xxx_poc_guest_u32(s->gpio_input_edge_group + 8) != 0x03000cb0 ||
+        msm5xxx_poc_guest_u32(s->gpio_input_edge_vector) != s->gpio_input_edge_callback ||
+        msm5xxx_poc_guest_u32(s->gpio_input_edge_parent_slot) !=
+            s->gpio_input_edge_parent_handler ||
+        !(msm5xxx_poc_guest_u32(s->gpio_input_edge_group + 0x10) & 1)) {
         return;
     }
     msm = memory_region_get_ram_ptr(&s->msm);
@@ -2657,42 +2657,42 @@ void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
 /* split-source: 355f119df1ec95a1 */
 
 
-char *msm5xxx_poc_get_sd810_fold_irq(Object *obj, Error **errp)
+char *msm5xxx_poc_get_gpio_input_edge_irq(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     (void)errp;
-    return s->sd810_fold_irq_enabled ?
-        g_strdup_printf("%x:%x:%x:%x:%x", s->sd810_fold_group,
-                        s->sd810_fold_vector, s->sd810_fold_callback,
-                        s->sd810_fold_parent_slot, s->sd810_fold_parent_handler) :
+    return s->gpio_input_edge_irq_enabled ?
+        g_strdup_printf("%x:%x:%x:%x:%x", s->gpio_input_edge_group,
+                        s->gpio_input_edge_vector, s->gpio_input_edge_callback,
+                        s->gpio_input_edge_parent_slot, s->gpio_input_edge_parent_handler) :
         g_strdup("");
 }
 /* split-source-end: 355f119df1ec95a1 */
 /* split-source: 7798d9b4e3c5fc14 */
 
 
-void msm5xxx_poc_set_sd810_fold_irq(Object *obj, const char *value,
+void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
                                            Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     unsigned group, vector, callback, slot, handler;
     int consumed = -1;
 
-    if (s->sd810_fold_irq_enabled ||
+    if (s->gpio_input_edge_irq_enabled ||
         sscanf(value, "%x:%x:%x:%x:%x%n", &group, &vector, &callback,
                &slot, &handler, &consumed) != 5 || consumed < 0 ||
         value[consumed] || !group || !vector || !callback || !slot ||
         !handler || ((group | vector | slot) & 3) || !(callback & 1) ||
         !(handler & 1) || group < 0x54 || slot != group - 0x54) {
-        error_setg(errp, "sd810-fold-irq requires GROUP:VECTOR:CALLBACK:SLOT:HANDLER");
+        error_setg(errp, "gpio-input-edge-irq requires GROUP:VECTOR:CALLBACK:SLOT:HANDLER");
         return;
     }
-    s->sd810_fold_group = group;
-    s->sd810_fold_vector = vector;
-    s->sd810_fold_callback = callback;
-    s->sd810_fold_parent_slot = slot;
-    s->sd810_fold_parent_handler = handler;
-    s->sd810_fold_irq_enabled = true;
+    s->gpio_input_edge_group = group;
+    s->gpio_input_edge_vector = vector;
+    s->gpio_input_edge_callback = callback;
+    s->gpio_input_edge_parent_slot = slot;
+    s->gpio_input_edge_parent_handler = handler;
+    s->gpio_input_edge_irq_enabled = true;
 }
 /* split-source-end: 7798d9b4e3c5fc14 */
 

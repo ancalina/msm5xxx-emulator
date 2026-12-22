@@ -626,28 +626,30 @@ class DisplayControllerMixin:
         axes = (([arguments[0], arguments[2]], [arguments[1], arguments[3]])
                 if base == 2 else
                 ([arguments[0], arguments[1]], [arguments[2], arguments[3]]))
-        if self._lcd_sd810_enabled() and base == 2:
-            self._lcd_sd810_window = (axes[0][0], axes[1][0],
-                                      axes[0][1], axes[1][1])
-            self._lcd_sd810_words = []
+        if self._lcd_paired_rgb565_enabled() and base == 2:
+            self._lcd_paired_rgb565_window = (axes[0][0], axes[1][0],
+                                               axes[0][1], axes[1][1])
+            self._lcd_paired_rgb565_words = []
         self._lcd_lgfa_window = self._lcd_full_window_geometry(*axes)
         self._lg_pixels.clear()
         order.clear()
 
-    def _lcd_sd810_enabled(self) -> bool:
+    def _lcd_paired_rgb565_enabled(self) -> bool:
         status = getattr(self.config, "board_status_input", None)
-        return (getattr(self.config, "sd810_gpio_profile", None) == (0x03000720, 1, 1)
+        return (getattr(self.config, "board_gpio_status_profile", None) == (0x03000720, 1, 1)
                 and getattr(self.config, "chipset", None) == "MSM5100"
                 and status is not None
                 and (status.address, status.mask, status.default)
                     == (0x03000720, 1, 1))
 
-    def _lcd_sd810_finish(self) -> bool:
-        """Decode a complete, terminal-delimited LG halfword transfer."""
-        window = getattr(self, "_lcd_sd810_window", None)
-        words = getattr(self, "_lcd_sd810_words", [])
-        self._lcd_sd810_window = None
-        self._lcd_sd810_words = []
+    def _lcd_paired_rgb565_finish(self) -> bool:
+        """Decode a complete window of paired halfword RGB565 samples."""
+        # shortcut: 120x160 with paired rows 14-141, generalize when the
+        # controller exposes geometry and lane boundaries in source data.
+        window = getattr(self, "_lcd_paired_rgb565_window", None)
+        words = getattr(self, "_lcd_paired_rgb565_words", [])
+        self._lcd_paired_rgb565_window = None
+        self._lcd_paired_rgb565_words = []
         if window is None:
             return False
         x0, y0, x1, y1 = window
@@ -677,7 +679,7 @@ class DisplayControllerMixin:
                     red = (red3 << 2) | (red3 >> 1)
                     pixel = (red << 11) | (((value >> 6) & 0x3f) << 5) | ((value >> 1) & 0x1f)
                 self._pixel(y * width + x, pixel)
-        self._lcd_protocol = "sd810-lgfa-rgb565"
+        self._lcd_protocol = "window-paired-rgb565"
         self._publish_frame()
         return True
 
@@ -1544,8 +1546,8 @@ class DisplayControllerMixin:
             return
         self._lcd_lowbyte_page_event(address, size, value)
         if address == 0x02000078:
-            if (size == 2 and value == 0x1002 and self._lcd_sd810_enabled()
-                    and self._lcd_sd810_finish()):
+            if (size == 2 and value == 0x1002 and self._lcd_paired_rgb565_enabled()
+                    and self._lcd_paired_rgb565_finish()):
                 return
             self._lcd_lgfa_register(size, value)
         # Match every LCD write while a direct-window candidate is held: an
@@ -1557,9 +1559,9 @@ class DisplayControllerMixin:
             return
         if address == 0x020000FA:
             self._lcd_promote_lgfa_geometry()
-            if (size == 2 and self._lcd_sd810_enabled()
-                    and getattr(self, "_lcd_sd810_window", None) is not None):
-                self._lcd_sd810_words.append(value & 0xffff)
+            if (size == 2 and self._lcd_paired_rgb565_enabled()
+                    and getattr(self, "_lcd_paired_rgb565_window", None) is not None):
+                self._lcd_paired_rgb565_words.append(value & 0xffff)
                 return
             self._lg_pixels.append(value & ((1 << (size * 8)) - 1))
             count = self.config.width * self.config.height * 2

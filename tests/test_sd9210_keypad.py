@@ -53,5 +53,5 @@ class SD9210KeypadTest(unittest.TestCase):
         altered['timer_bridge'] = {**profile['timer_bridge'], 'irq_route': {}}
         self.assertIsNone(qemu_sd9210_low5_contacts(image, config, altered))
         wrong_model = copy.copy(config)
-        wrong_model.model = "LG-SD810"
+        wrong_model.model = None
         self.assertIsNotNone(qemu_sd9210_low5_contacts(image, wrong_model, profile))

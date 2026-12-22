@@ -325,7 +325,7 @@ offset	width	block	register_name	access	reset_value	owner	images	reads	writes	ac
 0x03000718	2	gpio	unknown	w	unknown	legacy:gpio-bank	19	0	19	19
 0x0300071c	2	gpio	unknown	rw	unknown	legacy:gpio-bank	129	129	19	148
 0x03000720	1	gpio	gpio-bank	rw	unknown	legacy:gpio-bank	75	61	202	263
-0x03000724	2	gpio	gpio-accessory-rf	rw	unknown	legacy:sd810-accessory	126	75	306	381
+0x03000724	2	gpio	gpio-accessory-rf	rw	unknown	legacy:gpio-accessory	126	75	306	381
 0x03000728	2	gpio	gpio-raster-matrix	rw	unknown	legacy:gpio728-raster	70	24	113	137
 0x0300072c	2	gpio	gpio-pad	rw	unknown	gpio-pad	106	216	200	416
 0x03000730	2	rf-synth	rf-synth-lock	rw	unknown	rf-synth	130	299	402	701

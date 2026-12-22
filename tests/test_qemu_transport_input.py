@@ -602,26 +602,28 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config.board_status_input = object()
         self.assertEqual(helper(bytes(image), config, profile),
                          (None, 'conflicting-status-profile'))
-        # Coexistence requires both the SD810 reader and its shared descriptor.
+        # Coexistence requires the board GPIO reader and its shared descriptor.
         image[0x22] ^= 1
         config.board_status_input = SimpleNamespace(
             address=0x3000720, mask=1, default=1)
-        sd810 = dict(profile, descriptor_pointer=0x1816618, function=0,
+        board_gpio = dict(profile, descriptor_pointer=0x1817700, function=0,
                      timer_bridge={'scanner': 0, 'registration_callsite': 0x13e})
         struct.pack_into('<5H', image, 0x80, 0x6b60, 0x8800, 0x0940, 0xd207, 0x2051)
         for pos in (0x3a, 0x60):
             struct.pack_into('<4H', image, pos, 0x6b40, 0x8800, 0x0940, 0xd200)
-        with (mock.patch.object(INPUT_PROJECTION, 'sd810_gpio_board_status_profile',
+        with (mock.patch.object(INPUT_PROJECTION, 'board_gpio_status_profile',
                                 return_value=(0x3000720, 1, 1)),
+              mock.patch.object(INPUT_PROJECTION, 'board_gpio_status_descriptor',
+                                return_value=0x1817700),
               mock.patch.object(FirmwareFacts, 'thumb_literal_value', autospec=True,
-                                side_effect=lambda *_args: 0x1816618)):
-            self.assertEqual(helper(bytes(image), config, sd810),
+                                side_effect=lambda *_args: 0x1817700)):
+            self.assertEqual(helper(bytes(image), config, board_gpio),
                              ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10', None))
             self.assertEqual(helper(bytes(image), config, profile),
                              (None, 'conflicting-status-profile'))
-        with mock.patch.object(INPUT_PROJECTION, 'sd810_gpio_board_status_profile',
+        with mock.patch.object(INPUT_PROJECTION, 'board_gpio_status_profile',
                                return_value=None):
-            self.assertEqual(helper(bytes(image), config, sd810),
+            self.assertEqual(helper(bytes(image), config, board_gpio),
                              (None, 'conflicting-status-profile'))
 
         transport = object.__new__(MODULE.Transport)
@@ -643,7 +645,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                              [bytes((0x80, 1, row, sense)), bytes((0x80, 0, 0, 0))])
         self.assertFalse(transport.can_set_key(22))
         self.assertFalse(transport.can_set_key(7))
-        transport.matrix_input_profile = dict(profile, sd810_end_contact=True)
+        transport.matrix_input_profile = dict(profile, descriptor_end_contact=True)
         self.assertTrue(transport.can_set_key(7, 0x51))
         self.assertEqual(transport.can_set_key(7, 0x0a), user_event_cell(transport, 0x0a))
         self.assertTrue(transport.set_key(7, True))
@@ -1829,15 +1831,15 @@ class FoldInputTransportTests(unittest.TestCase):
         self.assertIsNone(transport._auxiliary_input_profile())
 
 
-    def test_sd810_fold_requires_source_closed_event_producer(self) -> None:
+    def test_gpio_input_edge_requires_source_closed_event_producer(self) -> None:
         transport = MODULE.Transport.__new__(MODULE.Transport)
-        transport.config = SimpleNamespace(model=None, sd810_gpio_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(
+        transport.config = SimpleNamespace(model=None, board_gpio_status_profile=(0x03000720, 1, 1), board_status_input=SimpleNamespace(
             address=0x03000720, mask=1, default=1))
         transport.board_status_snapshot = {"level": 1}
         transport.decoder = SimpleNamespace(input_error="")
         transport.input_socket = mock.Mock()
         self.assertFalse(transport.can_set_fold())
-        transport._sd810_fold_source_closed = True
+        transport._board_gpio_status_irq_source_closed = True
         self.assertTrue(transport.can_set_fold())
         self.assertTrue(transport.set_fold(False))
         transport.input_socket.sendall.assert_called_once_with(bytes((0x81, 0, 0, 0)))
