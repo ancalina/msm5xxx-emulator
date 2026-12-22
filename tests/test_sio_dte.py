@@ -56,5 +56,49 @@ class SioDteTest(unittest.TestCase):
             self.assertIsNone(find_sio_dte_input(bytes(image[:size])))
 
 
+def direct_fixture(add=0x10, offset=8, shift=2):
+    """ioctl whose stream-0 case reads the GPIO port address directly."""
+    image = bytearray(0x800)
+    def h(at, *ops):
+        struct.pack_into('<' + 'H' * len(ops), image, at, *ops)
+    def call(at, target):
+        disp = target - at - 4
+        h(at, 0xf000 | ((disp >> 12) & 0x7ff), 0xf800 | ((disp >> 1) & 0x7ff))
+    entry, case, stream0, literal = 0x100, 0x200, 0x210, 0x260
+    h(entry, 0xb5f0, 0x1c06, 0x1c08, 0x1c1f, 0x008c, 0x2101, 0x2a15, 0x4d00, 0xd204, 0xa303, 0x189b, 0x5a9b, 0x18db, 0x449f)
+    table = ((entry + 0x16) & ~3) + 0xc
+    struct.pack_into('<H', image, table + 20, (case - entry - 0x1e) // 2)
+    h(case, 0x2800, 0xd000 | (stream0 - case - 6) // 2, 0x2801, 0xd0ff)
+    ops = [0x4800 | (literal - ((stream0 + 4) & ~3)) // 4]
+    if add:
+        ops.append(0x3000 | add)
+    ops += [0x7800 | offset << 6, 0x0800 | shift << 6, 0xd302, 0x6838, 0x7001, 0xe002, 0x683a, 0x2000, 0x7010,
+            0x6838, 0x7802, 0x2a00, 0xd000, 0x2100, 0x7001]
+    h(stream0, *ops)
+    struct.pack_into('<I', image, literal, 0x03000670)
+    h(0x400, 0xb5f0)
+    call(0x408, entry)
+    h(0x500, 0x210a)
+    call(0x502, 0x400)
+    return image
+
+
+class DirectSioDteTest(unittest.TestCase):
+    def test_port_and_bit_follow_the_case(self):
+        self.assertEqual(find_sio_dte_input(bytes(direct_fixture())), BoardStatusInput(0x03000688, 2, 2))
+        self.assertEqual(find_sio_dte_input(bytes(direct_fixture(0, 4, 1))), BoardStatusInput(0x03000674, 1, 1))
+
+    def test_open_links_are_rejected(self):
+        for name, offset, value in (("table too small", 0x10c, 0x2a09), ("stream 0 is not inverted", 0x22e, 0x2101),
+                                    ("not ioctl 10", 0x500, 0x210b), ("no ioctl call", 0x408, 0)):
+            image = direct_fixture()
+            struct.pack_into('<H', image, offset, value)
+            self.assertIsNone(find_sio_dte_input(bytes(image)), name)
+        image = direct_fixture()
+        struct.pack_into('<I', image, 0x260, 0x02000670)
+        self.assertIsNone(find_sio_dte_input(bytes(image)))
+        for size in (0, 0x110, 0x214, 0x404):
+            self.assertIsNone(find_sio_dte_input(bytes(direct_fixture()[:size])))
+
 if __name__ == '__main__':
     unittest.main()

@@ -1821,6 +1821,27 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             pflash_unit += 1
             self.config.detection_notes.append(
                 f"filesystem driver: missing 0x{base:08x} Intel x16 NOR enabled with page programming")
+        stacked = (device_domain('storage.stacked_part').find_stacked_intel_part(
+                       detector_image[:self.config.flash_size], self.config.flash_size, self.config.ram_base)
+                   if self.config.load_address == 0 and pflash_unit == 0 and high_intel_nor is None
+                   and intel_profile is None and amd_profile is None
+                   and self.config.secondary_flash_address is None else None)
+        if stacked is not None:
+            base, size, id0, id1, sram_base, sram_size = stacked
+            stacked_state = (state_dir or temporary) / "stacked-intel.raw"
+            if stacked_state.exists():
+                if stacked_state.stat().st_size != size:
+                    raise ValueError("persistent stacked flash size mismatch")
+            else:
+                # The dump holds only the primary NOR; the flash die starts erased.
+                stacked_state.write_bytes(b"\xff" * size)
+            machine += (f",intel-adjacent-nv={base:x}:{size:x}:10000:{id0:x}:{id1:x}"
+                        f",stacked-sram={sram_base:x}:{sram_size:x}")
+            storage_args.extend((
+                "-drive", f"file={stacked_state},if=pflash,format=raw,unit={pflash_unit}"))
+            pflash_unit += 1
+            self.config.detection_notes.append(
+                "filesystem driver: stacked x8-pair Intel flash after the primary NOR, SRAM die below RAM")
         unaligned_reader = find_unaligned_word_reader(detector_image)
         if unaligned_reader is not None:
             start, end = unaligned_reader
