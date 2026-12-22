@@ -6,8 +6,12 @@ from unittest.mock import patch
 
 from msm5xxx_emulator.detection.devices.input import transport_projection as projection
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS
-from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_sd840_low5_contacts, qemu_sd9210_low5_contacts
-from msm5xxx_emulator.detection.devices.input.transport_projection.contacts import qemu_sd840_status_source
+from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import (
+    qemu_descriptor_low5_contact_sites,
+    qemu_matching_c80_irq,
+    qemu_rotated_low5_contact_sites,
+)
+from msm5xxx_emulator.detection.devices.input.transport_projection.contacts import qemu_descriptor_status_source
 
 
 class ContactDescriptorSourceTests(unittest.TestCase):
@@ -81,25 +85,32 @@ class ContactDescriptorSourceTests(unittest.TestCase):
         for scanner, registration, descriptor in ((0x400, 0x1000, 0x01001000),
                                                    (0x700, 0x1300, 0x01002000)):
             image, config, profile = self.fixture(scanner, registration, descriptor)
-            self.assertEqual(qemu_sd840_low5_contacts(bytes(image), config, profile),
+            self.assertEqual(qemu_descriptor_low5_contact_sites(bytes(image), config, profile),
                              (scanner + 0x5c, scanner + 0x82, registration - 0xc0))
             with patch.object(projection, '_descriptor_mmio_provenance', return_value={'source': 0x200}):
-                self.assertTrue(qemu_sd840_status_source(bytes(image), config, profile))
+                self.assertTrue(qemu_descriptor_status_source(bytes(image), config, profile))
                 for at in (0x204, scanner + 0x330, registration + 0x86,
                            ((registration + 0x86 + 0x53) & ~3) + 4, 0x1a0a, 0x1a1a):
                     changed = bytearray(image)
                     changed[at] ^= 1
-                    self.assertFalse(qemu_sd840_status_source(bytes(changed), config, profile), hex(at))
+                    self.assertFalse(qemu_descriptor_status_source(bytes(changed), config, profile), hex(at))
             changed = bytearray(image)
             struct.pack_into('<H', changed, registration - 0x15a, 0x1c07)  # MOV r7,r0 breaks the descriptor path.
-            self.assertIsNone(qemu_sd840_low5_contacts(bytes(changed), config, profile))
-            self.assertIsNone(qemu_sd840_low5_contacts(bytes(image[:scanner + 0x86]), config, profile))
+            self.assertIsNone(qemu_descriptor_low5_contact_sites(bytes(changed), config, profile))
+            self.assertIsNone(qemu_descriptor_low5_contact_sites(bytes(image[:scanner + 0x86]), config, profile))
 
     def test_rotated_contacts_follow_descriptor_and_code(self):
         for scanner, descriptor in ((0x400, 0x01001000), (0x700, 0x01002000)):
             image, config, profile = self.fixture(scanner, 0x1300, descriptor, rotated=True)
-            self.assertEqual(qemu_sd9210_low5_contacts(bytes(image), config, profile),
+            self.assertEqual(qemu_rotated_low5_contact_sites(bytes(image), config, profile),
                              (scanner + 0x3c, scanner + 0x62))
             image[scanner + 0xa0] ^= 1
-            self.assertIsNone(qemu_sd9210_low5_contacts(bytes(image), config, profile))
-            self.assertIsNone(qemu_sd9210_low5_contacts(bytes(image[:scanner + 0x66]), config, profile))
+            self.assertIsNone(qemu_rotated_low5_contact_sites(bytes(image), config, profile))
+            self.assertIsNone(qemu_rotated_low5_contact_sites(bytes(image[:scanner + 0x66]), config, profile))
+
+    def test_c80_matrix_irq_match_uses_route_endpoints(self):
+        route = '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604'
+        longer_handler = '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b8:1949048:c604'
+        self.assertTrue(qemu_matching_c80_irq(route, longer_handler))
+        self.assertFalse(qemu_matching_c80_irq(route, longer_handler[:-1] + '0'))
+        self.assertFalse(qemu_matching_c80_irq(route, '3000c80:bad'))

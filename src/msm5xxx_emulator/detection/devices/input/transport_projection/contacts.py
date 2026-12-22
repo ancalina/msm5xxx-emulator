@@ -49,10 +49,10 @@ def qemu_matrix_contact_property(address: object, mask: int = 0x10,
         return None
     return f"matrix-contact-input={address:x}:{mask:x}:{released_level:x}"
 
-def qemu_sd840_status_source(image: bytes, config: object, profile: dict[str, object],) -> bool:
+def qemu_descriptor_status_source(image: bytes, config: object, profile: dict[str, object],) -> bool:
     """Link GPIO720 bit 0 to this scanner's ordinary-key admission gate."""
-    from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, facts_for, qemu_sd840_low5_contacts, struct
-    if qemu_sd840_low5_contacts(image, config, profile) is None:
+    from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, facts_for, qemu_descriptor_low5_contact_sites, struct
+    if qemu_descriptor_low5_contact_sites(image, config, profile) is None:
         return False
     descriptor = profile["descriptor_pointer"]
     provenance = _descriptor_mmio_provenance(image, descriptor)

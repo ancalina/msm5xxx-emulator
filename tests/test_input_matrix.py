@@ -10,6 +10,11 @@ from pathlib import Path
 
 from src.msm5xxx_emulator.detection.devices.input.matrix import (
     DIRECT_MATRIX_FINGERPRINT,
+    DUAL_PLANE_5X6_ENTRY,
+    DUAL_PLANE_GLOBAL_SENSE,
+    DUAL_PLANE_PRESS_PREFIX,
+    DUAL_PLANE_RELEASE_PREFIX,
+    DUAL_PLANE_ROW_SENSE,
     LG_RING256,
     SAMSUNG_DUAL_PLANE_RING32,
     SAMSUNG_RING32,
@@ -410,22 +415,16 @@ class DirectInputMatrixTests(unittest.TestCase):
             {"0x54", "0x55", "0x63", "0x64"},
         )
 
-    def test_n330_5x6_profile_requires_complete_release_grammar(self) -> None:
+    def test_dual_plane_5x6_profile_requires_complete_release_grammar(self) -> None:
         image = bytearray(b"\xff" * 0x1300)
         scanner = 0x100
         press = scanner + 0x3EC
         release = scanner + 0x472
-        press_prefix = snippet("test_input_matrix", "n330_press_prefix")
-        release_prefix = bytes.fromhex(
-            "295d081c0938f12803d889300006000e00e08020"
-        )
-        image[scanner:scanner + 64] = snippet("test_input_matrix", "n330_scanner")
-        image[scanner + 0x6A:scanner + 0x78] = bytes.fromhex(
-            "9b4f786b0068c006c00e1f2871d0"
-        )
-        image[scanner + 0xF8:scanner + 0x106] = bytes.fromhex(
-            "774f786b0068c206d20e1f2a15d0"
-        )
+        press_prefix = DUAL_PLANE_PRESS_PREFIX
+        release_prefix = DUAL_PLANE_RELEASE_PREFIX
+        image[scanner:scanner + len(DUAL_PLANE_5X6_ENTRY)] = DUAL_PLANE_5X6_ENTRY
+        image[scanner + 0x6A:scanner + 0x6A + len(DUAL_PLANE_GLOBAL_SENSE)] = DUAL_PLANE_GLOBAL_SENSE
+        image[scanner + 0xF8:scanner + 0xF8 + len(DUAL_PLANE_ROW_SENSE)] = DUAL_PLANE_ROW_SENSE
         image[press:press + len(press_prefix)] = press_prefix
         image[release:release + len(release_prefix)] = release_prefix
 

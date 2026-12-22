@@ -51,12 +51,12 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.config.detection_notes.append("source GPIO keypad and external board inputs")
     else:
         legacy_keypad = None
-    self._sd840_status_source_closed = bool(board_status is None and direct is not None and qemu_sd840_status_source(detector_image, self.config, direct))
-    self._kp2100_status_source_closed = bool(board_status is None and direct is not None and qemu_kp2100_low5_property(detector_image, self.config, direct) is
-        not None and qemu_kp2100_status_source(detector_image, self.config, direct) and qemu_lg_matrix_irq_property(self.config, direct) is not None and (self.rex_c80_profile
-        is None or qemu_matching_lg_irq(self.rex_c80_profile, qemu_lg_matrix_irq_property(self.config, direct))) and self.rex_w1c_profile is None and
+    self._descriptor_status_source_closed = bool(board_status is None and direct is not None and qemu_descriptor_status_source(detector_image, self.config, direct))
+    self._descriptor_scan_status_source_closed = bool(board_status is None and direct is not None and qemu_descriptor_global_sense_matrix_property(detector_image, self.config, direct) is
+        not None and qemu_descriptor_scan_status_source(detector_image, self.config, direct) and qemu_lg_matrix_irq_property(self.config, direct) is not None and (self.rex_c80_profile
+        is None or qemu_matching_c80_irq(self.rex_c80_profile, qemu_lg_matrix_irq_property(self.config, direct))) and self.rex_w1c_profile is None and
         self.rex_stack_w1c_profile is None and not experimental_ma5_irq)
-    if self._sd840_status_source_closed or self._kp2100_status_source_closed:
+    if self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed:
         # The scanner's admission gate consumes this active-high status.
         board_status = BoardStatusInput(0x03000720, 1, 1)
         self.config.board_status_input = board_status
@@ -65,7 +65,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         (board_status.address, board_status.mask, board_status.default) == (0x03000720, 1, 1))
     if board_status is not None:
         machine += ',' + _required_board_contact_property_value(board_status)
-        if sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed:
+        if sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed:
             # The firmware keeps the port pointer in descriptor + 4.
             # Native code verifies it before overlaying this input bit.
             descriptor = 0x01816618 if sd810_status else int(direct['descriptor_pointer'])
@@ -85,7 +85,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                     f"{slot:x}:{handler:x}")
     if (direct is not None and direct is not legacy_keypad and direct.get("grammar") == "direct-low-nibble-6-row-v1" and int(direct.get("sense_bits", 0)) == 4):
         wiring = direct_row_wiring_from_profile(detector_image, self.config, direct,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         gpio_property = wiring.pop("row_gpio_property") if wiring is not None else None
         if wiring is not None:
             direct.update(wiring)
@@ -122,32 +122,32 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.matrix_input_sideband_producer = sideband
             if direct.get('status_input_contract') is not None:
                 machine = append_row_contact_properties(machine, direct, self.config)
-    sd840_source_closed = (direct is not None and qemu_sd840_low5_contacts(detector_image, self.config, direct) is not None)
+    descriptor_contact_source_closed = (direct is not None and qemu_descriptor_low5_contact_sites(detector_image, self.config, direct) is not None)
     matrix_irq = qemu_lg_matrix_irq_property(self.config, direct)
-    matrix_irq_available = bool(qemu_matching_lg_irq(self.rex_c80_profile, matrix_irq) or (self.rex_c80_profile is None and matrix_irq is not None and
+    matrix_irq_available = bool(qemu_matching_c80_irq(self.rex_c80_profile, matrix_irq) or (self.rex_c80_profile is None and matrix_irq is not None and
         self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None and not experimental_ma5_irq))
-    sd9210_source_closed = (direct is not None and qemu_sd9210_low5_contacts(detector_image, self.config, direct) is not None and matrix_irq_available)
-    if sd840_source_closed or sd9210_source_closed:
+    rotated_contact_source_closed = (direct is not None and qemu_rotated_low5_contact_sites(detector_image, self.config, direct) is not None and matrix_irq_available)
+    if descriptor_contact_source_closed or rotated_contact_source_closed:
         # The table proves digit identities, but not the nonnumeric
         # physical labels. Do not fall back to positional key numbering.
-        direct = qemu_sd840_numeric_profile(direct)
+        direct = qemu_numeric_matrix_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-    kp_property = (qemu_kp_low5_property(detector_image, self.config, direct) if matrix_irq_available else None)
-    if kp_property is not None:
-        machine += f",{kp_property}"
+    legacy_descriptor_property = (qemu_legacy_descriptor_low5_matrix_property(detector_image, self.config, direct) if matrix_irq_available else None)
+    if legacy_descriptor_property is not None:
+        machine += f",{legacy_descriptor_property}"
         self.matrix_input_profile = direct
-    kp2600_property = (qemu_kp2600_matrix_property(detector_image, self.config, direct) if qemu_kp2600_irq_compatible(self.rex_c80_profile,
+    split_port_property = (qemu_split_port_matrix_property(detector_image, self.config, direct) if qemu_legacy_c80_matrix_irq_compatible(self.rex_c80_profile,
         self.rex_w1c_profile, self.rex_stack_w1c_profile, experimental_ma5_irq) else None)
-    if kp2600_property is not None:
-        machine += f",{kp2600_property}"
+    if split_port_property is not None:
+        machine += f",{split_port_property}"
         self.matrix_input_profile = direct
-    kp2100_property = (qemu_kp2100_low5_property(detector_image, self.config, direct) if matrix_irq_available else None)
-    if kp2100_property is not None:
-        direct = qemu_sd840_numeric_profile(direct)
+    descriptor_global_sense_property = (qemu_descriptor_global_sense_matrix_property(detector_image, self.config, direct) if matrix_irq_available else None)
+    if descriptor_global_sense_property is not None:
+        direct = qemu_numeric_matrix_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
-        machine += f",{kp2100_property}"
+        machine += f",{descriptor_global_sense_property}"
         self.matrix_input_profile = direct
     sv130_source_closed = bool(direct is not None and self.rex_c80_profile is None and self.rex_w1c_profile is None
         and self.rex_stack_w1c_profile is None and not experimental_ma5_irq and self.config.rex_irq_arm_address is None and sv130_keypad_source(detector_image,
@@ -160,7 +160,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append(
                 f"SV130 keypad wiring rejected: {sv130_wire_reject}; native fallback retained")
     if sv130_source_closed:
-        direct = qemu_sd840_numeric_profile(direct)
+        direct = qemu_numeric_matrix_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         if "matrix-halfword-five-wires=" not in machine:
@@ -169,7 +169,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if rex_property is not None:
             machine += "," + rex_property
         self.matrix_input_profile = direct
-    if experimental_low5 or sd810_status or sd840_source_closed or sd9210_source_closed:
+    if experimental_low5 or sd810_status or descriptor_contact_source_closed or rotated_contact_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
         if low5_property is not None:
             if "matrix-halfword-five-wires=" not in machine:
@@ -268,14 +268,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                     "active-low scan contact; numeric semantics from same-image table")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = table_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Table-driven seven-row keypad: numeric contacts from the column/event loop and copied row table")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = sparse_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -285,14 +285,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append(note)
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = encoded_ports_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Encoded keypad: numeric inputs from the linked two-port event lookup")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = byte_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             if profile.get("shared_released_column") is not None:
                 column_property = "," + _required_board_contact_property_value(board_status)
@@ -312,27 +312,27 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Byte GPIO keypad: physical row pins and numeric contacts from the linked scan loop")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = dispatch_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Descriptor keypad: counter bounds, row dispatch and numeric contacts source-closed")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = pair_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Seven-row keypad: copied GPIO descriptor, row wiring and event-pair consumers source-closed")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = mapped_seven_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Seven-row keypad: reset-owned selector map and numeric lookup source-closed")
     if self.matrix_input_profile is None and direct is None:
-        status_claimed = sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed
+        status_claimed = sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed
         property_value, profile = five_column_row_property(detector_image, self.config,
             status_descriptor_claimed=status_claimed)
         if property_value is None and not status_claimed:
@@ -351,14 +351,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Five-column keypad with end, folder and headset pins on its GPIO ports")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = halfword_jump_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
     if self.matrix_input_profile is None and direct is None and self.rex_c80_profile is not None:
         property_value, profile = three_port_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._sd840_status_source_closed or self._kp2100_status_source_closed))
+            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -562,15 +562,15 @@ REQUIRES = {'enabled_controller_layout': ('rex.block', 'enabled_controller_layou
     'find_seven_row_input_profile'), 'matrix_senses': ('input.transport_projection', 'matrix_senses'), 'qemu_distributed_matrix_property': ('input.transport_projection',
     'qemu_distributed_matrix_property'), 'qemu_distributed_sideband_producer': ('input.transport_projection', 'qemu_distributed_sideband_producer'),
     'qemu_halfword_matrix_property': ('input.transport_projection', 'qemu_halfword_matrix_property'), 'qemu_halfword_status_property': ('input.transport_projection',
-    'qemu_halfword_status_property'), 'qemu_kp2100_low5_property': ('input.transport_projection', 'qemu_kp2100_low5_property'), 'qemu_kp2100_status_source': ('input.transport_projection',
-    'qemu_kp2100_status_source'), 'qemu_kp2600_irq_compatible': ('input.transport_projection', 'qemu_kp2600_irq_compatible'), 'qemu_kp2600_matrix_property': ('input.transport_projection',
-    'qemu_kp2600_matrix_property'), 'qemu_kp_low5_property': ('input.transport_projection', 'qemu_kp_low5_property'), 'qemu_legacy_keypad_status_available': ('input.transport_projection',
+    'qemu_halfword_status_property'), 'qemu_descriptor_global_sense_matrix_property': ('input.transport_projection', 'qemu_descriptor_global_sense_matrix_property'), 'qemu_descriptor_scan_status_source': ('input.transport_projection',
+    'qemu_descriptor_scan_status_source'), 'qemu_legacy_c80_matrix_irq_compatible': ('input.transport_projection', 'qemu_legacy_c80_matrix_irq_compatible'), 'qemu_split_port_matrix_property': ('input.transport_projection',
+    'qemu_split_port_matrix_property'), 'qemu_legacy_descriptor_low5_matrix_property': ('input.transport_projection', 'qemu_legacy_descriptor_low5_matrix_property'), 'qemu_legacy_keypad_status_available': ('input.transport_projection',
     'qemu_legacy_keypad_status_available'), 'qemu_lg_matrix_irq_property': ('input.transport_projection', 'qemu_lg_matrix_irq_property'),
     'qemu_low5_matrix_property': ('input.transport_projection', 'qemu_low5_matrix_property'), 'qemu_low5_rex_c80_property': ('input.transport_projection',
-    'qemu_low5_rex_c80_property'), 'qemu_matching_lg_irq': ('input.transport_projection', 'qemu_matching_lg_irq'), 'qemu_sd810_sxs_menu_selection': ('input.transport_projection',
-    'qemu_sd810_sxs_menu_selection'), 'qemu_sd840_low5_contacts': ('input.transport_projection', 'qemu_sd840_low5_contacts'), 'qemu_sd840_numeric_profile': ('input.transport_projection',
-    'qemu_sd840_numeric_profile'), 'qemu_sd840_status_source': ('input.transport_projection', 'qemu_sd840_status_source'), 'qemu_sd9210_low5_contacts': ('input.transport_projection',
-    'qemu_sd9210_low5_contacts'), 'qemu_seven_row_matrix_property': ('input.transport_projection', 'qemu_seven_row_matrix_property'),
+    'qemu_low5_rex_c80_property'), 'qemu_matching_c80_irq': ('input.transport_projection', 'qemu_matching_c80_irq'), 'qemu_sd810_sxs_menu_selection': ('input.transport_projection',
+    'qemu_sd810_sxs_menu_selection'), 'qemu_descriptor_low5_contact_sites': ('input.transport_projection', 'qemu_descriptor_low5_contact_sites'), 'qemu_numeric_matrix_profile': ('input.transport_projection',
+    'qemu_numeric_matrix_profile'), 'qemu_descriptor_status_source': ('input.transport_projection', 'qemu_descriptor_status_source'), 'qemu_rotated_low5_contact_sites': ('input.transport_projection',
+    'qemu_rotated_low5_contact_sites'), 'qemu_seven_row_matrix_property': ('input.transport_projection', 'qemu_seven_row_matrix_property'),
     'qemu_sv130_initial_ram_seed': ('input.transport_projection', 'qemu_sv130_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
     'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'sd810_fold_irq_source': ('input.sd810',
     'sd810_fold_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),

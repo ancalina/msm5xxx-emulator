@@ -31,14 +31,14 @@ SAMSUNG_RAW_SAVED_CONSUMER_EVIDENCE = ("samsung-byte-ring32-saved-task-dispatch-
 _SAMSUNG_CONSUMER_ROUTE_EVENTS = (0x54, 0x55, 0x63, 0x64)
 _SAMSUNG_CONSUMER_ROUTE_EVIDENCE = "samsung-ring32-r7-route-v1"
 _SAMSUNG_CONSUMER_ROUTE_LIMIT = 0x1000
-N330_5X6_ENTRY = bytes.fromhex("f0b501260024f1058bb0b04823f046fa002106224a43002000236a4400231354" "01300006000e0628f8d301310906090e0529eed3")
-N330_PRESS_PREFIX = bytes.fromhex("285d2a2801d052280dd1ac490978002909d0ff212d310122480067f066f9" "285da74908800be00021")
-N330_RELEASE_PREFIX = bytes.fromhex("295d081c0938f12803d889300006000e00e08020")
-N330_GLOBAL_SENSE = bytes.fromhex("9b4f786b0068c006c00e1f2871d0")
-N330_ROW_SENSE = bytes.fromhex("774f786b0068c206d20e1f2a15d0")
-N330_5X6_SEMANTICS = {'rows': 6, 'columns': 5, 'register': '0x09000070', 'register_size': 4, 'sense_mask': '0x1f', 'senses': (30, 29, 27, 23, 15), 'release':
+DUAL_PLANE_5X6_ENTRY = bytes.fromhex("f0b501260024f1058bb0b04823f046fa002106224a43002000236a4400231354" "01300006000e0628f8d301310906090e0529eed3")
+DUAL_PLANE_PRESS_PREFIX = bytes.fromhex("285d2a2801d052280dd1ac490978002909d0ff212d310122480067f066f9" "285da74908800be00021")
+DUAL_PLANE_RELEASE_PREFIX = bytes.fromhex("295d081c0938f12803d889300006000e00e08020")
+DUAL_PLANE_GLOBAL_SENSE = bytes.fromhex("9b4f786b0068c006c00e1f2871d0")
+DUAL_PLANE_ROW_SENSE = bytes.fromhex("774f786b0068c206d20e1f2a15d0")
+DUAL_PLANE_5X6_SEMANTICS = {'rows': 6, 'columns': 5, 'register': '0x09000070', 'register_size': 4, 'sense_mask': '0x1f', 'senses': (30, 29, 27, 23, 15), 'release':
     'event-plus-0x80; invalid fallback=0x80'}
-N330_5X6_FINGERPRINT = hashlib.sha256(json.dumps(N330_5X6_SEMANTICS, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+DUAL_PLANE_5X6_FINGERPRINT = hashlib.sha256(json.dumps(DUAL_PLANE_5X6_SEMANTICS, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 def _matches_relocated_thumb_bl(image: bytes, position: int, template: bytes, bl_offset: int) -> bool:
     """Match fixed code around one relocation-sensitive Thumb BL."""

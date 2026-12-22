@@ -83,7 +83,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             ), (None, "scanner-c80-route-unclosed"))
 
 
-    def test_sd840_contacts_require_timer_descriptor_and_isolation(self):
+    def test_descriptor_contacts_require_timer_source_and_isolation(self):
         image = bytearray(0x600)
         scanner, registration, descriptor = 0x100, 0x400, 0x181661c
         for site in (0x10, 0x20):
@@ -115,7 +115,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                 side_effect=lambda _facts, _position, _register: descriptor):
             self.assertEqual(MODULE.qemu_low5_matrix_property(bytes(image), config, profile),
                 ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10', None))
-            numeric = MODULE.qemu_sd840_numeric_profile(profile)
+            numeric = MODULE.qemu_numeric_matrix_profile(profile)
             self.assertEqual({bit: v['event'] for bit, v in numeric['provisional_mappings'].items()},
                              dict(zip(range(11,23), b'123456789*0#')))
             from msm5xxx_emulator.devices.input import InputMixin
@@ -123,13 +123,13 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             self.assertEqual(set(positions), set(range(11,23)))
             self.assertEqual(positions[11][0], ord('1'))
             self.assertEqual(positions[21][0], ord('0'))
-            image[scanner + 0x68] = 0x0f  # Preserve row 4: SD9210-like precheck.
-            self.assertIsNone(MODULE.qemu_sd840_low5_contacts(bytes(image), config, profile))
+            image[scanner + 0x68] = 0x0f  # Preserve row 4: rotated-row precheck.
+            self.assertIsNone(MODULE.qemu_descriptor_low5_contact_sites(bytes(image), config, profile))
             image[scanner + 0x68] = 0x1f
             bad = dict(profile, timer_bridge=dict(profile['timer_bridge'], reload=20))
-            self.assertIsNone(MODULE.qemu_sd840_low5_contacts(bytes(image), config, bad))
+            self.assertIsNone(MODULE.qemu_descriptor_low5_contact_sites(bytes(image), config, bad))
             struct.pack_into('<H', image, registration - 0x15a, 0x2700)
-            self.assertIsNone(MODULE.qemu_sd840_low5_contacts(bytes(image), config, profile))
+            self.assertIsNone(MODULE.qemu_descriptor_low5_contact_sites(bytes(image), config, profile))
 
 
     def test_status_option_is_explicit_detector_gated_and_non_fold(self):
