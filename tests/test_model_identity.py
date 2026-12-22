@@ -217,6 +217,95 @@ class ModelIdentityTests(unittest.TestCase):
         self.assertIsNone(detect_model(conflict, Path('neutral.bin')))
 
 
+def model_field_fixture(label=b'TEST-1234', reference=None, field=b'Model'):
+    raw = bytearray(b'\xff' * 0x400)
+    record = field + b'\0' + label + b'\0'
+    raw[0x1fe:0x1fe + len(record)] = record
+    value_at = 0x1ff + len(field)
+    if reference == 'adr':
+        struct.pack_into('<H', raw, 0x100, 0xa000 | ((value_at - 0x104) // 4))
+    elif reference == 'literal':
+        struct.pack_into('<H', raw, 0x100, 0x4801)
+        struct.pack_into('<I', raw, 0x108, value_at)
+    return raw
+
+
+class CodeReferencedModelTests(unittest.TestCase):
+    def test_explicit_model_field_is_candidate_until_code_reaches_it(self):
+        raw = bytes(model_field_fixture())
+        self.assertEqual(detect_model(raw, Path('unrelated.bin')), 'TEST-1234')
+        self.assertIsNone(verified_embedded_model(raw))
+
+    def test_thumb_adr_and_literal_pointer_verify_named_field(self):
+        for reference in ('adr', 'literal'):
+            with self.subTest(reference=reference):
+                raw = bytes(model_field_fixture(reference=reference))
+                notes = []
+                self.assertEqual(detect_model(raw, Path('unrelated.bin'), notes=notes),
+                                 'TEST-1234')
+                self.assertEqual(verified_embedded_model(raw), 'TEST-1234')
+                self.assertTrue(any('model-field TEST-1234' in note for note in notes))
+                self.assertTrue(any('code-reference TEST-1234' in note for note in notes))
+
+    def test_model_name_field_variant_uses_same_code_reference_rule(self):
+        raw = bytes(model_field_fixture(label=b'AB1234', reference='literal', field=b'Model_Name'))
+        self.assertEqual(verified_embedded_model(raw), 'AB1234')
+
+    def test_model_assignment_with_padded_value_uses_same_code_reference_rule(self):
+        raw = bytes(model_field_fixture(label=b'AB1234', reference='literal', field=b'Model = '))
+        self.assertEqual(verified_embedded_model(raw), 'AB1234')
+
+    def test_code_referenced_user_agent_and_ambiguous_models(self):
+        raw = bytearray(b'\xff' * 0x400)
+        first = b'Mozilla/1.22 (compatible; LG-AB123; CellPhone)\0'
+        raw[0x200:0x200 + len(first)] = first
+        struct.pack_into('<H', raw, 0x100, 0xa03f)
+        self.assertEqual(verified_embedded_model(bytes(raw)), 'LG-AB123')
+
+        second = b'Mozilla/1.22 (compatible; SPH-X1234; CellPhone)\0'
+        raw[0x240:0x240 + len(second)] = second
+        struct.pack_into('<H', raw, 0x104, 0xa04e)
+        self.assertIsNone(verified_embedded_model(bytes(raw)))
+
+    def test_code_referenced_uncommon_user_agent_mobiletype_and_brew_names(self):
+        cases = (
+            (b'Mozilla/1.22 (compatible; ZX1234; CellPhone)\0', 'ZX1234'),
+            (b'm_MobileType: ABC-X1234;DEVICE01\0', 'ABC-X1234'),
+            (b'DeviceID\0ID123\0Name\0TEST1234\0Manufacturer\0Example Inc.\0Status\0Version\0', 'TEST1234'),
+        )
+        for record, expected in cases:
+            with self.subTest(expected=expected):
+                raw = bytearray(b'\xff' * 0x400)
+                raw[0x200:0x200 + len(record)] = record
+                struct.pack_into('<H', raw, 0x100, 0xa03f)
+                self.assertEqual(verified_embedded_model(bytes(raw)), expected)
+
+    def test_code_referenced_usb_string_descriptor(self):
+        text = 'SPH-Z1234'
+        payload = text.encode('utf-16le')
+        descriptor = bytes((len(payload) + 2, 3)) + payload
+        raw = bytearray(b'\xff' * 0x400)
+        raw[0x200:0x200 + len(descriptor)] = descriptor
+        struct.pack_into('<H', raw, 0x100, 0xa03f)
+        notes = []
+        self.assertEqual(detect_model(bytes(raw), Path('unrelated.bin'), notes=notes), text)
+        self.assertEqual(verified_embedded_model(bytes(raw)), text)
+        self.assertTrue(any('usb-descriptor SPH-Z1234' in note for note in notes))
+
+    def test_numeric_model_id_requires_one_proven_unambiguous_mapping(self):
+        identity_model = device_domain('identity.model')
+        table = {16: 'TEST-1616', 7777: 'TEST-1234', 8888: 'TEST-5678'}
+        with patch.object(identity_model, '_NUMERIC_MODEL_NAMES', table):
+            raw = b'MODEL ID\x007777\x00'
+            self.assertEqual(detect_model(raw, Path('unrelated.bin')), 'TEST-1234')
+            self.assertEqual(verified_embedded_model(raw), 'TEST-1234')
+            self.assertEqual(verified_embedded_model(b'MODEL NUMBER:0x10'), 'TEST-1616')
+            self.assertIsNone(verified_embedded_model(b'MODEL ID\x009999\x00'))
+            conflict = b'MODEL ID\x007777\x00MODEL ID\x008888\x00'
+            self.assertIsNone(detect_model(conflict, Path('unrelated.bin')))
+            self.assertIsNone(verified_embedded_model(conflict))
+
+
 # Separate namespace: browser product software label, not the AT model alias.
 def browser_fixture(start=0x100, label=b'CDM-1234/T10'):
     from msm5xxx_emulator.detection.registry import device_domain
@@ -259,7 +348,7 @@ class BrowserModelIdentityTests(unittest.TestCase):
                              ('CDM-1234/T10','provisional-browser-product-constructor'))
             notes=[]
             self.assertEqual(detect_model(bytes(raw),Path('SCH-X123.bin'),notes=notes),'CDM-1234/T10')
-            self.assertIsNone(verified_embedded_model(bytes(raw)))
+            self.assertEqual(verified_embedded_model(bytes(raw)), 'CDM-1234/T10')
             self.assertTrue(any('provisional-browser-product-constructor' in note for note in notes))
             notes=[]
             self.assertEqual(detect_model(bytes(raw),Path('SCH-X123.bin'),{'SCH-X777':10},notes=notes),'SCH-X777')
