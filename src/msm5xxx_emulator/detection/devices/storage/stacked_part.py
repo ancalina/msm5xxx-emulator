@@ -90,6 +90,8 @@ def find_stacked_intel_part(image: bytes, flash_size: int, ram_base: int):
     # One 64 KiB block at the start of the die stays outside the file system.
     if _erase_loops(image, facts) != {(usable, end)} or usable != flash_size + _SECTOR or end > ram_base:
         return None
+    # shortcut: use the remaining chip-select window as SRAM; upgrade when
+    # code or board wiring provides a decoded SRAM extent.
     sram = ram_base - end
     # shortcut: the SRAM extent is the rest of the window; read it from the board when a second image shows it.
     if not 0x80000 <= sram <= 0x400000 or sram % _SECTOR:
