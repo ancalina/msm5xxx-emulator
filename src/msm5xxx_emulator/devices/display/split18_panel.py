@@ -1,15 +1,17 @@
-"""Temporary statically bound split16+2 monochrome LCD observer."""
+"""Temporary statically bound split16+2 LCD observer."""
 from __future__ import annotations
 from msm5xxx_emulator.detection.registry import device_domain
 find_split18_port = device_domain("display.split18").find_split18_port
+find_split18_color_port = device_domain("display.split18").find_split18_color_port
 
 class Split18Panel:
     """Retain exact complete windows; native writes remain independently owned."""
 
-    def __init__(self, port: int = 0x02000000) -> None:
+    def __init__(self, port: int = 0x02000000, color: bool = False) -> None:
         if port != 0x02000000:
             raise ValueError('unproved split18 bus')
         self.port = port
+        self.color = color
         self.width, self.height = 128, 160
         self.enabled = None
         self.reset()
@@ -22,6 +24,7 @@ class Split18Panel:
         self.observation = 'awaiting-full-raster'
         self._registers: dict[int, int] = {}
         self._words: list[int] = []
+        self._single = False
         self._window: tuple[int, int, int, int] | None = None
         self._ram = bytearray(self.width * self.height * 3)
 
@@ -31,6 +34,7 @@ class Split18Panel:
         self.qualified = False
         self._registers.clear()
         self._words.clear()
+        self._single = False
         self._window = None
 
     def flush(self) -> None:
@@ -39,21 +43,33 @@ class Split18Panel:
             return
         assert self._window is not None
         x0, y0, x1, y1 = self._window
-        expected = 2 * (x1-x0+1) * (y1-y0+1)
+        step = 1 if self._single else 2
+        expected = step * (x1-x0+1) * (y1-y0+1)
         if len(self._words) != expected:
             return
-        for index in range(0, expected, 2):
-            y, x = divmod(index // 2, x1-x0+1)
+        for index in range(0, expected, step):
+            y, x = divmod(index // step, x1-x0+1)
             offset = ((y+y0)*self.width+x+x0)*3
-            level = 255 if self._words[index] else 0
-            self._ram[offset:offset+3] = bytes((level, level, level))
+            self._ram[offset:offset+3] = self._pixel(index)
         self.frame = bytes(self._ram)
         self.sequence += 1
         self.qualified = True
-        self.observation = 'complete-monochrome-window'
+        self.observation = 'complete-color-window' if self.color else 'complete-monochrome-window'
         self._words.clear()
+        self._single = False
         self._window = None
         self._registers.clear()
+
+    def _pixel(self, index: int) -> bytes:
+        word = self._words[index]
+        if not self.color:
+            return b'\xff\xff\xff' if word else bytes(3)
+        if self._single:
+            red, green, blue = (word >> 11) * 255 // 31, (word >> 5 & 63) * 255 // 63, (word & 31) * 255 // 31
+        else:
+            value = word << 2 | self._words[index+1]
+            red, green, blue = ((value >> shift & 63) * 255 // 63 for shift in (12, 6, 0))
+        return bytes((red, green, blue))
 
     def write(self, address: int, size: int, value: int) -> None:
         if self.rejection:
@@ -64,6 +80,11 @@ class Split18Panel:
             self._reject('invalid-halfword-transfer')
             return
         if address == self.port:
+            if self.color and self._window is not None:
+                x0, y0, x1, y1 = self._window
+                # Boot code fills the same window with one RGB565 word per pixel.
+                if len(self._words) == (x1-x0+1)*(y1-y0+1):
+                    self._single = True
             self.flush()
             if self._words:
                 self._reject('incomplete-window')
@@ -94,10 +115,20 @@ class Split18Panel:
                 return
             self._window = x0, y0, x1, y1
         x0, y0, x1, y1 = self._window
-        if len(self._words) >= 2*(x1-x0+1)*(y1-y0+1):
+        pixels = (x1-x0+1)*(y1-y0+1)
+        if len(self._words) >= (pixels if self._single else 2*pixels):
             self._reject('window-overflow')
             return
-        # shortcut: monochrome witnesses only; admit color after channel proof.
+        if self.color:
+            # A second word above two bits can only be a one-word-per-pixel fill.
+            if value > 3 and len(self._words) % 2 and not self._single:
+                if len(self._words) >= pixels:
+                    self._reject('mixed-pixel-width')
+                    return
+                self._single = True
+            self._words.append(value)
+            return
+        # shortcut: monochrome witnesses only for writers without channel proof.
         valid = (value in (0, 0xffff) if len(self._words) % 2 == 0
                  else value == (3 if self._words[-1] else 0))
         if not valid:
