@@ -24,7 +24,21 @@ def image(channel=2, second_channel=2, descriptor=b'\x00\x10'):
     # descriptors, then the rows that point at them
     data[0x300:0x310] = bytes(16)
     data[0x304:0x306] = descriptor
-    data[0x310:0x330] = b''.join(struct.pack('<II', 0, TABLE - 0x10 + 2 * index) for index in range(4))
+    data[0x310:0x350] = b''.join(struct.pack('<II', 0, TABLE - 0x10 + 2 * index) for index in range(8))
+    return bytes(data)
+
+
+def scaled_image(channel=0, gap=0xc):
+    """Stack reader, one spare pair less before the rows, and the 0..255 calibration."""
+    data = bytearray(image(channel=0))
+    data[0x100] = 0xbe
+    data[0x240:0x260] = bytes(0x20)
+    data[0x240:0x25e] = bytes((channel, 0x20)) + call(0x242, 0x200) + bytes.fromhex(
+        'b8717988884203dc0020000000000000401a0102091ab888')
+    data[0x300:0x350] = bytes(0x50)
+    data[0x300:0x30a] = bytes.fromhex('00102010401060108010')
+    data[0x300 + gap:0x320 + gap] = b''.join(
+        struct.pack('<II', 0, TABLE - gap + 2 * index) for index in range(4))
     return bytes(data)
 
 
@@ -35,6 +49,12 @@ class MuxBatteryTests(unittest.TestCase):
 
     def test_needs_both_checks_on_one_channel(self):
         self.assertIsNone(find_mux_battery_selector(image(second_channel=3)))
+
+    def test_calibration_names_the_channel(self):
+        self.assertEqual(find_mux_battery_selector(scaled_image()), 0x13)
+        self.assertEqual(find_mux_battery_selector(scaled_image(channel=1)), 0x33)
+        self.assertIsNone(find_mux_battery_selector(scaled_image(channel=4)))
+        self.assertIsNone(find_mux_battery_selector(scaled_image(gap=8)))
 
 
 if __name__ == '__main__':
