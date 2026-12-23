@@ -1,8 +1,10 @@
 """Flip level and END contact evidence, built from synthetic call and literal targets."""
 import unittest
+from types import SimpleNamespace
 
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.devices.input import flip_contacts as contacts
+from msm5xxx_emulator.detection.devices.input.block import machine_properties
 from test_external_devices import _thumb_bl, ldr_literal, put16, put32
 
 POLL, INIT, SINK, OTHER = 0x100, 0x300, 0x800, 0x900
@@ -35,7 +37,33 @@ def _end(*, release_sink=SINK):
     return image
 
 
+def _descriptor(*, port=0x03000720, latest=STATE):
+    image = bytearray(0x1000)
+    _place(image, POLL, contacts._DESCRIPTOR_POLL, {0x26: OTHER},
+           {0: (1, 0x01000020), 0x10: (1, STATE), 0x20: (1, latest)})
+    put32(image, 0xC24, port)
+    return image
+
+
+LINKER = SimpleNamespace(data_source=0xC00, data_target=0x01000000, data_size=0x100)
+
+
 class FlipContactTests(unittest.TestCase):
+    def test_descriptor_flip_port_comes_from_the_initialised_table(self):
+        config = SimpleNamespace(linker=LINKER, board_status_input=None)
+        image = bytes(_descriptor())
+        self.assertEqual(contacts.find_descriptor_flip(image, config), BoardStatusInput(0x03000720, 0x10, 0x10))
+        self.assertIn('board-status-input=3000720:10:10', machine_properties(image, config))
+        config.board_status_input = BoardStatusInput(0x03000720, 4, 4)
+        self.assertEqual(machine_properties(image, config), [])
+
+    def test_descriptor_flip_rejects_unlinked_sources(self):
+        config = SimpleNamespace(linker=LINKER)
+        for image in (_descriptor(port=0x01000720), _descriptor(latest=STATE + 4), bytearray(0x1000)):
+            self.assertIsNone(contacts.find_descriptor_flip(bytes(image), config))
+        for linker in (None, SimpleNamespace(data_source=0xC00, data_target=0x01000000, data_size=0x20)):
+            self.assertIsNone(contacts.find_descriptor_flip(bytes(_descriptor()), SimpleNamespace(linker=linker)))
+
     def test_flip_level_is_open_when_boot_and_poll_agree(self):
         self.assertEqual(contacts.find_flip_status(bytes(_flip())), BoardStatusInput(PORT + 8, 2, 2))
 

@@ -15,6 +15,10 @@ _END = bytes.fromhex('f0b5494da87b00286cd14848042115f08dfe0027464c20791023184001
 _JOIN = bytes.fromhex('297b01290dd00020022910d0032921d1002f05d168732e73ff20fff74fff14e004e06f73002f'
                       '10d002202873f0bd697b8f4205d103202873381cfff73ffff5e76f73002ff2d12e736873')
 
+# level = (*ports[1] & 0x10) != 0, or a software override; post 6 when it became set, 8 when clear.
+_DESCRIPTOR_POLL = bytes.fromhex('4b49012049680988490900d20020ea7b454910430006000e06904979884236d0414906984871'
+                                 'e5f1deff0004000c061c06990620002900d108200006000e0190')
+
 
 def _unique(image, pattern, anchor, size, calls, literals):
     """Match the only occurrence of a fixed instruction run and its masked sites."""
@@ -42,6 +46,20 @@ def find_flip_status(image):
             or sink is None or {calls[0x48], init[1][0x22]} != {sink}):
         return None
     return BoardStatusInput(port + 8, 2, 2)
+
+
+def find_descriptor_flip(image, config):
+    """Return the flip contact read through an initialised port table, open by default."""
+    linker = getattr(config, 'linker', None)
+    poll = _unique(image, _DESCRIPTOR_POLL, 2, 14, (0x26,), ((0, 1), (0x10, 1), (0x20, 1)))
+    if poll is None or linker is None or poll[2][0x10] != poll[2][0x20]:
+        return None
+    offset = poll[2][0] + 4 - linker.data_target
+    if not 0 <= offset <= linker.data_size - 4:
+        return None
+    source = linker.data_source + offset
+    port = int.from_bytes(image[source:source + 4], 'little')
+    return BoardStatusInput(port, 0x10, 0x10) if 0x03000000 <= port < 0x03001000 else None
 
 
 def end_key_contact(image, profile):
