@@ -5,6 +5,7 @@ from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.contracts import match_thumb_pattern
 from msm5xxx_emulator.detection.facts import facts_for
+from .descriptor import _descriptor_mmio_provenance
 
 # shortcut: only these linked Thumb poll/key grammars are recognized; extend when another code-backed layout is proven.
 # level = (port[8] & 2) == 2; post 6 when it became set, 8 when it became clear.
@@ -20,6 +21,7 @@ _END = bytes.fromhex('f0b5494da87b00286cd14848042115f08dfe0027464c20791023184001
 _JOIN = bytes.fromhex('297b01290dd00020022910d0032921d1002f05d168732e73ff20fff74fff14e004e06f73002f'
                       '10d002202873f0bd697b8f4205d103202873381cfff73ffff5e76f73002ff2d12e736873')
 
+
 # state = port & 8; set counts once and posts 0x5f, clear counts twice and posts 0x60.
 _FOLD = (
     (0x00, bytes.fromhex('f0b5644a10780821014063480ed0634900260e7062490125'), ((2, 2), (0x0a, 0), (0x0e, 1), (0x14, 1))),
@@ -32,6 +34,10 @@ _FOLD_POST = bytes.fromhex('381cfff7d1fe381cf0bc08bc1847')
 # level = (*ports[1] & 0x10) != 0, or a software override; post 6 when it became set, 8 when clear.
 _DESCRIPTOR_POLL = bytes.fromhex('4b49012049680988490900d20020ea7b454910430006000e06904979884236d0414906984871'
                                  'e5f1deff0004000c061c06990620002900d108200006000e0190')
+
+# Startup skips the closed event 8 when bit 0 of the descriptor's second port is high.
+_DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716fd')
+
 
 
 def _unique(image, pattern, anchor, size, calls, literals):
@@ -46,6 +52,7 @@ def _unique(image, pattern, anchor, size, calls, literals):
     return found[0] if len(found) == 1 else None
 
 
+
 def _island_flip_status(image, poll):
     init = _unique(image, _ISLAND_INIT, 2, 12, (0x20, 0x26), ((0x0e, 7),))
     if init is None:
@@ -57,12 +64,30 @@ def _island_flip_status(image, poll):
         return None
     return BoardStatusInput(values[0] + 8, 2, 2)
 
+def _descriptor_flip_status(image):
+    """The keypad driver's GPIO descriptor names the flip port."""
+    init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
+    if init is None or len(set(init[1].values())) != 1:
+        return None
+    row = _descriptor_mmio_provenance(image, init[2][0])
+    if row is None or row['kind'] != 'validated-scatter':
+        return None
+    port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
+    return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None
+
+
 
 def find_flip_status(image):
     """Return the flip contact, open by default, when boot and poll post the same events."""
+
     island = _unique(image, _ISLAND_POLL, 2, 12, (0x24, 0x42, 0x48, 0x4e), ((0, 1), (0x18, 0), (0x20, 0), (0x38, 0)))
     if island is not None:
         return _island_flip_status(image, island)
+
+    descriptor = _descriptor_flip_status(image)
+    if descriptor is not None:
+        return descriptor
+
     poll = _unique(image, _POLL[:-2], 2, 14, (0x26, 0x48), ((0, 1), (0x16, 1), (0x22, 1), (0x3e, 1)))
     init = _unique(image, _INIT, 2, 14, (0x22,), ((0, 4), (0x10, 7)))
     if poll is None or init is None:

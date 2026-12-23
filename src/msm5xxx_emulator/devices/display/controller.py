@@ -521,8 +521,7 @@ class DisplayControllerMixin:
                     return indexed.snapshot()
             return None
         with self._display_lock:
-            width, height = ((128, 48) if getattr(panel, "gpio_raster", False)
-                             else (96, 64))
+            width, height = getattr(panel, "width", 96), getattr(panel, "height", 64)
             return {"width": width, "height": height, "frame": panel.frame,
                     "qualified": panel.committed and panel.rejection is None,
                     "enabled": panel.enabled, "column_offset": panel.bias,
@@ -1132,7 +1131,9 @@ class DisplayControllerMixin:
         if getattr(self._lcd_b0_source_page, "disable_fast", False):
             return
         panel = self._lcd_secondary_panel
-        if getattr(panel, "gpio_raster", False):
+        packed_rect = ((address, size) == (0x02800080, 2)
+                       and getattr(self, "_lcd_packed_rect", None) is not None)
+        if getattr(panel, "owns_port", False) and (not packed_rect or panel.owns(address)):
             return
         parallel_data = ((address, size) == (0x02800002, 2)
                          and getattr(self, "_lcd_protocol", None) == "parallel-2")
@@ -1142,7 +1143,7 @@ class DisplayControllerMixin:
         secondary_data = (panel is not None and panel.committed
                           and size in (1, 2)
                           and address == panel.port + panel.data_offset)
-        if not (parallel_data or page_data or secondary_data):
+        if not (parallel_data or page_data or secondary_data or packed_rect):
             return
         if any(getattr(self, name, None) is not None for name in (
                 "_lcd_legacy_panel", "_lcd_source_window_panel", "_lcd_packed_cursor12_panel",
@@ -1153,6 +1154,9 @@ class DisplayControllerMixin:
                 "_lcd_window_panel")):
             return
         if self._lcd_paired_state_ports:
+            return
+        if packed_rect:
+            self._lcd_fast_write = (address, size, self._lcd_fast_packed_rect)
             return
         if panel is not None:
             if (getattr(panel, "source_profile", None) is None
@@ -1203,6 +1207,12 @@ class DisplayControllerMixin:
         self._lcd_feed_parallel_data(address, size, value)
         return True
 
+    def _lcd_fast_packed_rect(self, address: int, size: int, value: int) -> bool:
+        if self._lcd_packed_rect is None:
+            return False
+        self._lcd_packed_rect_data(value)
+        return True
+
     def _lcd_fast_secondary_data(self, address: int, size: int, value: int) -> bool:
         panel = self._lcd_secondary_panel
         if (panel.rejection is not None or not panel.committed
@@ -1216,13 +1226,13 @@ class DisplayControllerMixin:
     def _lcd_write_slow(self, uc: object, access: int, address: int, size: int,
                         value: int, user_data: object) -> None:
         panel = self._lcd_secondary_panel
-        if getattr(panel, "gpio_raster", False):
-            if address == panel.port:
+        if getattr(panel, "owns_port", False):
+            if panel.owns(address):
                 with self._display_lock:
                     previous = panel.sequence
                     panel.write(address, size, value)
                     if panel.sequence != previous:
-                        self._lcd_secondary_reason = "complete-copied-gpio-raster"
+                        self._lcd_secondary_reason = panel.complete_reason
                 return
         observer = self._lcd_packed_window2
         if observer and not getattr(self._lcd_b0_source_page, 'owns_primary', False):
@@ -1305,7 +1315,7 @@ class DisplayControllerMixin:
         # Continue native routing even after qualification, preserving fallback.
         self._lcd_observe_paired_state(address, size, value)
         panel = self._lcd_secondary_panel
-        if getattr(panel, "gpio_raster", False):
+        if getattr(panel, "owns_port", False):
             panel = None
         primary_port = self._lcd_primary_page_port
         mixed_port = self._lcd_mixed_primary_power_port

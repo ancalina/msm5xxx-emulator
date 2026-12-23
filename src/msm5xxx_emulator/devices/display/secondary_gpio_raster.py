@@ -3,7 +3,9 @@ from __future__ import annotations
 
 
 class SecondaryGpioRaster:
-    gpio_raster = True
+    owns_port = True
+    complete_reason = "complete-copied-gpio-raster"
+    width, height = 128, 48
     port = 0x03000728
     data_offset = 0
     bias = 0
@@ -18,6 +20,9 @@ class SecondaryGpioRaster:
         self._byte = 0
         self._payload = bytearray()
         self._active = False
+
+    def owns(self, address: int) -> bool:
+        return address == self.port
 
     def flush(self) -> None:
         # A partial serial raster is never a publishable frame.
