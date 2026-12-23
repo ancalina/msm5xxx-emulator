@@ -1787,6 +1787,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                          if state_dir is not None else
                          (temporary / "amd-x16.raw"))
             if amd_state.exists():
+                if legacy_nv_profile is not None and amd_state.stat().st_size == size // 2:
+                    # Older saved states held only the file system half of the part.
+                    migrate_erased_raw_state(amd_state, size // 2, size)
                 if amd_state.stat().st_size != size:
                     raise ValueError("persistent AMD x16 NOR size mismatch")
             else:

@@ -28,6 +28,14 @@ def _flip(*, boot_port=PORT, boot_sink=SINK):
     return image
 
 
+def _island(*, boot_sink=SINK, boot_state=STATE):
+    image = bytearray(0x1000)
+    _place(image, POLL, contacts._ISLAND_POLL, {0x24: OTHER, 0x42: SINK, 0x48: SINK, 0x4E: SINK},
+           {0: (1, PORT), 0x18: (0, STATE), 0x20: (0, STATE), 0x38: (0, STATE)})
+    _place(image, INIT, contacts._ISLAND_INIT, {0x20: boot_sink, 0x26: boot_sink}, {0x0E: (7, boot_state)})
+    return image
+
+
 def _end(*, release_sink=SINK):
     image = bytearray(0x1000)
     _place(image, POLL, contacts._END, {0x0E: OTHER}, {2: (5, STATE), 0x0A: (0, STATE), 0x14: (4, 0x03000690)})
@@ -50,6 +58,15 @@ class FlipContactTests(unittest.TestCase):
         twice[0xA00:0xA80] = twice[INIT:INIT + 0x80]
         put16(twice, 0xA22, *_thumb_bl(0xA22, SINK))
         self.assertIsNone(contacts.find_flip_status(bytes(twice)))
+
+    def test_island_poll_reports_the_same_contact(self):
+        self.assertEqual(contacts.find_flip_status(bytes(_island())), BoardStatusInput(PORT + 8, 2, 2))
+        images = [_island(boot_sink=OTHER), _island(boot_state=STATE + 4), _island()[:INIT + 0x20]]
+        for at in (POLL + 6, POLL + 0x32, INIT + 4):
+            images.append(_island())
+            images[-1][at] ^= 1
+        for image in images:
+            self.assertIsNone(contacts.find_flip_status(bytes(image)))
 
     def test_end_contact_shares_the_matrix_filter(self):
         profile = {'sense_address': 0x03000694, 'presence_site': POLL + 0x42}

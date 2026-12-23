@@ -64,7 +64,7 @@ def word_proof():
         (0x1000100, 0x1000120),
     )
     sites = (CodeAddress(0x600, 'thumb'), CodeAddress(0x604, 'thumb'))
-    return WordNORProof((0x400000, 0x200000, 0x10000, 4, 0x225F, 0),
+    return WordNORProof((0x400000, 0x400000, 0x10000, 4, 0x225F, 2),
                         descriptor, copy, 0x1001DF8,
                         CodeAddress(0x400, 'thumb'), CodeAddress(0x420, 'thumb'),
                         CodeAddress(0x440, 'thumb'), 0x1000020, sites, sites,
@@ -108,12 +108,12 @@ class NVNORCapabilityTests(unittest.TestCase):
         self.assertIsNotNone(capability)
         properties = dict(capability.properties)
         self.assertEqual(properties['amd-adjacent-nv'], 'on')
-        self.assertEqual(properties['amd-x16-nor'], '400000:200000:10000:4:225f:0')
+        self.assertEqual(properties['amd-x16-nor'], '400000:400000:10000:4:225f:2')
         self.assertEqual((capability.claims[0].start, capability.claims[0].end),
-                         (0x400000, 0x600000))
+                         (0x400000, 0x800000))
         self.assertEqual(dict(capability.parameters), {
             'legacy-kind': 'word-offset-uniform',
-            'legacy-profile': (0x400000, 0x200000, 0x10000, 4, 0x225F, 0),
+            'legacy-profile': (0x400000, 0x400000, 0x10000, 4, 0x225F, 2),
         })
         self.assertTrue(all(item.locations for item in capability.evidence))
         evidence = {item.name: item for item in capability.evidence}

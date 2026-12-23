@@ -14,8 +14,12 @@ _DESCRIPTOR_SIZE = 228
 _SECTOR_COUNT = 32
 _SECTOR_SIZE = 0x10000
 _CALLBACK_FIELDS = (184, 188, 192, 196)
+_SUSPEND_FIELD = 200
 _WINDOW_BASE = 0x00400000
 _WINDOW_SIZE = 0x00200000
+# Autoselect code 225Fh names a 32 Mbit part; the file system record covers
+# half of it, and other code stores data in the rest.
+_DEVICE_SIZE = 0x00400000
 _LOGICAL_CAPACITY = 0x00100000
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +84,7 @@ def _descriptor_profile(image: bytes, descriptor: int, ram_base: int, ram_size: 
         return None
     physical_size = sum(sectors)
     window_base, capacity = common.base_words * 2, common.usable_words * 2
-    if (window_base != _WINDOW_BASE or physical_size != _WINDOW_SIZE or capacity != _LOGICAL_CAPACITY or window_base + physical_size > ram_base):
+    if (window_base != _WINDOW_BASE or physical_size != _WINDOW_SIZE or capacity != _LOGICAL_CAPACITY or window_base + _DEVICE_SIZE > ram_base):
         return None
     callbacks = []
     for name, pointer in zip(('read', 'program', 'erase', 'status'), common.callbacks):
@@ -90,6 +94,22 @@ def _descriptor_profile(image: bytes, descriptor: int, ram_base: int, ram_size: 
     if len({entry for _, entry in callbacks}) != len(callbacks):
         return None
     return WordNORDescriptor(descriptor, window_base, physical_size, capacity, _SECTOR_SIZE, 4, 0x225F, tuple(callbacks),)
+
+def _suspend_polls_dq5(image: bytes, descriptor: int) -> bool:
+    """Whether suspend writes B0h and then polls DQ5 for the acknowledge."""
+    entry = _word(image, descriptor + _SUSPEND_FIELD)
+    if entry is None or not entry & 1 or not 0 < entry < len(image) - 0x5A:
+        return False
+    words = struct.unpack_from('<45H', image, entry - 1)
+    for at in range(len(words) - 6):
+        command, store, load, mask, test, compare, repeat = words[at:at + 7]
+        value, base = load & 7, load >> 3 & 7
+        # MOVS c,#B0h; STRH c,[s]; loop: LDRH v,[s]; MOVS m,#20h; ANDS v,m; CMP v,#20h; BNE loop
+        if (command & 0xF8FF == 0x20B0 and store == 0x8000 | base << 3 | command >> 8 & 7 and load & 0xFFC0 == 0x8800
+                and mask & 0xF8FF == 0x2020 and test == 0x4000 | (mask >> 8 & 7) << 3 | value
+                and compare == 0x2820 | value << 8 and repeat == 0xD1FA):
+            return True
+    return False
 
 def _constant(value):
     if isinstance(value, SymbolicValue) and value.kind == 'const':
@@ -259,7 +279,10 @@ def _word_profile(image: bytes, facts: FirmwareFacts, descriptor: int, vector_co
     erase_commands = _erase_contract(facts, callbacks['erase'], profile)
     if erase_commands is None:
         return None
-    return WordNORProof((profile.window_base, profile.physical_size, profile.sector_size, profile.manufacturer_id, profile.device_id, 0), profile, vector_copy,
+    # Option 2: a suspended sector acknowledges B0h on DQ5 and keeps its status
+    # ready until resume, which this driver checks before it writes 30h.
+    options = 2 if _suspend_polls_dq5(image, descriptor) else 0
+    return WordNORProof((profile.window_base, _DEVICE_SIZE, profile.sector_size, profile.manufacturer_id, profile.device_id, options), profile, vector_copy,
         state, initializer.entry, probe.wrapper, probe.entry, probe.pool, probe.commands, erase_commands, transfer, probe.pool_source, reset_prefix,)
 
 def find_word_nv_nor_proof(image: bytes, ram_base: int, ram_size: int) -> WordNORProof | None:

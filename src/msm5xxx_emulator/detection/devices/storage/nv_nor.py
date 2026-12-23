@@ -7,7 +7,6 @@ from msm5xxx_emulator.detection.devices.storage.nv_nor_word import WordNORProof,
 from msm5xxx_emulator.detection.devices.storage.rules import find_embedded_fujitsu_x16_nor
 
 _ALTERNATIVE_GROUP = "NV-bank"
-_NV_WINDOW = (0x00400000, 0x00600000)
 
 @dataclass(frozen=True, slots=True)
 class _SelectionInput:
@@ -81,7 +80,7 @@ def _capability(proof: WordNORProof | ByteNORProof, context: _SelectionInput) ->
                        f"{flash_size:x}:{base:x}:{size:x}:{id0:x}:{id1:x}"),)
         evidence = _byte_evidence(proof)
         required = tuple(item.name for item in evidence)
-    claim = ResourceClaim("address", "legacy-nv-nor-bank", _NV_WINDOW[0], _NV_WINDOW[1], address_space= "physical")
+    claim = ResourceClaim("address", "legacy-nv-nor-bank", base, base + size, address_space= "physical")
     return Capability(
         name=f"legacy-nv-nor:{kind}",
         required_evidence=required, evidence=evidence,
