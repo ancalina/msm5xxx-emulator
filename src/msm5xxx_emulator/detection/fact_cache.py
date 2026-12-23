@@ -22,10 +22,10 @@ def _remember_context(facts: FirmwareFacts) -> None:
             _cache.popitem(last=False)
 
 @contextmanager
-def fact_scope():
-    """Isolate evidence-view bindings for one detector/transport operation."""
-    token = _scope_bindings.set(dict(_scope_bindings.get() or {}))
-    prefix_token = _scope_prefixes.set(dict(_scope_prefixes.get() or {}))
+def fact_scope(*, isolated: bool = False):
+    """Isolate evidence-view bindings, optionally excluding parent bindings."""
+    token = _scope_bindings.set({} if isolated else dict(_scope_bindings.get() or {}))
+    prefix_token = _scope_prefixes.set({} if isolated else dict(_scope_prefixes.get() or {}))
     try:
         yield
     finally:

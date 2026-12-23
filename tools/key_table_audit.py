@@ -8,6 +8,7 @@ import heapq
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.fact_cache import _cache, _cache_lock
@@ -22,7 +23,8 @@ from msm5xxx_emulator.detection.devices.input.key_table_index import (
 )
 from msm5xxx_emulator.detection.devices.input.key_table_finder import select_scanner_key_table
 from msm5xxx_emulator.detection.devices.input.rules import detect_input_profile
-from msm5xxx_emulator.qemu.transport import Transport, detector_firmware_image
+from msm5xxx_emulator.detection.devices import ready_poll
+from msm5xxx_emulator.qemu.transport import _source_class_limit, detector_firmware_image
 
 
 REFERENCE_FIELDS = ('address', 'rows', 'columns', 'width', 'stride', 'column_major', 'geometry_source')
@@ -65,6 +67,8 @@ def compact_row(row, index, digest):
     }
     if row.get('selection_error'):
         compact['selection_error'] = row['selection_error']
+    if row.get('detector_fallback'):
+        compact['detector_fallback'] = row['detector_fallback']
     if row.get('error'):
         compact['error'] = row['error']
     return compact
@@ -94,12 +98,50 @@ def completed_hashes(path):
     return completed_entries(path)[0]
 
 
+def failed_memory_paths(paths):
+    failed = set()
+    for path in paths:
+        if not path.exists():
+            continue
+        with path.open() as source:
+            for line in source:
+                row = json.loads(line)
+                if row.get('path') and str(row.get('error', '')).startswith('MemoryError:'):
+                    failed.add(row['path'])
+    return failed
+
+
+def _discard_fact_cache():
+    """Release completed image analysis before the selector reloads the image."""
+    with _cache_lock:
+        _cache.clear()
+    gc.collect()
+
+
 def record_memory_error(row):
     row['references'] = []
     row['data_candidates'] = 0
     row['firmware_mapping'] = False
     row['error'] = 'MemoryError: per-image analysis reached the 3 GiB address-space limit'
     return row
+
+
+def detect_for_audit(path, *, retry_memory_error=False):
+    """Retry a recorded OOM without ready-poll analysis."""
+    if not retry_memory_error:
+        config = detect(path)
+        _discard_fact_cache()
+        return config, None
+    # shortcut: retry skips only ready-poll capture; widen after a measured
+    # non-ready-poll audit failure.
+    original = ready_poll.capture_profile
+    ready_poll.capture_profile = lambda *_args, **_kwargs: (None, [])
+    try:
+        config = detect(path)
+    finally:
+        ready_poll.capture_profile = original
+    _discard_fact_cache()
+    return config, 'ready-poll skipped after previous detector MemoryError'
 
 
 def owner_note_changed(path, initial_mtime_ns):
@@ -142,38 +184,45 @@ def iter_ranges_from_bitmap(bitmap, base=0):
         yield start, base + len(bitmap) - 1
 
 
-class _SelectionCaptured(Exception):
-    pass
-
-
 def select_input_profiles(path, config, state):
-    """Run the existing static selector without launching a guest."""
+    """Run the existing input selector without full emulator initialization."""
+    state.mkdir(parents=True, exist_ok=True)
     config.flash_state = str(state / 'primary.json')
     config.secondary_flash_state = str(state / 'secondary.json')
     if config.upper_flash_state is not None:
         config.upper_flash_state = str(state / 'upper.json')
-    module = device_domain('input.machine')
-    original = module.select_inputs
-    captured = {}
-
-    def select(self, *args, **kwargs):
-        original(self, *args, **kwargs)
-        captured['selected_profile'] = self.matrix_input_profile
-        captured['direct_profile'] = self.decoder.direct_input_profile
-        captured['input_profile'] = self.decoder.input_profile
-        raise _SelectionCaptured()
-
-    module.select_inputs = select
-    try:
-        try:
-            Transport(Path('/nonexistent'), path, config=config, audio_pcm=False)
-        except _SelectionCaptured:
-            pass
-    finally:
-        module.select_inputs = original
-    if 'selected_profile' not in captured:
-        raise ValueError('input selection did not complete')
-    return captured
+    with fact_scope():
+        loaded = load_firmware_image(path)
+        image = detector_firmware_image(loaded.image, config.image_offset,
+                                        supplied=loaded.image_view)
+        decoder_image = (image if len(image) == config.flash_size
+                         else image[:config.flash_size] if len(image) > config.flash_size
+                         else image + b'\xff' * (config.flash_size - len(image)))
+        decoder = SimpleNamespace(
+            config=config,
+            image=decoder_image,
+        )
+        input_selection = device_domain('input.selection')
+        decoder._direct_matrix_positions = input_selection.direct_matrix_positions
+        decoder._validated_direct_sideband_producers = (
+            lambda: input_selection.validated_direct_sideband_producers(decoder))
+        input_selection.init_input_state(decoder, config)
+        host = SimpleNamespace(
+            config=config, decoder=decoder, matrix_input_profile=None,
+            matrix_input_sideband_producer=None, ram_seed_loader_args=[],
+        )
+        host.boot_format_nor_profile = device_domain('storage.boot_format_nor').find_boot_format_nor(
+            image, config.ram_base, config.ram_size)
+        source_limit = _source_class_limit(image, config)
+        device_domain('rex.selection').select_controller(host, image, False, source_limit)
+        legacy_keypad = device_domain('input.legacy_keypad').find_legacy_six_row_keypad(image)
+        device_domain('input.machine').select_inputs(
+            host, image, legacy_keypad, 'msm5xxx-poc', True, False, False, False, None, state)
+        return {
+            'selected_profile': host.matrix_input_profile,
+            'direct_profile': decoder.direct_input_profile,
+            'input_profile': decoder.input_profile,
+        }
 
 
 def scan_data(view, native, chunk_size=8 * 1024 * 1024):
@@ -239,7 +288,7 @@ def independent_references(image, config):
     facts = facts_for(image)
     for isa in ('thumb', 'arm'):
         for entry in discover_scanner_entries(image, isa, base):
-            with fact_scope():
+            with fact_scope(isolated=True):
                 with _cache_lock:
                     _cache.clear()
                 bind_facts(image, facts.view)
@@ -279,6 +328,7 @@ def main():
     entries = json.loads(args.inventory.read_text())['unique']
     shard_index, shard_count = args.shard
     completed, completed_paths = completed_entries(args.output)
+    failed_paths = failed_memory_paths([args.output, *args.resume])
     for resume_path in args.resume:
         resume_hashes, resume_paths = completed_entries(resume_path, hash_legacy=False)
         completed.update(resume_hashes)
@@ -318,8 +368,10 @@ def main():
             selection = scanner = strict = None
             try:
                 try:
-                    config = detect(path)
-                    selection = select_input_profiles(path, config, args.output.parent / 'audit-state' / str(number))
+                    selection_state = args.output.parent / 'audit-state' / str(number)
+                    config, row['detector_fallback'] = detect_for_audit(
+                        path, retry_memory_error=path_key in failed_paths)
+                    selection = select_input_profiles(path, config, selection_state)
                 except ValueError as exc:
                     if str(exc) != ('input has no ARM exception vector table; it appears to be '
                                     'EFS/data rather than executable firmware'):
@@ -330,9 +382,7 @@ def main():
                 scanner = selection.get('selected_profile') or selection.get('direct_profile')
                 row['profile'] = scanner.get('grammar') if isinstance(scanner, dict) else None
                 row['selected_matrix'] = isinstance(selection.get('selected_profile'), dict)
-                with _cache_lock:
-                    _cache.clear()
-                gc.collect()
+                _discard_fact_cache()
                 loaded = load_firmware_image(path)
                 with fact_scope():
                     if config is None:
@@ -356,9 +406,7 @@ def main():
             except Exception as exc:
                 row['error'] = f'{type(exc).__name__}: {exc}'
             image = loaded = view = config = selection = scanner = strict = None
-            with _cache_lock:
-                _cache.clear()
-            gc.collect()
+            _discard_fact_cache()
             try:
                 encoded = json.dumps(compact_row(row, index, digest), separators=(',', ':')) + '\n'
             except MemoryError:
