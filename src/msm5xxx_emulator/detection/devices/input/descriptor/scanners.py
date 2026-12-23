@@ -146,9 +146,10 @@ def _descriptor_mmio_provenance(image: bytes, descriptor: int) -> dict[str, obje
     tail = struct.pack("<3I", 0x43192301, 0x43996001, 0x46F7C006)
     position = image.find(tail, 20)
     while position >= 0:
-        offset = position - 20
-        if (not offset & 3 and (provenance := scatter(offset)) is not None):
-            return provenance
+        # A second copy record, for the internal RAM, may stand in between.
+        for offset in (position - 20, position - 32):
+            if (offset >= 0 and not offset & 3 and (provenance := scatter(offset)) is not None):
+                return provenance
         position = image.find(tail, position + 1)
     return None
 

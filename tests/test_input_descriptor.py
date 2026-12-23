@@ -57,6 +57,21 @@ class DescriptorColumnTableTests(unittest.TestCase):
             _descriptor_mmio_provenance(bytes(image), descriptor)
         )
 
+    def test_descriptor_provenance_skips_an_internal_ram_copy_record(self) -> None:
+        image = bytearray(b"\xff" * 0x60000)
+        struct.pack_into(
+            "<11I", image, 0x50000,
+            0x58000, 0x01000000, 0x1000, 0x01001000, 0x2000,
+            0x59000, 0x03800000, 0x800,
+            0x43192301, 0x43996001, 0x46F7C006,
+        )
+        for field, value in input_descriptor.DESCRIPTOR_MMIO_ROLES.items():
+            struct.pack_into("<I", image, 0x58100 + field, value)
+        self.assertEqual(
+            _descriptor_mmio_provenance(bytes(image), 0x01000100),
+            {"kind": "validated-scatter", "source": 0x58100, "scatter": 0x50000},
+        )
+
     def test_descriptor_pointer_survives_later_register_alias(self) -> None:
         image = bytearray(b"\xff" * 8)
         image[0:2] = (0x6B60).to_bytes(2, "little")  # ldr r0, [r4, #0x34]
