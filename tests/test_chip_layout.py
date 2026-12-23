@@ -1,7 +1,7 @@
 import struct
 import unittest
 
-from msm5xxx_emulator.detection.chip_layout import chip_layout
+from msm5xxx_emulator.detection.chip_layout import chip_layout, _thumb_literal_roots
 
 
 class ChipLayoutTests(unittest.TestCase):
@@ -14,7 +14,7 @@ class ChipLayoutTests(unittest.TestCase):
         image = self.image(0x03000f14)
         result = chip_layout(image)
         self.assertEqual((result.uart.variant, result.uart.base), ('f0c', 0x03000f0c))
-        self.assertEqual(result.uart.evidence[0].instruction, 0)
+        self.assertEqual(result.uart.evidence[0].instruction, 2)
         self.assertEqual(result.irq.variant, 'unknown')
         self.assertIs(result, chip_layout(image))
 
@@ -59,6 +59,12 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')
         self.assertTrue(result.uart.reason)
+
+    def test_thumb_literal_root_after_many_matches(self):
+        image = bytearray(struct.pack('<I', 0x03000b14) * 8193)
+        image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000b14) + bytes(4)
+        roots = list(_thumb_literal_roots(bytes(image), 0x03000b14))
+        self.assertIn((len(image) - 12, 0, len(image) - 8), roots)
 
     def test_conflicting_uart_evidence_is_unknown(self):
         result = chip_layout(self.image(0x030007b4) + self.image(0x03000f14))
@@ -124,6 +130,16 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(image).family, 'MSM5100-style')
         image += struct.pack('<HHI', 0x4800, 0x6001, 0x03000ccc)
         self.assertEqual(chip_layout(image).family, 'MSM5500-style')
+
+    def test_third_bank_pair_without_irq_does_not_promote_family(self):
+        image = (self.image(0x03000f14) +
+                 struct.pack('<HHI', 0x4800, 0x6001, 0x03000cc4) +
+                 struct.pack('<HHI', 0x4800, 0x6001, 0x03000ccc))
+        result = chip_layout(image)
+        self.assertEqual(result.family, 'unknown')
+        self.assertEqual({item.address for item in result.evidence} &
+                         {0x03000cc4, 0x03000ccc},
+                         {0x03000cc4, 0x03000ccc})
 
     def test_sbi_a00_read_and_write_width(self):
         self.assertEqual(chip_layout(self.image(0x03000a00)).sbi.variant, 'a00')

@@ -1,281 +1,30 @@
 """Bounded lexical discovery of statically resolved peripheral accesses."""
+from bisect import bisect_right
 from dataclasses import dataclass, replace
-import re
-import struct
 
 from capstone import arm as a
 
-from .facts import CodeAddress, facts_for
+from .facts import CodeAddress, SymbolicValue, facts_for
+from .register_access_roots import (complete_probe_accesses, direct_needs_cfg,
+                                    root_analysis_mode,
+                                    standalone_probe_read_masks)
 from .value_query import register_value
 
-_RANGES = ((0x03000000, 0x03002000), (0x04800000, 0x04800100))
-_PRIORITY_BASES = (
-    0x03000620, 0x03000660, 0x03000780, 0x030007a0, 0x030007ac,
-    0x03000a00, 0x03000a80, 0x03000b0c, 0x03000c40, 0x03000c80,
-    0x03000cb0, 0x03000f0c, 0x03000fb0, 0x04800020,
+from .fact_register_access_discovery import (
+    RegisterAccess, _MAX_ANALYSIS_ROOTS, _RANGES, _SYMBOLIC_ROOT_BUDGET, _THUMB_MOV,
+    _VECTOR_ROOT_BUDGET, _LITERAL_ROOT_BUDGET, _in_range, _irq_vector_root,
+    _near_range, _reset_vector_root, _seeds,
 )
-_THUMB = re.compile(rb'[\x48-\x4f]')
-_THUMB_ADR = re.compile(rb'[\xa0-\xa7]')
-_ARM_LITERAL = re.compile(rb'[\x1f\x9f][\x05\x15\x25\x35\x45\x55\x65\x75\x85\x95\xa5\xb5\xc5\xd5\xe5]')
-_ARM_ADR = re.compile(rb'[\x4f\x8f]\xe2')
-_THUMB_MOV = re.compile(rb'\x03[\x20-\x27]')
-_PAUSE_SUFFIX = re.compile(b'\x80\x04')
-_BELOW_PAUSE_SUFFIX = re.compile(b'\x7f\x04')
-_MAX_POOL_MATCHES = 8192
-_MAX_OPCODE_PROBES = 32768
-_MAX_ANALYSIS_ROOTS = 192
-_MAX_PRIORITY_PER_BUCKET = 6
-_MAX_PRIORITY_ROOTS = 112
-
-
-@dataclass(frozen=True, slots=True)
-class RegisterAccess:
-    pc: int
-    isa: str
-    address: int
-    width: int
-    operation: str
-    value: int | None = None
-    tested_mask: int = 0
-
 
 @dataclass(frozen=True, slots=True)
 class RegisterAccessReport:
+    """Accesses, root counts, and whether an analysis budget was exhausted."""
+
     accesses: tuple[RegisterAccess, ...]
     candidate_roots: int
     scanned_roots: int
     incomplete_roots: int
     truncated: bool
-
-
-def _in_range(address, width=1):
-    return any(lo <= address and address + width <= hi for lo, hi in _RANGES)
-
-
-def _overlaps_range(address, width):
-    return any(address < hi and lo < address + width for lo, hi in _RANGES)
-
-
-def _near_range(value):
-    return (0x02fff000 <= value < 0x03003000 or
-            0x047ff000 <= value < 0x04801100)
-
-
-def _priority_bucket(value):
-    for base in _PRIORITY_BASES:
-        if base - 0x40 <= value <= base + 0x40:
-            return base
-    return None
-
-
-def _irq_vector_root(image):
-    """Return an in-image ARM code root reached from the IRQ vector at 0x18."""
-    def branch_target(pc):
-        if pc < 0 or pc & 3 or pc + 4 > len(image):
-            return None
-        word = struct.unpack_from('<I', image, pc)[0]
-        if word & 0x0f000000 == 0x0a000000:
-            disp = word & 0xffffff
-            if disp & 0x800000:
-                disp -= 0x1000000
-            return (pc + 8 + disp * 4) & 0xffffffff
-        if word & 0x0f7f0000 == 0x051f0000 and (word >> 12 & 15) == 15:
-            off = word & 0xfff
-            pool = pc + 8 + (off if word & 0x800000 else -off)
-            if 0 <= pool <= len(image) - 4 and not _overlaps_range(pool, 4):
-                return struct.unpack_from('<I', image, pool)[0]
-        return None
-
-    target = branch_target(0x18)
-    if target is None or target >= len(image):
-        return None
-    hop = branch_target(target)
-    if hop is not None and hop < len(image):
-        target = hop
-    if target & 1:
-        return CodeAddress(target & ~1, 'thumb') if (target & ~1) < len(image) else None
-    return CodeAddress(target, 'arm') if target + 4 <= len(image) else None
-
-
-def _seeds(image):
-    # shortcut: discover literal bases and common ARM/Thumb immediate bases;
-    # upgrade discovery for other constructions when a bounded index exists.
-    # shortcut: cap pool matches and opcode probes on dense images;
-    # upgrade to a compact native index to inspect all dense images.
-    windows = []
-    scan_end = len(image)
-    truncated = False
-    for suffix in (b'\xff\x02', b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
-        def positions():
-            pattern = (_PAUSE_SUFFIX if suffix == b'\x80\x04' else
-                       _BELOW_PAUSE_SUFFIX if suffix == b'\x7f\x04' else None)
-            if pattern is not None:
-                yield from (match.start() for match in pattern.finditer(image))
-                return
-            pos = 0
-            while (pos := image.find(suffix, pos, scan_end)) >= 0:
-                yield pos
-                pos += 1
-
-        for count, pos in enumerate(positions()):
-            if count >= _MAX_POOL_MATCHES:
-                truncated = True
-                break
-            pool = pos - 2
-            if pool < 0 or pool & 3 or pool + 4 > len(image):
-                continue
-            if not _near_range(struct.unpack_from('<I', image, pool)[0]):
-                continue
-            windows.append((max(0, pool - 4104), min(scan_end, pool + 4104)))
-    windows.sort()
-    merged = []
-    for start, end in windows:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    result = set()
-    priority = {}
-    adjacent = {}
-    irq_root = _irq_vector_root(image)
-    if irq_root is not None:
-        result.add(irq_root)
-        priority.setdefault('irq_vec', set()).add(irq_root)
-    thumb_probes = arm_probes = thumb_adr_probes = arm_adr_probes = 0
-    for start, end in merged:
-        for match in _THUMB.finditer(image, start, end):
-            thumb_probes += 1
-            if thumb_probes > _MAX_OPCODE_PROBES or len(result) >= 8192:
-                truncated = True
-                break
-            pc = match.start() - 1
-            if pc < 0 or pc & 1 or pc + 2 > len(image):
-                continue
-            op = struct.unpack_from('<H', image, pc)[0]
-            pool = ((pc + 4) & ~3) + (op & 255) * 4
-            if (pool + 4 <= len(image) and _near_range(struct.unpack_from('<I', image, pool)[0])
-                    and not _overlaps_range(pool, 4)):
-                pointer = struct.unpack_from('<I', image, pool)[0]
-                seed = CodeAddress(pc, 'thumb')
-                result.add(seed)
-                bucket = _priority_bucket(pointer)
-                if bucket is not None:
-                    priority.setdefault(bucket, set()).add(seed)
-                if pc + 4 <= len(image):
-                    use = struct.unpack_from('<H', image, pc + 2)[0]
-                    opcode = use & 0xf800
-                    width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
-                             0x8000: 2, 0x8800: 2}.get(opcode)
-                    if width and (use >> 3 & 7) == (op >> 8 & 7):
-                        address = pointer + (use >> 6 & 31) * width
-                        if _in_range(address, width):
-                            operation = 'read' if opcode in (0x6800, 0x7800, 0x8800) else 'write'
-                            access = RegisterAccess(pc + 2, 'thumb', address, width, operation)
-                            adjacent[(access.pc, access.isa, address, width, operation)] = access
-        for match in _ARM_LITERAL.finditer(image, start, end):
-            arm_probes += 1
-            if arm_probes > _MAX_OPCODE_PROBES or len(result) >= 8192:
-                truncated = True
-                break
-            pc = match.start() - 2
-            if pc < 0 or pc & 3 or pc + 4 > len(image):
-                continue
-            op = struct.unpack_from('<I', image, pc)[0]
-            if op & 0x0f7f0000 != 0x051f0000:
-                continue
-            pool = pc + 8 + ((op & 0xfff) if op & 0x800000 else -(op & 0xfff))
-            if (0 <= pool <= len(image) - 4 and _near_range(struct.unpack_from('<I', image, pool)[0])
-                    and not _overlaps_range(pool, 4)):
-                pointer = struct.unpack_from('<I', image, pool)[0]
-                seed = CodeAddress(pc, 'arm')
-                result.add(seed)
-                bucket = _priority_bucket(pointer)
-                if bucket is not None:
-                    priority.setdefault(bucket, set()).add(seed)
-                if pc + 8 <= len(image):
-                    use = struct.unpack_from('<I', image, pc + 4)[0]
-                    condition, use_condition = op >> 28, use >> 28
-                    if (condition != 15 and use_condition != 15 and (op >> 12 & 15) != 15
-                            and (condition == 14 or condition == use_condition)
-                            and use & 0x0c000000 == 0x04000000 and not use & ((1 << 25) | (1 << 21))
-                            and use & (1 << 24) and (use >> 16 & 15) == (op >> 12 & 15)
-                            and (use >> 12 & 15) != 15):
-                        width = 1 if use & (1 << 22) else 4
-                        displacement = use & 0xfff
-                        address = pointer + (displacement if use & (1 << 23) else -displacement)
-                        if _in_range(address, width):
-                            operation = 'read' if use & (1 << 20) else 'write'
-                            access = RegisterAccess(pc + 4, 'arm', address, width, operation)
-                            adjacent[(access.pc, access.isa, address, width, operation)] = access
-        for match in _THUMB_ADR.finditer(image, start, end):
-            thumb_adr_probes += 1
-            if thumb_adr_probes > _MAX_OPCODE_PROBES or len(result) >= 8192:
-                truncated = True
-                break
-            pc = match.start() - 1
-            if pc < 0 or pc & 1:
-                continue
-            op = struct.unpack_from('<H', image, pc)[0]
-            pool = ((pc + 4) & ~3) + (op & 255) * 4
-            if (pool + 4 <= len(image) and _near_range(struct.unpack_from('<I', image, pool)[0])
-                    and not _overlaps_range(pool, 4)):
-                pointer = struct.unpack_from('<I', image, pool)[0]
-                seed = CodeAddress(pc, 'thumb')
-                result.add(seed)
-                bucket = _priority_bucket(pointer)
-                if bucket is not None:
-                    priority.setdefault(bucket, set()).add(seed)
-        for match in _ARM_ADR.finditer(image, start, end):
-            arm_adr_probes += 1
-            if arm_adr_probes > _MAX_OPCODE_PROBES or len(result) >= 8192:
-                truncated = True
-                break
-            pc = match.start() - 2
-            if pc < 0 or pc & 3:
-                continue
-            op = struct.unpack_from('<I', image, pc)[0]
-            rotation = (op >> 8 & 15) * 2
-            imm = op & 255
-            displacement = ((imm >> rotation) | (imm << (32 - rotation))) & 0xffffffff if rotation else imm
-            pool = pc + 8 + (displacement if op & 0x00800000 else -displacement)
-            if (0 <= pool <= len(image) - 4 and _near_range(struct.unpack_from('<I', image, pool)[0])
-                    and not _overlaps_range(pool, 4)):
-                pointer = struct.unpack_from('<I', image, pool)[0]
-                seed = CodeAddress(pc, 'arm')
-                result.add(seed)
-                bucket = _priority_bucket(pointer)
-                if bucket is not None:
-                    priority.setdefault(bucket, set()).add(seed)
-    pos = count = 0
-    while (pos := image.find(b'\xa0\xe3', pos, scan_end)) >= 0:
-        if count >= _MAX_OPCODE_PROBES or len(result) >= 8192:
-            truncated = True
-            break
-        count += 1
-        pc = pos - 2
-        pos += 2
-        if pc < 0 or pc & 3 or pc + 4 > len(image):
-            continue
-        op = struct.unpack_from('<I', image, pc)[0]
-        if op & 0x0fff0000 != 0x03a00000:
-            continue
-        rotation = (op >> 8 & 15) * 2
-        imm = op & 255
-        value = ((imm >> rotation) | (imm << (32 - rotation))) & 0xffffffff if rotation else imm
-        if _near_range(value):
-            result.add(CodeAddress(pc, 'arm'))
-    for count, match in enumerate(_THUMB_MOV.finditer(image, 0, scan_end)):
-        if count >= _MAX_OPCODE_PROBES or len(result) >= 8192:
-            truncated = True
-            break
-        pc = match.start()
-        if pc & 1 or pc + 4 > len(image):
-            continue
-        mov, shift = struct.unpack_from('<HH', image, pc)
-        register = mov >> 8 & 7
-        if shift & 0xffc0 == 0x0600 and shift >> 3 & 7 == register:
-            result.add(CodeAddress(pc, 'thumb'))
-    return tuple(sorted(result, key=lambda pc: (pc.address, pc.isa))), priority, tuple(adjacent.values()), truncated
 
 
 def _load_sites(value):
@@ -337,72 +86,401 @@ def register_access_report(image: bytes) -> RegisterAccessReport:
 
 
 def _select_roots(ordered, priority):
-    if len(ordered) <= _MAX_ANALYSIS_ROOTS:
-        return ordered
     picked = []
     seen = set()
-    for bucket in sorted(priority, key=lambda item: (0 if item == 'irq_vec' else 1, item)):
-        items = sorted(priority[bucket], key=lambda pc: (pc.address, pc.isa))
-        limit = min(len(items), _MAX_PRIORITY_PER_BUCKET)
-        for index in range(limit):
-            seed = items[index * len(items) // limit]
-            if seed not in seen and len(picked) < _MAX_PRIORITY_ROOTS:
+    for bucket in sorted(priority, key=lambda item: (
+            0 if item == 'reset_vec' else 1 if item == 'irq_vec' else 2,
+            0 if isinstance(item, int) else 1,
+            item if isinstance(item, int) else str(item))):
+        for seed in sorted(priority[bucket], key=lambda pc: (pc.address, pc.isa)):
+            if seed not in seen:
                 seen.add(seed)
                 picked.append(seed)
-    rest = [seed for seed in ordered if seed not in seen]
-    remaining = _MAX_ANALYSIS_ROOTS - len(picked)
-    if len(rest) <= remaining:
-        picked.extend(rest)
-    elif remaining > 0:
-        picked.extend(rest[index * len(rest) // remaining] for index in range(remaining))
-    return sorted(picked, key=lambda pc: (pc.address, pc.isa))
+    picked.extend(seed for seed in ordered if seed not in seen)
+    return tuple(picked[:_MAX_ANALYSIS_ROOTS])
 
 
 def _scan(facts):
     result = {}
+    # shortcut: concrete literal-root CFGs stop at 40 nodes; raise only if corpus
+    # evidence shows missed accesses and the measured runtime/RSS budget holds.
+    # shortcut: symbolic and vector roots stop at 128 nodes; raise only with
+    # evidence of missed accesses and measured headroom.
     # shortcut: only scalar loads/stores are recorded; upgrade the shared
     # value engine to cover multiple-register transfers.
-    # shortcut: at most 192 roots (prioritizing chip-block literal windows and
-    # IRQ vector entry), 40 lookbehind instructions and a 32-step fallback;
-    # upgrade to a compact whole-image dataflow index for other paths.
-    adjacent = tuple(candidate for candidate in facts.literal_access_candidates(_RANGES, limit=0x10000)
-                     if not _overlaps_range(candidate.literal, 4))
+    # shortcut: literal roots use 8/16-byte lookbehind; widen only if corpus
+    # evidence shows setup before that context is required.
     candidates, priority, direct, discovery_truncated = _seeds(facts.image)
     seeds = set(candidates)
-    seeds.update(candidate.load for candidate in adjacent)
-    direct += tuple(RegisterAccess(candidate.use.address, candidate.use.isa, candidate.address,
-                                   candidate.width, candidate.operation) for candidate in adjacent)
     ordered = sorted(seeds, key=lambda pc: (pc.address, pc.isa))
     selected = _select_roots(ordered, priority)
-    irq_roots = priority.get('irq_vec', frozenset())
+    vector_roots = set(priority.get('reset_vec', ())) | set(priority.get('irq_vec', ()))
+    code_roots = set(priority.get('code_root', ()))
+    vector_table_present = bool(vector_roots)
+    direct_roots = {}
+    for access in direct:
+        distance = 4 if access.isa == 'arm' else 2
+        direct_roots.setdefault(CodeAddress(access.pc - distance, access.isa), []).append(access)
+    # shortcut: only vector-table slots and decoded literal words are excluded;
+    # upgrade to executable-span recovery if corpus evidence finds other decoys.
+    covered = set()
+    excluded = []
+    excluded_starts = []
+    vector_literal_pools = set()
     incomplete_roots = 0
-    for seed in selected:
-        if seed in irq_roots:
-            function = facts.function(seed, budget=40, symbolic_registers={}, follow_back_edges=False, _volatile_ranges=_RANGES)
-        else:
-            lookbehind = 8 if seed.isa == 'thumb' else 16
-            start = CodeAddress(max(0, seed.address - lookbehind), seed.isa)
-            function = facts.function(start, budget=40, symbolic_registers={}, follow_back_edges=False, _volatile_ranges=_RANGES)
-            if seed not in function.instructions:
-                function = facts.function(seed, budget=32, symbolic_registers={}, follow_back_edges=False, _volatile_ranges=_RANGES)
-        incomplete_roots += not function.complete
-        masks = _tests(facts, function)
-        for access in function.symbolic_accesses:
-            if access.address.kind != 'const' or not _in_range(access.address.value, access.width):
+    budget_truncated_roots = 0
+    scanned_roots = 0
+    decoded_instructions = set()
+    decoded_addresses = set()
+    valid_direct = set()
+    analysis_cache = {}
+    page_contexts = {}
+
+    def add_excluded(start, end):
+        if start >= end:
+            return
+        index = bisect_right(excluded_starts, start)
+        if index and excluded[index - 1][1] >= start:
+            index -= 1
+            start = min(start, excluded[index][0])
+            end = max(end, excluded[index][1])
+            del excluded[index]
+            del excluded_starts[index]
+        while index < len(excluded) and excluded[index][0] <= end:
+            start = min(start, excluded[index][0])
+            end = max(end, excluded[index][1])
+            del excluded[index]
+            del excluded_starts[index]
+        excluded.insert(index, (start, end))
+        excluded_starts.insert(index, start)
+
+    def is_excluded(address):
+        index = bisect_right(excluded_starts, address) - 1
+        return index >= 0 and address < excluded[index][1]
+
+    def add_access(item):
+        key = (item.pc, item.isa, item.address, item.width, item.operation)
+        old = result.get(key)
+        if old is not None:
+            item = replace(item, tested_mask=item.tested_mask | old.tested_mask,
+                           value=item.value if item.value == old.value else None)
+        result[key] = item
+
+    def add_probe_accesses(probed_accesses, tested_masks=None):
+        records = []
+        for instruction, address, width, operation, raw_value in probed_accesses:
+            if not _in_range(address, width):
                 continue
-            value = (access.value.value & ((1 << (8 * access.width)) - 1)
-                     if access.operation == 'write' and access.value.kind == 'const' else None)
-            item = RegisterAccess(access.instruction.address, access.instruction.isa, access.address.value,
-                                  access.width, access.operation, value, masks.get(access.instruction, 0))
-            key = (item.pc, item.isa, item.address, item.width, item.operation)
-            old = result.get(key)
-            if old is not None:
-                item = replace(item, tested_mask=item.tested_mask | old.tested_mask,
-                               value=item.value if item.value == old.value else None)
-            result[key] = item
+            value = (raw_value & ((1 << (8 * width)) - 1)
+                     if isinstance(raw_value, int) else None)
+            item = RegisterAccess(instruction.address, instruction.isa, address,
+                                  width, operation, value,
+                                  (tested_masks or {}).get(instruction, 0))
+            add_access(item)
+            records.append(item)
+        return tuple(records)
+
+    for seed in selected:
+        in_vector_literal = any(pool <= seed.address < pool + 4
+                                for pool in vector_literal_pools)
+        excluded_seed = is_excluded(seed.address)
+        if seed not in vector_roots and (
+                vector_table_present and seed.address < 0x20 or
+                excluded_seed and
+                (in_vector_literal and seed not in decoded_instructions or
+                 not in_vector_literal and seed not in decoded_instructions and
+                 not direct_roots.get(seed))):
+            continue
+        for access in direct_roots.get(seed, ()):
+            valid_direct.add((access.pc, access.isa, access.address,
+                              access.width, access.operation))
+        if seed in covered:
+            continue
+        if seed in vector_roots:
+            lookbehind = 8 if seed.isa == 'thumb' else 16
+            start = CodeAddress(max(0, seed.address - lookbehind), seed.isa,
+                                seed.phase, seed.bank)
+            function = facts.function(seed, budget=_VECTOR_ROOT_BUDGET, symbolic_registers={},
+                                      follow_back_edges=False, _volatile_ranges=_RANGES,
+                                      _concrete_indices=True, _cache_decode=False,
+                                      _track_cbz=True)
+        else:
+            instruction = facts.decode(seed)
+            if instruction is None:
+                continue
+            literal = facts.literal(seed, instruction=instruction)
+            if literal is not None and not _near_range(literal.value):
+                continue
+            adjacent = direct_roots.get(seed, ())
+            adjacent_needs_cfg = bool(adjacent) and direct_needs_cfg(
+                facts, seed, adjacent, instruction=instruction)
+            if adjacent and not adjacent_needs_cfg:
+                sites = {
+                    CodeAddress(access.pc, access.isa, seed.phase, seed.bank)
+                    for access in adjacent
+                    if facts.decode(CodeAddress(access.pc, access.isa, seed.phase, seed.bank)) is not None}
+                decoded_instructions.update(sites)
+                decoded_addresses.update(pc.address for pc in sites)
+                continue
+            page = seed.address & ~0xfff
+            context_key = (seed.isa, page)
+            context = page_contexts.get(context_key)
+            if context is None:
+                context_start = max(0, page - 0x1000)
+                context_end = min(len(facts.image), page + 0x2000)
+                context = (context_start, context_end,
+                           facts.image[context_start:context_end])
+                page_contexts[context_key] = context
+            context_start, context_end, context_bytes = context
+            signature = (seed.isa, seed.address - page, context_bytes)
+            cached = analysis_cache.get(signature)
+            if cached is not None and seed not in vector_roots:
+                (source, records, instructions, pools, coverage,
+                 incomplete, budget_truncated, scanned) = cached
+                if not scanned:
+                    continue
+                delta = seed.address - source
+                translated_instructions = tuple(
+                    CodeAddress(pc.address + delta, pc.isa, seed.phase, seed.bank)
+                    for pc in instructions)
+                decoded_instructions.update(translated_instructions)
+                decoded_addresses.update(pc.address for pc in translated_instructions)
+                for pool in pools:
+                    add_excluded(pool + delta, pool + delta + 4)
+                covered.update(CodeAddress(pc.address + delta, pc.isa,
+                                           seed.phase, seed.bank)
+                               for pc in coverage)
+                scanned_roots += 1
+                incomplete_roots += incomplete
+                budget_truncated_roots += budget_truncated
+                for item in records:
+                    add_access(RegisterAccess(item.pc + delta, item.isa,
+                                              item.address, item.width,
+                                              item.operation, item.value,
+                                              item.tested_mask))
+                continue
+            lookbehind = 8 if seed.isa == 'thumb' else 16
+            context_start_pc = CodeAddress(max(0, seed.address - lookbehind),
+                                           seed.isa, seed.phase, seed.bank)
+            start = context_start_pc if adjacent else seed
+            probed_accesses = []
+            probed_instructions = []
+            initial_registers = {}
+            state_complete = []
+            probe_reason = []
+            if adjacent:
+                mode = root_analysis_mode(
+                    facts, start, _near_range, access_out=probed_accesses,
+                    instructions_out=probed_instructions, state_at=seed,
+                    state_out=initial_registers,
+                    state_complete_out=state_complete, reason_out=probe_reason)
+            else:
+                mode = root_analysis_mode(
+                    facts, start, _near_range, access_out=probed_accesses,
+                    instructions_out=probed_instructions, reason_out=probe_reason)
+                if mode == 'symbolic' and probe_reason[:1] in (
+                        ['unknown-index'], ['pointer-index']):
+                    probed_accesses.clear()
+                    probed_instructions.clear()
+                    initial_registers.clear()
+                    state_complete.clear()
+                    probe_reason.clear()
+                    start = context_start_pc
+                    mode = root_analysis_mode(
+                        facts, start, _near_range, access_out=probed_accesses,
+                        instructions_out=probed_instructions, state_at=seed,
+                        state_out=initial_registers,
+                        state_complete_out=state_complete, reason_out=probe_reason)
+            if mode is None and adjacent:
+                if state_complete == [True]:
+                    probed_accesses.clear()
+                    probed_instructions.clear()
+                    initial_registers.clear()
+                    state_complete.clear()
+                    probe_reason.clear()
+                    mode = root_analysis_mode(facts, seed, _near_range,
+                                              access_out=probed_accesses,
+                                              instructions_out=probed_instructions,
+                                              state_at=seed, state_out=initial_registers,
+                                              state_complete_out=state_complete,
+                                              reason_out=probe_reason)
+                else:
+                    mode = 'symbolic'
+                    probe_reason[:] = ['preseed-control']
+            if mode is None:
+                branch_ids = (a.ARM_INS_B, a.ARM_INS_BL, a.ARM_INS_BLX,
+                              a.ARM_INS_BX, a.ARM_INS_CBZ, a.ARM_INS_CBNZ,
+                              a.ARM_INS_POP)
+                if (seed not in vector_roots and
+                        all(context_start <= pc.address < context_end
+                            for pc in probed_instructions) and
+                        not any((decoded := facts.decode(pc)) is not None and
+                                decoded.id in branch_ids
+                                for pc in probed_instructions)):
+                    analysis_cache[signature] = (seed.address, (), (), (), (),
+                                                 0, 0, False)
+                continue
+            # shortcut: discard pre-seed branch decoys without a decoded MMIO
+            # access; widen when corpus evidence finds a relevant later use.
+            if (not adjacent and not probed_accesses and
+                    probe_reason[:1] == ['preseed-control']):
+                continue
+            # shortcut: require prologue, nearby Thumb call transfer, or a
+            # vector path for a no-access probe-limit root; widen if bounded-root
+            # runs find MMIO accesses in unanchored roots.
+            if (not probed_accesses and probe_reason[:1] == ['probe-limit'] and
+                    seed not in vector_roots and seed not in direct_roots and
+                    seed not in code_roots and seed not in decoded_instructions):
+                continue
+            needs_status_mask = any(item[1] == 0x03000fb0 and item[3] == 'read'
+                                    for item in probed_accesses)
+            probe_complete = probe_reason[:1] not in (
+                ['probe-limit'], ['indirect-control'], ['preseed-control'],
+                ['unknown-index'], ['pointer-index'], ['pointer-op'],
+                ['undecodable-path'], ['call-or-indirect-branch'])
+            probe_masks = standalone_probe_read_masks(
+                facts, probed_accesses, seed, probed_instructions)
+            probe_is_standalone = probe_masks is not None
+            has_reads = any(item[3] == 'read' for item in probed_accesses)
+            probe_requires_cfg = adjacent_needs_cfg
+            if probed_accesses and complete_probe_accesses(probed_accesses) and not probe_requires_cfg:
+                probe_records = tuple(
+                    RegisterAccess(pc.address, pc.isa, address, width, operation)
+                    for pc, address, width, operation, _ in probed_accesses)
+                probe_requires_cfg = direct_needs_cfg(
+                    facts, seed, probe_records, instruction=instruction)
+            if probe_reason[:1] == ['probe-limit'] and complete_probe_accesses(probed_accesses):
+                probe_complete = not probe_requires_cfg
+            if probe_requires_cfg:
+                probe_complete = False
+            if (probe_complete and probed_accesses and not needs_status_mask and
+                    (not has_reads or probe_is_standalone)):
+                scanned_roots += 1
+                decoded_instructions.update(probed_instructions)
+                decoded_addresses.update(pc.address for pc in probed_instructions)
+                records = add_probe_accesses(probed_accesses, probe_masks)
+                if (seed not in vector_roots and
+                        all(context_start <= pc.address < context_end
+                            for pc in probed_instructions)):
+                    analysis_cache[signature] = (
+                        seed.address, records, tuple(probed_instructions), (), (),
+                        0, 0, True)
+                continue
+            if (not probed_accesses and
+                    probe_reason[:1] not in (['indirect-control'], ['probe-limit'])):
+                continue
+            if (probe_is_standalone or
+                    not probe_requires_cfg and probe_complete and
+                    mode in ('standalone', 'concrete') and
+                    complete_probe_accesses(probed_accesses)):
+                scanned_roots += 1
+                covered.update(probed_instructions)
+                decoded_instructions.update(probed_instructions)
+                decoded_addresses.update(pc.address for pc in probed_instructions)
+                add_probe_accesses(probed_accesses, probe_masks)
+                continue
+            symbolic_registers = ({} if mode == 'symbolic' and
+                                  (not probe_reason or probe_reason[0] in {
+                                      'unknown-index', 'pointer-index', 'pointer-op',
+                                      'pointer-shift', 'unknown', 'preseed-control'
+                                  }) else None)
+            budget = _SYMBOLIC_ROOT_BUDGET if mode == 'symbolic' else _LITERAL_ROOT_BUDGET
+            pre_seed_access = any(item[0].address < seed.address for item in probed_accesses)
+            root_entry = (seed if seed in probed_instructions and state_complete == [True] and
+                          not pre_seed_access else start)
+            coverage_before = set(covered)
+            function = facts.function(root_entry, budget=budget,
+                                      initial_registers=initial_registers if root_entry == seed else None,
+                                      symbolic_registers=symbolic_registers,
+                                      follow_back_edges=False, _volatile_ranges=_RANGES,
+                                      _concrete_indices=True,
+                                      _track_cbz=True)
+            if root_entry != seed and seed not in function.instructions:
+                function = facts.function(seed, budget=budget,
+                                          symbolic_registers=symbolic_registers,
+                                              follow_back_edges=False, _volatile_ranges=_RANGES,
+                                              _concrete_indices=True,
+                                              _track_cbz=True)
+        scanned_roots += 1
+        decoded_instructions.update(function.instructions)
+        decoded_addresses.update(pc.address for pc in function.instructions)
+        excluded_pools = []
+        for literal in function.literals:
+            if literal.pool not in decoded_addresses and literal.pool + 2 not in decoded_addresses:
+                add_excluded(literal.pool, literal.pool + 4)
+                excluded_pools.append(literal.pool)
+                if seed in vector_roots:
+                    vector_literal_pools.add(literal.pool)
+        relevant = [
+            (access.instruction, access.address, access.width, access.operation, access.value)
+            for access in function.accesses if _in_range(access.address, access.width)]
+        relevant.extend(
+            (access.instruction, access.address.value, access.width, access.operation, access.value)
+            for access in function.symbolic_accesses
+            if access.address.kind == 'const' and _in_range(access.address.value, access.width))
+        incomplete = bool(function.truncated or function.unresolved)
+        budget_truncated = bool(function.truncated)
+        incomplete_roots += incomplete
+        budget_truncated_roots += budget_truncated
+        if function.complete:
+            covered.update(function.instructions)
+        else:
+            for literal in function.literals:
+                if not _near_range(literal.value):
+                    continue
+                for access in function.accesses:
+                    if (access.instruction.address < literal.instruction.address or
+                            not _in_range(access.address, access.width)):
+                        continue
+                    instruction = facts.decode(access.instruction)
+                    memory = (next((operand.mem for operand in instruction.operands
+                                    if operand.type == a.ARM_OP_MEM), None)
+                              if instruction is not None else None)
+                    if memory is None or memory.base != literal.register:
+                        continue
+                    path = function.linear_path(literal.instruction, access.instruction)
+                    if path is None:
+                        continue
+                    clobbered = False
+                    for pc in path[1:-1]:
+                        current = facts.decode(pc)
+                        if current is None or literal.register in current.regs_access()[1]:
+                            clobbered = True
+                            break
+                    if not clobbered:
+                        covered.add(literal.instruction)
+                        break
+        masks = _tests(facts, function) if any(item[3] == 'read' for item in relevant) else {}
+        records = []
+        for instruction, address, width, operation, raw_value in relevant:
+            if isinstance(raw_value, SymbolicValue):
+                raw_value = raw_value.value if raw_value.kind == 'const' else None
+            value = (raw_value & ((1 << (8 * width)) - 1)
+                     if operation == 'write' and isinstance(raw_value, int) else None)
+            item = RegisterAccess(instruction.address, instruction.isa, address,
+                                  width, operation, value, masks.get(instruction, 0))
+            add_access(item)
+            records.append(item)
+        if seed not in vector_roots:
+            unresolved_instructions = (function.unresolved
+                                       if isinstance(function.unresolved, tuple) else ())
+            instruction_context = (*function.instructions, *unresolved_instructions)
+            local_instructions = all(context_start <= pc.address < context_end
+                                     for pc in instruction_context)
+            local_literals = all(context_start <= literal.pool and
+                                 literal.pool + 4 <= context_end
+                                 for literal in function.literals)
+            if local_instructions and local_literals:
+                analysis_cache[signature] = (
+                    seed.address, tuple(records), tuple(function.instructions),
+                    tuple(excluded_pools), tuple(covered - coverage_before),
+                    incomplete, budget_truncated, True)
     for item in direct:
+        if (item.pc, item.isa, item.address, item.width, item.operation) not in valid_direct:
+            continue
         key = (item.pc, item.isa, item.address, item.width, item.operation)
         result.setdefault(key, item)
     accesses = tuple(sorted(result.values(), key=lambda item: (item.pc, item.isa, item.address)))
-    return RegisterAccessReport(accesses, len(ordered), len(selected), incomplete_roots,
-                                discovery_truncated or len(ordered) > len(selected) or bool(incomplete_roots))
+    return RegisterAccessReport(accesses, len(ordered), scanned_roots, incomplete_roots,
+                                discovery_truncated or len(ordered) > _MAX_ANALYSIS_ROOTS or
+                                bool(budget_truncated_roots))

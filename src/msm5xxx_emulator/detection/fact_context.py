@@ -66,9 +66,9 @@ class FirmwareFacts(FactIndexes, FactQueries, FactReferences):
                 return decoded
             return self._decoded[pc]
 
-    def literal(self, pc: CodeAddress) -> Literal | None:
+    def literal(self, pc: CodeAddress, *, instruction=None) -> Literal | None:
         # Literal-index scans touch every pool load; keep them out of the decode cache.
-        ins = self.decode(pc, cache=False)
+        ins = instruction if instruction is not None else self.decode(pc, cache=False)
         if ins is None or ins.id != a.ARM_INS_LDR or len(ins.operands) != 2:
             return None
         dst, src = ins.operands

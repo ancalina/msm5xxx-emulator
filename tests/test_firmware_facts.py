@@ -109,6 +109,14 @@ class FactsTests(unittest.TestCase):
         self.assertEqual({target for source, target in result.control_edges
                           if source == CodeAddress(0)}, {CodeAddress(2), CodeAddress(4)})
 
+    def test_cbz_keeps_both_control_successors(self):
+        image = words(0x2104, 0xB103, 0x2108, 0x4803, 0x5C42, 0x4770,
+                      0x46C0, 0x46C0, 0x46C0, 0x46C0) + struct.pack('<I', 0x03000000)
+        result = FirmwareFacts(image).function(CodeAddress(0, 'thumb'),
+                                               symbolic_registers={}, _track_cbz=True)
+        self.assertEqual({target for source, target in result.control_edges
+                          if source == CodeAddress(2)}, {CodeAddress(4), CodeAddress(6)})
+
     def test_known_test_closes_interworking_return_continuation(self):
         # TST of a known Thumb entry selects its Thumb return veneer.
         code = struct.pack('<12I', 0xE59F4018, 0xE3140001,
