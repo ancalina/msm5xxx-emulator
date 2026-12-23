@@ -9,11 +9,14 @@ from msm5xxx_emulator.detection.facts import facts_for
 # push; mov r7, r0; ...; ldr r1, =channels; row pointer; mux = byte0 | byte1 | 3
 _READER_BODY = (rb'\x07\x1c.{4}\x05\x04\x2d\x0c\x01\x21\x01\x20.{4}(.)\x49\xf8\x00\x40\x18\x40\x68'
                 rb'\x00\xab\x01\x78\x40\x78.\x4c\x08\x43\x03\x21\x08\x43')
-_READER = re.compile(rb'\xfe\xb5' + _READER_BODY, re.S)
+_READER = re.compile(rb'[\xbe\xfe]\xb5' + _READER_BODY, re.S)
 # channel to r1; return zero while the row's busy byte is set; else call the reader
 _GATE = re.compile(rb'\x01\x1c\x00\x20.\x4b\xca\x00\x00\xb5\x9a\x5c\x00\x2a\x02\xd1\x08\x1c', re.S)
 # boot power check: movs r0, #channel; bl gate; cmp r0, #minimum; bge
 _CHECK = re.compile(rb'(?=(.)\x20(.{4})(.)\x28.\xda)', re.S)
+# battery level: store one reading, then look it up among seven thresholds
+_LEVEL = re.compile(rb'(.)\x20.{4}\x07\x1c\xa0\x71.{4}\x00\x28.\xd0.\x4a.\x4b\x01\x20\x19\x18\x89\x18\xc9\x7a'
+                    rb'\xb9\x42.\xdc.{26}\x01\x30\x00\x06\x00\x0e\x07\x28.\xdb', re.S)
 
 
 def adc_gates(image: bytes, reader_pattern: re.Pattern) -> tuple[int, set[int]] | None:
@@ -44,12 +47,18 @@ def channel_mux(image: bytes, table: int, channel: int) -> int | None:
 
 
 def find_mux_battery_selector(image: bytes) -> int | None:
-    """Mux byte of the channel whose reading the boot power check compares twice."""
+    """Mux byte of the channel selected by the boot check or battery level lookup."""
     linked = adc_gates(image, _READER)
     if linked is None:
         return None
     table, gates = linked
     facts = facts_for(image)
+    levels = {match[1][0] for match in _LEVEL.finditer(image)
+              if not match.start() & 1 and facts.thumb_call_target(match.start() + 2) in gates}
+    if levels:
+        if len(levels) != 1:
+            return None
+        return channel_mux(image, table, levels.pop())
     checks = {}
     for match in _CHECK.finditer(image):
         at = match.start()
