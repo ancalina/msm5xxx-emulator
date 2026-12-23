@@ -2181,6 +2181,10 @@ void msm5xxx_poc_init(MachineState *machine)
             qdev_prop_set_uint16(dev, "unlock-addr1", 0x2aa);
             qdev_prop_set_bit(dev, "write-while-suspended",
                               s->amd_x16_nor_options & 1);
+            qdev_prop_set_bit(dev, "suspended-ready-dq7",
+                              s->amd_x16_nor_options & 2);
+            qdev_prop_set_bit(dev, "suspend-ack-dq5",
+                              s->amd_x16_nor_options & 2);
         } else {
             qdev_prop_set_uint8(dev, "width", 2);
             qdev_prop_set_uint8(dev, "device-width", s->intel_adjacent_nv && !s->intel_adjacent_x16 ? 1 : 2);

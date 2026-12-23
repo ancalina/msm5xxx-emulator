@@ -7,6 +7,7 @@ from msm5xxx_emulator.detection.image_view import ImageView
 from msm5xxx_emulator.detection.image_view import LoadOperation
 from msm5xxx_emulator.detection.registry import device_domain
 _descriptor_profile = device_domain('storage.nv_nor_word')._descriptor_profile
+_suspend_polls_dq5 = device_domain('storage.nv_nor_word')._suspend_polls_dq5
 _source_pool_matches = device_domain('storage.nv_nor_word')._source_pool_matches
 from msm5xxx_emulator.detection.startup_facts import (
     OrderedCopyTransfer, VectorCopyRow, vector_copy_rows,
@@ -131,6 +132,25 @@ class WordNORDescriptorTests(unittest.TestCase):
         self.assertIsNone(_descriptor_profile(
             bad_capacity, descriptor, 0x01000000, 0x00800000,
             FirmwareFacts(bad_capacity)))
+
+    def test_suspend_contract_needs_the_linked_dq5_poll(self):
+        image, descriptor = descriptor_image()
+        self.assertFalse(_suspend_polls_dq5(image, descriptor))
+        # movs r0,#B0h; strh r0,[r4]; loop: ldrh r1,[r4]; movs r2,#20h; ands r1,r2; cmp r1,#20h; bne loop
+        words = (0x20B0, 0x8020, 0x8821, 0x2220, 0x4011, 0x2920, 0xD1FA)
+        source = bytearray(image)
+        struct.pack_into('<7H', source, 0x182, *words)
+        struct.pack_into('<I', source, descriptor + 200, 0x181)
+        self.assertTrue(_suspend_polls_dq5(bytes(source), descriptor))
+        for index in range(len(words)):
+            changed = bytearray(source)
+            changed[0x182 + index * 2] ^= 1
+            with self.subTest(index=index):
+                self.assertFalse(_suspend_polls_dq5(bytes(changed), descriptor))
+        for entry in (0, 0x180, len(source) - 0x3f):
+            struct.pack_into('<I', source, descriptor + 200, entry)
+            self.assertFalse(_suspend_polls_dq5(bytes(source), descriptor))
+        self.assertFalse(_suspend_polls_dq5(bytes(source[:descriptor + 202]), descriptor))
 
 
 if __name__ == '__main__':

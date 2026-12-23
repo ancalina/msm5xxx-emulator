@@ -45,6 +45,10 @@ BOARD_ADC_READER_FOUR_SELECTOR_FIXED = ((0, BOARD_ADC_READER_PREFIX), (8, BOARD_
     "1f48802301781943017001789f2319400170202f02d1017839430ce0002f01d1017808e0402f02d10178394303e0"
     "602f02d10178394301700178071c0a20")), (0x60, BOARD_ADC_READER_MID_BODY), (0x74, bytes.fromhex("0b20")), (0x7E, bytes.fromhex("0648808907063f0e002c01d1")),
     (0x8E, bytes.fromhex("381c90bd")),)
+# The same body testing mux 0x40 first instead of 0x20.
+BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED = tuple((offset, bytes.fromhex(
+    "1f48802301781943017001789f2319400170402f02d1017839430ce0002f01d1017808e0202f02d10178394303e0"
+    "602f02d10178394301700178071c0a20") if offset == 0x16 else expected) for offset, expected in BOARD_ADC_READER_FOUR_SELECTOR_FIXED)
 BOARD_ADC_READER_FIXED = ((0, BOARD_ADC_READER_PREFIX), (8, BOARD_ADC_READER_ANCHOR), (0x10, bytes.fromhex("2a20")), (0x16, BOARD_ADC_READER_BODY), (0x5E,
     BOARD_ADC_READER_MID_BODY), (0x72, bytes.fromhex("0b20")), (0x7C, BOARD_ADC_READER_TAIL), (0x8C, bytes.fromhex("381c90bd")),)
 DC0_BOARD_ADC_SCALE_PREFIX = bytes.fromhex("88b569461520")
@@ -75,8 +79,8 @@ def board_adc_reader_read_offset_at(image: bytes, position: int) -> int | None:
     if (position + BOARD_ADC_READER_SELECTOR_SIZE <= len(image) and not any(image[position + offset:position + offset + len(expected)] != expected for offset,
         expected in BOARD_ADC_READER_SELECTOR_FIXED) and struct.unpack_from("<I", image, position + 0x90)[0] == BOARD_ADC_READER_LITERAL):
         return 0x78
-    if (position + BOARD_ADC_READER_FOUR_SELECTOR_SIZE <= len(image) and not any(image[position + offset:position + offset + len(expected)] != expected for
-        offset, expected in BOARD_ADC_READER_FOUR_SELECTOR_FIXED) and struct.unpack_from("<I", image, position + 0x98)[0] == BOARD_ADC_READER_LITERAL):
+    if (position + BOARD_ADC_READER_FOUR_SELECTOR_SIZE <= len(image) and any(all(image[position + offset:position + offset + len(expected)] == expected for
+        offset, expected in fixed) for fixed in (BOARD_ADC_READER_FOUR_SELECTOR_FIXED, BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED)) and struct.unpack_from("<I", image, position + 0x98)[0] == BOARD_ADC_READER_LITERAL):
         return 0x80
     return None
 
