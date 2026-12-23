@@ -1,8 +1,10 @@
 """Folder switch, end key and navigation names beside a latch-table keypad."""
 import struct
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
-from msm5xxx_emulator.detection.devices.input import latch_contacts as contacts
+from msm5xxx_emulator.detection.devices.input import event_projection, latch_contacts as contacts, machine
 
 TABLE, COPY, FOLD, SCANNER, PRESENCE = 0x01000100, 0x1800, 0x400, 0x800, 0x880
 
@@ -51,6 +53,18 @@ class LatchContactsTest(unittest.TestCase):
         self.assertIsNone(contacts.find_latch_contacts(bytes(fixture()), None, None))
         self.assertIsNone(contacts.find_latch_contacts(bytes(fixture()[:SCANNER + 8]), matrix(), None))
 
+    def test_proven_contacts_outrank_the_unnamed_ones(self):
+        def select(level=None):
+            profile = matrix(rows=6, columns=4, event_codes=[0] * 24, row_active_level=0)
+            owner = SimpleNamespace(matrix_input_profile=profile, rex_c80_profile=None, rex_w1c_profile=None, rex_stack_w1c_profile=None,
+                decoder=SimpleNamespace(direct_input_profile=None),
+                config=SimpleNamespace(detection_notes=[], load_address=0, chipset=None, board_status_input=None))
+            with patch.object(machine, "released_contact_property", return_value=("matrix-contact-input=unnamed", {})), \
+                    patch.object(machine, "qemu_halfword_status_property", return_value=("status=provisional", None)):
+                return machine.select_inputs(owner, bytes(fixture()), None, "m", False, False, False, False, level, None)[0]
+        self.assertEqual(select(), "m,board-status-input=300072c:10:10,board-status-input-peer=3000728:2:2")
+        self.assertEqual(select(level=1), "m,matrix-contact-input=unnamed,status=provisional")
+
 
 class NavigationTest(unittest.TestCase):
     digits = list(b"123456789*0#")
@@ -60,6 +74,16 @@ class NavigationTest(unittest.TestCase):
         second = [0, *self.digits, 0x5B, 0x64, 0x66, 0x53, 0x67, 0x63, 0x65, 0x62, 0x50, 0x52, 0x6D]
         self.assertEqual(contacts.navigation_events(first)[1], 0x63)
         self.assertEqual(contacts.navigation_events(second)[1], 0x64)
+
+    def test_clear_may_fill_two_cells(self):
+        codes = [0x5B, 0x63, 0x65, 0x53, 0x66, 0x55, 0x64, 0x54, 0x50, 0x52, 0x52, 0]
+        self.assertEqual(contacts.navigation_events(codes)[1], 0x63)
+        profile = {"grammar": "sparse-halfword-six-row-v1", "rows": 6, "event_codes": codes, "no_key": 15}
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertIsNone(event_projection._matrix_input_position(owner, 2, None))
+        profile["navigation_events"] = contacts.navigation_events(codes)
+        self.assertEqual(event_projection._matrix_input_position(owner, 2, None), (0x52, 3, 1))
+        self.assertIsNone(event_projection._matrix_input_position(owner, 7, None))
 
     def test_partial_or_mixed_tables_stay_unnamed(self):
         first = [0x5B, 0x63, 0x65, 0x53, 0x66, 0x55, 0x64, 0x54, 0x50, 0x52]

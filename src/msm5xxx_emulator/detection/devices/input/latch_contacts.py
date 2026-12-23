@@ -21,11 +21,11 @@ _NAVIGATION = (
 
 
 def navigation_events(codes) -> dict[int, int]:
-    """Name the keys when the event table holds one whole numbering exactly."""
+    """Name the keys when the event table holds one whole numbering exactly; clear may fill two cells."""
     codes = [code for code in codes or () if type(code) is int and code and not 0x23 <= code <= 0x39]
     named = {code for events in _NAVIGATION for code in events.values()}
     matches = [events for events in _NAVIGATION if set(events.values()) == named & set(codes)
-               and all(codes.count(code) == 1 for code in (*events.values(), 0x50, 0x52))]
+               and all(codes.count(code) == 1 for code in (*events.values(), 0x50)) and 0x52 in codes]
     return dict(matches[0]) if len(matches) == 1 else {}
 
 
