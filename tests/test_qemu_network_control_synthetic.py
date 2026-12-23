@@ -168,7 +168,7 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             monitor.connect()
             def get(name): return monitor._command('qom-get', {'path': '/machine', 'property': name})
             def put(name, value): return monitor._command('qom-set', {'path': '/machine', 'property': name, 'value': value})
-            put('search2-virtual', '2:4:6:8:a:c:e:10:80:f4240:1fc28:fa00')
+            put('searcher-register-inputs', 'f4240:1fc28:fa00:2:4')
             source = '2:4:6:' + host_sync_message_hex(1037837100)
             put('decoder-sync-source', source)
             monitor.update(1700000000, refresh=True)

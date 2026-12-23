@@ -153,28 +153,27 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
         return ",".join(properties), limited
     if getattr(config, "rex_static_controller_experimental", False):
         return None, "controller-mode-unsupported"
-    from msm5xxx_emulator.detection.devices.baseband.rules import find_search1_transport_profile, find_search1_abort_profile, find_finger_transport_profile, find_decoder_init_profile, find_combiner_clock_profile, find_paging_decoder_profile
+    from msm5xxx_emulator.detection.devices.baseband.rules import find_search1_transport_profile, find_finger_transport_profile, find_decoder_init_profile, find_combiner_clock_profile, find_paging_decoder_profile
     timer = find_rex_5ms_sleep_timer(image)
     if timer is None or timer[1] != getattr(config, "rex_tick_address", None):
         return None, "tick-image-mismatch"
     tick = timer[1]
     profiles = []
-    for finder in (find_search1_transport_profile, find_search1_abort_profile, find_finger_transport_profile, find_decoder_init_profile,
+    for finder in (find_search1_transport_profile, find_finger_transport_profile, find_decoder_init_profile,
         find_combiner_clock_profile, find_paging_decoder_profile):
         profile = finder(image, tick)
         if profile.get("accepted") is not True:
             return None, str(profile.get("reject_reason", "protocol-unmatched"))
         profiles.append(profile)
-    legacy, abort, finger, decoder, clock, paging = profiles
+    legacy, finger, decoder, clock, paging = profiles
     transport = legacy["shared_search2_profile"]
     def words(values):
         return ":".join(format(value, "x") for value in values)
-    route = [transport["write_sites"][0], transport["consumer"]["loop_file_offset"], transport["irq_callback_slot"], transport["callback"], transport["task"],
-        transport["irq_handler_slot"], transport["irq_handler"], transport["irq_wrapper"], transport["irq_mask"], scenario["virtual_delay_ns"], scenario["pilot_phase"],
-        scenario["raw_energy"]]
-    properties = ["search2-virtual=" + words(route), "searcher-register-model=on", "search1-virtual=" + words([legacy["first_store"], legacy["consumer"]["loop_file_offset"], abort["first_store"]]),
-        "finger-virtual=" + words([finger["rss_word_read"], *finger["mask_tables"]]), "decoder-init-probe=" + words([decoder["reader"], decoder["init_write"],
-        decoder["isr"], scenario["decoder_init_delay_ns"]]), "decoder-sync-source=" + words([clock["position_getter"], clock["roll_isr"], clock["sync_consumer"]])
+    properties = ["searcher-register-model=on", "searcher-register-inputs=" + words([scenario["virtual_delay_ns"],
+        scenario["pilot_phase"], scenario["raw_energy"], *finger["mask_tables"]]),
+        "decoder-init-probe=" + words([decoder["reader"], decoder["init_write"],
+        decoder["isr"], scenario["decoder_init_delay_ns"], transport["irq_callback_slot"],
+        transport["callback"], transport["irq_mask"]]), "decoder-sync-source=" + words([clock["position_getter"], clock["roll_isr"], clock["sync_consumer"]])
         + ":" + sync, "decoder-paging-source=" + words([paging[key] for key in ("isr", "reader", "status_reader", "initializer", "wordcount_address", "consumer",
         "pipeline_cache", "pipeline_layout")]) + ":" + ":".join(paging_messages),]
     receiver_properties = tuple(properties)

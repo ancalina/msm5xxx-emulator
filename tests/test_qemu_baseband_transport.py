@@ -9,6 +9,9 @@ import unittest
 from msm5xxx_emulator.qemu.transport import qemu_virtual_cell_property
 from msm5xxx_emulator.detection.registry import device_domain
 find_rex_5ms_sleep_timer = device_domain('rex.rules').find_rex_5ms_sleep_timer
+baseband_rules = device_domain('baseband.rules')
+find_search1_transport_profile = baseband_rules.find_search1_transport_profile
+find_finger_transport_profile = baseband_rules.find_finger_transport_profile
 from corpus import FIRMWARE_ROOT
 
 
@@ -71,14 +74,22 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             self.assertIsNone(reason)
             properties = dict(part.split("=", 1) for part in prop.split(","))
             self.assertEqual(set(properties), {
-                "search2-virtual", "search1-virtual", "finger-virtual",
-                "searcher-register-model", "decoder-init-probe",
+                "searcher-register-model", "searcher-register-inputs",
+                "decoder-init-probe",
                 "decoder-sync-source", "decoder-paging-source"})
             self.assertEqual(properties["searcher-register-model"], "on")
-            search = [int(x, 16) for x in properties["search2-virtual"].split(":")]
-            self.assertEqual(len(search), 12)
-            self.assertEqual(search[8:], [0x80, CELL["virtual_delay_ns"],
-                                         CELL["pilot_phase"], CELL["raw_energy"]])
+            inputs = [int(x, 16) for x in
+                      properties["searcher-register-inputs"].split(":")]
+            finger = find_finger_transport_profile(image, tick)
+            transport = find_search1_transport_profile(image, tick)[
+                "shared_search2_profile"]
+            self.assertEqual(inputs, [CELL["virtual_delay_ns"], CELL["pilot_phase"],
+                                      CELL["raw_energy"], *finger["mask_tables"]])
+            decoder_init = [int(x, 16) for x in
+                            properties["decoder-init-probe"].split(":")]
+            self.assertEqual(decoder_init[4:], [transport["irq_callback_slot"],
+                                                transport["callback"],
+                                                transport["irq_mask"]])
             self.assertEqual(properties["decoder-paging-source"].split(":")[-4:],
                              CELL["paging_messages_hex"])
             self.assertEqual(properties["decoder-sync-source"].split(":")[-1],
@@ -103,9 +114,9 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             self.assertIsNone(zero_reason)
             self.assertEqual(zero_prop, prop.replace(f":{CELL['raw_energy']:x},", ":0,", 1))
             self.assertEqual(CELL, before)
-            abort_pc = int(properties["search1-virtual"].split(":")[-1], 16)
+            first_store = find_search1_transport_profile(image, tick)["first_store"]
             changed = bytearray(image)
-            changed[abort_pc] ^= 1
+            changed[first_store] ^= 1
             rejected, reason = qemu_virtual_cell_property(bytes(changed), config, CELL)
             self.assertIsNone(rejected)
             self.assertTrue(reason)

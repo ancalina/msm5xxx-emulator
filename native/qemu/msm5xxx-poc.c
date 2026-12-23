@@ -3913,7 +3913,7 @@ void msm5xxx_poc_init(MachineState *machine)
             s->rex_irq_status_address != 0x03000c80 ||
             s->legacy_masks_i > s->primary_nor_size - 1024 ||
             s->legacy_masks_q > s->primary_nor_size - 1024 ||
-            s->search2_virtual_description) {
+            s->search2_virtual) {
             error_report("legacy search requires C80 and bounded PN tables");
             exit(EXIT_FAILURE);
         }
@@ -3969,85 +3969,63 @@ void msm5xxx_poc_init(MachineState *machine)
         (!s->search2_virtual || !s->search1_enabled || !s->finger_enabled ||
          !s->chip_layout || !s->chip_layout->has_family ||
          strcmp(s->chip_layout->family, "MSM5000-style"))) {
-        error_report("searcher-register-model requires the virtual cell, detected MSM5000 register family, and searcher/finger access profiles");
+        error_report("searcher-register-model requires the virtual cell, detected MSM5000 register family, and register inputs");
         exit(EXIT_FAILURE);
     }
-    if (s->search2_virtual_description) {
-        const unsigned code_fields[] = {0, 1, 3, 4, 6, 7};
-        const unsigned code_sizes[] = {36, 22, 0x32, 0x80, 0x174, 0x260};
-
-        if (!s->memory_profile_enabled || !s->rex_irq_enabled ||
-            s->rex_irq_c80 ||
+    if (s->search2_virtual) {
+        if (!s->memory_profile_enabled || !s->rex_irq_enabled || s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000620 ||
-            s->rex_irq_enable_address != 0x03000628) {
-            error_report("search2-virtual requires the legacy native W1C controller");
+            s->rex_irq_enable_address != 0x03000628 ||
+            s->searcher_irq_mask != 0x80 ||
+            s->searcher_irq_callback_slot < s->ram_base ||
+            s->searcher_irq_callback_slot - s->ram_base < 48 ||
+            (s->searcher_irq_callback_slot & 3) || machine->ram_size < 4 ||
+            s->searcher_irq_callback_slot - s->ram_base > machine->ram_size - 4 ||
+            (s->searcher_irq_callback & 1) ||
+            s->searcher_irq_callback >= s->primary_nor_size ||
+            s->primary_nor_size - s->searcher_irq_callback < 2 ||
+            (s->finger_masks_i & 1) || (s->finger_masks_q & 1) ||
+            s->finger_masks_i > s->primary_nor_size ||
+            s->finger_masks_q > s->primary_nor_size ||
+            s->primary_nor_size - s->finger_masks_i < 1024 ||
+            s->primary_nor_size - s->finger_masks_q < 1024) {
+            error_report("searcher-register-inputs requires the bounded MSM5000 receiver, IRQ context, and PN tables");
             exit(EXIT_FAILURE);
         }
-        for (i = 0; i < G_N_ELEMENTS(code_fields); i++) {
-            uint32_t pc = s->search2_route[code_fields[i]];
-
-            if (pc & 1 || pc >= s->primary_nor_size ||
-                code_sizes[i] > s->primary_nor_size - pc) {
-                error_report("search2-virtual code outside primary NOR");
-                exit(EXIT_FAILURE);
-            }
-        }
-        for (i = 2; i <= 5; i += 3) {
-            uint32_t slot = s->search2_route[i];
-
-            if (slot & 3 || slot < s->ram_base || machine->ram_size < 4 ||
-                slot - s->ram_base > machine->ram_size - 4) {
-                error_report("search2-virtual slot outside RAM");
-                exit(EXIT_FAILURE);
-            }
-        }
         s->search2_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
-                                       msm5xxx_poc_search2_complete, s);
+                                        msm5xxx_poc_search2_complete, s);
         memory_region_init_io(&s->search2_region, OBJECT(machine),
                               &msm5xxx_poc_search2_ops, s,
-                              "msm5xxx-poc.search2-virtual", 0x1c);
+                              "msm5xxx-poc.searcher-registers", 0x1c);
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000800,
                                             &s->search2_region, 1);
     }
     if (s->search1_enabled) {
-        if (!s->search2_virtual || !s->search2_timer ||
-            s->search1_first_store < 4 || (s->search1_first_store & 1) ||
-            s->search1_first_store >= s->primary_nor_size ||
-            s->primary_nor_size - s->search1_first_store < 176 ||
-            (s->search1_result_loop & 1) ||
-            s->search1_result_loop >= s->primary_nor_size ||
-            s->primary_nor_size - s->search1_result_loop < 24 ||
-            (s->search1_abort_pc && (s->search1_abort_pc < 0x3e ||
-             (s->search1_abort_pc & 1) || s->search1_result_loop < 0x26 ||
-             s->search1_abort_pc >= s->primary_nor_size ||
-             s->primary_nor_size - s->search1_abort_pc < 0x3e))) {
-            error_report("search1-virtual requires search2-virtual and bounded primary-NOR code");
+        if (!s->search2_virtual || !s->search2_timer) {
+            error_report("searcher-register-inputs requires the virtual pilot");
             exit(EXIT_FAILURE);
         }
         s->search1_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
-                                       msm5xxx_poc_search1_complete, s);
+                                        msm5xxx_poc_search1_complete, s);
         memory_region_init_io(&s->search1_region, OBJECT(machine),
                               &msm5xxx_poc_search1_ops, s,
-                              "msm5xxx-poc.search1-virtual", 0x50);
+                              "msm5xxx-poc.searcher-registers", 0x50);
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000000,
                                             &s->search1_region, 1);
     }
     if (s->finger_enabled) {
         if (!s->memory_profile_enabled || !s->search2_virtual ||
-            s->finger_read_pc < 56 || (s->finger_read_pc & 1) ||
-            s->finger_read_pc >= s->primary_nor_size ||
-            s->primary_nor_size - s->finger_read_pc < 68 ||
             (s->finger_masks_i & 1) || (s->finger_masks_q & 1) ||
-            s->finger_masks_i >= s->primary_nor_size ||
-            s->finger_masks_q >= s->primary_nor_size ||
+            s->finger_masks_i > s->primary_nor_size ||
+            s->finger_masks_q > s->primary_nor_size ||
             s->primary_nor_size - s->finger_masks_i < 1024 ||
             s->primary_nor_size - s->finger_masks_q < 1024) {
-            error_report("finger-virtual requires search2-virtual and bounded getter/mask tables");
+            error_report("searcher-register-inputs requires bounded finger mask tables");
             exit(EXIT_FAILURE);
         }
         memory_region_init_io(&s->finger_region, OBJECT(machine),
                               &msm5xxx_poc_fingers_ops, s,
-                              "msm5xxx-poc.finger-virtual", 0x60);
+                              "msm5xxx-poc.finger-registers", 0x60);
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000060,
                                             &s->finger_region, 1);
         memory_region_init_io(&s->finger_status_region, OBJECT(machine),
@@ -4071,7 +4049,7 @@ void msm5xxx_poc_init(MachineState *machine)
 
         if (!s->memory_profile_enabled || !s->search2_virtual ||
             !s->search2_timer || s->decoder_init_write_pc < 0x24) {
-            error_report("decoder-init-probe requires search2-virtual and bounded NOR code");
+            error_report("decoder-init-probe requires virtual search and bounded NOR code");
             exit(EXIT_FAILURE);
         }
         for (i = 0; i < G_N_ELEMENTS(pcs); i++) {
@@ -4630,17 +4608,15 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     if (s->search2_timer) {
         timer_free(s->search2_timer);
     }
+    g_free(s->searcher_register_inputs_description);
     if (s->legacy_decoder_timer) {
         timer_free(s->legacy_decoder_timer);
         timer_free(s->legacy_roll_timer);
     }
     g_free(s->legacy_decoder_description);
-    g_free(s->search2_virtual_description);
     if (s->search1_timer) {
         timer_free(s->search1_timer);
     }
-    g_free(s->search1_description);
-    g_free(s->finger_description);
     if (s->decoder_init_timer) {
         timer_free(s->decoder_init_timer);
     }

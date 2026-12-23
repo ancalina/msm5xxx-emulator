@@ -22,7 +22,6 @@ static uint64_t msm5xxx_poc_legacy_finger_status_read(void *opaque,
                                                        unsigned size);
 static void msm5xxx_poc_legacy_finger_status_write(void *opaque, hwaddr offset,
                                                     uint64_t value, unsigned size);
-static bool msm5xxx_poc_search2_gate(MSM5xxxPOCMachineState *s);
 static void msm5xxx_poc_search2_reject(MSM5xxxPOCMachineState *s,
                                       uint32_t reason, uint32_t pc,
                                       uint32_t value, uint32_t expected_pc);
@@ -33,16 +32,9 @@ static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
                                      uint64_t value, unsigned size);
 static bool msm5xxx_poc_class_literal(MSM5xxxPOCMachineState *s,
     uint32_t pc, unsigned reg, uint32_t *value);
-static bool msm5xxx_poc_private_writer_shape(MSM5xxxPOCMachineState *s,
-    uint32_t entry);
 static bool msm5xxx_poc_private_paging_shape(MSM5xxxPOCMachineState *s,
     uint32_t isr);
-static bool msm5xxx_poc_search1_gate(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_search1_reject(MSM5xxxPOCMachineState *s,
-                                      unsigned reason, uint32_t pc,
-                                      hwaddr offset, unsigned size, uint64_t value);
 static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset, unsigned size);
-static bool msm5xxx_poc_search1_abort_gate(MSM5xxxPOCMachineState *s);
 static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
                                       uint64_t value, unsigned size);
 static bool msm5xxx_poc_fingers_gate(MSM5xxxPOCMachineState *s);
@@ -451,35 +443,6 @@ const MemoryRegionOps msm5xxx_poc_legacy_finger_status_ops = {
 /* split-source: 048e1353773eeb22 */
 
 
-static bool msm5xxx_poc_search2_gate(MSM5xxxPOCMachineState *s)
-{
-    static const uint8_t writer[] = {
-        0x8e,0x80,0x04,0x9a,0x8a,0x80,0x03,0x9a,0x8a,0x80,0x8c,0x80,
-        0xc2,0x08,0x8a,0x80,0x3a,0x7a,0x40,0x03,0x92,0x02,0x10,0x43,
-        0xba,0x7a,0x12,0x02,0x10,0x43,0x7a,0x7a,0x10,0x43,0x88,0x80,
-    };
-    static const uint8_t consumer[] = {
-        0xb5,0x89,0x4a,0x00,0x12,0x18,0x95,0x85,0xb5,0x89,0x01,0x31,
-        0x09,0x06,0x09,0x16,0x04,0x29,0x95,0x84,0xf4,0xdb,
-    };
-    uint8_t code[sizeof(writer)];
-    uint32_t callback;
-
-    if (!msm5xxx_poc_radio_irq_gate(s) || s->search2_rejected) {
-        return false;
-    }
-    callback = msm5xxx_poc_guest_u32(s->search2_route[2]);
-    if (callback != (s->search2_route[3] | 1) &&
-        callback != (s->search2_route[4] | 1)) {
-        return false;
-    }
-    cpu_physical_memory_read(s->search2_route[0], code, sizeof(writer));
-    if (memcmp(code, writer, sizeof(writer))) {
-        return false;
-    }
-    cpu_physical_memory_read(s->search2_route[1], code, sizeof(consumer));
-    return !memcmp(code, consumer, sizeof(consumer));
-}
 /* split-source-end: 048e1353773eeb22 */
 /* split-source: 0c5b205e9509e05a */
 
@@ -549,11 +512,10 @@ void msm5xxx_poc_search2_complete(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
 
-    if ((!s->searcher_register_model && !msm5xxx_poc_search2_gate(s)) ||
-        !msm5xxx_search2_complete(&s->search2, &s->search2.job,
-                                 s->search2_samples)) {
+    if (!msm5xxx_search2_complete(&s->search2, &s->search2.job,
+                                  s->search2_samples)) {
         msm5xxx_poc_search2_reject(s, MSM5XXX_SEARCH2_REJECT_COMPLETION,
-                                  0, 0, 0);
+                                   0, 0, 0);
         return;
     }
     s->search2_completions++;
@@ -564,8 +526,7 @@ void msm5xxx_poc_search2_complete(void *opaque)
         s->search2_position = s->search2_pending_position;
     }
     if (msm5xxx_search2_dump_requested(&s->search2)) {
-        /* Use the controller's normal pending/mask/W1C path. */
-        s->rex_irq_pending[0] |= s->search2_route[8];
+        s->rex_irq_pending[0] |= s->searcher_irq_mask;
         msm5xxx_poc_rex_irq_update(s);
     }
     if (s->search2_virtual) {
@@ -577,7 +538,7 @@ void msm5xxx_poc_search2_complete(void *opaque)
 
 
 static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
-                                        unsigned size)
+                                         unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
@@ -598,21 +559,6 @@ static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
             }
             return value;
         }
-        return msm5xxx_poc_backing_read(backing, 0x800 + offset, size);
-    }
-    if (s->search2_virtual && size == 2 && (offset == 0 || offset == 4) &&
-        msm5xxx_poc_search2_gate(s)) {
-        return offset == 0 ? s->search2_position & 0xffff : s->search2_position >> 16;
-    }
-    if (msm5xxx_poc_search2_gate(s) &&
-        msm5xxx_search2_read(&s->search2, offset, size, &value)) {
-        if (offset == 12) {
-            s->search2_result_reads++;
-            if (s->search2_virtual) {
-                msm5xxx_poc_search2_start(s);
-            }
-        }
-        return value;
     }
     return msm5xxx_poc_backing_read(backing, 0x800 + offset, size);
 }
@@ -621,68 +567,28 @@ static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
 
 
 static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
-                                     uint64_t value, unsigned size)
+                                      uint64_t value, unsigned size)
 {
-    static const unsigned sites[] = {0, 4, 8, 10, 14, 34};
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
-    uint32_t pc;
-    bool precise_pc;
 
     msm5xxx_poc_searcher_record_access(s, 1, offset, size, true);
     msm5xxx_poc_backing_write(backing, 0x800 + offset, value, size);
-    if (s->searcher_register_model) {
-        if (!s->search2_virtual) {
-            return;
-        }
-        if (offset == 4 && size == 2) {
-            if (msm5xxx_search2_write(&s->search2, offset, size, value) &&
-                !s->search2.queue_sub) {
-                s->search2_submits++;
-                s->search2.dump_enable = backing[0x814] & 3;
-                msm5xxx_poc_search2_start(s);
-            }
-        } else if (offset == 0 && size == 1 && !s->search2.active &&
-                   (value & 1)) {
-            msm5xxx_poc_fingers_latch(s);
-        } else {
-            msm5xxx_search2_write(&s->search2, offset, size, value);
-        }
+    if (!s->searcher_register_model || !s->search2_virtual) {
         return;
     }
-    precise_pc = msm5xxx_poc_mmio_access_pc(s, &pc);
-    if (offset == 4 && size == 2 && s->search2_virtual &&
-        msm5xxx_poc_search2_gate(s)) {
-        uint32_t expected_pc = s->search2_route[0] + sites[s->search2.queue_sub];
-
-        if (!precise_pc || pc != expected_pc) {
-            msm5xxx_poc_search2_reject(s, MSM5XXX_SEARCH2_REJECT_WRITER,
-                                      pc, value, expected_pc);
-            return;
-        }
-        if (!msm5xxx_search2_write(&s->search2, offset, size, value)) {
-            msm5xxx_poc_search2_reject(s, MSM5XXX_SEARCH2_REJECT_QUEUE,
-                                      pc, value, expected_pc);
-            return;
-        }
-        if (!s->search2.queue_sub) {
+    if (offset == 4 && size == 2) {
+        if (msm5xxx_search2_write(&s->search2, offset, size, value) &&
+            !s->search2.queue_sub) {
             s->search2_submits++;
             s->search2.dump_enable = backing[0x814] & 3;
             msm5xxx_poc_search2_start(s);
         }
-    } else if (offset == 20 && size == 1) {
+    } else if (offset == 0 && size == 1 && !s->search2.active &&
+               (value & 1)) {
+        msm5xxx_poc_fingers_latch(s);
+    } else {
         msm5xxx_search2_write(&s->search2, offset, size, value);
-    } else if (offset == 0 && size == 1) {
-        if (!s->search2.active && (value & 1)) {
-            msm5xxx_poc_fingers_latch(s);
-        }
-        if (s->search2.active && value) {
-            timer_del(s->search2_timer);
-            msm5xxx_poc_search2_reject(s, MSM5XXX_SEARCH2_REJECT_CONTROL,
-                                      pc, value, 0);
-        } else {
-            msm5xxx_search2_write(&s->search2, offset, size, value);
-        }
     }
 }
 /* split-source-end: b7319c1366d4d391 */
@@ -700,9 +606,6 @@ const MemoryRegionOps msm5xxx_poc_search2_ops = {
 /* split-source: b755d57c483632ca */
 
 
-static const unsigned search1_sites[] = {
-    0, 4, 10, 16, 42, 46, 52, 56, 118, 122, 138, 142, 144, 148, 166, 170, 174,
-};
 /* split-source-end: b755d57c483632ca */
 /* split-source: 0c4d59830f545a61 */
 
@@ -747,68 +650,6 @@ static bool msm5xxx_poc_class_literal(MSM5xxxPOCMachineState *s,
 /* split-source: 360ca0cd711902a5 */
 
 
-static bool msm5xxx_poc_private_writer_shape(MSM5xxxPOCMachineState *s,
-    uint32_t entry)
-{
-    uint8_t code[390];
-    uint32_t first=entry+0x54,cache,current,shadow,owner,peer,pending,put,get,target;
-    const uint32_t ram=s->ram_base; uint64_t size=MACHINE(s)->ram_size;
-    static const unsigned sites[]={0,4,10,16,78,82,88,94,170,174,190,194,196,200,212,216,220};
-    static const uint16_t ops[]={0x700a,0x7108,0x7010,0x7308,0x7103,0x7203,0x7303,0x7118,0x7211,0x7310,0x7003,0x7102,0x7201,0x7301,0x7008,0x7108,0x7208};
-    if (entry > s->primary_nor_size || sizeof(code)>s->primary_nor_size-entry ||
-        entry > UINT32_MAX-390 || size<0x32 || s->search1_result_loop<0x32 ||
-        s->search2_route[0]<20 || s->search2_route[1]<12) return false;
-    cpu_physical_memory_read(entry,code,sizeof(code));
-    if (lduw_le_p(code)!=0xb5f8 || lduw_le_p(code+388)!=0xbdf8) return false;
-    for(unsigned i=0;i<G_N_ELEMENTS(sites);i++)
-        if(lduw_le_p(code+0x54+sites[i])!=ops[i]) return false;
-    { static const uint8_t block[]={0xcb,0x8d,0x10,0x78,0x83,0x42,0x0b,0xd1,0x03,0x28,0x09,0xd0,0x3b,0x79,0x03,0x2b,0x06,0xd0,0x08,0x8e,0x03,0x28,0x03,0xd0,0x05,0x2b,0x01,0xd0,0x05,0x28,0x14,0xd1}; if(memcmp(code+0x54+22,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0xfc,0x23,0x45,0x88,0x2b,0x40,0xbd,0x7a,0xad,0x07,0xad,0x0f,0x2b,0x43,0x43,0x80,0x43,0x88}; if(memcmp(code+0x54+56,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0x03,0x20,0x00,0x06}; if(memcmp(code+0x54+74,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0xbb,0x8a}; if(memcmp(code+0x54+80,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0xbb,0x8a,0x1b,0x0a}; if(memcmp(code+0x54+84,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0xf8,0x8a}; if(memcmp(code+0x54+90,block,sizeof(block))) return false; }
-    { static const uint8_t block[]={0x10,0x78,0x06,0x23,0xc8,0x85,0x38,0x79,0x08,0x86}; if(memcmp(code+0x54+96,block,sizeof(block))) return false; }
-    if(!msm5xxx_poc_thumb_literal(s,first-4,1,0x3000040)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+8,2,0x3000010)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+14,1,0x3000030)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+92,3,0x3000010)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+168,2,0x3000010)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+186,0,0x3000020)) return false;
-    if(!msm5xxx_poc_thumb_literal(s,first+204,1,0x3000030)) return false;
-    if(!msm5xxx_poc_class_literal(s,first+18,1,&cache) ||
-       !msm5xxx_poc_class_literal(s,first+20,2,&current) ||
-       !msm5xxx_poc_class_literal(s,first+54,0,&shadow) ||
-       cache<0x1000000 || cache>0x1ffffce || current<0x1000000 || current>0x1ffffff ||
-       shadow<0x1000000 || shadow>0x1fffffc ||
-       cache<ram || cache-ram>size-0x32 || current<ram || current-ram>=size ||
-       shadow<ram || shadow-ram>size-4 ||
-       (cache<current+1 && current<cache+0x32) ||
-       (cache<shadow+4 && shadow<cache+0x32) ||
-       (current<shadow+4 && shadow<current+1)) return false;
-    for(unsigned i=0;i<2;i++) {
-        if(!msm5xxx_poc_class_literal(s,s->search2_route[0]-20+i*4,1,&peer) ||
-           peer>s->primary_nor_size || s->primary_nor_size-peer<1024 ||
-           !msm5xxx_poc_thumb_literal(s,first+176+i*6,1,peer)) return false;
-    }
-    uint32_t consumer=s->search1_result_loop-0x32;
-    if(!msm5xxx_poc_class_literal(s,consumer+12,5,&owner) ||
-       owner<0x1000000 || owner>0x1ffffec || owner<ram || owner-ram>size-20 ||
-       !msm5xxx_poc_thumb_literal(s,entry+12,6,owner) ||
-       !msm5xxx_poc_class_literal(s,consumer+2,0,&pending) ||
-       pending<0x1000000 || pending>0x1fffff4 || pending<ram || pending-ram>size-12 ||
-       !msm5xxx_poc_decoder_bl(s,s->search2_route[0]+46,&put) ||
-       !msm5xxx_poc_decoder_bl(s,s->search2_route[1]-12,&get) ||
-       !msm5xxx_poc_decoder_bl(s,consumer+4,&target) || target!=get ||
-       !msm5xxx_poc_decoder_bl(s,entry+4,&target) || target!=get) return false;
-    unsigned puts=0;
-    for(unsigned off=4;off+4<=sizeof(code);off+=2) {
-        if(msm5xxx_poc_decoder_bl(s,entry+off,&target) && target==put &&
-           msm5xxx_poc_thumb_literal(s,entry+off-4,0,pending) &&
-           lduw_le_p(code+off-2)==0x1c39) puts++;
-    }
-    return puts==1;
-}
 /* split-source-end: 360ca0cd711902a5 */
 /* split-source: ce8590f701efac7b */
 
@@ -840,68 +681,10 @@ static bool msm5xxx_poc_private_paging_shape(MSM5xxxPOCMachineState *s,
 /* split-source: d8a9857060ad8765 */
 
 
-static bool msm5xxx_poc_search1_gate(MSM5xxxPOCMachineState *s)
-{
-    static const uint16_t opcodes[] = {
-        0x700a, 0x7108, 0x7010, 0x7308, 0x7101, 0x7201, 0x7301, 0x7110,
-        0x7211, 0x7310, 0x7003, 0x7102, 0x7201, 0x7301, 0x7008, 0x7108, 0x7208,
-    };
-    static const uint8_t consumer[] = {
-        0x08,0x72,0x8b,0x88,0x42,0x00,0xd2,0x19,0x93,0x85,0x8b,0x89,
-        0x01,0x30,0x00,0x04,0x00,0x14,0x04,0x28,0x93,0x84,0xf3,0xdb,
-    };
-    uint8_t code[176];
-    unsigned i;
-    uint32_t first = s->search1_first_store;
-
-    if (!s->search1_enabled || !s->search2_virtual || s->search1_rejected ||
-        !msm5xxx_poc_search2_gate(s)) {
-        return false;
-    }
-    s->search1_conditional = first >= 0x54 &&
-        msm5xxx_poc_private_writer_shape(s, first - 0x54);
-    if (s->search1_conditional) goto selected_consumer;
-    cpu_physical_memory_read(first, code, sizeof(code));
-    for (i = 0; i < G_N_ELEMENTS(search1_sites); i++) {
-        unsigned at = search1_sites[i];
-        if ((code[at] | (code[at + 1] << 8)) != opcodes[i]) {
-            return false;
-        }
-    }
-    if (!msm5xxx_poc_thumb_literal(s, first - 4, 1, 0x03000040) ||
-        !msm5xxx_poc_thumb_literal(s, first + 8, 2, 0x03000010) ||
-        !msm5xxx_poc_thumb_literal(s, first + 14, 1, 0x03000030) ||
-        !msm5xxx_poc_thumb_literal(s, first + 112, 2, 0x03000010) ||
-        !msm5xxx_poc_thumb_literal(s, first + 134, 0, 0x03000020) ||
-        !msm5xxx_poc_thumb_literal(s, first + 152, 1, 0x03000030) ||
-        memcmp(code + 38, "\x03\x20\x00\x06", 4)) {
-        return false;
-    }
-selected_consumer:
-    cpu_physical_memory_read(s->search1_result_loop, code, sizeof(consumer));
-    return !memcmp(code, consumer, sizeof(consumer));
-}
 /* split-source-end: d8a9857060ad8765 */
 /* split-source: 648d62c601fe245a */
 
 
-static void msm5xxx_poc_search1_reject(MSM5xxxPOCMachineState *s,
-                                      unsigned reason, uint32_t pc,
-                                      hwaddr offset, unsigned size, uint64_t value)
-{
-    timer_del(s->search1_timer);
-    s->search1_rejected = true;
-    s->search1_config_valid = false;
-    s->search1_config_known = false;
-    /* Preserve the first cause, before subsequent canceled completions. */
-    if (!s->search1_rejections) {
-        s->search1_reject_reason = reason;
-        s->search1_reject_pc = pc;
-        s->search1_reject_access = offset | (size << 16);
-        s->search1_reject_value = value;
-    }
-    s->search1_rejections++;
-}
 /* split-source-end: 648d62c601fe245a */
 /* split-source: 69765e83820af0cb */
 
@@ -913,10 +696,6 @@ void msm5xxx_poc_search1_complete(void *opaque)
     if (!s->search1_active) {
         return;
     }
-    if (!s->searcher_register_model && !msm5xxx_poc_search1_gate(s)) {
-        msm5xxx_poc_search1_reject(s, 1, 0, 0, 0, 0);
-        return;
-    }
     s->search1_position = s->search1_pending_position;
     s->search1_active = false;
     memcpy(s->search1_results, s->search1_pending_results, sizeof(s->search1_results));
@@ -925,7 +704,7 @@ void msm5xxx_poc_search1_complete(void *opaque)
     msm5xxx_poc_fingers_latch(s);
     s->search2.status |= 1;
     if (s->search2.dump_enable & 1) {
-        s->rex_irq_pending[0] |= s->search2_route[8];
+        s->rex_irq_pending[0] |= s->searcher_irq_mask;
         msm5xxx_poc_rex_irq_update(s);
     }
 }
@@ -1011,29 +790,14 @@ static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
 /* split-source: 06a174803b98b593 */
 
 
-static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset, unsigned size)
+static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
+                                         unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
-    uint32_t pc;
 
     msm5xxx_poc_searcher_record_access(s, 0, offset, size, false);
-    if (s->searcher_register_model) {
-        if (s->search1_enabled && offset == 0x30 && size == 2) {
-            return s->search1_position & 0xffff;
-        }
-        if (s->search1_enabled && offset == 0x38 && size == 1) {
-            return s->search1_position >> 16;
-        }
-        if (s->search1_enabled && s->search1_have_results && size == 2 &&
-            (offset == 0x44 || offset == 0x4c)) {
-            s->search1_result_reads++;
-            return s->search1_results[s->search1_selector * 2 +
-                                      (offset == 0x4c)];
-        }
-        return msm5xxx_poc_backing_read(backing, offset, size);
-    }
-    if (msm5xxx_poc_search1_gate(s)) {
+    if (s->searcher_register_model && s->search1_enabled) {
         if (offset == 0x30 && size == 2) {
             return s->search1_position & 0xffff;
         }
@@ -1041,11 +805,10 @@ static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset, unsigned s
             return s->search1_position >> 16;
         }
         if (s->search1_have_results && size == 2 &&
-            msm5xxx_poc_mmio_access_pc(s, &pc) &&
-            ((offset == 0x44 && pc == s->search1_result_loop + 2) ||
-             (offset == 0x4c && pc == s->search1_result_loop + 10))) {
+            (offset == 0x44 || offset == 0x4c)) {
             s->search1_result_reads++;
-            return s->search1_results[s->search1_selector * 2 + (offset == 0x4c)];
+            return s->search1_results[s->search1_selector * 2 +
+                                      (offset == 0x4c)];
         }
     }
     return msm5xxx_poc_backing_read(backing, offset, size);
@@ -1054,73 +817,6 @@ static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset, unsigned s
 /* split-source: 336f92f70055dbe0 */
 
 
-static bool msm5xxx_poc_search1_abort_gate(MSM5xxxPOCMachineState *s)
-{
-    uint8_t code[0x7c];
-    uint32_t entry, literals[5], owner, targets[6];
-    unsigned i;
-
-    if (!s->search1_abort_pc) {
-        return false;
-    }
-    entry = s->search1_abort_pc - 0x3e;
-    cpu_physical_memory_read(entry, code, sizeof(code));
-    static const struct { unsigned offset; uint16_t opcode; } fixed[] = {
-        {0x0, 0xb5f0}, {0x4, 0x2700}, {0x6, 0x7920}, {0xc, 0x2800},
-        {0xe, 0xd102}, {0x10, 0x7828}, {0x12, 0x2800}, {0x14, 0xd01e},
-        {0x16, 0x706f}, {0x1c, 0x7829}, {0x1e, 0x0400}, {0x20, 0x0c00},
-        {0x22, 0x2900}, {0x24, 0xd007}, {0x28, 0x2302}, {0x2a, 0x880a},
-        {0x2c, 0x431a}, {0x2e, 0x7032}, {0x30, 0x8809}, {0x32, 0x4319},
-        {0x34, 0x7031}, {0x36, 0x7921}, {0x38, 0x2900}, {0x3a, 0xd002},
-        {0x3e, 0x700f}, {0x40, 0x710f}, {0x42, 0x2800}, {0x44, 0xd101},
-        {0x4c, 0x2009}, {0x4e, 0x8008}, {0x50, 0x7127}, {0x52, 0x702f},
-        {0x54, 0x7a30}, {0x5a, 0x2001}, {0x5c, 0x7068}, {0x60, 0x2101},
-        {0x62, 0x1c28}, {0x6e, 0x2101}, {0x70, 0x02c9}, {0x72, 0x1c28},
-        {0x78, 0x6027}, {0x7a, 0xbdf0},
-    };
-    for (i = 0; i < G_N_ELEMENTS(fixed); i++) {
-        if (lduw_le_p(code + fixed[i].offset) != fixed[i].opcode) {
-            return false;
-        }
-    }
-    if (!msm5xxx_poc_thumb_literal(s, entry + 8, 6, 0x03000800) ||
-        !msm5xxx_poc_thumb_literal(s, entry + 0x3c, 1, 0x03000040) ||
-        !msm5xxx_poc_thumb_literal(s, entry + 0x4a, 1, 0x04800020)) {
-        return false;
-    }
-    static const unsigned literal_at[] = {2, 0xa, 0x26, 0x68, 0x5e};
-    static const unsigned literal_reg[] = {4, 5, 1, 0, 5};
-    static const unsigned literal_span[] = {8, 8, 2, 0x14, 4};
-    for (i = 0; i < G_N_ELEMENTS(literal_at); i++) {
-        unsigned at = literal_at[i], reg = literal_reg[i];
-        uint16_t opcode = lduw_le_p(code + at);
-        uint32_t pool = ((entry + at + 4) & ~3U) + (opcode & 255) * 4;
-        if ((opcode & 0xff00) != (0x4800 | (reg << 8)) ||
-            pool > s->primary_nor_size - 4) {
-            return false;
-        }
-        literals[i] = msm5xxx_poc_guest_u32(pool);
-        if (literals[i] < s->ram_base || literals[i] - s->ram_base > MACHINE(s)->ram_size ||
-            MACHINE(s)->ram_size - (literals[i] - s->ram_base) < literal_span[i]) {
-            return false;
-        }
-    }
-    static const unsigned call_at[] = {0x18, 0x46, 0x56, 0x64, 0x6a, 0x74};
-    for (i = 0; i < G_N_ELEMENTS(call_at); i++) {
-        if (!msm5xxx_poc_decoder_bl(s, entry + call_at[i], &targets[i])) {
-            return false;
-        }
-    }
-    if (targets[3] != targets[5]) {
-        return false;
-    }
-    owner = msm5xxx_poc_guest_u32(literals[0]);
-    return (msm5xxx_poc_guest_u32(literals[0] + 4) & 255) &&
-           owner >= s->ram_base && owner - s->ram_base <= MACHINE(s)->ram_size &&
-           MACHINE(s)->ram_size - (owner - s->ram_base) >= 0x98 &&
-           msm5xxx_poc_thumb_literal(s, s->search1_result_loop - 0x26, 5, literals[0]) &&
-           msm5xxx_poc_thumb_literal(s, s->search2_route[4] + 4, 1, literals[1]);
-}
 /* split-source-end: 336f92f70055dbe0 */
 /* split-source: 11149fff08220750 */
 
@@ -1130,18 +826,12 @@ static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
-    uint32_t pc;
-    static const unsigned conditional_sites[] = {
-        0,4,10,16,78,82,88,94,170,174,190,194,196,200,212,216,220
-    };
-    const unsigned *sites;
-    unsigned last;
-    MSM5xxxSearch2Parameters parameters;
+    static const unsigned config_offsets[] = {4, 8, 12, 20};
 
-    static const unsigned config_offsets[] = {4,8,12,20};
-    for (unsigned i=0; i<G_N_ELEMENTS(config_offsets); i++) {
-        if (offset <= config_offsets[i] && config_offsets[i]-offset < size)
+    for (unsigned i = 0; i < G_N_ELEMENTS(config_offsets); i++) {
+        if (offset <= config_offsets[i] && config_offsets[i] - offset < size) {
             s->search1_config_valid = false;
+        }
     }
     msm5xxx_poc_searcher_record_access(s, 0, offset, size, true);
     msm5xxx_poc_backing_write(backing, offset, value, size);
@@ -1150,75 +840,6 @@ static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
     }
     if (s->searcher_register_model) {
         msm5xxx_poc_search1_register_write(s, offset, value, size);
-        return;
-    }
-    if (!msm5xxx_poc_search1_gate(s) || size != 1 ||
-        !msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        return;
-    }
-    if (!value && ((offset == 0x40 && pc == s->search1_abort_pc) ||
-                   (offset == 0x44 && pc == s->search1_abort_pc + 2)) &&
-        msm5xxx_poc_search1_abort_gate(s)) {
-        timer_del(s->search1_timer);
-        if (s->search1_active || s->search1_have_results || s->search1_sub) {
-            s->search1_aborts++;
-        }
-        s->search1_active = s->search1_have_results = false;
-        s->search1_sub = s->search1_selector = 0;
-        s->search1_config_valid = false;
-        s->search2.status &= ~1u;
-        /* Cancel this atomic search, preserving the PN position and shared IRQ. */
-        return;
-    }
-    if (offset == 0x48 && pc == s->search1_result_loop && value < 4) {
-        s->search1_selector = value;
-        return;
-    }
-    sites = s->search1_conditional ? conditional_sites : search1_sites;
-    last = s->search1_conditional ? 220 : 174;
-    if (s->search1_conditional && s->search1_sub == 4 &&
-        s->search1_config_known && pc == s->search1_first_store + sites[8] &&
-        offset == search1_offsets[8]) {
-        bool same = true;
-        for (unsigned i=0; i<G_N_ELEMENTS(config_offsets); i++) {
-            same &= backing[config_offsets[i]] == s->search1_verified_config[i];
-        }
-        if (same) {
-            memcpy(s->search1_packet+4, s->search1_verified_config, 4);
-            s->search1_config_valid = true;
-            s->search1_sub = 8;
-        }
-    }
-    if (pc < s->search1_first_store || pc > s->search1_first_store + last) {
-        if (s->search1_active && ((offset == 4 && (value & 8)) ||
-                                  offset == 0x40 || offset == 0x44)) {
-            msm5xxx_poc_search1_reject(s, 2, pc, offset, size, value);
-        }
-        return;
-    }
-    if (s->search1_active || pc != s->search1_first_store + sites[s->search1_sub] ||
-        offset != search1_offsets[s->search1_sub]) {
-        msm5xxx_poc_search1_reject(s, 4, pc, offset, size, value);
-        return;
-    }
-    s->search1_packet[s->search1_sub++] = value;
-    if (s->search1_sub == MSM5XXX_SEARCH1_PARAMETERS) {
-        s->search1_sub = 0;
-        s->search1_submits++;
-        if (!msm5xxx_search1_decode(s->search1_packet, &parameters) ||
-            !msm5xxx_search2_virtual_result(&parameters, s->search1_position,
-                                            s->search2_pilot_phase,
-                                            s->search2_peak_energy,
-                                            s->search1_pending_results,
-                                            &s->search1_pending_position)) {
-            msm5xxx_poc_search1_reject(s, 3, pc, offset, size, value);
-            return;
-        }
-        memcpy(s->search1_verified_config, s->search1_packet+4, 4);
-        s->search1_config_known = s->search1_config_valid = true;
-        s->search1_active = true;
-        timer_mod(s->search1_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
-                                   s->search2_delay_ns);
     }
 }
 /* split-source-end: 11149fff08220750 */
@@ -1237,34 +858,8 @@ const MemoryRegionOps msm5xxx_poc_search1_ops = {
 
 static bool msm5xxx_poc_fingers_gate(MSM5xxxPOCMachineState *s)
 {
-    static const uint16_t words[34] = {
-        0x899b,0x9301,0,0xae01,0x7836,0x78ab,0x401e,0xab01,0x701e,
-        0x785b,0x878b,0x786d,0x9e01,0x40ae,0,0x1c33,0x42ab,0x9601,
-        0xd800,0x9d01,0x9501,0xab01,0x785b,0x2508,0x4085,0x874b,
-        0x1c2b,0x4013,0x3001,0x0400,0x0c00,0x870b,0x42b8,0xdbc1,
-    };
-    uint8_t code[68];
-    uint32_t pc = s->finger_read_pc;
-    unsigned i;
-
-    if (!s->finger_enabled || !s->search2_virtual) {
-        return false;
-    }
-    if (s->searcher_register_model) {
-        return true;
-    }
-    cpu_physical_memory_read(pc, code, sizeof(code));
-    for (i = 0; i < G_N_ELEMENTS(words); i++) {
-        if (words[i] && lduw_le_p(code + i * 2) != words[i]) {
-            return false;
-        }
-    }
-    return (lduw_le_p(code + 4) & 0xff00) == 0x4d00 &&
-           msm5xxx_poc_thumb_literal(s, pc - 52, 3, 0x03000070) &&
-           msm5xxx_poc_thumb_literal(s, pc - 48, 1, 0x030000a0) &&
-           msm5xxx_poc_thumb_literal(s, pc - 32, 5, 0x030000b0) &&
-           msm5xxx_poc_thumb_literal(s, pc - 2, 3, 0x03000080) &&
-           msm5xxx_poc_thumb_literal(s, pc + 28, 5, 0xffff);
+    return s->searcher_register_model && s->finger_enabled &&
+           s->search2_virtual;
 }
 /* split-source-end: 109a0ce980066dd4 */
 /* split-source: dc3a70c28c0b9ac3 */
@@ -1418,10 +1013,10 @@ static bool msm5xxx_poc_decoder_init_gate(MSM5xxxPOCMachineState *s,
     uint32_t helper, target, slot;
 
     if (!s->decoder_init_enabled || !s->search2_virtual ||
-        !msm5xxx_poc_radio_irq_gate(s) || s->search2_route[2] < s->ram_base + 48) {
+        !msm5xxx_poc_radio_irq_gate(s) || s->searcher_irq_callback_slot < s->ram_base + 48) {
         return false;
     }
-    slot = s->search2_route[2] - 28;
+    slot = s->searcher_irq_callback_slot - 28;
     if (msm5xxx_poc_guest_u32(slot) != (s->decoder_init_isr | 1) ||
         msm5xxx_poc_guest_u32(slot - 20) != s->rex_irq_status_address ||
         msm5xxx_poc_guest_u32(slot - 16) != s->rex_irq_enable_address) {
@@ -1429,7 +1024,7 @@ static bool msm5xxx_poc_decoder_init_gate(MSM5xxxPOCMachineState *s,
     }
     *mask = msm5xxx_poc_guest_u32(slot - 12);
     if (!*mask || *mask > UINT16_MAX || (*mask & (*mask - 1)) ||
-        *mask == s->search2_route[8] || *mask == s->rex_irq_mask) {
+        *mask == s->searcher_irq_mask || *mask == s->rex_irq_mask) {
         return false;
     }
     cpu_physical_memory_read(reader, code, 20);
@@ -1469,11 +1064,11 @@ bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
                                          uint32_t *roll_mask)
 {
     uint8_t code[40];
-    uint32_t target, slot = s->search2_route[2] - 5 * 28;
+    uint32_t target, slot = s->searcher_irq_callback_slot - 5 * 28;
     uint32_t reader = s->combiner_position_reader;
 
     if (!s->decoder_sync_enabled || !msm5xxx_poc_radio_irq_gate(s) ||
-        s->search2_route[2] < s->ram_base + 5 * 28 + 20 ||
+        s->searcher_irq_callback_slot < s->ram_base + 5 * 28 + 20 ||
         msm5xxx_poc_guest_u32(slot) != (s->combiner_roll_isr | 1) ||
         msm5xxx_poc_guest_u32(slot - 20) != s->rex_irq_status_address ||
         msm5xxx_poc_guest_u32(slot - 16) != s->rex_irq_enable_address) {
@@ -1482,7 +1077,7 @@ bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
     *roll_mask = msm5xxx_poc_guest_u32(slot - 12);
     if (!*roll_mask || *roll_mask > UINT16_MAX || (*roll_mask & (*roll_mask - 1)) ||
         *roll_mask == s->decoder_init_mask || *roll_mask == s->rex_irq_mask ||
-        *roll_mask == s->search2_route[8] ||
+        *roll_mask == s->searcher_irq_mask ||
         !msm5xxx_poc_decoder_bl(s, s->combiner_roll_isr + 0x1aa, &target) ||
         target != reader ||
         !msm5xxx_poc_decoder_bl(s, s->combiner_roll_isr + 0x2a4, &target) ||
@@ -1527,10 +1122,10 @@ static bool msm5xxx_poc_decoder_paging_gate(MSM5xxxPOCMachineState *s,
     uint32_t cache = s->decoder_paging_cache, layout = s->decoder_paging_layout;
 
     if (!s->decoder_paging_enabled || !msm5xxx_poc_radio_irq_gate(s) ||
-        s->search2_route[2] < s->ram_base + 48) {
+        s->searcher_irq_callback_slot < s->ram_base + 48) {
         return false;
     }
-    slot = s->search2_route[2] - 28;
+    slot = s->searcher_irq_callback_slot - 28;
     if (msm5xxx_poc_guest_u32(slot) != (isr | 1) ||
         msm5xxx_poc_guest_u32(slot - 20) != s->rex_irq_status_address ||
         msm5xxx_poc_guest_u32(slot - 16) != s->rex_irq_enable_address) {
@@ -1707,10 +1302,10 @@ static bool msm5xxx_poc_decoder_traffic_gate(MSM5xxxPOCMachineState *s,
     uint8_t mode, descriptor[8], original[8];
     unsigned i;
     if (!s->decoder_traffic_enabled || !s->decoder_paging_enabled || !s->search2_virtual ||
-        !msm5xxx_poc_radio_irq_gate(s) || s->search2_route[2] < s->ram_base + 48) {
+        !msm5xxx_poc_radio_irq_gate(s) || s->searcher_irq_callback_slot < s->ram_base + 48) {
         return false;
     }
-    slot = s->search2_route[2] - 28;
+    slot = s->searcher_irq_callback_slot - 28;
     if (msm5xxx_poc_guest_u32(slot) != (r[0] | 1)) {
         return false;
     }
@@ -2123,8 +1718,8 @@ static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
         (msm5xxx_poc_backing_read(msm, 0xe8, 2) & 0x20) ||
         (s->tx_frame_period_ns &&
          (msm5xxx_poc_backing_read(msm, 0x2a8, 2) & 0x80)) ||
-        !msm5xxx_poc_decoder_sync_gate(s, &roll_mask) || s->search2_route[2] < 56 ||
-        r[1] != s->search2_route[2] - 56 ||
+        !msm5xxx_poc_decoder_sync_gate(s, &roll_mask) || s->searcher_irq_callback_slot < 56 ||
+        r[1] != s->searcher_irq_callback_slot - 56 ||
         msm5xxx_poc_guest_u32(r[1] - 20) != s->rex_irq_status_address ||
         msm5xxx_poc_guest_u32(r[1] - 16) != s->rex_irq_enable_address ||
         msm5xxx_poc_guest_u32(r[1] - 12) != 8) {
@@ -2136,7 +1731,7 @@ static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
         !msm5xxx_poc_thumb_literal(s, r[0] + 0x14, 6, r[2]) ||
         !msm5xxx_poc_decoder_bl(s, r[0] + 0x20, &target) || target != r[5] ||
         !msm5xxx_poc_decoder_bl(s, r[6], &target) ||
-        !msm5xxx_poc_decoder_bl(s, s->search2_route[3] + 0x22, &registrar) ||
+        !msm5xxx_poc_decoder_bl(s, s->searcher_irq_callback + 0x22, &registrar) ||
         target != registrar ||
         !msm5xxx_poc_thumb_literal(s, r[6] - 4, 1, r[0] | 1) ||
         !msm5xxx_poc_thumb_literal(s, r[4] - 2, 0, r[3])) {
@@ -4002,124 +3597,65 @@ void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
 /* split-source: 7a3d34ed1fe5eebd */
 
 
-char *msm5xxx_poc_get_search2_virtual(Object *obj, Error **errp)
+char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp)
 {
-    return g_strdup(MSM5XXX_POC_MACHINE(obj)->search2_virtual_description);
+    return g_strdup(MSM5XXX_POC_MACHINE(obj)->searcher_register_inputs_description);
 }
 /* split-source-end: 7a3d34ed1fe5eebd */
 /* split-source: 11477d4168d40e2c */
 
 
-void msm5xxx_poc_set_search2_virtual(Object *obj, const char *value,
-                                          Error **errp)
+void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
+                                               Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t values[12];
-    unsigned i;
+    uint64_t values[5];
 
-    if (s->search2_timer ||
+    if (s->search2_timer || s->searcher_register_inputs_description ||
         g_strv_length(fields) != G_N_ELEMENTS(values)) {
-        error_setg(errp, "search2-virtual needs 9 route fields, delay-ns, pilot-phase, raw-energy before init");
+        error_setg(errp, "searcher-register-inputs needs delay:phase:energy:mask-I:mask-Q before init");
         return;
     }
-    for (i = 0; i < G_N_ELEMENTS(values); i++) {
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); i++) {
         const char *end;
 
-        if (qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
-            (i < 9 && values[i] > UINT32_MAX)) {
-            error_setg(errp, "invalid search2-virtual field");
+        if (!fields[i][0] || fields[i][0] == '-' || fields[i][0] == '+' ||
+            qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
+            values[i] > UINT32_MAX) {
+            error_setg(errp, "invalid searcher-register-inputs field");
             return;
         }
     }
-    if (values[8] != 0x80 || !values[9] || values[9] > NANOSECONDS_PER_SECOND ||
-        values[10] > 0x3ffff || values[11] > UINT16_MAX) {
-        error_setg(errp, "search2-virtual requires row6 mask, bounded virtual delay, 18-bit phase and 16-bit energy");
+    if (!values[0] || values[0] > NANOSECONDS_PER_SECOND ||
+        values[1] > 0x3ffff || values[2] > UINT16_MAX) {
+        error_setg(errp, "searcher-register-inputs requires bounded delay, 18-bit phase and 16-bit energy");
         return;
     }
-    for (i = 0; i < 9; i++) {
-        s->search2_route[i] = values[i];
-    }
-    s->search2_delay_ns = values[9];
-    s->search2_pilot_phase = values[10];
-    s->search2_peak_energy = values[11];
-    s->search2_virtual = true;
-    g_free(s->search2_virtual_description);
-    s->search2_virtual_description = g_strdup(value);
+    s->search2_delay_ns = values[0];
+    s->search2_pilot_phase = values[1];
+    s->search2_peak_energy = values[2];
+    s->finger_masks_i = values[3];
+    s->finger_masks_q = values[4];
+    s->search2_virtual = s->search1_enabled = s->finger_enabled = true;
+    s->searcher_register_inputs_description = g_strdup(value);
 }
 /* split-source-end: 11477d4168d40e2c */
 /* split-source: 9a5d56b1c8b4ec9a */
 
 
-char *msm5xxx_poc_get_search1_virtual(Object *obj, Error **errp)
-{
-    return g_strdup(MSM5XXX_POC_MACHINE(obj)->search1_description);
-}
 /* split-source-end: 9a5d56b1c8b4ec9a */
 /* split-source: b1410d017d1bb3e2 */
 
 
-void msm5xxx_poc_set_search1_virtual(Object *obj, const char *value,
-                                           Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t first, loop, abort = 0;
-    unsigned fields_count = g_strv_length(fields);
-    const char *end;
-
-    if (s->search1_timer || (fields_count != 2 && fields_count != 3) ||
-        qemu_strtou64(fields[0], &end, 16, &first) || *end || first > UINT32_MAX ||
-        qemu_strtou64(fields[1], &end, 16, &loop) || *end || loop > UINT32_MAX ||
-        (fields_count == 3 && (qemu_strtou64(fields[2], &end, 16, &abort) ||
-                              *end || !abort || abort > UINT32_MAX))) {
-        error_setg(errp, "search1-virtual needs first-byte-store:result-loop[:abort-first-store] before init");
-        return;
-    }
-    s->search1_first_store = first;
-    s->search1_result_loop = loop;
-    s->search1_abort_pc = abort;
-    s->search1_enabled = true;
-    g_free(s->search1_description);
-    s->search1_description = g_strdup(value);
-}
 /* split-source-end: b1410d017d1bb3e2 */
 /* split-source: baa8aa8be6e22fb4 */
 
 
-char *msm5xxx_poc_get_finger_virtual(Object *obj, Error **errp)
-{
-    return g_strdup(MSM5XXX_POC_MACHINE(obj)->finger_description);
-}
 /* split-source-end: baa8aa8be6e22fb4 */
 /* split-source: 9f1a33172718c226 */
 
 
-void msm5xxx_poc_set_finger_virtual(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t values[3];
-    unsigned i;
-
-    if (s->finger_region.name || g_strv_length(fields) != 3) {
-        error_setg(errp, "finger-virtual needs RSSI-read:mask-I-table:mask-Q-table before init");
-        return;
-    }
-    for (i = 0; i < 3; i++) {
-        const char *end;
-        if (qemu_strtou64(fields[i], &end, 16, &values[i]) || *end || values[i] > UINT32_MAX) {
-            error_setg(errp, "invalid finger-virtual field");
-            return;
-        }
-    }
-    s->finger_read_pc = values[0];
-    s->finger_masks_i = values[1];
-    s->finger_masks_q = values[2];
-    s->finger_enabled = true;
-    g_free(s->finger_description);
-    s->finger_description = g_strdup(value);
-}
 /* split-source-end: 9f1a33172718c226 */
 /* split-source: 0a78c321f81cf5d8 */
 
@@ -4275,18 +3811,17 @@ char *msm5xxx_poc_get_decoder_init_probe(Object *obj, Error **errp)
 
 
 void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
-                                              Error **errp)
+                                        Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t values[4];
-    unsigned i;
+    uint64_t values[7];
 
-    if (s->decoder_init_timer || g_strv_length(fields) != 4) {
-        error_setg(errp, "decoder-init-probe needs reader:init-write:isr:delay-ns before init");
+    if (s->decoder_init_timer || g_strv_length(fields) != G_N_ELEMENTS(values)) {
+        error_setg(errp, "decoder-init-probe needs reader:init-write:isr:delay:callback-slot:callback:searcher-mask before init");
         return;
     }
-    for (i = 0; i < G_N_ELEMENTS(values); i++) {
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); i++) {
         const char *end;
         if (!fields[i][0] || fields[i][0] == '-' || fields[i][0] == '+' ||
             qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
@@ -4295,14 +3830,18 @@ void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
             return;
         }
     }
-    if (!values[3] || values[3] > 1000000000) {
-        error_setg(errp, "decoder-init-probe delay must be 1..1000000000 ns");
+    if (!values[3] || values[3] > NANOSECONDS_PER_SECOND ||
+        (values[4] & 3) || (values[5] & 1) || values[6] != 0x80) {
+        error_setg(errp, "decoder-init-probe needs bounded delay and aligned MSM5000 searcher IRQ context");
         return;
     }
     s->decoder_init_reader = values[0];
     s->decoder_init_write_pc = values[1];
     s->decoder_init_isr = values[2];
     s->decoder_init_delay_ns = values[3];
+    s->searcher_irq_callback_slot = values[4];
+    s->searcher_irq_callback = values[5];
+    s->searcher_irq_mask = values[6];
     s->decoder_init_enabled = true;
     g_free(s->decoder_init_description);
     s->decoder_init_description = g_strdup(value);

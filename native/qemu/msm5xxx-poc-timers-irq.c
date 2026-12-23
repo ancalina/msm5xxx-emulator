@@ -766,25 +766,12 @@ const MemoryRegionOps msm5xxx_poc_rex_irq_arm_ops = {
 
 bool msm5xxx_poc_radio_irq_gate(MSM5xxxPOCMachineState *s)
 {
-    uint32_t target;
-    uint64_t ram_size = MACHINE(s)->ram_size;
-
-    if (!s->rex_irq_enabled || s->rex_irq_c80 ||
-        s->rex_irq_bank_count != 2 || s->rex_irq_status_address != 0x03000620 ||
-        s->rex_irq_enable_address != 0x03000628 ||
-        msm5xxx_poc_guest_u32(s->search2_route[5]) != (s->search2_route[6] | 1) ||
-        !msm5xxx_poc_arm_b_target(msm5xxx_poc_guest_u32(0x18), 0x18, &target)) {
-        return false;
-    }
-    if (target != s->search2_route[7]) {
-        if (target < s->ram_base || ram_size < 4 ||
-            target - s->ram_base > ram_size - 4 ||
-            !msm5xxx_poc_arm_b_target(msm5xxx_poc_guest_u32(target), target,
-                                      &target) || target != s->search2_route[7]) {
-            return false;
-        }
-    }
-    return true;
+    return s->rex_irq_enabled && !s->rex_irq_c80 &&
+           s->rex_irq_bank_count == 2 &&
+           s->rex_irq_status_address == 0x03000620 &&
+           s->rex_irq_enable_address == 0x03000628 &&
+           s->searcher_irq_mask && s->searcher_irq_mask <= UINT16_MAX &&
+           !(s->searcher_irq_mask & (s->searcher_irq_mask - 1));
 }
 /* split-source-end: 2d7a63f6e15ac632 */
 /* split-source: 09c68400b36db542 */

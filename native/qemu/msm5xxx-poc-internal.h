@@ -1149,22 +1149,19 @@ struct MSM5xxxPOCMachineState {
     MSM5xxxFingers fingers;
     MemoryRegion finger_region;
     MemoryRegion finger_status_region;
-    char *finger_description;
     bool finger_enabled;
     bool searcher_register_model;
+    char *searcher_register_inputs_description;
     bool search1_cancel_pending;
     MSM5xxxPOCRegisterAccess searcher_register_access[3][0x88];
-    uint32_t finger_read_pc, finger_masks_i, finger_masks_q;
+    uint32_t finger_masks_i, finger_masks_q;
     uint64_t finger_latches, finger_reads, finger_fallback_writes;
     MemoryRegion search1_region;
     QEMUTimer *search1_timer;
-    char *search1_description;
     bool search1_enabled, search1_active, search1_have_results, search1_rejected;
-    uint32_t search1_first_store, search1_result_loop;
     uint32_t search1_position, search1_pending_position;
     uint8_t search1_packet[MSM5XXX_SEARCH1_PARAMETERS];
-    bool search1_conditional, search1_config_valid;
-    bool search1_config_known;
+    bool search1_conditional, search1_config_valid, search1_config_known;
     uint8_t search1_verified_config[4];
     unsigned search1_sub, search1_selector;
     uint16_t search1_results[8], search1_pending_results[8];
@@ -1172,18 +1169,17 @@ struct MSM5xxxPOCMachineState {
     uint64_t search1_rejections;
     uint32_t search1_reject_reason, search1_reject_pc;
     uint32_t search1_reject_access, search1_reject_value;
-    uint32_t search1_abort_pc;
     uint64_t search1_aborts;
     MemoryRegion search2_region;
     MSM5xxxSearch2 search2;
     QEMUTimer *search2_timer;
-    char *search2_virtual_description;
     bool search2_virtual;
     uint32_t search2_position, search2_pending_position, search2_pilot_phase;
     uint16_t search2_peak_energy;
     uint16_t virtual_service_energy;
     bool virtual_service_off;
-    uint32_t search2_route[9];
+    uint32_t searcher_irq_callback_slot, searcher_irq_callback;
+    uint32_t searcher_irq_mask;
     uint16_t search2_samples[8];
     uint64_t search2_delay_ns;
     uint64_t search2_submits, search2_completions, search2_result_reads;
@@ -2409,14 +2405,9 @@ void msm5xxx_poc_set_memory_profile(Object *obj, const char *value,
 char *msm5xxx_poc_get_ram_reserved(Object *obj, Error **errp);
 void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
                                          Error **errp);
-char *msm5xxx_poc_get_search2_virtual(Object *obj, Error **errp);
-void msm5xxx_poc_set_search2_virtual(Object *obj, const char *value,
-                                          Error **errp);
-char *msm5xxx_poc_get_search1_virtual(Object *obj, Error **errp);
-void msm5xxx_poc_set_search1_virtual(Object *obj, const char *value,
-                                           Error **errp);
-char *msm5xxx_poc_get_finger_virtual(Object *obj, Error **errp);
-void msm5xxx_poc_set_finger_virtual(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp);
+void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
+                                              Error **errp);
 bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
                                              Error **errp);

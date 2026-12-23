@@ -931,11 +931,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "legacy-decoder",
                                   msm5xxx_poc_get_legacy_decoder,
                                   msm5xxx_poc_set_legacy_decoder);
-    object_class_property_add_str(oc, "search2-virtual",
-                                  msm5xxx_poc_get_search2_virtual,
-                                  msm5xxx_poc_set_search2_virtual);
-    object_class_property_set_description(oc, "search2-virtual",
-        "Experimental ideal single-pilot search with explicit phase, raw energy and virtual delay");
+    object_class_property_add_str(oc, "searcher-register-inputs",
+                                  msm5xxx_poc_get_searcher_register_inputs,
+                                  msm5xxx_poc_set_searcher_register_inputs);
+    object_class_property_set_description(oc, "searcher-register-inputs",
+        "Detected MSM5000 ideal pilot inputs and finger mask tables");
     object_class_property_add_bool(oc, "searcher-register-model",
                                    msm5xxx_poc_get_searcher_register_model,
                                    msm5xxx_poc_set_searcher_register_model);
@@ -952,11 +952,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "decoder-register-access-summary",
                                   msm5xxx_poc_get_decoder_register_access_summary,
                                   NULL);
-    object_class_property_add_str(oc, "search1-virtual",
-                                  msm5xxx_poc_get_search1_virtual,
-                                  msm5xxx_poc_set_search1_virtual);
-    object_class_property_set_description(oc, "search1-virtual",
-        "Experimental byte-program/selected-result search using the shared virtual pilot");
     object_class_property_add_str(oc, "virtual-service",
                                   msm5xxx_poc_get_virtual_service,
                                   msm5xxx_poc_set_virtual_service);
@@ -1008,11 +1003,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_decoder_init_probe);
     object_class_property_set_description(oc, "decoder-init-probe",
         "Opt-in one-shot decoder initialization IRQ; no decoded frames or service");
-    object_class_property_add_str(oc, "finger-virtual",
-                                  msm5xxx_poc_get_finger_virtual,
-                                  msm5xxx_poc_set_finger_virtual);
-    object_class_property_set_description(oc, "finger-virtual",
-        "Experimental selected-bank RSSI/position latched from the shared ideal virtual pilot");
     mc->desc = "MSM5xxx ARMv4T CPU/MMIO boundary probe";
     mc->init = msm5xxx_poc_init;
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("ti925t");

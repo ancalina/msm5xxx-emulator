@@ -304,8 +304,6 @@ typedef struct {
     unsigned ma5_irq_gate_status, ma5_commit_traces;
     void *ma2_audio_timer, *ma5_audio_timer, *tone_timer, *audio_voice;
     void *search1_timer;
-    char *search1_description;
-    char *finger_description;
     void *decoder_init_timer;
     void *tx_init_timer;
     char *tx_init_description;
@@ -318,7 +316,7 @@ typedef struct {
     void *search2_timer;
     void *legacy_decoder_timer, *legacy_roll_timer;
     char *legacy_decoder_description;
-    char *search2_virtual_description;
+    char *searcher_register_inputs_description;
     uint8_t audio_index, audio_backing[4], audio_readback[4];
     MSM5xxxAudioPacketSink audio_packet_sink;
     uint8_t audio_packet_index, audio_packet_control;
@@ -476,7 +474,7 @@ static void timer_free(void *timer) {
     assert(timer == s.ma5_audio_timer || timer == s.search2_timer || timer == s.search1_timer || timer == s.decoder_init_timer || timer == s.tx_init_timer || timer == s.legacy_decoder_timer || timer == s.legacy_roll_timer); timer_frees++;
 }
 static void g_free(void *value) {
-    if (value) { assert(value == s.search2_virtual_description || value == s.search1_description || value == s.finger_description || value == s.decoder_init_description || value == s.decoder_sync_description || value == s.decoder_paging_description || value == s.decoder_traffic_description || value == s.decoder_traffic_frame_description || value == s.tx_init_description || value == s.traffic_service_description || value == s.legacy_decoder_description); description_frees++; }
+    if (value) { assert(value == s.searcher_register_inputs_description || value == s.decoder_init_description || value == s.decoder_sync_description || value == s.decoder_paging_description || value == s.decoder_traffic_description || value == s.decoder_traffic_frame_description || value == s.tx_init_description || value == s.traffic_service_description || value == s.legacy_decoder_description); description_frees++; }
 }
 static void AUD_set_active_out(void *voice, bool active) {
     (void)voice; assert(!active && core_held);
@@ -621,8 +619,6 @@ int main(void) {
     setup(); block();
     s.ma5_audio_timer = &s.ma5_audio_timer;
     s.search1_timer = &s.search1_timer;
-    s.search1_description = "legacy";
-    s.finger_description = "finger";
     s.decoder_init_timer = &s.decoder_init_timer;
     s.decoder_init_description = "decoder";
     s.decoder_sync_description = "sync";
@@ -636,12 +632,12 @@ int main(void) {
     s.legacy_decoder_timer = &s.legacy_decoder_timer;
     s.legacy_roll_timer = &s.legacy_roll_timer;
     s.legacy_decoder_description = "legacy-decoder";
-    s.search2_virtual_description = "virtual";
+    s.searcher_register_inputs_description = "inputs";
     lifecycle_lock = true;
     msm5xxx_poc_instance_finalize(&s);
     lifecycle_lock = false;
     assert(!active_watch && !s.audio_pcm_watch && removals == 1);
-    assert(timer_frees == 7 && description_frees == 11);
+    assert(timer_frees == 7 && description_frees == 9);
 
     const GIOCondition errors[] = {G_IO_HUP, G_IO_ERR, G_IO_NVAL};
     for (unsigned i = 0; i < sizeof(errors) / sizeof(errors[0]); i++) {
