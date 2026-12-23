@@ -244,7 +244,6 @@ def _detect_layout(image):
     from .register_access import register_access
     found = {name: {} for name in _FOUND_KEYS}
     accesses = register_access(image)
-    _add_access_evidence(found, accesses)
     seen_b0c_roots = set()
     if b'\x14\x0b\x00\x03' in image:
         for pc, register, literal in _thumb_literal_roots(image, 0x03000b14):
@@ -274,6 +273,9 @@ def _detect_layout(image):
             if _b0c_transmit(image, root[0], root[1]):
                 found['uart'].setdefault(('b0c', 0x03000b0c),
                                          Evidence(0x03000b14, pc, literal))
+    # Keep linked special cases ahead of single-access evidence; this helper
+    # only fills blocks that have no established path.
+    _add_access_evidence(found, accesses)
     if (('f0c', 0x03000f0c) in found['uart'] and
             any(variant == 'c80' for variant, _ in found['irq'])):
         for pc, _, literal in _thumb_literal_roots(image, 0x03000fb0, minimum_size=2):

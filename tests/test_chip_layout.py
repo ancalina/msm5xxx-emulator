@@ -1,7 +1,10 @@
 import struct
 import unittest
+from unittest.mock import patch
 
-from msm5xxx_emulator.detection.chip_layout import chip_layout, _thumb_literal_roots
+from msm5xxx_emulator.detection.chip_layout import (chip_layout, _detect_layout,
+                                                    _thumb_literal_roots)
+from msm5xxx_emulator.detection.fact_register_access_discovery import RegisterAccess
 
 
 class ChipLayoutTests(unittest.TestCase):
@@ -38,6 +41,18 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'b0c')
         struct.pack_into('<H', image, 10, 0x46c0)
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'unknown')
+
+    def test_scan_evidence_does_not_override_legacy_uart_path(self):
+        image = b'\x14\x0b\x00\x03' + bytes(124)
+        scan = (RegisterAccess(20, 'thumb', 0x03000f14, 4, 'read'),)
+        with (patch('msm5xxx_emulator.detection.register_access.register_access',
+                    return_value=scan),
+              patch('msm5xxx_emulator.detection.chip_layout._thumb_literal_roots',
+                    return_value=((8, 0, 64),)),
+              patch('msm5xxx_emulator.detection.chip_layout._b0c_transmit',
+                    return_value=True)):
+            result = _detect_layout(image)
+        self.assertEqual(result.uart.variant, 'b0c')
 
     def test_shared_later_layout_has_explicit_limit(self):
         image = self.image(0x03000f14) + self.image(0x03000c80)
