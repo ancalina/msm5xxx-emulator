@@ -248,6 +248,7 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
 def find_ma5_readback_candidate(image: bytes) -> dict[str, object]:
     """Find a closed reset/readback producer; never enable default admission."""
     image = bytes(image) if isinstance(image, bytearray) else image
+    from .ma5_delay_table import find_ma5_delay_table_transports
     from . import _MA5_READBACK_SPANS, _ma5_alternate_readback, _ma5_readback_span, _ma5_readback_transport, _ma5_timed_transport
     rejected = {"family": "ma5", "grammar": "ma5-readback-v1", "static_status": "rejected", "reject_reason": "structural-none"}
     anchor = bytes.fromhex(_MA5_READBACK_SPANS["check"][0])[:10]
@@ -278,7 +279,7 @@ def find_ma5_readback_candidate(image: bytes) -> dict[str, object]:
             if len(accepted) > 1:
                 return {**rejected, "reject_reason": "structural-ambiguous"}
     if not accepted:
-        accepted = _ma5_alternate_readback(image)
+        accepted = _ma5_alternate_readback(image) or find_ma5_delay_table_transports(image)
     return accepted[0] if len(accepted) == 1 else ({**rejected, 'reject_reason': 'structural-ambiguous'} if accepted else rejected)
 
 def _ma2_callback_irq_profile(image: bytes) -> dict[str, object] | None:

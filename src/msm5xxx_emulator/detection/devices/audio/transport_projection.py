@@ -13,6 +13,7 @@ _MA5_SOURCE_STRIDES = {
     "alternate-direct-reset-readback-v1": 2,
     "direction-strobe-4-v1": 4,
     "direction-strobe-128-v1": 128,
+    "delay-table-readback-v1": 2,
 }
 
 def qemu_tone_property(image: bytes, config: object) -> str | None:
