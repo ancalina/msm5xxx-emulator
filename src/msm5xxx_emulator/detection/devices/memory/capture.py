@@ -22,6 +22,8 @@ from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 from msm5xxx_emulator.detection.layout_queries import (infer_ram_base, high_ram_bootstrap_profile, dual_stage_ram_profile, has_dual_sdram_bootstrap,
     has_high_bank_reader_bootstrap, find_high_ram_readback_tests)
 
+REQUIRES = {'banked_nor': ('storage.banked_nor', None)}
+
 def _source_proven_two_bank_linker_span(primary_image, linker, requested_load_address):
     """Accept only a linker row whose complete source and destination span is in evidence."""
     if linker is None:
@@ -84,6 +86,9 @@ def capture_layout(primary_image, linker, chipset, requested_load_address, reque
             primary_image = primary_image[:ram_base - requested_load_address]
             detection_notes.append("source-linked boot/application RAM scatter envelope detected; "
                 "private boot layout preserved, physical capacity unverified")
+        elif requested_load_address == 0 and banked_nor.find_banked_nor(primary_image) is not None:
+            ram_base, ram_size = banked_nor.RAM_BASE, banked_nor.RAM_SIZE
+            detection_notes.append("NOR mapper range ends at the high SDRAM bank")
         elif has_dual_sdram_bootstrap(primary_image, linker):
             ram_base = 0x01000000
             ram_size = 0x01000000

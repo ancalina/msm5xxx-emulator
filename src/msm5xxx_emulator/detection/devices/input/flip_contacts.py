@@ -5,6 +5,7 @@ from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.contracts import match_thumb_pattern
 from msm5xxx_emulator.detection.facts import facts_for
+from .descriptor import _descriptor_mmio_provenance
 
 # level = (port[8] & 2) == 2; post 6 when it became set, 8 when it became clear.
 _POLL = bytes.fromhex('64490120097a02231940022900d000200006000e05905e490598c97b88422dd005985b49c873'
@@ -14,6 +15,9 @@ _INIT = bytes.fromhex('524c0120217a02231940022900d000204f4ff873f97b0620002900d10
 _END = bytes.fromhex('f0b5494da87b00286cd14848042115f08dfe0027464c2079102318400126002801d151274ee0')
 _JOIN = bytes.fromhex('297b01290dd00020022910d0032921d1002f05d168732e73ff20fff74fff14e004e06f73002f'
                       '10d002202873f0bd697b8f4205d103202873381cfff73ffff5e76f73002ff2d12e736873')
+
+# Startup skips the closed event 8 when bit 0 of the descriptor's second port is high.
+_DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716fd')
 
 
 def _unique(image, pattern, anchor, size, calls, literals):
@@ -28,8 +32,23 @@ def _unique(image, pattern, anchor, size, calls, literals):
     return found[0] if len(found) == 1 else None
 
 
+def _descriptor_flip_status(image):
+    """The keypad driver's GPIO descriptor names the flip port."""
+    init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
+    if init is None or len(set(init[1].values())) != 1:
+        return None
+    row = _descriptor_mmio_provenance(image, init[2][0])
+    if row is None or row['kind'] != 'validated-scatter':
+        return None
+    port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
+    return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None
+
+
 def find_flip_status(image):
     """Return the flip contact, open by default, when boot and poll post the same events."""
+    descriptor = _descriptor_flip_status(image)
+    if descriptor is not None:
+        return descriptor
     poll = _unique(image, _POLL[:-2], 2, 14, (0x26, 0x48), ((0, 1), (0x16, 1), (0x22, 1), (0x3e, 1)))
     init = _unique(image, _INIT, 2, 14, (0x22,), ((0, 4), (0x10, 7)))
     if poll is None or init is None:

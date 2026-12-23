@@ -341,7 +341,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             property_value, profile = drive_select_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
-            self.matrix_input_profile = profile
+            self.matrix_input_profile = name_end_contact(profile)
             self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor and electrical row loop source-closed")
     if self.matrix_input_profile is None and board_status is None and self.config.board_status_input is None:
         property_value, profile = status_port_row_property(detector_image)
@@ -473,6 +473,16 @@ def project_external_input(self, machine, detector_image):
     return machine
 
 
+def name_end_contact(profile):
+    """Put END in the events: code, not the event table, names this contact."""
+    if profile.get("end_contact") is None:
+        return profile
+    row, column = profile["end_contact"]
+    events = list(profile["event_codes"])
+    events[column * profile["rows"] + row] = 0x51
+    return dict(profile, event_codes=events)
+
+
 def project_five_column_fallback(self, machine, detector_image, *,
                                  input_claimed=False, loaded_image=None,
                                  timer_claimed=False):
@@ -502,13 +512,7 @@ def project_five_column_fallback(self, machine, detector_image, *,
     if any(direct.get(old) != profile.get(new) or direct.get(old) is None
            for old, new in matches.items()):
         return machine
-    if profile.get("end_contact") is not None:
-        # Code, not the event table, names this contact.
-        row, column = profile["end_contact"]
-        events = list(profile["event_codes"])
-        events[column * profile["rows"] + row] = 0x51
-        profile = dict(profile, event_codes=events)
-    self.matrix_input_profile = profile
+    self.matrix_input_profile = profile = name_end_contact(profile)
     self.config.detection_notes.append(
         "Five-column keypad: static candidate matched to reset-owned electrical row wiring")
     machine += "," + property_value

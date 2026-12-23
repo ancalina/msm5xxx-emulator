@@ -9,6 +9,7 @@ _WINDOW_RAW8_SEPARATE_DATA_PORT = 0x02200002
 _WINDOW_RAW8_SEPARATE_WIDTH = 64
 _WINDOW_RAW8_SEPARATE_HEIGHT = 96
 _RAW_LCD_STREAM_PORT_LIMIT = 32
+_RGB6 = bytes(value * 255 // 63 for value in range(64))
 _PAIRED_PAGE_CLASSES = ("source-byte-paired-plane-page-v1", "source-byte-pair128-page-v1")
 _SHIFTED_ORIENTATION_PREFIX = tuple(
     (address, 2, value)
@@ -811,16 +812,22 @@ class PageProtocolMixin:
             self._lcd_packed_window_stage = 0
             self._lcd_packed_window_armed = False
             self._lcd_packed_window_reject = "reset"
+            self._lcd_packed_rect = None
+            self._lcd_packed_rect_words = []
         if (address, size) == (0x02800080, 2) and self._lcd_packed_window_armed:
             return
-        # shortcut: full-window only; extend after original rectangle evidence.
+        if (address, size) == (0x02800080, 2) and self._lcd_packed_rect is not None:
+            return
+        self._lcd_packed_rect_observe(address, size, value)
         prefix = (0x0200, 0x0300, 0x0477, 0x059F, 0x0D00, 0x0E00)
         stage = self._lcd_packed_window_stage
         self._lcd_packed_window_armed = False
         if ((address, size) == (0x02800000, 2)
                 and value == prefix[stage]):
             stage += 1
-            if stage == len(prefix):
+            if stage == len(prefix) and self._lcd_packed_rect is not None:
+                stage = 0
+            elif stage == len(prefix):
                 stage = 0
                 self._lcd_packed_window_armed = True
                 self._lcd_packed_window_reject = None
@@ -833,6 +840,57 @@ class PageProtocolMixin:
             (address, size, value) == (0x02800000, 2, prefix[0])
         )
         self._lcd_packed_window_reject = "window-or-interrupted"
+
+    def _lcd_packed_rect_observe(self, address: int, size: int, value: int) -> None:
+        """Arm a window once a full frame proved the panel.
+
+        The commands carry X0, Y0, X1, Y1, the colour mode (0 for RGB666 in
+        two halfwords, 1 for RGB565 in one) and the memory write.
+        """
+        words = self._lcd_packed_rect_words
+        if self._lcd_packed_rect is not None:
+            # An abandoned window leaves pixels behind.
+            words.clear()
+            self._lcd_packed_rect = None
+        if ((address, size) != (0x02800000, 2)
+                or value >> 8 != (0x02, 0x03, 0x04, 0x05, 0x0D, 0x0E)[len(words)]):
+            words.clear()
+            if (address, size, value >> 8) != (0x02800000, 2, 0x02):
+                return
+        words.append(value & 0xFF)
+        if len(words) < 6:
+            return
+        x0, y0, x1, y1, mode, start = words
+        words.clear()
+        if (getattr(self.config, "display_geometry_source", None) == "runtime:packed-fifo-rgb666"
+                and self._lcd_raw_port == (0x02800080, 2) and mode <= 1 and start == 0
+                and x0 <= x1 < 120 and y0 <= y1 < 160):
+            self._lcd_packed_rect = (x0, y0, x1, y1, 2 - mode)
+
+    def _lcd_packed_rect_data(self, value: int) -> None:
+        """Draw the armed window once its last pixel arrives."""
+        x0, y0, x1, y1, halfwords = self._lcd_packed_rect
+        words = self._lcd_packed_rect_words
+        words.append(value & 0xFFFF)
+        width = x1 - x0 + 1
+        if len(words) < halfwords * width * (y1 - y0 + 1):
+            return
+        if halfwords == 1:
+            for index, pixel in enumerate(words):
+                self._pixel((y0 + index // width) * 120 + x0 + index % width, pixel)
+            self._lcd_protocol = "packed-fifo-rgb565"
+            self._publish_frame()
+        elif not any(high & ~3 for high in words[::2]):
+            pixels = bytearray()
+            for high, low in zip(words[::2], words[1::2]):
+                pixels += bytes((_RGB6[(high << 4 | low >> 12) & 0x3F], _RGB6[low >> 6 & 0x3F], _RGB6[low & 0x3F]))
+            for row in range(y0, y1 + 1):
+                source, output = (row - y0) * width * 3, (row * 120 + x0) * 3
+                self.framebuffer[output:output + width * 3] = pixels[source:source + width * 3]
+            self._lcd_protocol = "packed-fifo-rgb666"
+            self._publish_frame()
+        words.clear()
+        self._lcd_packed_rect = None
 
     def _lcd_packed_window_telemetry(self) -> dict:
         return {"stage": getattr(self, "_lcd_packed_window_stage", 0),
@@ -917,6 +975,9 @@ class PageProtocolMixin:
                 return
         count = self._lcd_raw_counts[port]
         packed_source = source == "runtime:packed-fifo-rgb666"
+        if packed_source and port == (0x02800080, 2) and self._lcd_packed_rect is not None:
+            self._lcd_packed_rect_data(value)
+            return
         if packed_source and (port != self._lcd_raw_port
                               or (port == (0x02800080, 2) and not packed_window)):
             return

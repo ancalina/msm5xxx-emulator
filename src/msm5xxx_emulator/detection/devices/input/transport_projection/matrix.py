@@ -34,7 +34,9 @@ def qemu_kp2600_matrix_property(image: bytes, config: object, profile: dict[str,
     from . import find_kp2600_scanner
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
     source = find_kp2600_scanner(image, config)
-    if (source is None or profile != source or getattr(config, 'board_status_input', None) is not None):
+    status = getattr(config, 'board_status_input', None)
+    if (source is None or profile != source
+            or status is not None and status.address in (0x0300072c, *source['row_ports'])):
         return None
     matrix = qemu_halfword_wire_property(
         source['row_ports'], source['row_masks'], five_columns=True,

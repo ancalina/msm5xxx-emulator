@@ -1,0 +1,116 @@
+"""Synthetic closure tests for the banked AMD x16 NOR map."""
+from pathlib import Path
+import struct
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+from msm5xxx_emulator.detection.devices.memory.capture import capture_layout
+from msm5xxx_emulator.detection.devices.storage.banked_nor import find_banked_nor, prepare
+from msm5xxx_emulator.detection.devices.storage.upper_nor import _UPPER_X16_ERASE_COMMAND
+
+MAPPER, ERASER, DESCRIPTOR = 0x1000, 0x2000, 0x3000
+BANKS = ((1, 25), (9, 21), (1, 24), (7, 21), (1, 23), (1, 21))
+
+
+def half(*values):
+    return struct.pack(f"<{len(values)}H", *values)
+
+
+def call():
+    return half(0xF000, 0xF800)
+
+
+def firmware(*, literal=True, store=(0x13, 21, 1, 21), banks=BANKS, ident=0x00840098):
+    """Lay out the mapper, bank eraser and filesystem descriptor as compiled code."""
+    image = bytearray(b"\xff" * 0x10000)
+    code = bytes.fromhex("80b50b4f02203968") + call()
+    if literal:
+        # 0x7b0000 + 0x1050000, the size comes from a literal pool.
+        pool = MAPPER + 0x40
+        code += half(0x207B, 0x0400)
+        code += half(0x4900 | (pool - ((MAPPER + len(code) + 4) & ~3)) // 4, 0x687A)
+        image[pool:pool + 4] = struct.pack("<I", 0x1050000)
+    else:
+        # 0x880000 + 0xf80000, all immediates.
+        code += half(0x211F, 0x04C9, 0x2011, 0x04C0, 0x687A)
+    base, shift, size, size_shift = store
+    code += call() + half(0x2100 | size, size_shift << 6 | 9, 0x2000 | base, shift << 6, 0x687A) + call()
+    code += bytes.fromhex("80bc08bc01201847")
+    image[MAPPER:MAPPER + len(code)] = code
+    arms = b"".join(half(0x2300 | value, shift << 6 | 0x1B, 0x429F, 0xD301, 0x1C1C, 0xE000)
+                    for value, shift in banks)
+    image[ERASER:ERASER + len(arms) + len(_UPPER_X16_ERASE_COMMAND)] = arms + _UPPER_X16_ERASE_COMMAND
+    image[DESCRIPTOR:DESCRIPTOR + 20] = struct.pack("<5I", ident, 0, 1, 0x1000000, 0x178000)
+    return bytes(image)
+
+
+def config(**changes):
+    return SimpleNamespace(**{**dict(load_address=0, flash_size=0x800000, ram_base=0x1800000, nand_image=None,
+                                     secondary_flash_address=None, upper_flash_address=None, detection_notes=[]),
+                              **changes})
+
+
+class BankedNorTests(unittest.TestCase):
+    def test_both_compiler_forms_give_the_chip_map(self):
+        for literal, store, data in ((True, (0x13, 21, 1, 21), 0x7B0000), (False, (1, 25, 3, 21), 0x880000)):
+            with self.subTest(literal=literal):
+                chips = find_banked_nor(firmware(literal=literal, store=store))
+                self.assertEqual([tuple(chip.values()) for chip in chips],
+                                 [(0, 0x1000000, data, 0, 0), (0x1000000, 0x800000, 0, 0, 0),
+                                  (0x2000000, 0x800000, 0, 0x98, 0x84)])
+
+    def test_conflicting_or_truncated_evidence_is_rejected(self):
+        image = firmware()
+        self.assertIsNone(find_banked_nor(b""))
+        for end in (MAPPER + 0x10, ERASER + 0x20, DESCRIPTOR + 8):
+            self.assertIsNone(find_banked_nor(image[:end]), hex(end))
+        self.assertIsNone(find_banked_nor(firmware(banks=BANKS[1:])))
+        self.assertIsNone(find_banked_nor(firmware(banks=((5, 23), *BANKS[1:]))))
+        self.assertIsNone(find_banked_nor(firmware(store=(5, 23, 1, 23))))
+        self.assertIsNone(find_banked_nor(firmware(ident=0xFFFF0098)))
+        self.assertIsNone(find_banked_nor(image + image))
+
+    def test_ram_starts_where_the_mapped_nor_ends(self):
+        notes = []
+        base, size, _, _ = capture_layout(firmware(), None, "MSM5000", 0, None, None, "firmware", notes)
+        self.assertEqual((base, size), (0x1800000, 0x800000))
+        base, _, _, _ = capture_layout(firmware(), None, "MSM5000", 0, 0x1000000, None, "firmware", notes)
+        self.assertEqual(base, 0x1000000)
+
+    def test_state_seeds_user_data_only_and_persists(self):
+        image = firmware()
+        loaded = image.ljust(0x7B0000, b"\x11") + b"\x22" * 0x50000
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fragment, arguments, data = prepare(config(), image, loaded, root, root, 0)
+            self.assertEqual(fragment, ",banked-nor=0:1000000:7b0000:0:0+1000000:800000:0:0:0"
+                                       "+2000000:800000:0:98:84")
+            self.assertEqual((len(arguments), data), (6, 0x7B0000))
+            first = root / "banked-nor-0.raw"
+            stored = first.read_bytes()
+            self.assertEqual(len(stored), 0x1000000)
+            self.assertEqual(stored.count(b"\xff"), 0x1000000 - 0x50000)
+            self.assertEqual(stored[0x7B0000:0x800000], b"\x22" * 0x50000)
+            self.assertEqual((root / "banked-nor-2.raw").read_bytes(), b"\xff" * 0x800000)
+            with first.open("r+b") as stream:
+                stream.write(b"kept")
+            self.assertEqual(prepare(config(), image, loaded, root, root, 0)[0], fragment)
+            self.assertEqual(first.read_bytes()[:4], b"kept")
+            first.write_bytes(b"short")
+            with self.assertRaisesRegex(ValueError, "size mismatch"):
+                prepare(config(), image, loaded, root, root, 0)
+            self.assertEqual(first.read_bytes(), b"short")
+
+    def test_other_owners_keep_the_fallback(self):
+        image = firmware()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for changes, unit in (({"ram_base": 0x1000000}, 0), ({"upper_flash_address": 0x2800000}, 0), ({}, 1)):
+                self.assertEqual(prepare(config(**changes), image, image, root, root, unit), ("", (), None))
+            self.assertEqual(prepare(config(), image, image[:0x100], root, root, 0), ("", (), None))
+            self.assertEqual(list(root.iterdir()), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

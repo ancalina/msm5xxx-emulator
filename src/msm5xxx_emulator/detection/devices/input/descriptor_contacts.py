@@ -6,6 +6,7 @@ import struct
 from capstone import arm as a
 
 from msm5xxx_emulator.detection.arm import _thumb_successors
+from msm5xxx_emulator.detection.contracts import match_thumb_pattern
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from .row_execution import _word
 
@@ -14,7 +15,8 @@ _ACCESSORY_ON, _ACCESSORY_OFF = 0x71, 0x72
 _END = 0x51
 # Host key bit to event, from menu, list and volume behavior of this driver:
 # menu, up, left, OK, right, volume down, down, volume up.
-_NAVIGATION = {0: 0x09, 1: 0x13, 4: 0x11, 5: 0x15, 6: 0x10, 8: 0x0e, 9: 0x12, 10: 0x0f}
+_NAVIGATION = ({0: 0x09, 1: 0x13, 4: 0x11, 5: 0x15, 6: 0x10, 8: 0x0e, 9: 0x12, 10: 0x0f},
+               {0: 0x09, 1: 0x83, 4: 0x85, 5: 0x8b, 6: 0x86, 8: 0x8a, 9: 0x84, 10: 0x89})
 _PORTS = (0x03000720, 0x03000724, 0x03000728)
 
 
@@ -112,10 +114,10 @@ def released_inputs(image, scanner, descriptor, descriptor_source, sink):
 
 
 def navigation_events(events):
-    """Name navigation keys only when the table holds the whole set once."""
-    if any(events.count(event) != 1 for event in (*_NAVIGATION.values(), 0x50, 0x52)):
-        return {}
-    return dict(_NAVIGATION)
+    """Name navigation keys only when the table holds one whole set once."""
+    complete = [keys for keys in _NAVIGATION
+                if all(events.count(event) == 1 for event in (*keys.values(), 0x50, 0x52))]
+    return dict(complete[0]) if len(complete) == 1 else {}
 
 
 def end_contact(image, read, row_register, event_register):
@@ -133,3 +135,25 @@ def end_contact(image, read, row_register, event_register):
     if table is None or table <= read + 10 or _branch(image, read + 8, 0xd1) != table:
         return None
     return 5, 4
+
+
+# Before the row scan, a low bit 4 raises wires 1, 0 and bit 14; still low means END.
+_LINE_CHECK = bytes.fromhex(
+    'ae480027406b0088102318409e02002826d178f163f8a94c0222a18d1143a185a18d226a1180002801d178f15ff8'
+    '78f155f8a18d01221143a185a18d226a1180002801d178f152f878f148f8a18b3143a183a18b22691180002801d1'
+    '78f146f8964c606b0088400901d25127b4e0')
+
+
+def line_end_contact(image, first_read, descriptor, ports, order, events):
+    """Return a table-free (row, column 4) cell on a wire the END check leaves low."""
+    match = match_thumb_pattern(image, first_read - 6, _LINE_CHECK, (0x12, 0x2a, 0x2e, 0x44, 0x48, 0x5c),
+                                ((0, 0), (0x16, 4), (0x60, 4)))
+    if (match is None or set(match[1].values()) != {descriptor}
+            or ports != [0x03000724, 0x03000728] or len(order) != 6):
+        return None
+    # Wires are numbered bit 14 first, then bits 0 to 4 of the second port.
+    low = [row for row, wire in enumerate(order) if wire not in (0, 1, 2)]
+    raised = [row for row in range(6) if row not in low]
+    if any(events[4 * 6 + row] for row in low) or not all(events[4 * 6 + row] for row in raised):
+        return None
+    return low[0], 4

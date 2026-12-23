@@ -12,7 +12,7 @@ from .mapped_seven_rows_flow import _event_handoff
 from .row_execution import _Bits, _region_values, _row_outputs, _word
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
-from .descriptor_contacts import end_contact, navigation_events, released_inputs
+from .descriptor_contacts import end_contact, line_end_contact, navigation_events, released_inputs
 from .transport_projection.contacts import qemu_halfword_wire_property
 from .five_column_loops import (_descending_footer, _footer, _no_intervening_write,
     _path_exists, _writes)
@@ -381,6 +381,10 @@ def _scan(image, config, *, wiring_only=False):
                 contacts["end_contact"] = next(iter(ends), None)
                 if contacts["end_contact"] is not None:
                     contacts["navigation_events"] = navigation_events(events)
+            elif all_reads and (cell := line_end_contact(image, all_reads[0], descriptor,
+                                                         row_ports, row_order, events)):
+                contacts["end_contact"] = cell
+                contacts["navigation_events"] = navigation_events(events)
             found.append({"grammar": GRAMMAR, "rows": row_count, "columns": 5, **contacts,
                 "descriptor": descriptor, "descriptor_source": descriptor_source,
                 "presence_site": presence_site, "sense_site": sample_pc,

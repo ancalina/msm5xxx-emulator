@@ -196,7 +196,7 @@ PERSISTENT_STATE_FILES = (
     "primary-writable.raw", "secondary.raw", "upper.raw", "upper-x16.raw",
     "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "boot-status-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
     "record-x16.raw", "catalog-x16.raw", "mapped-primary-x16.raw",
-    "mapped-primary-x16-upper.raw",
+    "mapped-primary-x16-upper.raw", "banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw",
     "native-nand.json", "mdocplus.raw",
 )
 LEGACY_STATE_OWNER = ".firmware-sha256"
@@ -1833,6 +1833,13 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         storage_args.extend(external_nv_args)
         if external_nv_args:
             pflash_unit += 1
+        fragment, banked_nor_args, banked_nor_data = device_domain('storage.banked_nor').prepare(
+            self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
+        machine += fragment
+        storage_args.extend(banked_nor_args)
+        pflash_unit += len(banked_nor_args) // 2
+        if banked_nor_data is not None and banked_nor_data < self.config.flash_size:
+            loader_size = banked_nor_data
         (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, loader_exclude,) = device_domain('storage.selection').select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude)
         if secondary_base is not None and secondary_ids:
             secondary_device_size = (
