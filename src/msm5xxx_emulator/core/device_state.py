@@ -33,6 +33,7 @@ from ..devices.display.packed2_panel import Packed2Panel
 find_packed2_port = device_domain('display.packed2').find_packed2_port
 from ..devices.display.split18_panel import Split18Panel
 find_split18_port = device_domain('display.split18').find_split18_port
+find_split18_color_port = device_domain('display.split18').find_split18_color_port
 from ..devices.display.split565_panel import Split565Panel
 find_split565_port = device_domain('display.split565').find_split565_port
 from ..devices.display.fa_direct_panel import FaDirectPanel
@@ -816,7 +817,11 @@ class DeviceStateMixin:
         packed2_port, self._lcd_packed2_reason = find_packed2_port(self.image)
         self._lcd_packed2_panel = Packed2Panel(packed2_port) if packed2_port is not None else None
         split18_port, self._lcd_split18_reason = find_split18_port(self.image)
-        self._lcd_split18_panel = Split18Panel(split18_port) if split18_port is not None else None
+        split18_color = False
+        if split18_port is None and self._lcd_split18_reason == 'writer-signature-not-found':
+            split18_port, self._lcd_split18_reason = find_split18_color_port(self.image)
+            split18_color = split18_port is not None
+        self._lcd_split18_panel = Split18Panel(split18_port, split18_color) if split18_port is not None else None
         split565_port, self._lcd_split565_reason = find_split565_port(self.image)
         self._lcd_split565_panel = Split565Panel(split565_port) if split565_port is not None else None
         fa_direct_port, self._lcd_fa_direct_reason = find_fa_direct_port(self.image)
