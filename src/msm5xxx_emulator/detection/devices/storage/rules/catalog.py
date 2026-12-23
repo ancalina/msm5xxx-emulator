@@ -228,6 +228,43 @@ def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, fla
         profiles.append((base, size, sector_size, manufacturer, device))
     return profiles[0] if len(profiles) == 1 else None
 
+# ldr r0, =-base; adds r0, r5, r0; movs r3, #1; lsls r3, r3, #16; cmp r0, r3; bhs; adds r5, r5, r6
+_BOOT_BLOCK_STEP = re.compile(rb'.\x48\x28\x18\x01\x23\x1b\x04\x98\x42.\xd2\xad\x19', re.S)
+
+def find_inline_toshiba_x16_nor(image: bytes, flash_size: int) -> tuple[int, int, int, int] | None:
+    """Return the second chip of a pair whose file system fills its end.
+
+    A driver record gives the part name, its 64 KiB sectors, the JEDEC identifiers
+    and the usable range in halfwords.  The media erase loop steps through the
+    small boot blocks at the second chip's base.
+    """
+    from . import find_all, struct
+    if image.count(b"fsd_toshiba.c\0") != 1 or flash_size not in (0x400000, 0x800000):
+        return None
+    steps = [at.start() for at in _BOOT_BLOCK_STEP.finditer(image) if not at.start() & 1]
+    if len(steps) != 1:
+        return None
+    pool = ((steps[0] + 4) & ~3) + image[steps[0]] * 4
+    if image[pool:pool + 4] != struct.pack("<I", -flash_size & 0xFFFFFFFF):
+        return None
+    profiles = set()
+    for name in find_all(image, b"Toshiba TH"):
+        for record in find_all(image, struct.pack("<I", name)):
+            if record & 3 or record + 8 > len(image):
+                continue
+            count = struct.unpack_from("<I", image, record + 4)[0]
+            info = record + 8 + count * 4
+            if (not 0 < count <= 128 or info + 0x30 > len(image)
+                    or image[record + 8:info] != struct.pack("<I", 0x10000) * count):
+                continue
+            id0, id1, reserved, banks, start, size, *functions = struct.unpack_from("<2H11I", image, info)
+            if (reserved or banks != 1 or size * 2 != count * 0x10000 or start * 2 <= flash_size
+                    or (start + size) * 2 != 2 * flash_size
+                    or any(not pointer & 1 or pointer >= len(image) for pointer in functions)):
+                continue
+            profiles.add((flash_size, flash_size, id0, id1))
+    return profiles.pop() if len(profiles) == 1 else None
+
 def _adjacent_amd_x16_writer_at(image: bytes, position: int) -> bool:
     from . import ADJACENT_AMD_X16_WRITER_CALLS, ADJACENT_AMD_X16_WRITER_HASH, ADJACENT_AMD_X16_WRITER_PREFIX, ADJACENT_AMD_X16_WRITER_SIZE, facts_for, hashlib
     if (position < 0 or position + ADJACENT_AMD_X16_WRITER_SIZE > len(image) or image[position:position + len(ADJACENT_AMD_X16_WRITER_PREFIX)] !=
@@ -237,6 +274,9 @@ def _adjacent_amd_x16_writer_at(image: bytes, position: int) -> bool:
 
 def find_adjacent_amd_x16_nor(image: bytes, flash_size: int,) -> tuple[int, int, int, int] | None:
     """Return one temporary exact adjacent AMD x16 NOR profile."""
+    inline = find_inline_toshiba_x16_nor(image, flash_size)
+    if inline is not None:
+        return inline
     from . import ADJACENT_AMD_X16_RECORD_LOG, ADJACENT_AMD_X16_RECORD_MARKER, ADJACENT_AMD_X16_RECORD_PREFIX, ADJACENT_AMD_X16_WRITER_PREFIX, _adjacent_amd_x16_writer_at, find_all, flash_id_for_size
     marker = b"fsd_toshiba.c\0"
     if (flash_size != 0x800000 or len(image) < flash_size or image[:flash_size].count(marker) != 1):

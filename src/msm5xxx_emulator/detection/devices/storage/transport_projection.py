@@ -258,9 +258,9 @@ def adjacent_amd_x16_flash_ids(config: object, image: bytes) -> tuple[int, int] 
     ram_base = getattr(config, "ram_base", None)
     identity = getattr(config, "flash_id_value", None)
     if (any(type(value) is not int for value in (load, primary_size, base, size, ram_base, identity,)) or size != 0x800000 or base != load + primary_size or
-        base + size != ram_base or identity != flash_id_for_size(size)):
+        base + size != ram_base):
         return None
-    native = (getattr(config, "chipset", None) == "MSM5500" and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
+    native = (identity == flash_id_for_size(size) and getattr(config, "chipset", None) == "MSM5500" and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
     exact = (getattr(config, "chipset", None) == "MSM5100" and find_adjacent_amd_x16_nor(image[:primary_size], primary_size,) == (base, size, identity & 0xFFFF,
         identity >> 16))
     if not native and not exact:

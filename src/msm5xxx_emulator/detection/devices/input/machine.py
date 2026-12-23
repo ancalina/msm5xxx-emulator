@@ -3,6 +3,7 @@ from __future__ import annotations
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection.facts import source_prefix
+from .descriptor_contacts import name_end_contact
 from .table_rows import table_row_property
 from .three_port_rows import three_port_row_property
 from .sparse_rows import sparse_row_property
@@ -349,7 +350,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             property_value, profile = drive_select_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
-            self.matrix_input_profile = profile
+            self.matrix_input_profile = name_end_contact(profile)
             self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor and electrical row loop source-closed")
     if self.matrix_input_profile is None and board_status is None and self.config.board_status_input is None:
         property_value, profile = status_port_row_property(detector_image)
