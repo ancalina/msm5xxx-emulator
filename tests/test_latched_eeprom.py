@@ -42,7 +42,6 @@ def body(image, at, spec, masks, bank, pool, value, targets):
 
 def fixture(data=0x40, clock=0x80, bank=0x10):
     image = bytearray(0x6000)
-    image[0x100:0x10B] = b"nv24lcxx.c\0"
     body(image, ACK, latched._ACK, {0x08: data, 0x7A: data, 0x24: clock, 0x5A: clock, "sample": data.bit_length()}, bank, ACK + 0x98, TABLE, {})
     # The last literal of the sampler is an unrelated busy flag.
     literal(image, ACK + 0x6E, 0, ACK + 0x9C, 0x01000900)

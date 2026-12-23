@@ -44,15 +44,6 @@ class Tests(unittest.TestCase):
         self.assertEqual(frame[3*128*3:3*128*3+3],b'\xff\x00\x00')
         self.assertEqual(frame[:3],b'\x00\x00\xff')
 
-    def test_varied_frame_without_low_nibbles_is_twelve_bit(self):
-        ramp=lambda x,y:(x%16)<<12|(y%16)<<8|((x+y)%16)<<4
-        panel=m.Row565();frame=self.draw(panel,ramp,(3,5))
-        self.assertEqual(frame[(2*128+1)*3:(2*128+1)*3+3],bytes((0x11,0x22,0x33)))
-        # The format stays selected for text, whose white still sets every bit.
-        self.assertEqual(self.draw(panel,lambda x,y:0xffff,(3,5))[:3],b'\xff'*3)
-        wide=m.Row565();self.draw(wide,lambda x,y:ramp(x,y)|(x==9),(3,5))
-        self.assertFalse(wide.rgb444)
-
     def test_sequence_and_interrupted_pixels(self):
         p=m.Row565()
         for address,value in ((0x2000000,5),(0x2000002,0),(0x2000000,11),

@@ -72,8 +72,6 @@ def _wires(image: bytes, facts, writer: int):
 
 def find_latched_driver(image: bytes):
     """Return read, write and geometry entries plus the latch-table wires."""
-    if b"nv24lcxx.c\0" not in image.lower():
-        return None
     facts = facts_for(image)
     writers = [(site, wires) for site in facts.string_candidates(bytes.fromhex("f0b5071c80260724")) if not site & 1
                and (wires := _wires(image, facts, site)) is not None]

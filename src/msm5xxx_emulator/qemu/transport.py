@@ -29,6 +29,7 @@ from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
+find_inline_x16_nor = device_domain('storage.rules').find_inline_x16_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_unaligned_word_reader = device_domain('memory.unaligned_word').find_unaligned_word_reader
@@ -1834,6 +1835,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         if external_nv_args:
             pflash_unit += 1
         (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, loader_exclude,) = device_domain('storage.selection').select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude)
+        inline_secondary = find_inline_x16_nor(detector_image)
+        secondary_boot_layout = (
+            inline_secondary[4]
+            if (inline_secondary is not None and secondary_base is not None
+                    and self.config.load_address + inline_secondary[0] == secondary_base
+                    and inline_secondary[1] == secondary_size)
+            else None
+        )
         if secondary_base is not None and secondary_ids:
             secondary_device_size = (
                 1 << (secondary_size - 1).bit_length()
@@ -1893,7 +1902,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     if imported:
                         self.state_imports.append("secondary-nor-json")
                 secondary_state.write_bytes(secondary_seed)
-            machine += device_domain('storage.native_projection').secondary_fragment(self, legacy_nv_properties, legacy_nv_secondary, secondary_base, secondary_size, secondary_ids)
+            machine += device_domain('storage.native_projection').secondary_fragment(
+                self, legacy_nv_properties, legacy_nv_secondary, secondary_base,
+                secondary_size, secondary_ids, secondary_boot_layout)
             storage_args.extend((
                 "-drive",
                 f"file={secondary_state},if=pflash,format=raw,unit={pflash_unit}",

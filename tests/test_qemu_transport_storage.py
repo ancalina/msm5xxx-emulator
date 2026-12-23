@@ -323,11 +323,9 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         self.assertIn("device_size / 0x10000", secondary_init)
         self.assertIn("device_size != s->secondary_nor_size", secondary_init)
         self.assertIn(
-            "dual_boot = s->secondary_nor_size == 0x800000 &&", secondary_init)
-        self.assertIn(
-            "s->secondary_nor_base < s->secondary_primary_size", secondary_init)
-        for identifier in ("0x227e", "0x009c"):
-            self.assertIn(f"s->secondary_nor_id1 == {identifier}", secondary_init)
+            "s->secondary_nor_boot_layout ==", secondary_init)
+        self.assertNotIn("s->secondary_nor_id0 ==", secondary_init)
+        self.assertNotIn("s->secondary_nor_id1 ==", secondary_init)
         self.assertIn("if (bottom_boot || dual_boot) {", secondary_init)
         self.assertIn(
             "            if (dual_boot) {", secondary_init,
@@ -343,6 +341,8 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         setter = machine[setter_start:setter_end]
         self.assertNotIn("s->ram_base", setter)
         self.assertIn("s->secondary_primary_size = primary", setter)
+        self.assertIn('!strcmp(layout, "bottom")', setter)
+        self.assertIn('!strcmp(layout, "dual")', setter)
         self.assertIn("if (!s->memory_profile_enabled)", setter)
         self.assertIn("size == 0x200000", setter)
         self.assertIn("size == 0x800000", setter)

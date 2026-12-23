@@ -12,6 +12,8 @@ class WholePrimaryNORNativeTests(unittest.TestCase):
     def test_actual_c_parser_final_context_and_legacy_guards(self):
         repo = Path(__file__).resolve().parents[1]
         source = read_native_source(repo / 'native/qemu/msm5xxx-poc.c')
+        flash_source = read_native_source(
+            repo / 'native/qemu/msm5xxx-poc-flash.c')
 
         def function(name):
             match = re.search(r'^static [^\n]*(?:\n[^\n]*)?\b' + name + r'\(', source, re.M)
@@ -22,6 +24,16 @@ class WholePrimaryNORNativeTests(unittest.TestCase):
                 depth += (source[end] == '{') - (source[end] == '}')
                 end += 1
             return source[match.start():end]
+
+        def flash_function(name):
+            match = re.search(r'^[^\n]*\b' + name + r'\(', flash_source, re.M)
+            self.assertIsNotNone(match, name)
+            brace = flash_source.index('{', match.end())
+            depth, end = 1, brace + 1
+            while depth:
+                depth += (flash_source[end] == '{') - (flash_source[end] == '}')
+                end += 1
+            return flash_source[match.start():end]
 
         fields = source[source.index('    bool whole_primary_x16_enabled,'):
                         source.index('    bool raw_nand_main_enabled;')]
@@ -40,6 +52,11 @@ class WholePrimaryNORNativeTests(unittest.TestCase):
 #define MSM5XXX_POC_NOR_MAX_REGIONS 4
 #define MSM5XXX_POC_LCD_APERTURE_BASE 0x02000000
 #define MSM5XXX_POC_LCD_APERTURE_SIZE 0x01000000
+typedef enum MSM5xxxPOCNORBootLayout {
+    MSM5XXX_POC_NOR_BOOT_UNIFORM,
+    MSM5XXX_POC_NOR_BOOT_BOTTOM,
+    MSM5XXX_POC_NOR_BOOT_DUAL,
+} MSM5xxxPOCNORBootLayout;
 typedef struct { int unused; } MemoryRegion;
 typedef struct { int unused; } Error;
 static Error failure;
@@ -66,6 +83,8 @@ typedef MSM5xxxPOCMachineState Object;
                  'set_amd_x16_nor', 'set_intel_x16_nor',
                  'get_record_x16_nor', 'set_record_x16_nor')
         code += '\n'.join(function('msm5xxx_poc_' + name) for name in names)
+        code += '\n' + flash_function('msm5xxx_poc_get_fujitsu_x16_nor')
+        code += '\n' + flash_function('msm5xxx_poc_set_fujitsu_x16_nor')
         code += r'''
 static MSM5xxxPOCMachineState fresh(void) {
     MSM5xxxPOCMachineState s={0};s.primary_nor_size=0x200000;
@@ -175,6 +194,21 @@ int main(void) {
     assert(s.record_x16_nor_id0==0x98 && s.record_x16_nor_id1==0x95);
     text=msm5xxx_poc_get_record_x16_nor(&s,&err);
     assert(!strcmp(text,"600000:1f0000:10000:98:95"));g_free(text);
+    s=fresh();s.primary_nor_size=0x800000;
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"800000:800000:800000:98:9c:dual",&err);
+    assert(!err && s.fujitsu_x16_nor_enabled &&
+           s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_DUAL);
+    text=msm5xxx_poc_get_fujitsu_x16_nor(&s,&err);
+    assert(!strcmp(text,"800000:800000:800000:98:9c:dual"));g_free(text);
+    const char *secondary_bad[]={"800000:800000:800000:98:9c:unknown",
+        "800000:800000:800000:98:9c:dual:x"};
+    for(unsigned i=0;i<ARRAY_SIZE(secondary_bad);i++) {
+        saved=s;msm5xxx_poc_set_fujitsu_x16_nor(&s,secondary_bad[i],&err);
+        assert(err && !memcmp(&s,&saved,sizeof(s)));err=NULL;
+    }
+    s=fresh();s.primary_nor_size=0x800000;
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"800000:400000:200000:4:5f:bottom",&err);
+    assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_BOTTOM);
     const char *record_bad[]={"600000:1f0000:10000:98",
         "600000:1f0000:10000:98:95:x", "600000:1f0000:10000:10000:95",
         "600000:1f0000:10000:100000000:95", "0:10000:1000:98:95",

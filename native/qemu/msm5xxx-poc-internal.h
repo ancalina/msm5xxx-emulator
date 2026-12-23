@@ -765,6 +765,12 @@ typedef enum MSM5xxxPOCRawNandMode {
     MSM5XXX_POC_RAW_NAND_ERASE,
 } MSM5xxxPOCRawNandMode;
 /* split-source-end: aaed058e915cb675 */
+
+typedef enum MSM5xxxPOCNORBootLayout {
+    MSM5XXX_POC_NOR_BOOT_UNIFORM,
+    MSM5XXX_POC_NOR_BOOT_BOTTOM,
+    MSM5XXX_POC_NOR_BOOT_DUAL,
+} MSM5xxxPOCNORBootLayout;
 /* split-source: 90cce0ff97b5a6fb */
 
 
@@ -1011,6 +1017,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t secondary_nor_size;
     uint16_t secondary_nor_id0;
     uint16_t secondary_nor_id1;
+    MSM5xxxPOCNORBootLayout secondary_nor_boot_layout;
     MemoryRegion secondary_nor_alias;
     bool upper_x8_nor_enabled;
     bool upper_x16_nor_enabled;

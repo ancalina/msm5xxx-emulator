@@ -35,7 +35,7 @@ def capture_entries(image: bytes) -> DriverEntries:
         elif (latched := find_latched_driver(image)) is not None:
             read, write, geometry = latched[:3]
             notes.append("24LCxx EEPROM driver on a GPIO latch table detected")
-        elif ((EEPROM_24LC64_CLASS_B_READ_PREFIX[:6] in image or EEPROM_24LC64_CLASS_B_WRITE_PREFIX[:4] in image) and b"nv24lcxx.c\0" in image.lower()):
+        elif (EEPROM_24LC64_CLASS_B_READ_PREFIX[:6] in image or EEPROM_24LC64_CLASS_B_WRITE_PREFIX[:4] in image):
             notes.append("24LC64 static-capacity EEPROM candidate rejected: " "marker, read/write pair, or bound guards are incomplete")
     if (driver is None and EEPROM_24LCXX_HALFWORD_READ_PREFIX in image and EEPROM_24LCXX_SPLIT_BANK_WRITE_PREFIX in image):
         notes.append("24LCxx halfword EEPROM candidate rejected: missing or ambiguous " "paired read/write entries or initialized geometry")

@@ -255,9 +255,9 @@ def find_fujitsu_x16_bulk_write(image: bytes, secondary_base: int) -> int | None
 
 def find_adjacent_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, int, int, int] | None:
     """Return a uniquely linked adjacent Fujitsu command-bus region."""
-    from . import FUJITSU_MB84VD2219X_IDS, find_all, find_fujitsu_x16_bulk_write, find_inline_fujitsu_x16_nor, struct
+    from . import FUJITSU_MB84VD2219X_IDS, find_all, find_fujitsu_x16_bulk_write, find_inline_x16_nor, struct
     device_id = FUJITSU_MB84VD2219X_IDS[0] | (FUJITSU_MB84VD2219X_IDS[1] << 16)
-    if b"fs_fujitsu.c\0" not in image or flash_size <= 0:
+    if flash_size <= 0:
         return None
     complete_primary = flash_size <= len(image)
     profiles: list[tuple[int, int, int, int]] = []
@@ -359,6 +359,6 @@ def find_adjacent_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, 
             continue
         profiles.append((command_base, physical_sizes[0], *FUJITSU_MB84VD2219X_IDS))
     if not profiles:
-        inline = find_inline_fujitsu_x16_nor(image)
-        return inline if inline is not None and inline[0] == flash_size else None
+        inline = find_inline_x16_nor(image)
+        return inline[:4] if inline is not None and inline[0] == flash_size else None
     return profiles[0] if len(profiles) == 1 else None

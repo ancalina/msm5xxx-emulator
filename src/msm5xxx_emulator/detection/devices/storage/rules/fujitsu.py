@@ -90,9 +90,9 @@ def fujitsu_x16_flash_ids(image: bytes, writer_address: int | None, load_address
     position = -1 if writer_address is None else writer_address - load_address
     if (position >= 0 and fujitsu_x16_bulk_write_at(image, position, secondary_base)):
         return FUJITSU_MB84VD2219X_IDS
-    inline = find_inline_fujitsu_x16_nor(image)
+    inline = find_inline_x16_nor(image)
     if inline is not None and load_address + inline[0] == secondary_base:
-        return inline[2:]
+        return inline[2:4]
     return None
 
 def _unlock_bases(image: bytes, entry: int) -> set[int]:
@@ -115,54 +115,58 @@ def _unlock_bases(image: bytes, entry: int) -> set[int]:
                 found[low].add(value - low)
     return found[0xAAA0] & found[0x5540]
 
-def _boot_sector_map_size(image: bytes, base: int) -> int | None:
-    """Return the device size that the boot-sector address map describes."""
+def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
+    """Return the physical size and boot-sector layout described by a table."""
     from . import find_all, struct
+    if not 0 < base <= 0xFFFFFFFF - 0x800000:
+        return None
     head = struct.pack("<10I", *range(base, base + 0x10000, 0x2000), base + 0x10000, base + 0x20000)
-    sizes = set()
+    layouts = set()
     for position in find_all(image, head):
         last, at = base + 0x20000, position + len(head)
         while at + 4 <= len(image) and struct.unpack_from("<I", image, at)[0] == last + 0x10000:
             last, at = last + 0x10000, at + 4
-        sizes.add(last + 0x10000 - base)
-    return sizes.pop() if len(sizes) == 1 else None
+        physical = last + 0x10000 - base
+        top = struct.pack("<7I", *(last + step * 0x2000 for step in range(1, 8)))
+        layout = "dual" if image[at:at + len(top)] == top else "bottom"
+        layouts.add((physical, layout))
+    return layouts.pop() if len(layouts) == 1 else None
 
-def find_inline_fujitsu_x16_nor(image: bytes) -> tuple[int, int, int, int] | None:
-    """Return the device that a driver record with an inline sector list owns.
+def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:
+    """Return an x16 NOR described by a driver record and sector-map code.
 
-    The record names the part, lists its 64 KiB sectors, and gives the JEDEC
-    identifiers, the usable range and seven callbacks.  The program callback
-    supplies the command base and the sector address map the physical size.
+    The structurally validated record lists its 64 KiB sectors, identifiers,
+    usable range and callbacks. The program callback supplies the command base
+    and the address map supplies physical size and boot-sector layout.
     """
     from . import find_all, struct
-    if b"fs_fujitsu.c\0" not in image:
-        return None
-    names = find_all(image, b"Fujitsu MB84VD2219X\0")
-    if len(names) != 1:
-        return None
     profiles = set()
-    for record in find_all(image, struct.pack("<I", names[0])):
-        if record & 3 or record + 8 > len(image):
-            continue
-        count = struct.unpack_from("<I", image, record + 4)[0]
-        info = record + 8 + count * 4
-        if not 0 < count <= 128 or info > len(image) or any(
-                size != 0x10000 for size in struct.unpack_from(f"<{count}I", image, record + 8)):
-            continue
-        while info + 4 <= len(image) and image[info:info + 4] == bytes(4):
-            info += 4
-        if info + 0x30 > len(image):
-            continue
-        id0, id1, reserved, banks, usable, size, *functions = struct.unpack_from("<2H11I", image, info)
-        if (reserved != 0 or banks != 1 or not size or size % 0x10000 or size > count * 0x10000
-                or any(not pointer & 1 or pointer >= len(image) for pointer in functions)):
-            continue
-        bases = _unlock_bases(image, functions[2] - 1)
-        if len(bases) != 1:
-            continue
-        base = bases.pop()
-        physical = _boot_sector_map_size(image, base) if base else None
-        if (physical in (0x200000, 0x400000, 0x800000) and base % physical == 0
-                and base + 0x10000 <= usable and usable + size <= base + physical):
-            profiles.add((base, physical, id0, id1))
+    for count in range(1, 129):
+        sectors = struct.pack(f"<{count + 1}I", count, *(0x10000,) * count)
+        for position in find_all(image, sectors):
+            record = position - 4
+            if record < 0 or record & 3:
+                continue
+            info = position + len(sectors)
+            if info > len(image):
+                continue
+            while info + 4 <= len(image) and image[info:info + 4] == bytes(4):
+                info += 4
+            if info + 0x30 > len(image):
+                continue
+            id0, id1, reserved, banks, usable, size, *functions = struct.unpack_from("<2H11I", image, info)
+            if (reserved != 0 or banks != 1 or not size or size % 0x10000 or size > count * 0x10000
+                    or any(not pointer & 1 or pointer >= len(image) for pointer in functions)):
+                continue
+            bases = _unlock_bases(image, functions[2] - 1)
+            if len(bases) != 1:
+                continue
+            base = bases.pop()
+            mapped = _boot_sector_map_layout(image, base) if base else None
+            if mapped is None:
+                continue
+            physical, layout = mapped
+            if (physical in (0x200000, 0x400000, 0x800000) and base % physical == 0
+                    and base + 0x10000 <= usable and usable + size <= base + physical):
+                profiles.add((base, physical, id0, id1, layout))
     return profiles.pop() if len(profiles) == 1 else None
