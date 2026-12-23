@@ -35,13 +35,16 @@ class ChipLayout:
     confidence: str
     evidence: tuple[Evidence, ...]
     reason: str = ""
+    uart_secondary: BlockLayout = BlockLayout('unknown', None, 'unknown', ())
 
 
 # Each entry is a register address, block, layout name and block base.
 _REGISTERS = {
     0x030007b4: ('uart', '7ac', 0x030007ac),
+    0x030007c0: ('uart', '7ac', 0x030007ac),
     0x03000f14: ('uart', 'f0c', 0x03000f0c),
     0x03000b14: ('uart', 'b0c', 0x03000b0c),
+    0x03000e94: ('uart', 'e8c', 0x03000e8c),
     0x03000620: ('irq', '620', 0x03000620),
     0x03000c80: ('irq', 'c80', 0x03000c80),
     0x03000fb0: ('irq', 'fb0', 0x03000fb0),
@@ -285,6 +288,10 @@ def _add_access_evidence(found, accesses):
         _record_access(candidates, access.address, access.width, is_read, evidence)
         if (access.address == 0x03000fb0 and is_read and access.tested_mask & 0x100):
             found['revision'].setdefault(('fb0', access.address), evidence)
+    # Keep the second UART when other accesses already establish the primary.
+    for key, evidence in candidates['uart'].items():
+        if key[0] == 'e8c':
+            found['uart'].setdefault(key, evidence)
     for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog',
                  'irq_c40', 'tick_timer', 'sbi_a00'):
         # Preserve established paths; isolated extra addresses can be aliases
@@ -318,9 +325,13 @@ def _build_layout(found):
             and (revision or third_bank)):
         irq_variants = {('c80', 0x03000c80): irq_variants[('c80', 0x03000c80)]}
     uart_variants = dict(found['uart'])
+    secondary_uart = uart_variants.pop(('e8c', 0x03000e8c), None)
     if ({v for v, _ in uart_variants} == {'f0c', '7ac'}
             and len(irq_variants) == 1 and ('c80', 0x03000c80) in irq_variants):
         uart_variants = {('f0c', 0x03000f0c): uart_variants[('f0c', 0x03000f0c)]}
+    if not uart_variants and secondary_uart is not None:
+        uart_variants[('e8c', 0x03000e8c)] = secondary_uart
+        secondary_uart = None
     timer_variants = found['timer'] or found['tick_timer']
     sbi_variants = found['sbi_a00'] or found['sbi']
     blocks = (
@@ -331,7 +342,11 @@ def _build_layout(found):
         _block(sbi_variants),
         _block(found['watchdog']),
     )
-    evidence = tuple(e for block in blocks for e in block.evidence)
+    secondary_block = (_block({('e8c', 0x03000e8c): secondary_uart})
+                       if secondary_uart is not None else
+                       BlockLayout('unknown', None, 'unknown', ()))
+    evidence = (tuple(e for block in blocks for e in block.evidence) +
+                secondary_block.evidence)
     # A load of the later-generation fb0 register or third-bank IRQ writes
     # supplement the shared f0c/c80 layout; without them this is MSM5100-style.
     uart, irq = blocks[0].variant, blocks[1].variant
@@ -354,4 +369,4 @@ def _build_layout(found):
               else 'shared f0c/c80 layout; MSM5500 without fb0 evidence is indistinguishable'
               if family == 'MSM5100-style' else '')
     return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown',
-                      evidence + extra, reason)
+                      evidence + extra, reason, secondary_block)

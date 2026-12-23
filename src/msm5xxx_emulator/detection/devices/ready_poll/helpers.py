@@ -1,16 +1,14 @@
-"""Firmware-proven ready-poll protocol classes."""
+"""Firmware-proven UART polling protocol classes."""
 from __future__ import annotations
 import re
 import struct
 from ...facts import facts_for
 
-READY_POLL_SITE_LIMIT = 8
 _READ_SHIFT = b"\x00\x79\x00\x09"  # LDRB r0,[r0,#4]; LSRS r0,r0,#4
 _READ_SHIFT_CONTROL = b"\x09\x79\x09\x09"  # r1 variant with control write
 _UART_RX_EMPTY_READ = re.compile(rb"\x00\x79\x40\x08")
 _UART_FRAMED_READ = b"\x01\x79\x48\x08"  # LDRB r1,[r0,#4]; LSRS r0,r1,#1
 _UART_CLOCK_RX_DRAIN = bytes.fromhex("ff201071302010731020107310732020107310730120107304211173")
-_LCD_HALFWORD_HELPER = bytes.fromhex("0521c905088188897047")
 _THUMB_BL = re.compile(rb".[\xf0-\xf7].[\xf8-\xff]", re.S)
 _UART_CLOCK_SETUP_PREFIX = re.compile(rb"\x80\xb5" + _THUMB_BL.pattern + rb".\x49\x1d\x22\x52\x01\x89\x18\x0a\x89.\x4b\x1a\x40"
     rb"\x0a\x81\x09\x89.\x4a\x11\x82\x00\x28\x01\xd1" + _THUMB_BL.pattern + _THUMB_BL.pattern + rb".\x49\xc0\x20\x90\x31\x08\x71\xaf\x20\x08\x72"

@@ -106,6 +106,8 @@ class HalfwordJumpRowsTests(unittest.TestCase):
         profile = {'descriptor': 0x01000100, 'dependencies': [(0x100, 2)],
                    'row_ports': [0x03000720, 0x03000724],
                    'row_masks': [0x42, 0x1015],
+                   'row_wire_order': list(range(6)),
+                   'single_key_column_sense': [14, 13, 11, 7],
                    'presence_site': 0x100, 'sense_site': 0x200,
                    'sense_address': 0x0300072c,
                    'contact': {'read_site': 0x80, 'mask': 0x10,
@@ -117,8 +119,8 @@ class HalfwordJumpRowsTests(unittest.TestCase):
                    return_value=[profile]):
             value, admitted = halfword_jump_row_property(image, config)
         self.assertEqual(value,
-            'matrix-halfword-wires=1000100:100:200:3000720:42:3000724:1015,'
-            'experimental-matrix-contact=80:10')
+            'matrix-halfword-wires=3000720:42:3000724:1015:543210:6880,'
+            'matrix-contact-input=300072c:10:10')
         self.assertEqual(admitted['released_contact']['status_site'], 0x80)
         json.dumps(admitted)
 

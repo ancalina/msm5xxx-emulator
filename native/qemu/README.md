@@ -307,8 +307,9 @@ does not acknowledge a level condition. CPU interrupt routing remains owned by t
 The 64-byte FIFO bound follows the Linux MSM UART driver; older-silicon depth
 and other M/N/D/MND clocks require additional source/transaction evidence.
 
-The classic ready bridge selects the FIFO only for its qualified bit-3 UART
-SR aliases at 0x030007b4 or 0x03000f14; other GPIO/LCD ready bridges retain
-their contracts. Existing console and UART2 TX-ready owners keep their ports;
-automatic binding does not overlap them. UART state applies at every caller PC, including RX timeout
-loops, so the generic poll delay never creates UART input or readiness.
+The classic UART register file owns the bit-3 SR aliases at 0x030007b4 and
+0x03000f14 and the interrupt-status read at 0x030007c0. Separate UART register
+files model status at 0x03000b14 and 0x03000e94. Status follows each UART's
+FIFO and RX state. The LCD controller at 0x02800000 starts
+a busy interval on halfword command/data writes at +8/+0xc; halfword reads at
++0xc report bit 3 busy for 200000 guest instructions.

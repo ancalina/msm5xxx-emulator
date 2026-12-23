@@ -54,6 +54,8 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(owner('msm5xxx_poc_boot_status_nor_read'), 'flash')
         self.assertEqual(owner('msm5xxx_poc_get_boot_status_nor'), 'flash')
         self.assertEqual(owner('msm5xxx_poc_set_boot_status_nor'), 'flash')
+        self.assertEqual(owner('msm5xxx_poc_addr_in_lcd_port'), 'flash')
+        self.assertEqual(owner('msm5xxx_poc_lcd_claimed_by_small_nand'), 'flash')
         text = ('#define EXTERNAL_BOOL_PROPERTY(suffix, field) static int get_##suffix(void) { return field; }\n'
                 'EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)\n')
         self.assertIn('EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)',
@@ -109,6 +111,14 @@ class LayoutTests(unittest.TestCase):
             for name, content in files.items():
                 (root / name).write_text(content)
             self.assertEqual(read_native_source(root / 'msm5xxx-poc.c'), text)
+
+    def test_chip_layout_macro_undef_stays_after_invocations(self):
+        text = ('#define CHIP_LAYOUT_BLOCK_PROP(field) static int get_##field(void) { return 7; }\n'
+                'CHIP_LAYOUT_BLOCK_PROP(value)\n#undef CHIP_LAYOUT_BLOCK_PROP\n')
+        props = split(text)['msm5xxx-poc-properties.c']
+        self.assertLess(props.index('CHIP_LAYOUT_BLOCK_PROP(value)'),
+                        props.index('#undef CHIP_LAYOUT_BLOCK_PROP'))
+        self.assertIn('#define CHIP_LAYOUT_BLOCK_PROP', props)
 
     def test_function_local_preprocessing_is_verbatim(self):
         body = 'static void msm5xxx_poc_uart_reset(void) {\n#ifndef _WIN32\n    reset();\n#endif\n}\n'

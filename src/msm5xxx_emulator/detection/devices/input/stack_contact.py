@@ -479,4 +479,7 @@ def stack_contact_property(image, config, matrix):
     if len(matches) != 1:
         return None, None
     profile = matches[0]
-    return f"experimental-matrix-contact={profile['status_site']:x}:10", profile
+    from .transport_projection.contacts import qemu_matrix_contact_property
+    prop = qemu_matrix_contact_property(profile['sense_address'],
+        profile['active_low_mask'], profile['inactive_level'])
+    return prop, profile

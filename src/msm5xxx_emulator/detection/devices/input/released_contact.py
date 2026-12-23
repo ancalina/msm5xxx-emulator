@@ -13,6 +13,7 @@ from .startup_copy import reset_linked_input_copy
 
 def append_row_contact_properties(value, profile, config):
     """Give a source-closed contact one physical status-input owner."""
+    from .transport_projection.contacts import qemu_matrix_contact_property
     physical = False
     auxiliary = profile.get('auxiliary_status')
     profile.pop('auxiliary_reject_reason', None)
@@ -37,7 +38,12 @@ def append_row_contact_properties(value, profile, config):
             profile['auxiliary_reject_reason'] = 'existing-board-status-owner'
     contact = profile.get('released_contact')
     if contact is not None and not physical:
-        value += f",experimental-matrix-contact={contact['status_site']:x}:10"
+        matrix_contact = qemu_matrix_contact_property(profile.get('sense_address'),
+            contact.get('active_low_mask', 0x10), contact.get('inactive_level', 0x10))
+        if matrix_contact is None:
+            profile['released_contact_reject_reason'] = 'contact-register-unclosed'
+            return None
+        value += "," + matrix_contact
     switch = profile.get('switch_input')
     profile.pop('switch_input_native', None)
     if switch is not None:
@@ -578,5 +584,9 @@ def released_contact_property(image, config, matrix):
     profile = matches[0]
     if any(not 0 <= start <= nor_end - size for start, size in profile["dependencies"]):
         return None, None
-    prop = f"experimental-matrix-contact={profile['status_site']:x}:10"
+    from .transport_projection.contacts import qemu_matrix_contact_property
+    prop = qemu_matrix_contact_property(profile['sense_address'],
+        profile['active_low_mask'], profile['inactive_level'])
+    if prop is None:
+        return None, None
     return prop, profile

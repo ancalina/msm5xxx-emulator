@@ -106,7 +106,8 @@ window of the loaded NOR and emits `watchdog-register`, `watchdog-mask`, and
 `timeout_ms` is independently tunable (1000 through 3600000 ms in transport);
 the native timeout property defaults to 30000 ms. Omitted register/mask leaves
 the native device disabled. Reset cancels the timer until a new complete pulse.
-The shared ready-poll port continues to receive writes and supply its readback.
+The native watchdog owns its byte register, preserves byte readback, and arms on
+the device's high-to-low pulse edge.
 
 Tests compile the actual native watchdog helpers in a small C harness and
 exercise synthetic relocated Thumb graphs, rejection mutations, source binding,

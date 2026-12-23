@@ -465,7 +465,7 @@ def byte_row_property(image, config, *, status_descriptor_claimed=False):
         return None, None
     # Physical GPIO levels do not require a global presence scan. For a
     # direct unconditional loop, its proved row initialization is the setup anchor.
-    fields = [profile["sense_address"], profile.get("presence_site", profile.get("row_setup_site")), profile["sense_site"]]
+    fields = [profile["sense_address"]]
     for port, mask in zip(profile["row_ports"], profile["row_masks"]):
         fields.extend((port, mask))
     fields.extend([0, 0] * (3 - len(profile["row_ports"])))

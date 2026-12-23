@@ -13,14 +13,14 @@ class UARTConsoleNativeTests(unittest.TestCase):
         repo=Path(__file__).resolve().parents[1]
         source=read_native_source(repo/'native/qemu/msm5xxx-poc.c')
         def function(name):
-            match=re.search(r'^static [^\n]*(?:\n[^\n]*)?\b'+name+r'\(',source,re.M)
+            match=re.search(r'^(?:static\s+)?[A-Za-z_]\w*(?:(?:[ \t]+\w+)|(?:[ \t]*\*+))*[ \t]*'+re.escape(name)+r'\s*\(',source,re.M)
             self.assertIsNotNone(match,name)
             brace=source.index('{',match.end());depth=1;end=brace+1
             while depth:
                 depth+=(source[end]=='{')-(source[end]=='}');end+=1
             return source[match.start():end]
         fields=source[source.index('    bool uart_console_enabled,'):
-                      source.index('    bool ready_poll_enabled;')]
+                      source.index('    bool ready_poll_enabled,')]
         constants='\n'.join(re.findall(r'^#define MSM5XXX_POC_(?:MSM_BASE|MSM_SIZE) .+$',source,re.M))
         harness=r'''
 #include <assert.h>
@@ -62,9 +62,7 @@ typedef struct {
     ARMCPU *cpu;
     bool memory_profile_enabled;
     uint32_t primary_nor_size;
-    MemoryRegion msm, ready_status,nor;
-    uint32_t ready_status_address, ready_status_mask;
-    bool ready_poll_enabled, ready_poll_lcd_enabled, uart2_tx_ready_enabled;
+    MemoryRegion msm,nor;
 } MSM5xxxPOCMachineState;
 typedef MSM5xxxPOCMachineState Object;
 #define MSM5XXX_POC_MACHINE(obj) (obj)
@@ -86,10 +84,10 @@ static MSM5xxxPOCMachineState *active;
 static MemoryRegionSection memory_region_find(void *root,hwaddr address,uint64_t size) {
     (void)root;assert(!active->uart_console_region.enabled);owner_finds++;
     MemoryRegion *mr=address<active->primary_nor_size?&active->nor:&active->msm;
-    if(owner_mode==1 && address==active->uart_console_base+8)mr=&active->ready_status;
+    if(owner_mode==1 && address==active->uart_console_base+8)mr=&foreign_region;
     if(owner_mode==2 && address>=MSM5XXX_POC_MSM_BASE)mr=&foreign_region;
     if(owner_mode==3)size--;
-    if(owner_mode==4 && address>=MSM5XXX_POC_MSM_BASE)mr=&active->ready_status;
+    if(owner_mode==4 && address>=MSM5XXX_POC_MSM_BASE)mr=&foreign_region;
     if(owner_mode==5 && address>=MSM5XXX_POC_MSM_BASE)mr=NULL;
     if(owner_mode==7 && address==foreign_code_address)mr=&foreign_region;
     if(owner_mode==8 && address>=MSM5XXX_POC_MSM_BASE)size--;
@@ -303,8 +301,8 @@ int main(void) {
 
     /* Passive successful writes survive handoff; no CR/TF history replay. */
     for(unsigned mode=0;mode<4;mode++) {
-        memset(underlay,0xa5,sizeof(underlay));owner_mode=mode==2?1:0;
-        s=fresh_wire(wires[mode]);s.ready_status_address=s.uart_console_base+8;
+        memset(underlay,0xa5,sizeof(underlay));owner_mode=0;
+        s=fresh_wire(wires[mode]);
         unsigned origin=s.uart_console_base-MSM5XXX_POC_MSM_BASE;
         select_state(&s);unsigned before=forwards,cr_before=lower_cr_writes,tf_before=lower_tf_writes;
         assert(msm5xxx_poc_uart_console_write(&s,4,0x34,1,(MemTxAttrs){11})==MEMTX_OK);
@@ -337,7 +335,7 @@ int main(void) {
     assert(underlay[s.uart_console_base-MSM5XXX_POC_MSM_BASE+8]==0xa5);
     /* Unsupported/partial owners hand original write off once without model commit. */
     for(unsigned kind=2;kind<=5;kind++) {
-        owner_mode=kind;s=fresh();select_state(&s);s.ready_status_address=s.uart_console_base+8;
+        owner_mode=kind;s=fresh();select_state(&s);
         unsigned before=forwards,refs=owner_unrefs;
         unsigned off=kind==3?0:4,access_size=kind==3?2:1;
         assert(msm5xxx_poc_uart_console_write(&s,off,kind==3?0:0x34,access_size,(MemTxAttrs){17})==MEMTX_OK);
@@ -347,8 +345,8 @@ int main(void) {
         assert(!strcmp(s.uart_console_reject_reason,"unsupported-passive-underlay"));
         assert(owner_unrefs==refs+(kind==5?0:1));
     }
-    /* Even CSR owner needs its configured address to agree with the bus address. */
-    owner_mode=1;s=fresh();select_state(&s);s.ready_status_address=s.uart_console_base+9;
+    /* A foreign CSR owner cannot be mirrored as the passive MSM underlay. */
+    owner_mode=1;s=fresh();select_state(&s);
     unsigned mirror_count=forwards;
     assert(msm5xxx_poc_uart_console_write(&s,8,0x99,1,(MemTxAttrs){19})==MEMTX_OK);
     assert(s.uart_console_rejected && !s.uart_console_config && forwards==mirror_count+1);

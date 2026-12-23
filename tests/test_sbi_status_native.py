@@ -43,8 +43,8 @@ static G_GNUC_UNUSED bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, 
             'msm5xxx_poc_backing_read','msm5xxx_poc_backing_write',
             'msm5xxx_poc_sbi_status_value','msm5xxx_poc_sbi_reject',
             'msm5xxx_poc_sbi_read','msm5xxx_poc_sbi_write')) + r'''
-static MSM5xxxPOCMachineState fresh(bool bootstrap_only) {
-    MSM5xxxPOCMachineState s={0};s.sbi_enabled=true;s.sbi_bootstrap_only=bootstrap_only;
+static MSM5xxxPOCMachineState fresh(void) {
+    MSM5xxxPOCMachineState s={0};s.sbi_enabled=true;
     s.sbi_status=MSM5XXX_POC_SBI_OBSERVING;s.board_adc_value=194;return s;
 }
 static void write_at(MSM5xxxPOCMachineState *s,unsigned off,unsigned value,unsigned size) {
@@ -67,7 +67,7 @@ static void accept(MSM5xxxPOCMachineState *s) {
     assert(s->sbi_status==MSM5XXX_POC_SBI_ACCEPTED && s->sbi_validation_phase==3);
 }
 int main(void) {
-    MSM5xxxPOCMachineState s=fresh(true);accept(&s);
+    MSM5xxxPOCMachineState s=fresh();accept(&s);
     unsigned reads=s.sbi_reads,writes=s.sbi_writes;
     for(unsigned i=0;i<16;i++) {
         uint64_t status=read_at(&s,0,2);
@@ -79,57 +79,23 @@ int main(void) {
     s.sbi_read_full=true;
     assert(read_at(&s,0,2)==0x5f22 && s.sbi_read_full);
     assert(s.sbi_status==MSM5XXX_POC_SBI_ACCEPTED);
-    const struct {unsigned off,size;} bad_reads[]={{0,1},{0,4},{4,2},{0x0c,2},{0x10,1},{1,2}};
-    for(unsigned i=0;i<sizeof(bad_reads)/sizeof(bad_reads[0]);i++) {
-        s=fresh(true);accept(&s);
-        uint64_t backing=msm5xxx_poc_backing_read(s.sbi_backing,bad_reads[i].off,bad_reads[i].size);
-        assert(read_at(&s,bad_reads[i].off,bad_reads[i].size)==backing);
-        assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED && !s.sbi_read_full && !s.sbi_board_adc_responses);
-    }
-    /* Repetition is opt-in and requires complete revalidation each time. */
-    test_pc=0x100;
-    s=fresh(true);s.sbi_bootstrap_repeat=true;s.sbi_bootstrap_repeat_pc=0x100;
-    accept(&s);accept(&s);
-    assert(!s.sbi_board_adc_responses && s.sbi_validation_phase==3);
-    write_at(&s,0,0x45,1);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_OBSERVING && s.sbi_validation_phase==0);
-    write_at(&s,4,0x086a,2);
-    assert(s.sbi_status!=MSM5XXX_POC_SBI_ACCEPTED);
-    s=fresh(true);s.sbi_bootstrap_repeat=true;accept(&s);
-    write_at(&s,4,0x086a,2);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
-    /* Replay of the first bootstrap write is caller-independent. */
-    s=fresh(true);s.sbi_bootstrap_repeat=true;s.sbi_bootstrap_repeat_pc=0x102;
-    accept(&s);write_at(&s,0,0x45,1);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_OBSERVING && s.sbi_validation_phase==0);
-    s=fresh(true);accept(&s);write_at(&s,0,0x45,1);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_OBSERVING && s.sbi_validation_phase==0);
-    /* Default: no other post-validation writes, including status itself. */
-    for(unsigned i=1;i<6;i++) {
-        s=fresh(true);accept(&s);
-        write_at(&s,offsets[i],values[i],sizes[i]);
-        assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED && !s.sbi_board_adc_responses);
-        assert(msm5xxx_poc_backing_read(s.sbi_backing,offsets[i],sizes[i])==values[i]);
-    }
-    s=fresh(true);accept(&s);write_at(&s,4,0x086a,2);
-    assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED && s.sbi_control==0x085f);
     /* Existing malformed prefix behavior restarts observation; never admits. */
     for(unsigned bad=0;bad<6;bad++) {
-        s=fresh(true);
+        s=fresh();
         for(unsigned i=0;i<6;i++)write_at(&s,offsets[i],values[i]^(i==bad?0x80:0),sizes[i]);
         assert(s.sbi_status!=MSM5XXX_POC_SBI_CANDIDATE && s.sbi_status!=MSM5XXX_POC_SBI_ACCEPTED);
         assert(read_at(&s,0,2)==msm5xxx_poc_backing_read(s.sbi_backing,0,2));
     }
-    s=fresh(true);bootstrap(&s);read_at(&s,0,1);assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
-    s=fresh(true);bootstrap(&s);read_at(&s,0,2);read_at(&s,0,2);
+    s=fresh();bootstrap(&s);read_at(&s,0,1);assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
+    s=fresh();bootstrap(&s);read_at(&s,0,2);read_at(&s,0,2);
     assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED); /* Missing0900. */
-    s=fresh(true);bootstrap(&s);read_at(&s,0,2);write_at(&s,0x0c,0x0901,2);
+    s=fresh();bootstrap(&s);read_at(&s,0,2);write_at(&s,0x0c,0x0901,2);
     assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED);
-    s=fresh(true);bootstrap(&s);write_at(&s,0x0c,0x0900,2);
+    s=fresh();bootstrap(&s);write_at(&s,0x0c,0x0900,2);
     assert(s.sbi_status==MSM5XXX_POC_SBI_REJECTED); /* Write before first status. */
     /* Mirror existing check_sbi_native.py full-mode ADC cases, without a VM. */
     for(unsigned mode=0;mode<5;mode++) {
-        s=fresh(false);accept(&s);
+        s=fresh();accept(&s);
         write_at(&s,4,0x086a,2);write_at(&s,0x0c,0x0aa0,2);
         write_at(&s,0x10,0,1);write_at(&s,0x10,1,1);read_at(&s,0,2);
         write_at(&s,0x0c,0x0a20,2);read_at(&s,0,2);
@@ -145,7 +111,7 @@ int main(void) {
     }
     /* Live battery input changes only the selected mux, preserving board input. */
     for(unsigned a00=0;a00<2;a00++) for(unsigned mux=0x20;mux<=0x60;mux+=0x20) {
-        s=fresh(false);accept(&s);
+        s=fresh();accept(&s);
         s.sbi_battery_a00=a00;s.sbi_battery_input_enabled=true;s.sbi_battery_selector=0x40;s.sbi_battery_value=173;
         write_at(&s,4,0x086a,2);write_at(&s,0x0c,0x0a80|mux,2);
         write_at(&s,0x10,0,1);write_at(&s,0x10,1,1);read_at(&s,0,2);

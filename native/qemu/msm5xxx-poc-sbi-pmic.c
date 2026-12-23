@@ -1,25 +1,9 @@
 #include "msm5xxx-poc-internal.h"
 
-static void msm5xxx_poc_sbi_reject(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
-                                     unsigned size);
-static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
-                                  uint64_t value, unsigned size);
-static void msm5xxx_poc_sbi_a00_transfer(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_sbi_a00_read(void *opaque, hwaddr offset,
-                                        unsigned size);
-static void msm5xxx_poc_sbi_a00_write(void *opaque, hwaddr offset,
-                                     uint64_t value, unsigned size);
-static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n);
-static void msm5xxx_poc_pmic_control_reset(void *opaque);
-static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
-                                             unsigned size);
-static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
-                                          uint64_t value, unsigned size);
-/* split-source: 3f52c2f050ac66d4 */
+/* split-source: f17561f5a92e0c54 */
 
 
-uint16_t msm5xxx_poc_sbi_status_value(MSM5xxxPOCMachineState *s)
+static uint16_t msm5xxx_poc_sbi_status_value(MSM5xxxPOCMachineState *s)
 {
     return ((s->sbi_control & 0x00c0) << 8) |
            ((s->sbi_control & 0x003f) << 8) |
@@ -27,8 +11,8 @@ uint16_t msm5xxx_poc_sbi_status_value(MSM5xxxPOCMachineState *s)
            ((s->sbi_control & 0x0800) >> 6) |
            (s->sbi_read_full ? 0x02 : 0);
 }
-/* split-source-end: 3f52c2f050ac66d4 */
-/* split-source: 672ebaf85644b726 */
+/* split-source-end: f17561f5a92e0c54 */
+/* split-source: f340f344c201461c */
 
 
 static void msm5xxx_poc_sbi_reject(MSM5xxxPOCMachineState *s)
@@ -37,8 +21,8 @@ static void msm5xxx_poc_sbi_reject(MSM5xxxPOCMachineState *s)
     s->sbi_read_pending = false;
     s->sbi_read_full = false;
 }
-/* split-source-end: 672ebaf85644b726 */
-/* split-source: 34435ca238613d98 */
+/* split-source-end: f340f344c201461c */
+/* split-source: 4b4a53338d5ce28f */
 
 
 static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
@@ -46,7 +30,6 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint64_t backing;
-    bool became_accepted = false;
 
     if (offset + size > MSM5XXX_POC_SBI_SIZE) {
         return 0;
@@ -64,18 +47,10 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
         } else if (s->sbi_validation_phase == 2) {
             s->sbi_status = MSM5XXX_POC_SBI_ACCEPTED;
             s->sbi_validation_phase = 3;
-            became_accepted = true;
         } else {
             msm5xxx_poc_sbi_reject(s);
             return backing;
         }
-    }
-
-    if (s->sbi_bootstrap_only &&
-        s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED && !became_accepted &&
-        (offset != 0 || size != 2)) {
-        msm5xxx_poc_sbi_reject(s);
-        return backing;
     }
 
     if (offset == 0 && size == 2 &&
@@ -113,8 +88,8 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
     }
     return backing;
 }
-/* split-source-end: 34435ca238613d98 */
-/* split-source: 2a18d09012d94107 */
+/* split-source-end: 4b4a53338d5ce28f */
+/* split-source: ee37a4dc6f2c2ad1 */
 
 
 static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
@@ -136,19 +111,6 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     first_event = offset == bootstrap_offsets[0] &&
                   size == bootstrap_sizes[0] &&
                   value == bootstrap_values[0];
-    if (s->sbi_bootstrap_only && first_event &&
-        s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED) {
-        /* An already established controller can replay the same supported
-         * initialization from any caller. Full typed replay and validation
-         * remain mandatory; this does not admit other slave transactions. */
-        s->sbi_status = MSM5XXX_POC_SBI_OBSERVING;
-        s->sbi_bootstrap_phase = s->sbi_validation_phase = 0;
-        s->sbi_control = 0;
-        s->sbi_started = false;
-        s->sbi_read_pending = s->sbi_read_full = false;
-        s->sbi_board_adc_phase = 0;
-        s->sbi_board_adc_selector = 0;
-    }
     if (s->sbi_status == MSM5XXX_POC_SBI_OBSERVING) {
         unsigned phase = s->sbi_bootstrap_phase;
 
@@ -174,11 +136,6 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     }
 
     msm5xxx_poc_backing_write(s->sbi_backing, offset, value, size);
-    if (s->sbi_bootstrap_only &&
-        s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED) {
-        msm5xxx_poc_sbi_reject(s);
-        return;
-    }
     if (offset == 4 && size == 2) {
         s->sbi_control = value & 0x0fff;
         s->sbi_board_adc_selector = 0;
@@ -222,7 +179,7 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
         }
     }
 }
-/* split-source-end: 2a18d09012d94107 */
+/* split-source-end: ee37a4dc6f2c2ad1 */
 /* split-source: 92e273b806a5d66f */
 
 
@@ -612,7 +569,7 @@ void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp)
     MSM5XXX_POC_MACHINE(obj)->sbi_a00_enabled = value;
 }
 /* split-source-end: 6dece4190be89a78 */
-/* split-source: 43bcab1d7263197c */
+/* split-source: 8879abddb8bcddfb */
 
 
 void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp)
@@ -620,58 +577,7 @@ void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp)
     (void)errp;
     MSM5XXX_POC_MACHINE(obj)->sbi_enabled = value;
 }
-/* split-source-end: 43bcab1d7263197c */
-/* split-source: 2621fc44948d30bc */
-
-
-bool msm5xxx_poc_get_sbi_bootstrap_only(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->sbi_bootstrap_only;
-}
-/* split-source-end: 2621fc44948d30bc */
-/* split-source: a21dceff23a88c27 */
-
-
-void msm5xxx_poc_set_sbi_bootstrap_only(Object *obj, bool value,
-                                                Error **errp)
-{
-    (void)errp;
-    MSM5XXX_POC_MACHINE(obj)->sbi_bootstrap_only = value;
-}
-/* split-source-end: a21dceff23a88c27 */
-/* split-source: e8352619b035d880 */
-
-
-char *msm5xxx_poc_get_sbi_bootstrap_repeat(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    return s->sbi_bootstrap_repeat ?
-        g_strdup_printf("%x", s->sbi_bootstrap_repeat_pc) : g_strdup("");
-}
-/* split-source-end: e8352619b035d880 */
-/* split-source: ff0452e41171a563 */
-
-
-void msm5xxx_poc_set_sbi_bootstrap_repeat(Object *obj, const char *value,
-                                               Error **errp)
-{
-    /* Retained for cached machine-property compatibility and provenance.
-     * The supported repeated protocol is revalidated without a PC gate. */
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned long pc;
-    const char *end;
-
-    if (qemu_strtoul(value, &end, 16, &pc) < 0 || *end || !pc ||
-        pc > UINT32_MAX || (pc & 1) ||
-        s->primary_nor_size < 2 || pc > s->primary_nor_size - 2) {
-        error_setg(errp, "sbi-bootstrap-repeat must be a closed even write PC");
-        return;
-    }
-    s->sbi_bootstrap_repeat_pc = pc;
-    s->sbi_bootstrap_repeat = true;
-}
-/* split-source-end: ff0452e41171a563 */
+/* split-source-end: 8879abddb8bcddfb */
 /* split-source: 188515a70e4e5f66 */
 
 

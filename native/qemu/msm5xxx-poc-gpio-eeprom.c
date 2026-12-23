@@ -1,58 +1,7 @@
 #include "msm5xxx-poc-internal.h"
 
-static bool msm5xxx_24lcxx_flush(MSM5xxx24LCxxState *s);
-static int msm5xxx_24lcxx_event(I2CSlave *i2c, enum i2c_event event);
-static int msm5xxx_24lcxx_send(I2CSlave *i2c, uint8_t value);
-static uint8_t msm5xxx_24lcxx_recv(I2CSlave *i2c);
-static void msm5xxx_24lcxx_reset(DeviceState *dev);
-static void msm5xxx_24lcxx_realize(DeviceState *dev, Error **errp);
-static void msm5xxx_24lcxx_unrealize(DeviceState *dev);
-static void msm5xxx_24lcxx_class_init(ObjectClass *oc, const void *data);
-static uint64_t msm5xxx_poc_board_revision_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_board_revision_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_board_status_input_read(void *opaque,
-                                                     hwaddr offset,
-                                                     unsigned size);
-static uint64_t msm5xxx_poc_board_status_peer_read(void *opaque, hwaddr offset,
-                                                 unsigned size);
-static void msm5xxx_poc_board_status_peer_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size);
-static bool msm5xxx_poc_ma3_gpio_irq_ram(MSM5xxxPOCMachineState *s,
-                                         uint32_t address, unsigned size,
-                                         unsigned alignment);
-static uint16_t msm5xxx_poc_ma3_gpio_irq_guest16(uint32_t address);
-static bool msm5xxx_poc_ma3_gpio_irq_route_values_valid(const uint32_t *r);
-static bool msm5xxx_poc_ma3_gpio_irq_latch(bool chip_level, bool qualified,
-                                            bool *callback_seen,
-                                            uint16_t *gpio_pending,
-                                            uint16_t *parent_pending,
-                                            uint16_t *rex_pending,
-                                            uint16_t gpio_enable, uint16_t bit);
-static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask);
-static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
-                                                       hwaddr offset,
-                                                       unsigned size);
-static void msm5xxx_poc_board_status_halfword_write(void *opaque, hwaddr offset,
-                                                     uint64_t value,
-                                                     unsigned size);
-static uint64_t msm5xxx_poc_gpio_lcd_read(void *opaque, hwaddr offset,
-                                        unsigned size);
-static void msm5xxx_poc_gpio_lcd_write(void *opaque, hwaddr offset,
-                                      uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_gpio728_raster_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_gpio728_raster_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size);
-static void msm5xxx_poc_gpio_pmic_serial_edge(MSM5xxxPOCMachineState *s,
-                                               uint32_t previous,
-                                               uint32_t current,
-                                               uint32_t previous_direction,
-                                               uint32_t direction);
-static void msm5xxx_poc_legacy_rf_gpio_write(MSM5xxxPOCMachineState *s,
-                                            uint16_t old, uint16_t value);
+static void msm5xxx_poc_gpio728_raster_select_update(
+    MSM5xxxPOCMachineState *s);
 /* split-source: 8d3abd672833ca1d */
 
 
@@ -482,7 +431,8 @@ static uint16_t msm5xxx_poc_ma3_gpio_irq_guest16(uint32_t address)
     return bytes[0] | (uint16_t)bytes[1] << 8;
 }
 /* split-source-end: 1e4abc8d3f989ed3 */
-/* split-source: 3f4f92d354e3e2c0 */
+/* split-source: 189eba8530662bbe */
+
 
 
 static bool msm5xxx_poc_ma3_gpio_irq_route_values_valid(const uint32_t *r)
@@ -494,7 +444,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_route_values_valid(const uint32_t *r)
            (r[MA3G_CALLBACK] & 1) && r[MA3G_PARENT_MASK] == 0x2000 &&
            r[MA3G_STATUS] == 0x03000c84 && r[MA3G_ENABLE] == 0x03000c98;
 }
-/* split-source-end: 3f4f92d354e3e2c0 */
+/* split-source-end: 189eba8530662bbe */
 /* split-source: dcc7b9b4dd8ae671 */
 
 
@@ -548,7 +498,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
     return acknowledged;
 }
 /* split-source-end: 5b585e99905505cd */
-/* split-source: f3c3250c7416332c */
+/* split-source: 7cff2b22f01541ce */
 
 
 /* Qualify the GPIO source from its live pin and parent-controller registers. */
@@ -633,7 +583,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
-/* split-source-end: f3c3250c7416332c */
+/* split-source-end: 7cff2b22f01541ce */
 /* split-source: 47565898b641a862 */
 
 
@@ -783,11 +733,12 @@ void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
     msm5xxx_poc_rex_irq_schedule(s);
 }
 /* split-source-end: 6136d835c335580b */
-/* split-source: 063233b2284a1a9d */
+/* split-source: 7ddddcf0ab52a23a */
 
 
-/* Status shares the original GPIO backing and owns only its input mask.
- * Row734 contacts are physical pins; source checks retain diagnostic telemetry. */
+
+
+/* Status shares the original GPIO backing and owns only its input mask. */
 static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
                                                        hwaddr offset,
                                                        unsigned size)
@@ -798,27 +749,11 @@ static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
         s->board_status_input_address - MSM5XXX_POC_MSM_BASE + offset, size);
     CPUState *cpu = current_cpu;
 
-    if (s->matrix_input_row734 && !offset && (size == 1 || size == 2)) {
-        backing = (backing & ~(uint64_t)s->board_status_input_mask) |
-                  s->board_status_input_level;
-    }
-    if (offset || ((s->matrix_input_loop || s->matrix_input_row734 ||
-                    !s->matrix_input_halfword) && size != 2) ||
+    if (offset || ((!s->matrix_input_halfword) &&
+                   size != 2) ||
         !qemu_in_vcpu_thread() || cpu != CPU(s->cpu) ||
         !cpu->running || !cpu->neg.can_do_io) {
         return backing;
-    }
-    if (s->matrix_input_row734) {
-        uint32_t pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-        uint32_t instruction;
-        if (!s->cpu->env.thumb || s->primary_nor_size < 4 ||
-            pc > s->primary_nor_size - 2) {
-            return backing;
-        }
-        instruction = msm5xxx_poc_guest_u32(pc & ~3U) >> ((pc & 2) * 8);
-        if ((instruction & 0xf800) != 0x8800) {
-            return backing; /* Opcode qualification is diagnostic for row734. */
-        }
     }
     if (msm5xxx_poc_guest_u32(s->board_status_input_descriptor + 4) !=
             s->board_status_input_address) {
@@ -828,7 +763,7 @@ static uint64_t msm5xxx_poc_board_status_halfword_read(void *opaque,
     return (backing & ~(uint64_t)s->board_status_input_mask) |
            s->board_status_input_level;
 }
-/* split-source-end: 063233b2284a1a9d */
+/* split-source-end: 7ddddcf0ab52a23a */
 /* split-source: 5b46512101e133a8 */
 
 
@@ -854,17 +789,12 @@ const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops = {
     .valid.max_access_size = 2,
 };
 /* split-source-end: 7c81ccf3cfd44690 */
-/* split-source: 206faca59eca353c */
+/* split-source: 9e9140b5220f0a5f */
 
 
 bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
 {
-    if (s->primary_nor_size < 2 ||
-        s->matrix_input_presence_site > s->primary_nor_size - 2 ||
-        s->matrix_input_sense_site > s->primary_nor_size - 2 ||
-        (s->matrix_input_sense_site2 &&
-         s->matrix_input_sense_site2 > s->primary_nor_size - 2) ||
-        s->board_status_input_descriptor) {
+    if (s->board_status_input_descriptor) {
         return true;
     }
     for (unsigned i = 0; i < 4; i++) {
@@ -892,19 +822,17 @@ bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
     }
     return false;
 }
-/* split-source-end: 206faca59eca353c */
-/* split-source: 7eb032e8cd581335 */
+/* split-source-end: 9e9140b5220f0a5f */
+/* split-source: 2a476ff667ef22eb */
 
 
-/* Temporary electrical approximation: opt-in distributed active-low rows.
- * Port order and ascending mask bits define rows; unrelated pins stay owned. */
+/* Byte and halfword matrices share one GPIO row and column circuit. */
 uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
                                             unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint64_t backing;
-    uint16_t output = 0, result;
-    unsigned row = 0;
+    uint16_t result;
 
     if (!size || size > sizeof(backing) ||
         offset > MSM5XXX_POC_MSM_SIZE ||
@@ -918,41 +846,16 @@ uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
         return backing;
     }
     backing |= s->matrix_input_sideband_mask;
-    if (s->matrix_input_pressed &&
-        s->matrix_input_row == MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW) {
-        backing &= ~s->matrix_input_sideband_mask;
-        s->matrix_input_active_reads++;
+    if (!msm5xxx_poc_matrix_wire_sense(s, backing, &result)) {
+        s->matrix_input_rejections++;
+        return backing;
     }
-    /* Every bank belongs to the same circuit. Actual output latches select
-     * rows during presence, individual-row, and other firmware reads. */
-    for (unsigned port = 0; port < 3; port++) {
-        if (!s->matrix_input_gpio_mask[port]) {
-            continue;
-        }
-        unsigned value = msm5xxx_poc_halfword_backing_read(s,
-            s->matrix_input_gpio_port[port] - MSM5XXX_POC_MSM_BASE, 1);
-        for (unsigned bit = 1; bit <= 0x80; bit <<= 1) {
-            if (s->matrix_input_gpio_mask[port] & bit) {
-                if (value & bit) {
-                    output |= 1U << row;
-                }
-                row++;
-            }
-        }
-    }
-    result = (backing & ~0xfU) | 0xf;
-    if (s->matrix_input_pressed && s->matrix_input_row < s->matrix_input_rows &&
-        (s->matrix_input_sense == 14 || s->matrix_input_sense == 13 ||
-         s->matrix_input_sense == 11 || s->matrix_input_sense == 7) &&
-        !(output & (1U << s->matrix_input_row))) {
-        result = (backing & ~0xfU) | s->matrix_input_sense;
-    }
-    if (s->matrix_input_pressed && (result & 0xf) != 0xf) {
+    if (s->matrix_input_pressed && result != backing) {
         s->matrix_input_active_reads++;
     }
     return result;
 }
-/* split-source-end: 7eb032e8cd581335 */
+/* split-source-end: 2a476ff667ef22eb */
 /* split-source: 8388144813ce57d5 */
 
 
@@ -989,7 +892,7 @@ void msm5xxx_poc_eeprom_gpio_update(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 641f6119e752ede2 */
-/* split-source: 9490ef2c7c2443b3 */
+/* split-source: 2be4583649958cce */
 
 
 uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset,
@@ -1017,7 +920,7 @@ uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset,
     }
     return value;
 }
-/* split-source-end: 9490ef2c7c2443b3 */
+/* split-source-end: 2be4583649958cce */
 /* split-source: 7e32aeaaf4607b38 */
 
 
@@ -1071,7 +974,7 @@ static uint64_t msm5xxx_poc_gpio_lcd_read(void *opaque, hwaddr offset,
                                    0x660 + offset, size);
 }
 /* split-source-end: a6831fb89c3c8416 */
-/* split-source: f0aef7d01cafb459 */
+/* split-source: d397ca5d30742ade */
 
 
 static void msm5xxx_poc_gpio_lcd_write(void *opaque, hwaddr offset,
@@ -1087,7 +990,7 @@ static void msm5xxx_poc_gpio_lcd_write(void *opaque, hwaddr offset,
     s->gpio_lcd_captures++;
     msm5xxx_poc_lcd_trace_write(s, 0x03000660, value & UINT16_MAX, size);
 }
-/* split-source-end: f0aef7d01cafb459 */
+/* split-source-end: d397ca5d30742ade */
 /* split-source: 68d98740c7ed23ea */
 
 
@@ -1099,7 +1002,7 @@ static const MemoryRegionOps msm5xxx_poc_gpio_lcd_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: 68d98740c7ed23ea */
-/* split-source: 8f9e20646812d6b0 */
+/* split-source: 7a12094b29716f25 */
 
 
 void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
@@ -1132,8 +1035,8 @@ void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
 invalid:
     error_setg(errp, "GPIO LCD observer requires exclusive GPIO660 backing");
 }
-/* split-source-end: 8f9e20646812d6b0 */
-/* split-source: 5ae6d1e053e2c944 */
+/* split-source-end: 7a12094b29716f25 */
+/* split-source: afce8ce658463bb4 */
 
 
 char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
@@ -1141,8 +1044,8 @@ char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     return g_strdup(s->gpio_lcd_enabled ? "on" : "");
 }
-/* split-source-end: 5ae6d1e053e2c944 */
-/* split-source: 3bfe34d07ea4eec1 */
+/* split-source-end: afce8ce658463bb4 */
+/* split-source: 6760fa530bd7432f */
 
 
 void msm5xxx_poc_set_gpio_lcd(Object *obj, const char *value, Error **errp)
@@ -1155,7 +1058,7 @@ void msm5xxx_poc_set_gpio_lcd(Object *obj, const char *value, Error **errp)
     }
     s->gpio_lcd_enabled = true;
 }
-/* split-source-end: 3bfe34d07ea4eec1 */
+/* split-source-end: 6760fa530bd7432f */
 /* split-source: 2fda81ac5d820457 */
 
 
@@ -1166,7 +1069,7 @@ char *msm5xxx_poc_get_gpio_lcd_state(Object *obj, Error **errp)
                            s->gpio_lcd_enabled, s->gpio_lcd_captures);
 }
 /* split-source-end: 2fda81ac5d820457 */
-/* split-source: f088d6c5e27202b4 */
+/* split-source: 0b7b74c07addf677 */
 
 
 /* Observe the active-low chip select and serial clock from the GPIO pins. */
@@ -1177,8 +1080,8 @@ static uint64_t msm5xxx_poc_gpio728_raster_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
                                    0x728 + offset, size);
 }
-/* split-source-end: f088d6c5e27202b4 */
-/* split-source: 8621d7a77ac8d4b0 */
+/* split-source-end: 0b7b74c07addf677 */
+/* split-source: 7b3280fa0b25ba90 */
 
 
 static void msm5xxx_poc_gpio728_raster_write(void *opaque, hwaddr offset,
@@ -1203,20 +1106,7 @@ static void msm5xxx_poc_gpio728_raster_write(void *opaque, hwaddr offset,
         msm5xxx_poc_lcd_trace_write(s, 0x03000728, bit, 2);
     }
 }
-/* split-source-end: 8621d7a77ac8d4b0 */
-
-static void msm5xxx_poc_gpio728_raster_select_update(
-    MSM5xxxPOCMachineState *s)
-{
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint16_t marker;
-    bool selected = !(msm5xxx_poc_backing_read(msm, 0x720, 2) & 0x800);
-
-    if (msm5xxx_gpio728_raster_select(&s->gpio728_raster, selected,
-                                      &marker)) {
-        msm5xxx_poc_lcd_trace_write(s, 0x03000728, marker, 2);
-    }
-}
+/* split-source-end: 7b3280fa0b25ba90 */
 /* split-source: e84e8180b771e140 */
 
 
@@ -1243,7 +1133,7 @@ void msm5xxx_poc_set_gpio728_raster(Object *obj, bool value, Error **errp)
     MSM5XXX_POC_MACHINE(obj)->gpio728_raster_enabled = value;
 }
 /* split-source-end: d16b89e4781e262a */
-/* split-source: a1c57037f9c93363 */
+/* split-source: 1bb7ba8766c565d6 */
 
 
 static void msm5xxx_poc_gpio728_raster_reset(void *opaque)
@@ -1251,6 +1141,9 @@ static void msm5xxx_poc_gpio728_raster_reset(void *opaque)
     MSM5xxxPOCMachineState *s = opaque;
     msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
 }
+/* split-source-end: 1bb7ba8766c565d6 */
+/* split-source: f61ed681289bac6e */
+
 
 
 void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
@@ -1278,7 +1171,7 @@ void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
     msm5xxx_gpio728_raster_reset(&s->gpio728_raster);
     qemu_register_reset(msm5xxx_poc_gpio728_raster_reset, s);
 }
-/* split-source-end: a1c57037f9c93363 */
+/* split-source-end: f61ed681289bac6e */
 /* split-source: 343c759490c841c8 */
 
 
@@ -1417,7 +1310,7 @@ static void msm5xxx_poc_legacy_rf_gpio_write(MSM5xxxPOCMachineState *s,
     }
 }
 /* split-source-end: ab4bf07eb327392d */
-/* split-source: 570f8f6b47c9e8c2 */
+/* split-source: 0bd54e30893b4556 */
 
 
 void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
@@ -1476,7 +1369,7 @@ void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
             msm5xxx_poc_backing_read(msm, 0x720, 2));
     }
 }
-/* split-source-end: 570f8f6b47c9e8c2 */
+/* split-source-end: 0bd54e30893b4556 */
 /* split-source: 6104b5566ad002b9 */
 
 
@@ -1488,6 +1381,20 @@ const MemoryRegionOps msm5xxx_poc_gpio_bank_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: 6104b5566ad002b9 */
+/* split-source: 44f869c022b3b8d1 */
+
+
+bool msm5xxx_poc_matrix_wire_board_status_descriptor_valid(
+    MSM5xxxPOCMachineState *s, uint64_t ram_start, uint64_t ram_end)
+{
+    return s->matrix_input_wires && s->board_status_input_enabled &&
+        s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x720 &&
+        s->board_status_input_mask &&
+        s->board_status_input_descriptor >= ram_start &&
+        (uint64_t)s->board_status_input_descriptor + 8 <= ram_end &&
+        !msm5xxx_poc_matrix_wires_conflict(s);
+}
+/* split-source-end: 44f869c022b3b8d1 */
 /* split-source: d2df37e6a21c66d8 */
 
 
@@ -1668,7 +1575,7 @@ char *msm5xxx_poc_get_board_status_descriptor(Object *obj, Error **errp)
     return g_strdup_printf("%x", s->board_status_input_descriptor);
 }
 /* split-source-end: 3c39913514fdbda8 */
-/* split-source: 6c0ca9f28fca7b2e */
+/* split-source: 85402e4209b62edb */
 
 
 void msm5xxx_poc_set_board_status_descriptor(Object *obj,
@@ -1679,9 +1586,6 @@ void msm5xxx_poc_set_board_status_descriptor(Object *obj,
     uint64_t descriptor;
 
     if (s->matrix_input_gpio || s->matrix_input_row_mask ||
-        (s->matrix_input_low5 && s->matrix_input_descriptor != 0x01816618 &&
-         s->matrix_input_descriptor != 0x0181661c &&
-         s->matrix_input_descriptor != 0x01103684) ||
         qemu_strtou64(value, NULL, 16, &descriptor) || !descriptor ||
         descriptor > UINT32_MAX - 0x38 || descriptor & 3) {
         error_setg(errp, "board-status-descriptor requires aligned descriptor");
@@ -1689,8 +1593,8 @@ void msm5xxx_poc_set_board_status_descriptor(Object *obj,
     }
     s->board_status_input_descriptor = descriptor;
 }
-/* split-source-end: 6c0ca9f28fca7b2e */
-/* split-source: f199ba175526eb85 */
+/* split-source-end: 85402e4209b62edb */
+/* split-source: ddb0de33795fcf54 */
 
 
 char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp)
@@ -1699,72 +1603,73 @@ char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp)
 
     (void)errp;
     if (s->matrix_input_gpio && s->matrix_input_sideband_mask) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
-            s->matrix_input_address, s->matrix_input_presence_site,
-            s->matrix_input_sense_site, s->matrix_input_gpio_port[0],
+        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x",
+            s->matrix_input_address, s->matrix_input_gpio_port[0],
             s->matrix_input_gpio_mask[0], s->matrix_input_gpio_port[1],
             s->matrix_input_gpio_mask[1], s->matrix_input_gpio_port[2],
             s->matrix_input_gpio_mask[2], s->matrix_input_sideband_mask);
     }
-    return s->matrix_input_gpio ? g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x",
-        s->matrix_input_address, s->matrix_input_presence_site,
-        s->matrix_input_sense_site, s->matrix_input_gpio_port[0],
+    return s->matrix_input_gpio ? g_strdup_printf("%x:%x:%x:%x:%x:%x:%x",
+        s->matrix_input_address, s->matrix_input_gpio_port[0],
         s->matrix_input_gpio_mask[0], s->matrix_input_gpio_port[1],
         s->matrix_input_gpio_mask[1], s->matrix_input_gpio_port[2],
         s->matrix_input_gpio_mask[2]) : g_strdup("");
 }
-/* split-source-end: f199ba175526eb85 */
-/* split-source: eadf2c52fe84e687 */
+/* split-source-end: ddb0de33795fcf54 */
+/* split-source: 1e1113e160cf4944 */
 
 
 void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
                                        Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint64_t fields[10] = { 0 };
+    uint64_t fields[8] = { 0 };
     const char *field = value;
+    unsigned count = 0;
     unsigned rows = 0;
 
     if (s->matrix_input_enabled || s->board_status_input_descriptor) {
         goto invalid;
     }
-    for (unsigned i = 0; i < 9; i++) {
+    for (unsigned i = 0; i < 7; i++) {
         const char *end;
 
         if (!field || !g_ascii_isxdigit(*field) ||
             qemu_strtou64(field, &end, 16, &fields[i]) < 0 ||
             fields[i] > UINT32_MAX ||
-            (i == 8 ? (*end != 0 && *end != ':') : *end != ':')) {
+            (i == 6 ? (*end != 0 && *end != ':') : *end != ':')) {
             goto invalid;
         }
-        field = end + (i != 8);
+        field = end + (i != 6);
+        count++;
     }
-    if (*field == ':') {
+    if (*field) {
         const char *end;
 
-        field++;
-        if (!g_ascii_isxdigit(*field) ||
-            qemu_strtou64(field, &end, 16, &fields[9]) < 0 || *end ||
-            fields[9] > UINT8_MAX || (fields[9] & 0xf) ||
-            (fields[9] && (fields[9] & (fields[9] - 1)))) {
+        if (*field++ != ':') {
             goto invalid;
         }
+        if (!g_ascii_isxdigit(*field) ||
+            qemu_strtou64(field, &end, 16, &fields[7]) < 0 || *end ||
+            fields[7] > UINT8_MAX || (fields[7] & 0xf) ||
+            (fields[7] && (fields[7] & (fields[7] - 1)))) {
+            goto invalid;
+        }
+        count++;
     }
     if (fields[0] < MSM5XXX_POC_MSM_BASE ||
         fields[0] >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-        fields[1] & 1 || fields[2] & 1 || fields[1] == fields[2] ||
-        s->primary_nor_size < 2 || fields[1] > s->primary_nor_size - 2 ||
-        fields[2] > s->primary_nor_size - 2) {
+        (count != 7 && count != 8)) {
         goto invalid;
     }
     for (unsigned i = 0; i < 3; i++) {
-        uint64_t address = fields[3 + 2 * i], mask = fields[4 + 2 * i];
+        uint64_t address = fields[1 + 2 * i], mask = fields[2 + 2 * i];
 
         /* Six rows may all be on PORT0. Only trailing banks may be omitted. */
         if (i && !address && !mask) {
             continue;
         }
-        if (i && !fields[4 + 2 * (i - 1)]) {
+        if (i && !fields[2 + 2 * (i - 1)]) {
             goto invalid;
         }
         if (address < MSM5XXX_POC_MSM_BASE ||
@@ -1773,7 +1678,7 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
             goto invalid;
         }
         for (unsigned j = 0; j < i; j++) {
-            if (address == fields[3 + 2 * j]) {
+            if (address == fields[1 + 2 * j]) {
                 goto invalid;
             }
         }
@@ -1790,16 +1695,16 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
         goto invalid;
     }
     s->matrix_input_address = fields[0];
-    s->matrix_input_presence_site = fields[1];
-    s->matrix_input_sense_site = fields[2];
     for (unsigned i = 0; i < 3; i++) {
-        s->matrix_input_gpio_port[i] = fields[3 + 2 * i];
-        s->matrix_input_gpio_mask[i] = fields[4 + 2 * i];
+        s->matrix_input_gpio_port[i] = fields[1 + 2 * i];
+        s->matrix_input_gpio_mask[i] = fields[2 + 2 * i];
+        s->matrix_input_wire_port[i] = fields[1 + 2 * i];
+        s->matrix_input_wire_mask[i] = fields[2 + 2 * i];
     }
     s->matrix_input_gpio = true;
     s->matrix_input_rows = rows;
     s->matrix_input_no_key = 0xf;
-    s->matrix_input_sideband_mask = fields[9];
+    s->matrix_input_sideband_mask = fields[7];
     s->matrix_input_sense_bitmap = (1U << 14) | (1U << 13) |
         (1U << 11) | (1U << 7);
     s->matrix_input_host_enabled = true;
@@ -1808,10 +1713,10 @@ void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
 
 invalid:
     error_setg(errp, "matrix-gpio requires exclusive "
-               "ADDRESS:PRESENCE_PC:ROW_PC:PORT0:MASK0:PORT1:MASK1:PORT2:MASK2"
+               "SENSE_ADDRESS:PORT0:MASK0:PORT1:MASK1:PORT2:MASK2"
                "[:SIDEBAND_MASK]");
 }
-/* split-source-end: eadf2c52fe84e687 */
+/* split-source-end: 1e1113e160cf4944 */
 /* split-source: 7e4238bca7bc3757 */
 
 
@@ -1871,4 +1776,22 @@ void msm5xxx_poc_set_eeprom_gpio(Object *obj, const char *value,
     s->eeprom_gpio_enabled = true;
 }
 /* split-source-end: 166c3cb4f261fde7 */
+/* split-source: 6233ac505097d8c6 */
+
+
+
+
+static void msm5xxx_poc_gpio728_raster_select_update(
+    MSM5xxxPOCMachineState *s)
+{
+    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint16_t marker;
+    bool selected = !(msm5xxx_poc_backing_read(msm, 0x720, 2) & 0x800);
+
+    if (msm5xxx_gpio728_raster_select(&s->gpio728_raster, selected,
+                                      &marker)) {
+        msm5xxx_poc_lcd_trace_write(s, 0x03000728, marker, 2);
+    }
+}
+/* split-source-end: 6233ac505097d8c6 */
 

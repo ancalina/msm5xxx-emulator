@@ -216,10 +216,6 @@ typedef struct {{
     bool small_nand_split_ports;
     uint32_t small_nand_data, small_nand_ale, small_nand_cle;
     uint32_t companion_base;
-    bool ready_poll_enabled;
-    bool ready_poll_control_enabled;
-    uint32_t ready_status_address;
-    uint32_t ready_control_address;
     int fake_ma5_port;
 }} MSM5xxxPOCMachineState;
 static int msm5xxx_poc_ma5_shared_lcd_port(const MSM5xxxPOCMachineState *s) {{
@@ -242,10 +238,6 @@ int main(void) {{
     assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
     s.companion_base = 0;
     s.fake_ma5_port = 1;
-    assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
-    s.fake_ma5_port = -1;
-    s.ready_poll_enabled = true;
-    s.ready_status_address = 0x02800004;
     assert(!msm5xxx_poc_lcd_claimed_by_small_nand(&s, 1));
     return 0;
 }}

@@ -50,7 +50,7 @@ class DMDPortNativeTests(unittest.TestCase):
             "msm5xxx_poc_dmd_5500_complete",
         )
         functions = "\n".join(function(name) for name in names)
-        latency = re.search(r"#define DMD5500_COMPLETION_NS [^\n]+", source)
+        latency = re.search(r"#define DMD5500_COMPLETION_NS [^\n]+", header)
         self.assertIsNotNone(latency)
         max_words = re.search(
             r"#define MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS [^\n]+", header

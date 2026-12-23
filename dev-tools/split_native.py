@@ -78,6 +78,8 @@ def definitions(text):
 
 def owner(name):
     name = name.removeprefix('msm5xxx_poc_').removeprefix('msm5xxx_')
+    if name in ('addr_in_lcd_port', 'lcd_claimed_by_small_nand'):
+        return 'flash'
     # Accessors stay beside their device; generic configuration lives in machine.
     accessor = bool(re.match(r'(get|set)_', name))
     name = re.sub(r'^(get|set)_', '', name)
@@ -125,7 +127,7 @@ def split(text):
         if not clean:
             header.append(raw)
             continue
-        if kind == 'header' and re.match(r'#\s*(define|undef)\s+(EXTERNAL_U32_PROPERTY|EXTERNAL_BOOL_PROPERTY|MA_HW_PATH_PROPERTY)\b', clean):
+        if kind == 'header' and re.match(r'#\s*(define|undef)\s+(EXTERNAL_U32_PROPERTY|EXTERNAL_BOOL_PROPERTY|MA_HW_PATH_PROPERTY|CHIP_LAYOUT_BLOCK_PROP)\b', clean):
             units.append(['properties', '', raw, '', False])
             continue
         if kind == 'header' and re.match(r'#\s*undef\b', clean):
@@ -140,7 +142,7 @@ def split(text):
                 raise ValueError(signature)
             name = match[1]
             units.append([owner(name), name, raw, signature, True])
-        elif clean.startswith(('EXTERNAL_U32_PROPERTY(', 'EXTERNAL_BOOL_PROPERTY(', 'MA_HW_PATH_PROPERTY(')):
+        elif clean.startswith(('EXTERNAL_U32_PROPERTY(', 'EXTERNAL_BOOL_PROPERTY(', 'MA_HW_PATH_PROPERTY(', 'CHIP_LAYOUT_BLOCK_PROP(')):
             units.append(['properties', '', raw, '', False])
         elif clean.startswith('type_init('):
             units.append(['machine', '', raw, '', False])
@@ -157,6 +159,12 @@ def split(text):
     for group, name, raw, signature, function in units:
         by_owner[group] += mask_c(raw)
     references = {group: set(re.findall(r'\b\w+\b', code)) for group, code in by_owner.items()}
+    prior_references = defaultdict(set)
+    forward_required = set()
+    for group, name, raw, signature, function in units:
+        if function and name and name in prior_references[group]:
+            forward_required.add((group, name))
+        prior_references[group].update(re.findall(r'\b\w+\b', mask_c(raw)))
     prototypes = []
     files = defaultdict(list)
     forwards = defaultdict(list)
@@ -173,7 +181,7 @@ def split(text):
             if external:
                 declaration = re.sub(r'\bstatic\s+', '', declaration, count=1)
                 prototypes.append(declaration + ';\n')
-            else:
+            elif (group, name) in forward_required:
                 forwards[group].append(declaration + ';\n')
         elif external:
             masked = mask_c(raw)

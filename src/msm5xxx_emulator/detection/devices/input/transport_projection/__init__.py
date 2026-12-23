@@ -22,5 +22,5 @@ from .contacts import (qemu_sd840_status_source, qemu_low5_rex_c80_property, qem
     qemu_halfword_matrix_property, qemu_distributed_sideband_producer, qemu_distributed_matrix_property, qemu_seven_row_matrix_property)
 from .halfword import (qemu_halfword_status_property, qemu_boot_keysense_property, qemu_row734_property, matrix_input_command, sideband_input_command)
 REQUIRES = {'eeprom_gpio_profile': ('eeprom', 'eeprom_gpio_profile'), 'qemu_board_revision_property': ('boot.transport_projection',
-    'qemu_board_revision_property'), '_required_board_contact_matrix_status_matches': ('board_contact', 'matrix_status_matches'), 'qemu_ready_poll_property': ('ready_poll',
-    'ready_poll_property'), '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata', 'legacy_irq_route_metadata_valid')}
+    'qemu_board_revision_property'), '_required_board_contact_matrix_status_matches': ('board_contact', 'matrix_status_matches'),
+    '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata', 'legacy_irq_route_metadata_valid')}

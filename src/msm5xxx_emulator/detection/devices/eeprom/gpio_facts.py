@@ -13,10 +13,15 @@ def _literal_values_match(image: bytes, literals) -> bool:
     return all(facts_for(image).thumb_literal_value(position, register) == expected for position, register, expected in literals)
 
 def _linked_descriptor_matches(context, linker, descriptor: int, expected: tuple[int, int, int]) -> bool:
-    if (linker is None or not linker.data_target <= descriptor <= linker.data_target + linker.data_size - 12):
-        return False
+    return _linked_descriptor_values(context, linker, descriptor) == expected
+
+def _linked_descriptor_values(context, linker, descriptor: int) -> tuple[int, int, int] | None:
+    if (linker is None or type(descriptor) is not int or type(linker.data_target) is not int or type(linker.data_size) is not int or type(linker.data_source) is not int or
+        not linker.data_target <= descriptor <= linker.data_target + linker.data_size - 12):
+        return None
     source = linker.data_source + descriptor - linker.data_target
-    return (0 <= source and source + 12 <= len(context.image) and context.view.read(source, 12, phase='reset', bank='primary') == struct.pack("<III", *expected))
+    raw = context.view.read(source, 12, phase='reset', bank='primary') if 0 <= source and source + 12 <= len(context.image) else None
+    return struct.unpack('<III', raw) if raw is not None else None
 
 def _call_counts(function):
     return Counter(target.address for _site, target in function.calls)
@@ -188,6 +193,11 @@ def _gpio_store_transitions(facts, function, accesses):
     return tuple(transitions)
 
 def _gpio_output_transitions(facts, function, accesses):
+    accesses = tuple(accesses)
+    key = (id(function), tuple(access.instruction for access in accesses))
+    return facts.memo('gpio-output-transitions', key, lambda: _gpio_output_transition_items(facts, function, accesses))
+
+def _gpio_output_transition_items(facts, function, accesses):
     """Resolve output writes through a preceding descriptor-backed value cell."""
     result = []
     for access in accesses:

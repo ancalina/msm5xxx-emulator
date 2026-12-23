@@ -15,7 +15,7 @@ The prototype currently provides:
 
 - ARMv4T execution with explicit reset CPSR and detected RAM/SP geometry;
 - deterministic instruction-counted virtual time;
-- native IRQ, SBI/DC0, LCD, ready-poll, matrix, exact-site MA2 command bus,
+- native IRQ, SBI/DC0, LCD, matrix, exact-site MA2 command bus,
   REX timer,
   Fujitsu x16 NOR, and GPIO 24LC256 boundaries;
 - persistent raw NOR/EEPROM images scoped by firmware SHA-256;

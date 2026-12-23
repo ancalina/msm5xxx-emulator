@@ -44,9 +44,6 @@ from msm5xxx_emulator.detection.contracts import (
     loaded_source_matches as _loaded_source_matches,
     source_class_limit as _firmware_source_class_limit,
 )
-_ready_poll_domain = device_domain('ready_poll')
-qemu_ready_poll_property = _ready_poll_domain.ready_poll_property
-qemu_runtime_ready_poll_property = _ready_poll_domain.runtime_ready_poll_property
 eeprom_gpio_profile = device_domain('eeprom').eeprom_gpio_profile
 qemu_watchdog_property = device_domain('watchdog.rules').watchdog_property
 small_page_nand_profile = device_domain('storage.small_page_nand').small_page_nand_profile
@@ -418,20 +415,6 @@ def qemu_loaded_uart_console_property(
         nor_overlay=nor_overlay)
 
 
-def qemu_uart2_tx_property(original: bytes, loaded: bytes, config: object,
-                           *, claimed: bool = False) -> str | None:
-    uart2_tx_property = device_domain('uart2.rules').uart2_tx_property
-    return uart2_tx_property(original, loaded, config, claimed=claimed)
-
-
-def qemu_sbi_property(config: object) -> tuple[str | None, str | None]:
-    return device_domain('sbi').bootstrap_property(config)
-
-
-def qemu_sbi_repeat_property(image: bytes, config: object) -> str | None:
-    return device_domain('sbi').repeat_property(image, config)
-
-
 qemu_board_revision_property = device_domain('boot.transport_projection').qemu_board_revision_property
 
 
@@ -599,8 +582,6 @@ def raw_loader_arguments(image: Path, max_size: int,
     return [argument for part, offset in parts for argument in (
         "-device", f"loader,file={part},addr=0x{offset:x},force-raw=on",
     )]
-
-
 
 
 legacy_dmd_loader_patch = device_domain('boot.transport_projection').legacy_dmd_loader_patch
@@ -1041,25 +1022,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         # Keep the established property slot while admission waits for the
         # final persistent/loader bytes below.
         sbi_slot = len(machine)
-        ready_property, ready_reject, ready_owner = qemu_runtime_ready_poll_property(
-            detector_image, self.config)
-        if ready_owner == "indexed-lcd":
-            self.config.detection_notes.append(
-                "QEMU closed indexed LCD bridge status enabled; "
-                "source-PC and selector bound, synchronous display writes"
-            )
-        elif ready_owner == "arm-tx":
-            self.config.detection_notes.append(
-                "QEMU source-closed ARM UART TX-empty pulse enabled; "
-                "existing Thumb consumer retained, no inbound RX data"
-            )
-        if ready_property is not None:
-            machine += f",{ready_property}"
-        elif ready_reject is not None:
-            self.config.detection_notes.append(
-                f"QEMU ready-poll bridge rejected: {ready_reject}; "
-                "native fallback retained"
-            )
         uart_property, uart_reject = qemu_uart_console_property(
             getattr(self.config, "uart_console", None), len(self.decoder.image)
         )
@@ -1386,8 +1348,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise ValueError(f"QEMU external bus plan rejected: {external_reject}")
-        legacy_battery = (self._battery_default_raw is not None and ',sbi=on' in sbi_fragment
-                          and 'sbi-bootstrap-only=on' not in sbi_fragment)
+        legacy_battery = (self._battery_default_raw is not None and
+                          ',sbi=on' in sbi_fragment)
         a00_battery = self._battery_default_raw is not None and ',sbi-a00=on' in sbi_fragment
         dc0_battery = bool(getattr(self.config, 'dc0_board_adc_profile', None) and
                            self.config.dc0_board_adc_profile.get('accepted'))
@@ -1579,11 +1541,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     upper_x16_profile, intel_profile, amd_profile,
                     self.config.upper_flash_address, self.config.secondary_flash_address,
                     self.config.native_nand_profile, self.config.nand_image)))
-        uart2_tx_property = qemu_uart2_tx_property(
-            detector_image, primary_seed, self.config,
-            claimed=ram_reserved is not None)
-        if uart2_tx_property is not None:
-            machine += "," + uart2_tx_property
         machine = device_domain('uart_console.selection').project_loaded_console(self, machine, detector_image, primary_seed, uart_property, uart_deferred, ram_reserved, mapped_primary_profile, upper_x16_profile, intel_profile, sharp_intel, amd_profile)
         if ram_reserved is not None:
             try:
@@ -2644,7 +2601,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                                                    level=peer[2], events=0, rejections=0)
 
 
-
     def _accept_qemu(self, listener: socket.socket,
                      channel: str = 'transport') -> socket.socket:
         listener.settimeout(0.1)
@@ -3348,8 +3304,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if record:
                 self._audio_ready.notify()
             return record
-
-
 
 
     def update_network_time(self, timestamp=None, refresh=False, ltm_off=None):

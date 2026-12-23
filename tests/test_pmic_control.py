@@ -13,7 +13,7 @@ class PmicControlTests(unittest.TestCase):
     def test_existing_serial_owner_keeps_its_native_property(self):
         fragment = device_domain('sbi.projection').runtime_fragment
         control = Mock(return_value='pmic-control=0:0000000000000000')
-        with patch.dict(fragment.__globals__, runtime_properties=lambda *args: (None, None, None),
+        with patch.dict(fragment.__globals__, runtime_properties=lambda *args: (None, None),
                         control_property=control):
             config = SimpleNamespace(external_bus={'machine_properties': {
                 'experimental-contract-gpio-pmic-serial': True}})

@@ -137,7 +137,6 @@ class FirmwareConfig:
     uart_console: dict[str, object] | None = None
     external_bus: dict[str, object] | None = None
     dc0_board_adc_profile: dict[str, object] | None = None
-    sbi_bootstrap_profile: dict[str, object] | None = None
     pmic_control_profile: dict[str, object] | None = None
     ram_bootstrap_profile: dict[str, object] | None = None
     native_nand_profile: dict[str, object] | None = None

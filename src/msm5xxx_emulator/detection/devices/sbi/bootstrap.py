@@ -4,7 +4,8 @@ from bisect import bisect_left, bisect_right
 import struct
 from capstone import arm as a
 from ...facts import CodeAddress, facts_for
-from .protocol import (BASE, APERTURE, EVENTS, _UNCONDITIONAL, _native_status, compatibility_events, SBI_BOOTSTRAP, SBI_BOOTSTRAP_VALIDATION)
+from .protocol import (BASE, APERTURE, EVENTS, _UNCONDITIONAL,
+                       _native_status)
 
 _STATE_WRITES = (a.ARM_INS_MSR, a.ARM_INS_CPS, a.ARM_INS_SETEND)
 
@@ -98,66 +99,6 @@ def _segment_is_closed(facts, function, start, end, symbolic_function, proven_ac
         return False
     return True
 
-def _literal_adjusts_to(facts, function, use, register, expected):
-    definitions = facts.reaching_definitions(function, use, register)
-    if definitions is None or len(definitions) != 1:
-        return False
-    update_site, = definitions
-    update = facts.decode(update_site)
-    if (update is None or update.id not in (a.ARM_INS_ADD, a.ARM_INS_SUB) or update.cc not in _UNCONDITIONAL):
-        return False
-    operands = update.operands
-    if (len(operands) == 2 and operands[0].type == a.ARM_OP_REG and operands[1].type == a.ARM_OP_IMM):
-        destination = source = operands[0].reg
-        amount = operands[1].imm
-    elif (len(operands) == 3 and operands[0].type == a.ARM_OP_REG and operands[1].type == a.ARM_OP_REG and operands[2].type == a.ARM_OP_IMM):
-        destination, source = operands[0].reg, operands[1].reg
-        amount = operands[2].imm
-    else:
-        return False
-    if destination != register or source != register:
-        return False
-    source_definitions = facts.reaching_definitions(function, update_site, source)
-    if source_definitions is None or len(source_definitions) != 1:
-        return False
-    literal = facts.literal(source_definitions[0])
-    if literal is None:
-        return False
-    value = literal.value + (amount if update.id == a.ARM_INS_ADD else -amount)
-    return value == expected
-
-def _event_values_use_literal_arithmetic(facts, function, accesses):
-    for index in (2, 3, 7):
-        access = accesses[index]
-        instruction = facts.decode(access.instruction)
-        if (instruction is None or not instruction.operands or instruction.operands[0].type != a.ARM_OP_REG or not _literal_adjusts_to(facts, function, access.instruction,
-            instruction.operands[0].reg, access.value)):
-            return False
-    return True
-
-def _events_reload_literal_bases(facts, function, accesses):
-    definitions = []
-    for access in accesses:
-        instruction = facts.decode(access.instruction)
-        memory = (next((operand.mem for operand in instruction.operands if operand.type == a.ARM_OP_MEM), None) if instruction is not None else None)
-        if memory is None:
-            return False
-        reaching = facts.reaching_definitions(function, access.instruction, memory.base)
-        if reaching is None or len(reaching) != 1 or facts.literal(reaching[0]) is None:
-            return False
-        definitions.append(reaching[0])
-    return len(set(definitions)) == len(accesses)
-
-def _payloads_precede_marker(facts, function, accesses, marker):
-    for access in accesses[4:6]:
-        instruction = facts.decode(access.instruction)
-        if instruction is None or instruction.operands[0].type != a.ARM_OP_REG:
-            return False
-        definitions = facts.reaching_definitions(function, access.instruction, instruction.operands[0].reg)
-        if (definitions is None or len(definitions) != 1 or definitions[0] is None or definitions[0].address >= marker):
-            return False
-    return True
-
 def _prove_entry(facts, entry: CodeAddress, reported_entry: int):
     whole = facts.function(entry, budget=1024)
     endpoints = (access.instruction for access in whole.accesses if access.operation == 'read' and access.address == BASE and access.width == 2)
@@ -177,33 +118,7 @@ def _prove_entry(facts, entry: CodeAddress, reported_entry: int):
         if (poll is None or not symbolic_region.complete or symbolic_region.truncated or not _segment_is_closed(facts, region, accesses[0].instruction, accesses[-1].instruction,
             symbolic_region, accesses, poll)):
             continue
-        last_write = accesses[5]
-        store = facts.decode(last_write.instruction)
-        poll_instruction = facts.decode(poll[0])
-        source_defs = (facts.reaching_definitions(region, last_write.instruction, next((op.mem.base for op in store.operands if op.type == a.ARM_OP_MEM), -1))
-            if store is not None else None)
-        direct_literal = (source_defs is not None and len(source_defs) == 1 and (literal := facts.literal(source_defs[0])) is not None and literal.value == BASE
-            + 0x10)
-        repeat_pc_matches = (entry.isa == 'thumb' and accesses[0].instruction.address == facts.base + reported_entry + 4)
-        adjusted_literal = (source_defs is not None and len(source_defs) == 1 and last_write.address == BASE + 0x10 and store is not None and
-            _literal_adjusts_to(facts, region, last_write.instruction, next((op.mem.base for op in store.operands if op.type == a.ARM_OP_MEM), -1), BASE + 0x10))
-        if repeat_pc_matches and direct_literal:
-            layout = 'thumb-sbi-bootstrap-direct-literal-v1'
-        elif (entry.isa == 'thumb' and _payloads_precede_marker(facts, region, accesses, facts.base + reported_entry)):
-            layout = 'thumb-sbi-bootstrap-preserved-register-v1'
-        elif (entry.isa == 'thumb' and _event_values_use_literal_arithmetic(facts, region, accesses)):
-            layout = 'thumb-sbi-bootstrap-literal-arithmetic-v1'
-        elif (entry.isa == 'thumb' and poll_instruction is not None and poll_instruction.cc in (a.ARM_CC_HS, a.ARM_CC_LO)):
-            layout = 'thumb-sbi-bootstrap-carry-loop-v1'
-        elif (entry.isa == 'thumb' and _events_reload_literal_bases(facts, region, accesses)):
-            layout = 'thumb-sbi-bootstrap-reloaded-literal-v1'
-        elif repeat_pc_matches and adjusted_literal:
-            layout = 'thumb-sbi-bootstrap-add-literal-v1'
-        elif entry.isa == 'arm':
-            layout = 'arm-sbi-bootstrap-immediate-v1'
-        else:
-            layout = 'thumb-sbi-bootstrap-facts-v1'
-        return reported_entry, layout
+        return reported_entry
     return None
 
 def _marker_has_base_store(facts, entry, marker_register):
@@ -340,47 +255,3 @@ def find_bootstraps(image: bytes, isa: str):
                     matches.add(proof)
         return tuple(sorted(matches))
     return facts.memo('sbi-bootstrap-matches', isa, extract)
-
-def bootstrap_layout_at(image: bytes, position: int) -> str | None:
-    matches = [layout for entry, layout in find_bootstraps(image, 'thumb') if entry == position]
-    return matches[0] if len(matches) == 1 else None
-
-def find_sbi_bootstrap_profile(image: bytes) -> dict[str, object] | None:
-    """Admit one source-bounded SBI bootstrap transaction."""
-    matches = list(find_bootstraps(image, 'thumb'))
-    if not matches:
-        matches = list(find_bootstraps(image, 'arm'))
-    if len(matches) != 1:
-        return None
-    entry, layout = matches[0]
-    bootstrap, validation = compatibility_events()
-    return { "signature": "thumb-sbi-bootstrap-only-v1", "admission": "temporary-evidence-gated", "accepted": True, "base_address": BASE, "bootstrap": bootstrap,
-        "validation": validation, "entries":[entry], "layout": layout, }
-
-def bootstrap_profile_matches(image, profile):
-    """Check a configured bootstrap profile against its source bytes."""
-    if not isinstance(profile, dict) or not isinstance(image, (bytes, bytearray, memoryview)):
-        return False
-    actual = find_sbi_bootstrap_profile(bytes(image))
-    fields = ('signature', 'admission', 'accepted', 'base_address',
-              'bootstrap', 'validation', 'entries')
-
-    def equal(left, right):
-        if type(left) is not type(right):
-            return False
-        if isinstance(left, dict):
-            return left.keys() == right.keys() and all(
-                equal(left[key], right[key]) for key in left)
-        if isinstance(left, (list, tuple)):
-            return len(left) == len(right) and all(
-                equal(a, b) for a, b in zip(left, right))
-        return left == right
-
-    return (actual is not None and all(
-        equal(profile.get(key), actual.get(key)) for key in fields))
-
-def arm_sbi_bootstrap_at(image: bytes, at: int) -> bool:
-    return any(entry == at for entry, _ in find_bootstraps(image, 'arm'))
-
-def find_arm_sbi_bootstraps(image: bytes) -> list[int]:
-    return [entry for entry, _ in find_bootstraps(image, 'arm')]

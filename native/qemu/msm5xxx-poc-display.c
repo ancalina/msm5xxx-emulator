@@ -1,78 +1,7 @@
 #include "msm5xxx-poc-internal.h"
 
-static MemTxResult msm5xxx_poc_dmd_program_write(void *opaque, hwaddr offset,
-    uint64_t value, unsigned size, MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_dmd_program_read(void *opaque, hwaddr offset,
-    uint64_t *value, unsigned size, MemTxAttrs attrs);
-static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
-                                                hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
-                                                      hwaddr offset,
-                                                      unsigned size);
-static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
-                                                   hwaddr offset,
-                                                   uint64_t value,
-                                                   unsigned size);
-static uint64_t msm5xxx_poc_dmd_5500_status_read(void *opaque,
-                                                 hwaddr offset,
-                                                 unsigned size);
-static void msm5xxx_poc_dmd_5500_status_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size);
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size);
-static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
-                                  uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_lcd029_read(void *opaque, hwaddr offset,
-                                      unsigned size);
-static void msm5xxx_poc_lcd029_write(void *opaque, hwaddr offset,
-                                    uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_lcd_aperture_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_lcd_aperture_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
-                                     unsigned size);
-static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
-                                  uint64_t value, unsigned size);
-static int msm5xxx_poc_ma5_shared_lcd_route(MSM5xxxPOCLCDPort *port,
-                                           hwaddr offset, unsigned size);
-static MemTxResult msm5xxx_poc_ma5_shared_lcd_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_ma5_shared_lcd_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
-static uint64_t msm5xxx_poc_direct_lcd_read(void *opaque, hwaddr offset,
-                                             unsigned size);
-static void msm5xxx_poc_direct_lcd_write(void *opaque, hwaddr offset,
-                                        uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_direct_lcd_control_read(void *opaque,
-                                                  hwaddr offset, unsigned size);
-static void msm5xxx_poc_direct_lcd_control_write(void *opaque, hwaddr offset,
-                                                uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_indexed_18_read(void *opaque, hwaddr offset,
-                                          unsigned size);
-static void msm5xxx_poc_indexed_18_write(void *opaque, hwaddr offset,
-                                       uint64_t value, unsigned size);
-static void msm5xxx_poc_external_lcd_18_window_command(
-    MSM5xxxPOCMachineState *s, uint16_t value);
-static void msm5xxx_poc_external_lcd_18_window_advance(
-    MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_external_lcd_18_window_read(
-    void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_external_lcd_18_window_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_external_lcd_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_external_lcd_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_boot_lcd_read(void *opaque, hwaddr offset,
-                                         unsigned size);
-static void msm5xxx_poc_boot_lcd_write(void *opaque, hwaddr offset,
-                                      uint64_t value, unsigned size);
 /* split-source: 0d2ecc01b0c3107b */
 
 
@@ -80,10 +9,7 @@ const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS] = {
     0x02000000, 0x02800000, 0x02c00000, 0x02200000,
 };
 /* split-source-end: 0d2ecc01b0c3107b */
-/* split-source: 6db6c6eb05710fb1 */
-
-/* split-source-end: 6db6c6eb05710fb1 */
-/* split-source: 49e3205026a700ab */
+/* split-source: b5fee35f70644776 */
 
 
 bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
@@ -120,11 +46,11 @@ bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
     g_byte_array_append(s->lcd_trace_buffer, record, sizeof(record));
     return true;
 }
-/* split-source-end: 49e3205026a700ab */
-/* split-source: 2e5635744971a25d */
+/* split-source-end: b5fee35f70644776 */
+/* split-source: 7f14d00518eb6b72 */
 
 
-int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s)
+static int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s)
 {
     int written;
     if (!s->lcd_trace_buffer || !s->lcd_trace_buffer->len) {
@@ -139,6 +65,9 @@ int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s)
     }
     return written;
 }
+/* split-source-end: 7f14d00518eb6b72 */
+/* split-source: 959d5e8d89af614f */
+
 
 void msm5xxx_poc_lcd_trace_flush(void *opaque)
 {
@@ -153,9 +82,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
         cc->get_pc(CPU(s->cpu)), instructions, instructions >> 32
     );
     msm5xxx_poc_lcd_stream_append(
-        s, MSM5XXX_POC_DEVICE_STREAM_TELEMETRY, s->ready_poll_status,
-        s->ready_poll_phase | (s->ready_poll_cycles << 8),
-        s->ready_poll_reads, s->ready_poll_responses
+        s, MSM5XXX_POC_DEVICE_STREAM_TELEMETRY, 0, 0, 0, 0
     );
     msm5xxx_poc_audio_pcm_telemetry(s);
     msm5xxx_display_bridge_checkpoint(s->display_bridge);
@@ -166,308 +93,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
     timer_mod(s->lcd_trace_timer,
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
 }
-/* split-source-end: 2e5635744971a25d */
-
-#define DMD5500_COMPLETION_NS 5000000
-
-static const hwaddr dmd_program_ports[] = {
-    0x0300004c, 0x03000050, 0x0300005c,
-};
-
-hwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,
-                                             unsigned index)
-{
-    if (index < ARRAY_SIZE(dmd_program_ports)) {
-        return dmd_program_ports[index];
-    }
-    if (index < 5) {
-        hwaddr base = s->dmd_program_readback_760 ? 0x03000760 : 0x030007e0;
-        return base + (index == 3 ? 8 : 12);
-    }
-    return 0;
-}
-
-static void msm5xxx_poc_dmd_program_regions(MSM5xxxPOCMachineState *s,
-                                             bool forwarding)
-{
-    if (!s->dmd_programming_mapped) {
-        return;
-    }
-    for (unsigned i = 0; i < ARRAY_SIZE(s->dmd_program_region); i++) {
-        memory_region_set_enabled(&s->dmd_program_region[i], !forwarding);
-    }
-}
-
-void msm5xxx_poc_dmd_program_reset(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    s->dmd_program_phase = DMD_PROGRAM_IDLE;
-    s->dmd_program_word_count = 0;
-    s->dmd_program_even_reads = 0;
-    s->dmd_program_odd_reads = 0;
-    s->dmd_program_data_port = 0;
-    s->dmd_program_status_pending = false;
-    msm5xxx_poc_dmd_program_regions(s, false);
-}
-
-static MemTxResult msm5xxx_poc_dmd_program_forward(
-    MSM5xxxPOCDMDProgramPort *port, hwaddr offset, uint64_t *value,
-    unsigned size, MemTxAttrs attrs, bool write)
-{
-    uint8_t bytes[8] = {0};
-    hwaddr address = msm5xxx_poc_dmd_program_port_address(port->machine,
-                                                         port->index) + offset;
-    MemTxResult result;
-
-    if (!size || size > sizeof(bytes) || !address ||
-        offset > UINT64_MAX - address) {
-        return MEMTX_ERROR;
-    }
-    msm5xxx_poc_dmd_program_regions(port->machine, true);
-    if (write) {
-        msm5xxx_poc_backing_write(bytes, 0, *value, size);
-        result = address_space_write(&address_space_memory, address, attrs,
-                                     bytes, size);
-    } else {
-        result = address_space_read(&address_space_memory, address, attrs,
-                                    bytes, size);
-        if (result == MEMTX_OK) {
-            *value = msm5xxx_poc_backing_read(bytes, 0, size);
-        }
-    }
-    msm5xxx_poc_dmd_program_regions(port->machine, false);
-    return result;
-}
-
-static MemTxResult msm5xxx_poc_dmd_program_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs)
-{
-    MSM5xxxPOCDMDProgramPort *port = opaque;
-    MSM5xxxPOCMachineState *s = port->machine;
-    MemTxResult result = msm5xxx_poc_dmd_program_forward(
-        port, offset, &value, size, attrs, true);
-
-    if (result != MEMTX_OK || offset) {
-        return result;
-    }
-    if (port->index == 2 && size == 1 && value == 0) {
-        s->dmd_program_phase = DMD_PROGRAM_HOLD;
-        s->dmd_program_word_count = 0;
-        s->dmd_program_even_reads = 0;
-        s->dmd_program_odd_reads = 0;
-        s->dmd_program_status_pending = false;
-    } else if (port->index == 0 && size == 2 && value == 0 &&
-               s->dmd_program_phase == DMD_PROGRAM_HOLD) {
-        s->dmd_program_phase = DMD_PROGRAM_STREAM;
-    } else if (port->index == 1 && size == 2 &&
-               s->dmd_program_phase == DMD_PROGRAM_STREAM &&
-               s->dmd_program_word_count < MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS) {
-        s->dmd_program_words[s->dmd_program_word_count++] = value;
-    } else if (port->index == 3 && size == 1 &&
-               value == 0x0e && s->dmd_program_phase == DMD_PROGRAM_STREAM &&
-               s->dmd_program_word_count >= 2 &&
-               !(s->dmd_program_word_count & 1)) {
-        s->dmd_program_data_port = port->index;
-        s->dmd_program_phase = DMD_PROGRAM_READ_SETUP;
-        s->dmd_program_even_reads = 0;
-        s->dmd_program_odd_reads = 0;
-        s->dmd_program_status_pending = false;
-    } else if (port->index == 4 && size == 1 &&
-               value == 0 &&
-               port->index == s->dmd_program_data_port + 1 &&
-               s->dmd_program_phase == DMD_PROGRAM_READ_SETUP) {
-        s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
-        s->dmd_program_status_pending = true;
-    } else if (port->index == 4 && size == 1 &&
-               value == 0 &&
-               port->index == s->dmd_program_data_port + 1 &&
-               s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
-               s->dmd_program_even_reads == s->dmd_program_word_count / 2) {
-        s->dmd_program_phase = DMD_PROGRAM_READ_ODD;
-        s->dmd_program_odd_reads = 0;
-    }
-    return result;
-}
-
-static MemTxResult msm5xxx_poc_dmd_program_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs)
-{
-    MSM5xxxPOCDMDProgramPort *port = opaque;
-    MSM5xxxPOCMachineState *s = port->machine;
-    unsigned pairs = s->dmd_program_word_count / 2;
-
-    if (!offset && port->index == s->dmd_program_data_port && size == 1 &&
-        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
-        s->dmd_program_status_pending) {
-        *value = 0;
-        s->dmd_program_status_pending = false;
-        return MEMTX_OK;
-    }
-    if (!offset && port->index == s->dmd_program_data_port && size == 2 &&
-        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
-        !s->dmd_program_status_pending && s->dmd_program_even_reads < pairs) {
-        *value = s->dmd_program_words[2 * s->dmd_program_even_reads + 1];
-        if (++s->dmd_program_even_reads == pairs) {
-            s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
-        }
-        return MEMTX_OK;
-    }
-    if (!offset && port->index == s->dmd_program_data_port + 1 && size == 2 &&
-        s->dmd_program_phase == DMD_PROGRAM_READ_ODD &&
-        s->dmd_program_odd_reads < pairs) {
-        *value = s->dmd_program_words[2 * s->dmd_program_odd_reads];
-        if (++s->dmd_program_odd_reads == pairs) {
-            s->dmd_program_phase = DMD_PROGRAM_DONE;
-        }
-        return MEMTX_OK;
-    }
-    return msm5xxx_poc_dmd_program_forward(port, offset, value, size,
-                                            attrs, false);
-}
-
-const MemoryRegionOps msm5xxx_poc_dmd_program_ops = {
-    .read_with_attrs = msm5xxx_poc_dmd_program_read,
-    .write_with_attrs = msm5xxx_poc_dmd_program_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 4,
-    .valid.unaligned = true,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 4,
-    .impl.unaligned = true,
-};
-
-static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
-                                                hwaddr offset,
-                                                unsigned size)
-{
-    (void)opaque;
-    (void)offset;
-    (void)size;
-    return 0;
-}
-
-static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size)
-{
-    MSM5xxxPOCDMD5500Port *port = opaque;
-    MSM5xxxPOCMachineState *s = port->machine;
-
-    if (port->completion) {
-        return;
-    }
-    if (offset || size != 2 || value || s->dmd_5500_pending ||
-        s->dmd_5500_complete) {
-        s->dmd_5500_rejections++;
-        return;
-    }
-    s->dmd_5500_pending = true;
-    s->dmd_5500_moved = port->moved;
-    s->dmd_5500_starts++;
-    /* shortcut: 5 ms completion latency, replace when measured hardware timing exists. */
-    timer_mod_ns(s->dmd_5500_timer,
-                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
-                 DMD5500_COMPLETION_NS);
-}
-
-static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
-                                                      hwaddr offset,
-                                                      unsigned size)
-{
-    MSM5xxxPOCDMD5500Port *port = opaque;
-    MSM5xxxPOCMachineState *s = port->machine;
-
-    if (!port->completion || port->moved != s->dmd_5500_moved ||
-        offset || size != 2) {
-        return 0;
-    }
-    return s->dmd_5500_complete ? UINT16_MAX : 0;
-}
-
-static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
-                                                   hwaddr offset,
-                                                   uint64_t value,
-                                                   unsigned size)
-{
-    MSM5xxxPOCDMD5500Port *port = opaque;
-    MSM5xxxPOCMachineState *s = port->machine;
-
-    if (port->completion && port->moved == s->dmd_5500_moved &&
-        !offset && size == 2 && !value) {
-        s->dmd_5500_complete = false;
-    } else if (port->completion) {
-        s->dmd_5500_rejections++;
-    }
-}
-
-static uint64_t msm5xxx_poc_dmd_5500_status_read(void *opaque,
-                                                 hwaddr offset,
-                                                 unsigned size)
-{
-    (void)opaque;
-    return !offset && size == 2 ? 0x6c : 0;
-}
-
-static void msm5xxx_poc_dmd_5500_status_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size)
-{
-}
-
-void msm5xxx_poc_dmd_5500_complete(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (!s->dmd_5500_pending) {
-        return;
-    }
-    s->dmd_5500_pending = false;
-    s->dmd_5500_complete = true;
-    s->dmd_5500_responses++;
-}
-
-const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops = {
-    .read = msm5xxx_poc_dmd_5500_start_read,
-    .write = msm5xxx_poc_dmd_5500_start_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 4,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 4,
-};
-
-const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops = {
-    .read = msm5xxx_poc_dmd_5500_completion_read,
-    .write = msm5xxx_poc_dmd_5500_completion_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 2,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 2,
-};
-
-const MemoryRegionOps msm5xxx_poc_dmd_5500_status_ops = {
-    .read = msm5xxx_poc_dmd_5500_status_read,
-    .write = msm5xxx_poc_dmd_5500_status_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 2,
-    .impl.min_access_size = 1,
-    .impl.max_access_size = 2,
-};
-
-static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
-                                     unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset + size > MSM5XXX_POC_DC0_SIZE) {
-        return 0;
-    }
-    return msm5xxx_poc_backing_read(s->dc0_backing, offset, size);
-}
+/* split-source-end: 959d5e8d89af614f */
 /* split-source: c45d40c1b2b0f1eb */
 
 
@@ -530,7 +156,7 @@ const MemoryRegionOps msm5xxx_poc_dc0_ops = {
     .impl.max_access_size = 2,
 };
 /* split-source-end: e3b702893085e9b6 */
-/* split-source: 168517a05545daab */
+/* split-source: 3ee8f8dbec95ba8a */
 
 
 void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
@@ -570,7 +196,7 @@ void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
     }
     s->lcd_trace_count++;
 }
-/* split-source-end: 168517a05545daab */
+/* split-source-end: 3ee8f8dbec95ba8a */
 /* split-source: a8f3320f408fce03 */
 
 
@@ -704,7 +330,7 @@ const MemoryRegionOps msm5xxx_poc_lcd_aperture_ops = {
     .impl.max_access_size = 4,
 };
 /* split-source-end: b935b2929b0ee33e */
-/* split-source: 0970148bc32fb124 */
+/* split-source: b5f89a4ad8bbe491 */
 
 
 static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
@@ -713,9 +339,6 @@ static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
     MSM5xxxPOCLCDPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
     uint64_t value;
-    uint32_t address;
-    CPUClass *cc;
-    uint64_t now;
 
     if (offset + size > MSM5XXX_POC_LCD_SIZE) {
         return 0;
@@ -724,39 +347,29 @@ static uint64_t msm5xxx_poc_lcd_read(void *opaque, hwaddr offset,
     value = msm5xxx_poc_backing_read(
         s->lcd_backing[port->index], offset, size
     );
-    address = msm5xxx_poc_lcd_bases[port->index] + offset;
-    if (!s->ready_poll_lcd_enabled || size != 2 ||
-        address != s->ready_status_address || s->ready_poll_phase != 1) {
-        return value;
-    }
-    cc = CPU_GET_CLASS(s->cpu);
-    if (cc->get_pc(CPU(s->cpu)) !=
-        s->ready_poll_entry + s->ready_status_pc_offset) {
-        return value;
-    }
-    s->ready_poll_phase = 0;
-    s->ready_poll_reads++;
-    if (!(value & s->ready_status_mask)) {
-        return value;
-    }
-    s->ready_poll_cycles++;
-    now = icount_get_raw();
-    if (s->ready_poll_status == MSM5XXX_POC_READY_OBSERVING) {
-        s->ready_poll_status = MSM5XXX_POC_READY_CANDIDATE;
-        s->ready_poll_first_icount = now;
-    } else if (s->ready_poll_status == MSM5XXX_POC_READY_CANDIDATE &&
-               now - s->ready_poll_first_icount >=
-                   MSM5XXX_POC_READY_POLL_DELAY) {
-        s->ready_poll_status = MSM5XXX_POC_READY_ACCEPTED;
-    }
-    if (s->ready_poll_status == MSM5XXX_POC_READY_ACCEPTED) {
-        s->ready_poll_responses++;
-        return value & ~s->ready_status_mask;
+    if (port->index == 1 && offset == 0x0c && size == 2 &&
+        s->lcd_status_active[port->index] &&
+        s->lcd_status_read_pending[port->index]) {
+        if (s->lcd_busy[port->index] && (value & 8u)) {
+            uint64_t now = icount_get_raw();
+
+            if (!s->lcd_busy_timing_started[port->index]) {
+                s->lcd_busy_started[port->index] = now;
+                s->lcd_busy_timing_started[port->index] = true;
+            } else if (now - s->lcd_busy_started[port->index] >=
+                       MSM5XXX_POC_LCD_BUSY_CYCLES) {
+                s->lcd_busy[port->index] = false;
+            }
+        }
+        if (!s->lcd_busy[port->index]) {
+            value &= ~8u;
+        }
+        s->lcd_status_read_pending[port->index] = false;
     }
     return value;
 }
-/* split-source-end: 0970148bc32fb124 */
-/* split-source: 1abdc7ecedad3766 */
+/* split-source-end: b5f89a4ad8bbe491 */
+/* split-source: f269aa3832bf05fb */
 
 
 static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
@@ -764,22 +377,9 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCLCDPort *port = opaque;
     MSM5xxxPOCMachineState *s = port->machine;
-    uint32_t address;
 
     if (offset + size > MSM5XXX_POC_LCD_SIZE) {
         return;
-    }
-    address = msm5xxx_poc_lcd_bases[port->index] + offset;
-    if (s->ready_poll_lcd_enabled && size == 2 &&
-        address == s->ready_control_address &&
-        value == s->ready_control_value &&
-        s->ready_poll_status != MSM5XXX_POC_READY_REJECTED) {
-        CPUClass *cc = CPU_GET_CLASS(s->cpu);
-
-        if (cc->get_pc(CPU(s->cpu)) ==
-            s->ready_poll_entry + s->ready_control_pc_offset) {
-            s->ready_poll_phase = 1;
-        }
     }
     s->lcd_writes[port->index]++;
     msm5xxx_poc_lcd_trace_write(
@@ -788,8 +388,16 @@ static void msm5xxx_poc_lcd_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(
         s->lcd_backing[port->index], offset, value, size
     );
+    if (port->index == 1 && offset == 0x8 && size == 2 && value == 8) {
+        s->lcd_status_read_pending[port->index] = true;
+        if (!s->lcd_status_active[port->index]) {
+            s->lcd_status_active[port->index] = true;
+            s->lcd_busy[port->index] = true;
+            s->lcd_busy_timing_started[port->index] = false;
+        }
+    }
 }
-/* split-source-end: 1abdc7ecedad3766 */
+/* split-source-end: f269aa3832bf05fb */
 /* split-source: e92ad018a8a75a3e */
 
 
@@ -820,7 +428,7 @@ int msm5xxx_poc_ma5_shared_lcd_port(const MSM5xxxPOCMachineState *s)
     return selected;
 }
 /* split-source-end: e92ad018a8a75a3e */
-/* split-source: 1ddfdf695950dbe9 */
+/* split-source: 3c81b1613f3a8baf */
 
 
 /* Route exact byte accesses at the shared audio index/data ports. */
@@ -836,7 +444,7 @@ static int msm5xxx_poc_ma5_shared_lcd_route(MSM5xxxPOCLCDPort *port,
     return address == s->audio_base ||
            address == (uint64_t)s->audio_base + s->audio_data_offset;
 }
-/* split-source-end: 1ddfdf695950dbe9 */
+/* split-source-end: 3c81b1613f3a8baf */
 /* split-source: 239649b698e7b4ce */
 
 
@@ -1517,7 +1125,7 @@ bool msm5xxx_poc_get_lcd_trace(Object *obj, Error **errp)
     return MSM5XXX_POC_MACHINE(obj)->lcd_trace_enabled;
 }
 /* split-source-end: 848d828abd411688 */
-/* split-source: b437b6959a07e65a */
+/* split-source: 3f2457b4322696c5 */
 
 
 void msm5xxx_poc_set_lcd_trace(Object *obj, bool value, Error **errp)
@@ -1529,7 +1137,7 @@ void msm5xxx_poc_set_lcd_trace(Object *obj, bool value, Error **errp)
     }
     s->lcd_trace_enabled = value;
 }
-/* split-source-end: b437b6959a07e65a */
+/* split-source-end: 3f2457b4322696c5 */
 /* split-source: 39b906423d427250 */
 
 
@@ -1550,119 +1158,6 @@ void msm5xxx_poc_set_lcd_trace_chardev(Object *obj, const char *value,
     s->lcd_trace_chardev = g_strdup(value);
 }
 /* split-source-end: be3ab87bb55cad93 */
-/* split-source: 3e401aaef82be77c */
-
-
-char *msm5xxx_poc_get_lcd_status_poll(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->ready_poll_lcd_enabled) {
-        return g_strdup("");
-    }
-    return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x",
-                           s->ready_status_address, s->ready_status_mask,
-                           s->ready_control_address, s->ready_control_value,
-                           s->ready_poll_entry, s->ready_status_pc_offset,
-                           s->ready_control_pc_offset);
-}
-/* split-source-end: 3e401aaef82be77c */
-/* split-source: f5fce87654854aa1 */
-
-
-void msm5xxx_poc_set_lcd_status_poll(Object *obj, const char *value,
-                                            Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, mask, command, command_value, entry;
-    unsigned read_offset, write_offset, i;
-    char trailing;
-
-    if (s->ready_poll_enabled ||
-        sscanf(value, "%x:%x:%x:%x:%x:%x:%x%c", &status, &mask,
-               &command, &command_value, &entry, &read_offset,
-               &write_offset, &trailing) != 7 ||
-        (status & 1) || (command & 1) || status != command + 4 ||
-        !mask || mask > UINT8_MAX || (mask & (mask - 1)) ||
-        command_value > UINT16_MAX || (entry & 1) ||
-        (read_offset & 1) || (write_offset & 1) ||
-        write_offset >= read_offset || read_offset > 0x1000 ||
-        read_offset + 2 > s->primary_nor_size ||
-        entry > s->primary_nor_size - read_offset - 2) {
-        error_setg(
-            errp,
-            "lcd-status-poll must be STATUS:ONE_BIT_MASK:COMMAND:"
-            "COMMAND_VALUE:ENTRY:READ_OFF:WRITE_OFF"
-        );
-        return;
-    }
-    for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
-        hwaddr base = msm5xxx_poc_lcd_bases[i];
-
-        if (command >= base && command <= base + MSM5XXX_POC_LCD_SIZE - 2 &&
-            status >= base && status <= base + MSM5XXX_POC_LCD_SIZE - 2) {
-            break;
-        }
-    }
-    if (i == MSM5XXX_POC_LCD_PORTS) {
-        error_setg(errp, "lcd-status-poll addresses must share one LCD port");
-        return;
-    }
-    s->ready_status_address = status;
-    s->ready_status_mask = mask;
-    s->ready_control_address = command;
-    s->ready_control_value = command_value;
-    s->ready_poll_entry = entry;
-    s->ready_status_pc_offset = read_offset;
-    s->ready_control_pc_offset = write_offset;
-    s->ready_poll_lcd_enabled = true;
-    s->ready_poll_enabled = true;
-}
-/* split-source-end: f5fce87654854aa1 */
-bool msm5xxx_poc_get_dmd_programming(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->dmd_programming_enabled;
-}
-
-void msm5xxx_poc_set_dmd_programming(Object *obj, bool value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    s->dmd_programming_enabled = value;
-}
-
-bool msm5xxx_poc_get_dmd_program_readback_760(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760;
-}
-
-void msm5xxx_poc_set_dmd_program_readback_760(Object *obj, bool value,
-                                               Error **errp)
-{
-    MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760 = value;
-}
-
-bool msm5xxx_poc_get_dmd_5500_device(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->dmd_5500_enabled;
-}
-
-void msm5xxx_poc_set_dmd_5500_device(Object *obj, bool value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    s->dmd_5500_enabled = value;
-}
-
-void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
-                                                 const char *name,
-                                                 void *opaque, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value = s->dc0_board_adc_value;
-
-    visit_type_uint32(v, name, &value, errp);
-}
 /* split-source: f9f149dc50aaa4fd */
 
 
@@ -1716,4 +1211,493 @@ void msm5xxx_poc_set_dc0_battery_mux(Object *obj, Visitor *v,
     s->dc0_battery_mux = value;
 }
 /* split-source-end: df0dc70d0ffef338 */
+/* split-source: d0fc91cc1d5ddbfe */
+
+
+char *get_verification_lcd_pending(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->lcd_trace_buffer && s->lcd_trace_buffer->len && s->lcd_trace_timer) {
+        if (s->verification_lossless) {
+            msm5xxx_poc_lcd_trace_drain(s);
+        } else {
+            msm5xxx_poc_lcd_trace_flush(s);
+        }
+    }
+    return g_strdup_printf("%u", s->lcd_trace_buffer ? s->lcd_trace_buffer->len : 0);
+}
+/* split-source-end: d0fc91cc1d5ddbfe */
+/* split-source: f2127c12d4a36f80 */
+
+
+
+static const hwaddr dmd_program_ports[] = {
+    0x0300004c, 0x03000050, 0x0300005c,
+};
+/* split-source-end: f2127c12d4a36f80 */
+/* split-source: d8282b6c74d41be4 */
+
+
+
+
+hwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,
+                                             unsigned index)
+{
+    if (index < ARRAY_SIZE(dmd_program_ports)) {
+        return dmd_program_ports[index];
+    }
+    if (index < 5) {
+        hwaddr base = s->dmd_program_readback_760 ? 0x03000760 : 0x030007e0;
+        return base + (index == 3 ? 8 : 12);
+    }
+    return 0;
+}
+/* split-source-end: d8282b6c74d41be4 */
+/* split-source: 14e35965005357fb */
+
+
+
+
+static void msm5xxx_poc_dmd_program_regions(MSM5xxxPOCMachineState *s,
+                                             bool forwarding)
+{
+    if (!s->dmd_programming_mapped) {
+        return;
+    }
+    for (unsigned i = 0; i < ARRAY_SIZE(s->dmd_program_region); i++) {
+        memory_region_set_enabled(&s->dmd_program_region[i], !forwarding);
+    }
+}
+/* split-source-end: 14e35965005357fb */
+/* split-source: 4dcdb6aa7446bef6 */
+
+
+
+
+void msm5xxx_poc_dmd_program_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    s->dmd_program_phase = DMD_PROGRAM_IDLE;
+    s->dmd_program_word_count = 0;
+    s->dmd_program_even_reads = 0;
+    s->dmd_program_odd_reads = 0;
+    s->dmd_program_data_port = 0;
+    s->dmd_program_status_pending = false;
+    msm5xxx_poc_dmd_program_regions(s, false);
+}
+/* split-source-end: 4dcdb6aa7446bef6 */
+/* split-source: f12b219cb2508ff3 */
+
+
+
+
+static MemTxResult msm5xxx_poc_dmd_program_forward(
+    MSM5xxxPOCDMDProgramPort *port, hwaddr offset, uint64_t *value,
+    unsigned size, MemTxAttrs attrs, bool write)
+{
+    uint8_t bytes[8] = {0};
+    hwaddr address = msm5xxx_poc_dmd_program_port_address(port->machine,
+                                                         port->index) + offset;
+    MemTxResult result;
+
+    if (!size || size > sizeof(bytes) || !address ||
+        offset > UINT64_MAX - address) {
+        return MEMTX_ERROR;
+    }
+    msm5xxx_poc_dmd_program_regions(port->machine, true);
+    if (write) {
+        msm5xxx_poc_backing_write(bytes, 0, *value, size);
+        result = address_space_write(&address_space_memory, address, attrs,
+                                     bytes, size);
+    } else {
+        result = address_space_read(&address_space_memory, address, attrs,
+                                    bytes, size);
+        if (result == MEMTX_OK) {
+            *value = msm5xxx_poc_backing_read(bytes, 0, size);
+        }
+    }
+    msm5xxx_poc_dmd_program_regions(port->machine, false);
+    return result;
+}
+/* split-source-end: f12b219cb2508ff3 */
+/* split-source: 5bbf3a38d4c90ce8 */
+
+
+
+
+static MemTxResult msm5xxx_poc_dmd_program_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCDMDProgramPort *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
+    MemTxResult result = msm5xxx_poc_dmd_program_forward(
+        port, offset, &value, size, attrs, true);
+
+    if (result != MEMTX_OK || offset) {
+        return result;
+    }
+    if (port->index == 2 && size == 1 && value == 0) {
+        s->dmd_program_phase = DMD_PROGRAM_HOLD;
+        s->dmd_program_word_count = 0;
+        s->dmd_program_even_reads = 0;
+        s->dmd_program_odd_reads = 0;
+        s->dmd_program_status_pending = false;
+    } else if (port->index == 0 && size == 2 && value == 0 &&
+               s->dmd_program_phase == DMD_PROGRAM_HOLD) {
+        s->dmd_program_phase = DMD_PROGRAM_STREAM;
+    } else if (port->index == 1 && size == 2 &&
+               s->dmd_program_phase == DMD_PROGRAM_STREAM &&
+               s->dmd_program_word_count < MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS) {
+        s->dmd_program_words[s->dmd_program_word_count++] = value;
+    } else if (port->index == 3 && size == 1 &&
+               value == 0x0e && s->dmd_program_phase == DMD_PROGRAM_STREAM &&
+               s->dmd_program_word_count >= 2 &&
+               !(s->dmd_program_word_count & 1)) {
+        s->dmd_program_data_port = port->index;
+        s->dmd_program_phase = DMD_PROGRAM_READ_SETUP;
+        s->dmd_program_even_reads = 0;
+        s->dmd_program_odd_reads = 0;
+        s->dmd_program_status_pending = false;
+    } else if (port->index == 4 && size == 1 &&
+               value == 0 &&
+               port->index == s->dmd_program_data_port + 1 &&
+               s->dmd_program_phase == DMD_PROGRAM_READ_SETUP) {
+        s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
+        s->dmd_program_status_pending = true;
+    } else if (port->index == 4 && size == 1 &&
+               value == 0 &&
+               port->index == s->dmd_program_data_port + 1 &&
+               s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+               s->dmd_program_even_reads == s->dmd_program_word_count / 2) {
+        s->dmd_program_phase = DMD_PROGRAM_READ_ODD;
+        s->dmd_program_odd_reads = 0;
+    }
+    return result;
+}
+/* split-source-end: 5bbf3a38d4c90ce8 */
+/* split-source: 2e34664b686ce862 */
+
+
+
+
+static MemTxResult msm5xxx_poc_dmd_program_read(
+    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
+    MemTxAttrs attrs)
+{
+    MSM5xxxPOCDMDProgramPort *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
+    unsigned pairs = s->dmd_program_word_count / 2;
+
+    if (!offset && port->index == s->dmd_program_data_port && size == 1 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+        s->dmd_program_status_pending) {
+        *value = 0;
+        s->dmd_program_status_pending = false;
+        return MEMTX_OK;
+    }
+    if (!offset && port->index == s->dmd_program_data_port && size == 2 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
+        !s->dmd_program_status_pending && s->dmd_program_even_reads < pairs) {
+        *value = s->dmd_program_words[2 * s->dmd_program_even_reads + 1];
+        if (++s->dmd_program_even_reads == pairs) {
+            s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
+        }
+        return MEMTX_OK;
+    }
+    if (!offset && port->index == s->dmd_program_data_port + 1 && size == 2 &&
+        s->dmd_program_phase == DMD_PROGRAM_READ_ODD &&
+        s->dmd_program_odd_reads < pairs) {
+        *value = s->dmd_program_words[2 * s->dmd_program_odd_reads];
+        if (++s->dmd_program_odd_reads == pairs) {
+            s->dmd_program_phase = DMD_PROGRAM_DONE;
+        }
+        return MEMTX_OK;
+    }
+    return msm5xxx_poc_dmd_program_forward(port, offset, value, size,
+                                            attrs, false);
+}
+/* split-source-end: 2e34664b686ce862 */
+/* split-source: 76c5184031d97927 */
+
+
+
+
+const MemoryRegionOps msm5xxx_poc_dmd_program_ops = {
+    .read_with_attrs = msm5xxx_poc_dmd_program_read,
+    .write_with_attrs = msm5xxx_poc_dmd_program_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .valid.unaligned = true,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+    .impl.unaligned = true,
+};
+/* split-source-end: 76c5184031d97927 */
+/* split-source: 7fc093dd2635f1ff */
+
+
+
+
+static uint64_t msm5xxx_poc_dmd_5500_start_read(void *opaque,
+                                                hwaddr offset,
+                                                unsigned size)
+{
+    (void)opaque;
+    (void)offset;
+    (void)size;
+    return 0;
+}
+/* split-source-end: 7fc093dd2635f1ff */
+/* split-source: 4806be4b8ca155c6 */
+
+
+
+
+static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
+                                              uint64_t value, unsigned size)
+{
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
+
+    if (port->completion) {
+        return;
+    }
+    if (offset || size != 2 || value || s->dmd_5500_pending ||
+        s->dmd_5500_complete) {
+        s->dmd_5500_rejections++;
+        return;
+    }
+    s->dmd_5500_pending = true;
+    s->dmd_5500_moved = port->moved;
+    s->dmd_5500_starts++;
+    /* shortcut: 5 ms completion latency, replace when measured hardware timing exists. */
+    timer_mod_ns(s->dmd_5500_timer,
+                 qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                 DMD5500_COMPLETION_NS);
+}
+/* split-source-end: 4806be4b8ca155c6 */
+/* split-source: 3b2d51d3a39711b7 */
+
+
+
+
+static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
+                                                      hwaddr offset,
+                                                      unsigned size)
+{
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
+
+    if (!port->completion || port->moved != s->dmd_5500_moved ||
+        offset || size != 2) {
+        return 0;
+    }
+    return s->dmd_5500_complete ? UINT16_MAX : 0;
+}
+/* split-source-end: 3b2d51d3a39711b7 */
+/* split-source: c07efb3ce9ee5d6f */
+
+
+
+
+static void msm5xxx_poc_dmd_5500_completion_write(void *opaque,
+                                                   hwaddr offset,
+                                                   uint64_t value,
+                                                   unsigned size)
+{
+    MSM5xxxPOCDMD5500Port *port = opaque;
+    MSM5xxxPOCMachineState *s = port->machine;
+
+    if (port->completion && port->moved == s->dmd_5500_moved &&
+        !offset && size == 2 && !value) {
+        s->dmd_5500_complete = false;
+    } else if (port->completion) {
+        s->dmd_5500_rejections++;
+    }
+}
+/* split-source-end: c07efb3ce9ee5d6f */
+/* split-source: 43ebb1f5ae3207bf */
+
+
+
+
+static uint64_t msm5xxx_poc_dmd_5500_status_read(void *opaque,
+                                                 hwaddr offset,
+                                                 unsigned size)
+{
+    (void)opaque;
+    return !offset && size == 2 ? 0x6c : 0;
+}
+/* split-source-end: 43ebb1f5ae3207bf */
+/* split-source: b9eac091eb02d0f6 */
+
+
+
+
+static void msm5xxx_poc_dmd_5500_status_write(void *opaque, hwaddr offset,
+                                              uint64_t value, unsigned size)
+{
+}
+/* split-source-end: b9eac091eb02d0f6 */
+/* split-source: 3c76259c365e3357 */
+
+
+
+
+void msm5xxx_poc_dmd_5500_complete(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!s->dmd_5500_pending) {
+        return;
+    }
+    s->dmd_5500_pending = false;
+    s->dmd_5500_complete = true;
+    s->dmd_5500_responses++;
+}
+/* split-source-end: 3c76259c365e3357 */
+/* split-source: 3e90d56061e190c0 */
+
+
+
+
+const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops = {
+    .read = msm5xxx_poc_dmd_5500_start_read,
+    .write = msm5xxx_poc_dmd_5500_start_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 4,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 4,
+};
+/* split-source-end: 3e90d56061e190c0 */
+/* split-source: baba365d60801567 */
+
+
+
+
+const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops = {
+    .read = msm5xxx_poc_dmd_5500_completion_read,
+    .write = msm5xxx_poc_dmd_5500_completion_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 2,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 2,
+};
+/* split-source-end: baba365d60801567 */
+/* split-source: d75bd16cb0269df9 */
+
+
+
+
+const MemoryRegionOps msm5xxx_poc_dmd_5500_status_ops = {
+    .read = msm5xxx_poc_dmd_5500_status_read,
+    .write = msm5xxx_poc_dmd_5500_status_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid.min_access_size = 1,
+    .valid.max_access_size = 2,
+    .impl.min_access_size = 1,
+    .impl.max_access_size = 2,
+};
+/* split-source-end: d75bd16cb0269df9 */
+/* split-source: 3b310b1245740ffb */
+
+
+
+
+static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
+                                     unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (offset + size > MSM5XXX_POC_DC0_SIZE) {
+        return 0;
+    }
+    return msm5xxx_poc_backing_read(s->dc0_backing, offset, size);
+}
+/* split-source-end: 3b310b1245740ffb */
+/* split-source: e877ae5e415a0345 */
+
+
+
+bool msm5xxx_poc_get_dmd_programming(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_programming_enabled;
+}
+/* split-source-end: e877ae5e415a0345 */
+/* split-source: 2162b4e760bc5450 */
+
+
+
+
+void msm5xxx_poc_set_dmd_programming(Object *obj, bool value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    s->dmd_programming_enabled = value;
+}
+/* split-source-end: 2162b4e760bc5450 */
+/* split-source: cb24c71f3696dac1 */
+
+
+
+
+bool msm5xxx_poc_get_dmd_program_readback_760(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760;
+}
+/* split-source-end: cb24c71f3696dac1 */
+/* split-source: cf4d510efd741edb */
+
+
+
+
+void msm5xxx_poc_set_dmd_program_readback_760(Object *obj, bool value,
+                                               Error **errp)
+{
+    MSM5XXX_POC_MACHINE(obj)->dmd_program_readback_760 = value;
+}
+/* split-source-end: cf4d510efd741edb */
+/* split-source: f07b285fb3d2bfd7 */
+
+
+
+
+bool msm5xxx_poc_get_dmd_5500_device(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->dmd_5500_enabled;
+}
+/* split-source-end: f07b285fb3d2bfd7 */
+/* split-source: 22a7259d4a15f229 */
+
+
+
+
+void msm5xxx_poc_set_dmd_5500_device(Object *obj, bool value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    s->dmd_5500_enabled = value;
+}
+/* split-source-end: 22a7259d4a15f229 */
+/* split-source: fdffab4a8703f319 */
+
+
+
+
+void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t value = s->dc0_board_adc_value;
+
+    visit_type_uint32(v, name, &value, errp);
+}
+/* split-source-end: fdffab4a8703f319 */
 

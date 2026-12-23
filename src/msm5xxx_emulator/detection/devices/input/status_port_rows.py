@@ -5,6 +5,7 @@ import re
 import struct
 
 from .descriptor import _descriptor_mmio_provenance
+from .transport_projection.contacts import qemu_halfword_wire_property
 from ...startup_word_copy import thumb_word_copy_rows
 
 # ldr r4, =descriptor; test port[0x14] bit 7 for the end key (0x51); presence read of port[0x34]
@@ -140,11 +141,13 @@ def status_port_row_property(image: bytes):
             or len(set(events.values())) != len(events)):
         events = {}
     presence, sense = prescan.end() - 2, rows.end() - 2
-    value = (f'matrix-halfword-five-wires={descriptor:x}:{presence:x}:{sense:x}:3000720:fc:0:0,'
-             # end key released and folder open; no headset
-             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
     profile = {'grammar': 'halfword-five-column-rows-v1', 'rows': 6, 'columns': 5,
                'senses': (30, 29, 27, 23, 15), 'no_key': 31, 'row_wire_order': list(range(6)),
                'event_codes': list(keys), 'end_status_levels': (0x10, 0x90),
                'handset_key_events': events}
+    value = (qemu_halfword_wire_property(
+                 [0x03000720], [0xfc], five_columns=True,
+                 row_wire_order=profile['row_wire_order'], senses=profile['senses']) + ','
+             # end key released and folder open; no headset
+             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
     return value, profile

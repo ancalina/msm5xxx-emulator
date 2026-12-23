@@ -130,8 +130,11 @@ def qemu_row734_property(image: bytes, config: object, profile: dict | None, *, 
                 return None, "row734-eeprom-owner-conflict"
     except (KeyError, TypeError, ValueError, AttributeError, struct.error):
         return None, "row734-malformed-profile"
-    p, r = profile["presence_sites"], profile["row_sense_sites"]
-    return "matrix-row734=" + ":".join(f"{v:x}" for v in (descriptor, p[0], r[0], p[1], r[1], boot, *tables)), None
+    from .contacts import qemu_halfword_wire_property
+    matrix = qemu_halfword_wire_property(
+        [expected["row_select"]], [expected["row_mask"]], five_columns=True)
+    return (f"{matrix},board-status-input={aux['address']:x}:"
+            f"{aux['mask']:x}:{aux['level']:x}"), None
 
 def matrix_input_command(profile: dict[str, object], position: tuple[int, int, int] | None, pressed: bool) -> bytes:
     """Encode one detector-resolved physical matrix transition."""
@@ -169,7 +172,11 @@ def matrix_input_command(profile: dict[str, object], position: tuple[int, int, i
         order = profile.get("row_wire_order")
         if not isinstance(order, list) or sorted(order) != list(range(rows)):
             raise ValueError("invalid detector-resolved row wiring")
-        row = order[row]
+        if profile.get("grammar") in ("byte-row-six-keypad-v1", "byte-row-seven-keypad-v1", "external-latches-six-row-low5-v1", "three-port-halfword-seven-row-v1"):
+            # These properties leave native row coordinates in physical wire order.
+            row = order[row]
+        # matrix-halfword-wires stores wire-to-logical row mapping, so its
+        # pressed-key state stays in the source event table's logical row.
     if profile.get("grammar") == "direct-low-nibble-6-row-v1" and "native_row_coordinate" in profile:
         order = profile.get("row_wire_order")
         if (profile["native_row_coordinate"] != "wire" or not isinstance(order, list)

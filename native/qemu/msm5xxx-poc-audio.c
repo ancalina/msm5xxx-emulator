@@ -1,86 +1,17 @@
-#include "msm5xxx-poc-internal.h"
+#include "msm5xxx-poc-internal.h"/* split-source: b741cd51af29b69e */
 
-static bool msm5xxx_poc_ma2_irq_gate(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ma5_irq_ram(MSM5xxxPOCMachineState *s,
-                                    uint32_t address, unsigned size,
-                                    unsigned alignment);
-static uint16_t msm5xxx_poc_ma5_irq_guest(MSM5xxxPOCMachineState *s,
-                                         uint32_t address, unsigned size);
-static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_ma5_trigger_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-static void msm5xxx_poc_ma5_trigger_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size);
-static void msm5xxx_poc_audio_pcm_prepare(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_audio_pcm_reject(MSM5xxxPOCMachineState *s);
-static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s);
+
 static gboolean msm5xxx_poc_audio_pcm_writable(void *unused,
                                                GIOCondition condition,
                                                void *opaque);
-static void msm5xxx_poc_ma_hw_emit(void *opaque, uint64_t ns,
-    unsigned offset, unsigned size, unsigned value, bool write);
-static uint64_t msm5xxx_poc_ma_hw_time(MSM5xxxPOCMachineState *s, uint64_t ns);
-static void msm5xxx_poc_ma_hw_translation_result(MSM5xxxPOCMachineState *s,
-                                                bool ok);
-static void msm5xxx_poc_ma_hw_tick(void *opaque);
-static void msm5xxx_poc_ma_hw_reset(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ma2_timbre(const MSM5xxxPOCMachineState *s,
-                                   const MSM5xxxMA2FMChannel *channel,
-                                   MSM5xxxAudioEvent *event);
-static void msm5xxx_poc_ma2_pcm_mix(void *opaque, uint64_t frame, int16_t sample);
-static bool msm5xxx_poc_ma2_pcm_advance(MSM5xxxPOCMachineState *s, uint64_t now);
-static bool msm5xxx_poc_ma2_synth_output(MSM5xxxPOCMachineState *s,
-                                         const MSM5xxxMA2Output *output);
-static bool msm5xxx_poc_ma2_synth_stop(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ma2_direct_update(MSM5xxxPOCMachineState *s,
-                                           uint8_t index, bool prior_key);
-static void msm5xxx_poc_ma2_pending_clear(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ma2_pending_push(MSM5xxxPOCMachineState *s,
-                                         unsigned fifo, uint8_t value);
-static bool msm5xxx_poc_ma2_pending_refill(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_ma2_audio_kick(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_ma5_commit_trace(void *opaque,
-                                        const MSM5xxxMA5Commit *commit);
-static void msm5xxx_poc_ma5_commit_consume(void *opaque,
-                                           const MSM5xxxMA5Commit *commit);
-static void msm5xxx_poc_ma5_sram_observe(MSM5xxxPOCMachineState *s,
-                                           uint32_t pc, uint64_t before,
-                                           uint64_t control_before,
-                                           uint64_t reads_before);
-static void msm5xxx_poc_ma5_audio_kick(MSM5xxxPOCMachineState *s);
+/* split-source-end: b741cd51af29b69e */
+
 static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ma3_stream_mix(void *opaque, uint64_t first,
-                                       const int16_t *pcm, size_t frames);
-static void msm5xxx_poc_ma3_pcm_advance(MSM5xxxPOCMachineState *s, uint64_t now);
-static void msm5xxx_poc_ma3_operation(MSM5xxxPOCMachineState *s,
-                                      const MSM5xxxMA3Operation *op);
-static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_ma2_window_read(void *opaque, hwaddr offset,
-                                               uint64_t *value, unsigned size,
-                                               MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_ma2_window_write(void *opaque, hwaddr offset,
-                                                uint64_t value, unsigned size,
-                                                MemTxAttrs attrs);
-static uint64_t msm5xxx_poc_tone_read(void *opaque, hwaddr offset,
-                                      unsigned size);
-static void msm5xxx_poc_tone_write(void *opaque, hwaddr offset,
-                                   uint64_t value, unsigned size);
 static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
                                          hwaddr address, unsigned size,
                                          bool write);
 static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
                                            uint8_t value);
-static MemTxResult msm5xxx_poc_audio_packet_port_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_audio_packet_port_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
 /* split-source: de4b4c8b8bef3400 */
 
 
@@ -184,7 +115,7 @@ void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 504bd3c1329acde0 */
-/* split-source: a808481476c389cf */
+/* split-source: d66b3a4253bf61ab */
 
 /* Experimental occupancy model: inclusive half-full or empty threshold.
  * Physical fetch timing and pin latch semantics remain approximations. */
@@ -237,7 +168,7 @@ static bool msm5xxx_poc_ma2_irq_gate(MSM5xxxPOCMachineState *s)
     }
     return false;
 }
-/* split-source-end: a808481476c389cf */
+/* split-source-end: d66b3a4253bf61ab */
 /* split-source: bb9a82d3287cbe69 */
 
 
@@ -322,7 +253,7 @@ static uint16_t msm5xxx_poc_ma5_irq_guest(MSM5xxxPOCMachineState *s,
     return bytes[0] | (uint16_t)bytes[1] << 8;
 }
 /* split-source-end: b8b051c57760297b */
-/* split-source: 36a08fa72b286866 */
+/* split-source: d9dd049ec232be00 */
 
 
 /* Returns a diagnostic gate, not a claim that auxiliary software is modeled. */
@@ -421,7 +352,7 @@ static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
-/* split-source-end: 36a08fa72b286866 */
+/* split-source-end: d9dd049ec232be00 */
 /* split-source: b269ff5bbd26f8b2 */
 
 
@@ -822,7 +753,7 @@ void msm5xxx_poc_audio_pcm_cancel_watch(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 6cde2563eae40d0a */
-/* split-source: db7eab832c864dd1 */
+/* split-source: ca8494829a564244 */
 
 
 static void msm5xxx_poc_audio_pcm_reject(MSM5xxxPOCMachineState *s)
@@ -841,8 +772,8 @@ static void msm5xxx_poc_audio_pcm_reject(MSM5xxxPOCMachineState *s)
     msm5xxx_audio_synth_resync(&s->audio_synth);
     qemu_mutex_unlock(&s->audio_synth_lock);
 }
-/* split-source-end: db7eab832c864dd1 */
-/* split-source: 381153dbbdbd4a28 */
+/* split-source-end: ca8494829a564244 */
+/* split-source: 6cbc62386dbc4cb6 */
 
 
 static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s)
@@ -886,6 +817,9 @@ static int msm5xxx_poc_audio_pcm_flush(MSM5xxxPOCMachineState *s)
         s->audio_pcm_offset = 0u;
     }
 }
+/* split-source-end: 6cbc62386dbc4cb6 */
+/* split-source: 77c4512f840a34cd */
+
 
 void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s)
 {
@@ -900,7 +834,7 @@ void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s)
     }
     qemu_mutex_unlock(&s->audio_core_lock);
 }
-/* split-source-end: 381153dbbdbd4a28 */
+/* split-source-end: 77c4512f840a34cd */
 /* split-source: e7c3bc88b0941e3a */
 
 
@@ -1870,7 +1804,7 @@ static void msm5xxx_poc_ma5_audio_kick(MSM5xxxPOCMachineState *s)
     timer_mod_ns(s->ma5_audio_timer, deadline);
 }
 /* split-source-end: f105e2945bc0f65a */
-/* split-source: 5dfc7122967f14b4 */
+/* split-source: 09b527a7275ba113 */
 
 
 void msm5xxx_poc_ma5_audio_tick(void *opaque)
@@ -1965,16 +1899,7 @@ void msm5xxx_poc_ma5_audio_tick(void *opaque)
         s->audio_readback_rejection_reported = true;
     }
 }
-/* split-source-end: 5dfc7122967f14b4 */
-static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s)
-{
-    for (unsigned i = 0; i < MSM5XXX_MA3_STREAM_COUNT; i++) {
-        if (s->ma3_stream.voice[i].active) {
-            return true;
-        }
-    }
-    return false;
-}
+/* split-source-end: 09b527a7275ba113 */
 /* split-source: c5cc0b039bb3d781 */
 
 
@@ -2116,7 +2041,7 @@ void msm5xxx_poc_ma3_audio_tick(void *opaque)
     }
 }
 /* split-source-end: 9d0802a9a2cdc728 */
-/* split-source: 0633fc464fa8cfd3 */
+/* split-source: d16d64f4fae4ae00 */
 
 
 MemTxResult msm5xxx_poc_audio_opaque_read(
@@ -2221,8 +2146,8 @@ MemTxResult msm5xxx_poc_audio_opaque_read(
     *value = 0;
     return MEMTX_OK;
 }
-/* split-source-end: 0633fc464fa8cfd3 */
-/* split-source: 0d0c7b4ebb2ae679 */
+/* split-source-end: d16d64f4fae4ae00 */
+/* split-source: 905e159f1239c3b9 */
 
 
 MemTxResult msm5xxx_poc_audio_opaque_write(
@@ -2334,7 +2259,7 @@ MemTxResult msm5xxx_poc_audio_opaque_write(
     }
     return MEMTX_OK;
 }
-/* split-source-end: 0d0c7b4ebb2ae679 */
+/* split-source-end: 905e159f1239c3b9 */
 /* split-source: 498157a28368462d */
 
 
@@ -2348,7 +2273,7 @@ const MemoryRegionOps msm5xxx_poc_audio_opaque_ops = {
     .impl.max_access_size = 1,
 };
 /* split-source-end: 498157a28368462d */
-/* split-source: 9f36d6b228f69e92 */
+/* split-source: 585c219d2260eb97 */
 
 
 static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
@@ -2377,8 +2302,8 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_read(
         memory_region_get_ram_ptr(machine->ram), ram_offset, size);
     return MEMTX_OK;
 }
-/* split-source-end: 9f36d6b228f69e92 */
-/* split-source: ef0147ed421e79cf */
+/* split-source-end: 585c219d2260eb97 */
+/* split-source: 774b3d3daf35dad7 */
 
 
 static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
@@ -2408,7 +2333,7 @@ static MemTxResult msm5xxx_poc_audio_ram_overlap_write(
     memory_region_set_dirty(machine->ram, ram_offset, size);
     return MEMTX_OK;
 }
-/* split-source-end: ef0147ed421e79cf */
+/* split-source-end: 774b3d3daf35dad7 */
 /* split-source: b132cf0c4c05f898 */
 
 
@@ -2428,15 +2353,7 @@ const MemoryRegionOps msm5xxx_poc_audio_ram_overlap_ops = {
     },
 };
 /* split-source-end: b132cf0c4c05f898 */
-bool msm5xxx_poc_ma3_ram_overlap_profile_valid(
-    const MSM5xxxPOCMachineState *s, uint64_t ram_size)
-{
-    return s->memory_profile_enabled && s->audio_ma3 &&
-           s->audio_base == 0x01400000 && s->audio_data_offset == 2 &&
-           s->ram_base == 0x01000000 && ram_size == 0x00800000 &&
-           !s->ram_reserved_size;
-}
-/* split-source: f0a1bc23d00fb865 */
+/* split-source: 88ce102815c469e6 */
 
 
 bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
@@ -2633,8 +2550,8 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     }
     return true;
 }
-/* split-source-end: f0a1bc23d00fb865 */
-/* split-source: 348e321e546952a9 */
+/* split-source-end: 88ce102815c469e6 */
+/* split-source: 7b6b041e4fbe22c0 */
 
 
 bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
@@ -2692,7 +2609,7 @@ bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
     qemu_mutex_unlock(&s->audio_core_lock);
     return true;
 }
-/* split-source-end: 348e321e546952a9 */
+/* split-source-end: 7b6b041e4fbe22c0 */
 /* split-source: 4bb47a1c74776030 */
 
 
@@ -2855,36 +2772,7 @@ void msm5xxx_poc_tone_tick(void *opaque)
     }
 }
 /* split-source-end: 8aff64f8c073861a */
-static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
-                                         hwaddr address, unsigned size,
-                                         bool write)
-{
-    (void)write;
-    return s->audio_packet_sequence && size == 1 &&
-           (address == 0x02080000 || address == 0x02080002) &&
-           qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu) &&
-           current_cpu->running && current_cpu->neg.can_do_io;
-}
-
-static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
-                                           uint8_t value)
-{
-    s->audio_packet_fault = true;
-    s->audio_packet_ready = s->audio_packet_reset_armed = false;
-    s->audio_packet_clear_armed = false;
-    s->audio_packet_fifo_empty_known = false;
-    if (!s->audio_packet_reported) {
-        warn_report("experimental audio packet rejected: index=%02x value=%02x "
-                    "reason=%u address=%x registers=%u memory=%u; "
-                    "renderer unavailable",
-                    s->audio_packet_index, value, s->audio_packet_sink.reject,
-                    s->audio_packet_sink.rejected_address,
-                    s->audio_packet_sink.register_writes,
-                    s->audio_packet_sink.memory_writes);
-        s->audio_packet_reported = true;
-    }
-}
-/* split-source: 382b3c4fc8cccb78 */
+/* split-source: 7a98f2f2de1ebc86 */
 
 
 bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
@@ -2905,8 +2793,8 @@ bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
              1 | (s->audio_packet_fifo_empty_known ? 2 : 0) : 0;
     return true;
 }
-/* split-source-end: 382b3c4fc8cccb78 */
-/* split-source: d9f8a7e585f51969 */
+/* split-source-end: 7a98f2f2de1ebc86 */
+/* split-source: caeb0b52f025a647 */
 
 
 bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
@@ -3052,6 +2940,9 @@ bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
     }
     return true;
 }
+/* split-source-end: caeb0b52f025a647 */
+/* split-source: efe921e9ca293df1 */
+
 
 static MemTxResult msm5xxx_poc_audio_packet_port_read(
     void *opaque, hwaddr offset, uint64_t *value, unsigned size,
@@ -3072,6 +2963,9 @@ static MemTxResult msm5xxx_poc_audio_packet_port_read(
                                       0x80000 + offset, size);
     return MEMTX_OK;
 }
+/* split-source-end: efe921e9ca293df1 */
+/* split-source: 6ab7cf6aa0df7fae */
+
 
 static MemTxResult msm5xxx_poc_audio_packet_port_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size,
@@ -3093,6 +2987,9 @@ static MemTxResult msm5xxx_poc_audio_packet_port_write(
                               0x80000 + offset, value, size);
     return MEMTX_OK;
 }
+/* split-source-end: 6ab7cf6aa0df7fae */
+/* split-source: 8bc0ae9420854b61 */
+
 
 const MemoryRegionOps msm5xxx_poc_audio_packet_ops = {
     .read_with_attrs = msm5xxx_poc_audio_packet_port_read,
@@ -3105,8 +3002,8 @@ const MemoryRegionOps msm5xxx_poc_audio_packet_ops = {
     .impl.max_access_size = 4,
     .impl.unaligned = true,
 };
-/* split-source-end: d9f8a7e585f51969 */
-/* split-source: 117e300ace7dcada */
+/* split-source-end: 8bc0ae9420854b61 */
+/* split-source: dcbbebc9767e5fac */
 
 
 void msm5xxx_poc_audio_reset(void *opaque)
@@ -3253,7 +3150,7 @@ void msm5xxx_poc_audio_reset(void *opaque)
     msm5xxx_poc_ma_hw_reset(s);
     msm5xxx_poc_audio_stream_status(s);
 }
-/* split-source-end: 117e300ace7dcada */
+/* split-source-end: dcbbebc9767e5fac */
 /* split-source: 41ac82b37df7b8fc */
 
 
@@ -3487,10 +3384,6 @@ void msm5xxx_poc_set_ma5_irq_route(Object *obj, const char *value,
     s->ma5_irq_configured = true;
 }
 /* split-source-end: bee5a50853683e8a */
-bool msm5xxx_poc_get_audio_packet_sequence(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->audio_packet_sequence;
-}
 /* split-source: ba48eeb8cff94647 */
 
 
@@ -3560,7 +3453,7 @@ char *msm5xxx_poc_get_audio_aperture(Object *obj, Error **errp)
         g_strdup("");
 }
 /* split-source-end: a7709f6df8bfcb7f */
-/* split-source: 7ad60d0cedf940a8 */
+/* split-source: aa6cf712c23ccba7 */
 
 
 void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
@@ -3603,7 +3496,7 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     s->audio_enabled = true;
     s->audio_sites_enabled = true;
 }
-/* split-source-end: 7ad60d0cedf940a8 */
+/* split-source-end: aa6cf712c23ccba7 */
 /* split-source: dbdefbf06ff7cda7 */
 
 
@@ -3669,4 +3562,78 @@ void msm5xxx_poc_set_audio_irq_route(Object *obj, const char *value,
     s->audio_irq_configured = true;
 }
 /* split-source-end: 917e4faa9f9f8fd0 */
+/* split-source: 029c4b0ae92dd9a3 */
+
+
+static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s)
+{
+    for (unsigned i = 0; i < MSM5XXX_MA3_STREAM_COUNT; i++) {
+        if (s->ma3_stream.voice[i].active) {
+            return true;
+        }
+    }
+    return false;
+}
+/* split-source-end: 029c4b0ae92dd9a3 */
+/* split-source: 0d50f0b0014af26b */
+
+
+
+bool msm5xxx_poc_ma3_ram_overlap_profile_valid(
+    const MSM5xxxPOCMachineState *s, uint64_t ram_size)
+{
+    return s->memory_profile_enabled && s->audio_ma3 &&
+           s->audio_base == 0x01400000 && s->audio_data_offset == 2 &&
+           s->ram_base == 0x01000000 && ram_size == 0x00800000 &&
+           !s->ram_reserved_size;
+}
+/* split-source-end: 0d50f0b0014af26b */
+/* split-source: c5c6c54c4f7fd2c8 */
+
+
+
+static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
+                                         hwaddr address, unsigned size,
+                                         bool write)
+{
+    (void)write;
+    return s->audio_packet_sequence && size == 1 &&
+           (address == 0x02080000 || address == 0x02080002) &&
+           qemu_in_vcpu_thread() && current_cpu == CPU(s->cpu) &&
+           current_cpu->running && current_cpu->neg.can_do_io;
+}
+/* split-source-end: c5c6c54c4f7fd2c8 */
+/* split-source: f4ca09adf5fbe1c1 */
+
+
+
+
+static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
+                                           uint8_t value)
+{
+    s->audio_packet_fault = true;
+    s->audio_packet_ready = s->audio_packet_reset_armed = false;
+    s->audio_packet_clear_armed = false;
+    s->audio_packet_fifo_empty_known = false;
+    if (!s->audio_packet_reported) {
+        warn_report("experimental audio packet rejected: index=%02x value=%02x "
+                    "reason=%u address=%x registers=%u memory=%u; "
+                    "renderer unavailable",
+                    s->audio_packet_index, value, s->audio_packet_sink.reject,
+                    s->audio_packet_sink.rejected_address,
+                    s->audio_packet_sink.register_writes,
+                    s->audio_packet_sink.memory_writes);
+        s->audio_packet_reported = true;
+    }
+}
+/* split-source-end: f4ca09adf5fbe1c1 */
+/* split-source: acab52ca722bff11 */
+
+
+
+bool msm5xxx_poc_get_audio_packet_sequence(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->audio_packet_sequence;
+}
+/* split-source-end: acab52ca722bff11 */
 

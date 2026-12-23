@@ -13,12 +13,16 @@ from msm5xxx_emulator.detection.devices.input.event_projection import (
     _matrix_input_position,
 )
 from msm5xxx_emulator.detection.devices.input.sparse_rows import (
+    _shared_pad_reset_read_sites,
     _scan_status,
     find_sparse_row_scanners,
     sparse_row_property,
 )
 from msm5xxx_emulator.detection.devices.input.startup_copy import (
     reset_linked_input_copy,
+)
+from msm5xxx_emulator.detection.devices.input.shared_pad import (
+    _shared_pad_scanner_sites,
 )
 from msm5xxx_emulator.detection.devices.input.row_execution import _row_outputs, _row_clear_helper, _Bits
 from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import (
@@ -35,6 +39,18 @@ def _put16(image: bytearray, address: int, value: int) -> None:
 
 def _put32(image: bytearray, address: int, value: int) -> None:
     struct.pack_into("<I", image, address, value)
+
+
+def _shared_pad_reset_reader_fixture(*, compare=7) -> bytearray:
+    image = bytearray(0x2200)
+    instructions = [0x491f, 0xb500]
+    instructions.extend(0x8000 | ((offset // 2) << 6) | (1 << 3)
+                        for offset in (0x14, 8, 0xc, 0, 0x10, 4))
+    instructions.extend((0x898a, 0x0713, 0x0f1b, 0x2b00 | compare))
+    for index, instruction in enumerate(instructions):
+        _put16(image, 0x100 + index * 2, instruction)
+    _put32(image, 0x180, 0x03000660)
+    return image
 
 
 def _branch(image: bytearray, site: int, condition: int, target: int) -> None:
@@ -525,6 +541,29 @@ def _seven_row_image(*, stack_counter: bool = False,
 
 
 class SparseRowScannerTests(unittest.TestCase):
+    def test_shared_pad_scanner_sites_are_even_and_unique(self):
+        profile = {
+            "presence_site": 0x1201,
+            "sense_site": 0x1204,
+            "source_sites": [{"presence_site": 0x1200,
+                              "sense_site": 0x1205}],
+        }
+        self.assertEqual(_shared_pad_scanner_sites(profile), (0x1200, 0x1204))
+
+    def test_shared_pad_reset_reader_retains_only_scanner_read_sites(self):
+        profile = {
+            "row_ports": [0x03000660, 0x03000664],
+            "sense_address": 0x0300066c,
+            "presence_site": 0x1200,
+            "sense_site": 0x1202,
+            "source_sites": [{"presence_site": 0x1200,
+                              "sense_site": 0x1202}],
+        }
+        self.assertEqual(_shared_pad_reset_read_sites(
+            _shared_pad_reset_reader_fixture(), profile), (0x110,))
+        self.assertEqual(_shared_pad_reset_read_sites(
+            _shared_pad_reset_reader_fixture(compare=6), profile), ())
+
     def test_gpio_output_enable_shadows_keep_unrelated_pins_unknown(self):
         from capstone import arm as a
         image=bytearray(0x200);descriptor,rom=0x01000100,0x100
@@ -700,7 +739,7 @@ class SparseRowScannerTests(unittest.TestCase):
                                  ram_size=0x00800000, flash_size=len(image))
         prop, admitted = sparse_row_property(image, config)
         self.assertEqual(prop,
-            "matrix-halfword-wires=1000100:420:5c8:3000720:15:3000724:2a")
+            "matrix-halfword-wires=3000720:15:3000724:2a:245031:6880")
         self.assertEqual({key: admitted[key] for key in profile if key != "dependencies"},
                          {key: value for key, value in profile.items() if key != "dependencies"})
 
@@ -708,7 +747,7 @@ class SparseRowScannerTests(unittest.TestCase):
         position = _matrix_input_position(owner, 11, None)
         self.assertEqual(position, (ord("1"), 0, 2))
         self.assertEqual(matrix_input_command(profile, position, True),
-                         bytes((HOST_INPUT, 1, 2, 11)))
+                         bytes((HOST_INPUT, 1, 0, 11)))
         self.assertEqual(matrix_input_command(profile, None, False),
                          bytes((HOST_INPUT, 0, 0, 0)))
 
@@ -731,7 +770,7 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertIsNone(_matrix_input_position(owner, 11, None))
         self.assertEqual(_matrix_input_position(owner, 11, ord('1')), (ord('1'), 5, 0))
         self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
-                         bytes((HOST_INPUT, 1, profile['row_wire_order'][5], 7)))
+                         bytes((HOST_INPUT, 1, 5, 7)))
 
     def test_unavailable_key_lookup_keeps_source_proved_electrical_rows(self):
         original = find_sparse_row_scanners(_image())[0]
@@ -754,7 +793,7 @@ class SparseRowScannerTests(unittest.TestCase):
             self.assertEqual(profile['key_table_status'], 'not-source-closed')
             self.assertNotIn('event_load_site', profile)
             self.assertEqual(matrix_input_command(profile, (0, 5, 3), True),
-                             bytes((HOST_INPUT, 1, original['row_wire_order'][5], 7)))
+                             bytes((HOST_INPUT, 1, 5, 7)))
 
     def test_public_finder_uses_reset_linked_copy_when_shared_layout_is_unavailable(self):
         image = _image()
@@ -889,6 +928,8 @@ class SparseRowScannerTests(unittest.TestCase):
                                  ram_size=0x00800000, flash_size=len(image))
         prop, admitted = sparse_row_property(image, config)
         self.assertIsNotNone(prop)
+        self.assertEqual(prop,
+            "matrix-halfword-wires=3000720:47:3000724:2c:3154062:6880")
         self.assertEqual({key: admitted[key] for key in profile if key != "dependencies"},
                          {key: value for key, value in profile.items() if key != "dependencies"})
 
@@ -898,9 +939,9 @@ class SparseRowScannerTests(unittest.TestCase):
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(zero, (ord("0"), 3, 1))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
         self.assertEqual(matrix_input_command(profile, zero, True),
-                         bytes((HOST_INPUT, 1, 6, 13)))
+                         bytes((HOST_INPUT, 1, 3, 13)))
 
     def test_seven_row_rejects_bad_table_target_and_collapsed_wire(self):
         image, sites = _seven_row_image()
@@ -941,7 +982,7 @@ class SparseRowScannerTests(unittest.TestCase):
         one = _matrix_input_position(owner, 11, None)
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
 
         image, sites = _seven_row_image(stack_counter=True)
         _put16(image, sites["init"], 0x2501)
@@ -979,7 +1020,7 @@ class SparseRowScannerTests(unittest.TestCase):
         one = _matrix_input_position(owner, 11, None)
         self.assertEqual(one, (ord("1"), 0, 0))
         self.assertEqual(matrix_input_command(profile, one, True),
-                         bytes((HOST_INPUT, 1, 2, 14)))
+                         bytes((HOST_INPUT, 1, 0, 14)))
 
         duplicate, sites = _seven_row_image(stack_counter=True, copied_masks=True)
         duplicate[sites["mask_source"] + 1] = duplicate[sites["mask_source"]]
@@ -1001,7 +1042,7 @@ class SparseRowScannerTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=len(image))
         prop, _ = sparse_row_property(image, config)
-        self.assertIn(":3000660:", prop)
+        self.assertTrue(prop.startswith("matrix-halfword-wires=3000660:"))
         _put32(image, 0x1100 + 0x34, 0x0300072C)
         self.assertEqual(find_sparse_row_scanners(image), [])
 
@@ -1016,7 +1057,9 @@ class SparseRowScannerTests(unittest.TestCase):
         detector = "msm5xxx_emulator.detection.devices.input.sparse_rows.find_sparse_row_scanners"
         with patch(detector, return_value=[second, first]):
             prop, profile = sparse_row_property(image, config)
-        self.assertTrue(prop.endswith(":1200:1240"))
+        self.assertNotIn("1200", prop)
+        self.assertNotIn("1240", prop)
+        self.assertTrue(prop.startswith("matrix-halfword-wires="))
         self.assertEqual(len(profile["source_sites"]), 2)
         for mutation in ("descriptor", "sense_address", "presence_site", "event_codes"):
             invalid = copy.deepcopy(second)

@@ -1,15 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_experimental_status_read(void *opaque,
-                                                      hwaddr offset,
-                                                      unsigned size);
-static void msm5xxx_poc_experimental_status_write(void *opaque, hwaddr offset,
-                                                  uint64_t value,
-                                                  unsigned size);
 /* split-source: c99d9450dff01cfa */
 
 
@@ -79,7 +69,7 @@ static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
                                    0x7a0 + offset, size);
 }
 /* split-source-end: 32f96d48c51403de */
-/* split-source: e590e078b5cccf0f */
+/* split-source: 563aa72b0d75fad7 */
 
 
 static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
@@ -102,7 +92,7 @@ static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
                       s->rex_irq_interval;
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: e590e078b5cccf0f */
+/* split-source-end: 563aa72b0d75fad7 */
 /* split-source: a2bb78ff75e887d1 */
 
 
@@ -114,7 +104,7 @@ const MemoryRegionOps msm5xxx_poc_sv130_arm_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: a2bb78ff75e887d1 */
-/* split-source: 8799c6a586610c76 */
+/* split-source: 888c46cae9b7234f */
 
 
 uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
@@ -155,13 +145,10 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
     case 0x3c:
         return s->lcd_trace_overflow;
     case 0x40:
-        return s->ready_poll_status;
     case 0x44:
-        return s->ready_poll_reads;
     case 0x48:
-        return s->ready_poll_cycles;
     case 0x4c:
-        return s->ready_poll_responses;
+        return 0;
     case 0x50:
         return s->rex_irq_ticks;
     case 0x54:
@@ -477,7 +464,7 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     }
 }
-/* split-source-end: 8799c6a586610c76 */
+/* split-source-end: 888c46cae9b7234f */
 /* split-source: 93d79db9d9b0bbcf */
 
 

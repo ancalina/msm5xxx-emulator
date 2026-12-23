@@ -20,8 +20,7 @@ class BoardInputPeerNativeTests(unittest.TestCase):
                  'board_status_peer_read', 'board_status_peer_write', 'host_input_read')
         code = '\n'.join(_function(source, 'msm5xxx_poc_' + name) for name in names)
         fields = set(re.findall(r's->(\w+)', code)) - {'msm'}
-        arrays = {'matrix_input_ack': 16, 'matrix_input_buffer': 4,
-                  'matrix_input_contact_precheck': 2}
+        arrays = {'matrix_input_ack': 16, 'matrix_input_buffer': 4}
         declarations = '\n'.join(('uint8_t ' if name in arrays else 'uint32_t ') + name +
             (f'[{arrays[name]}]' if name in arrays else '') + ';' for name in sorted(fields))
         macros = '\n'.join(re.search(r'^#define ' + name + r'\s+.+$', source, re.M).group(0)

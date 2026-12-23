@@ -67,7 +67,6 @@ class DriverCapture:
     rex_tick_ms: object
     runtime_position: object
     runtime_signature: object
-    sbi_bootstrap_profile: object
     pmic_control_profile: object
     sd810_profile: object
     spi_nv_profile: object
