@@ -4,6 +4,11 @@ from . import transport
 from msm5xxx_emulator.core.config import BoardStatusInput
 
 
+def _fold_mask(matrix, profile) -> int:
+    """The fold's own bit where the board input also holds other pins."""
+    return matrix.get('fold_mask', profile.mask) if isinstance(matrix, dict) else profile.mask
+
+
 class TransportInput:
     def _auxiliary_input_profile(self):
         matrix = getattr(self, 'matrix_input_profile', None)
@@ -136,8 +141,8 @@ class TransportInput:
             # produces open/closed events and gates keys, not the sensor type.
             if not getattr(self, "_sd810_fold_source_closed", False):
                 return False
-        return (profile is not None and profile.mask > 0
-                and profile.mask & (profile.mask - 1) == 0
+        mask = _fold_mask(matrix, profile) if profile is not None else 0
+        return (mask > 0 and mask & (mask - 1) == 0
                 and self.board_status_snapshot is not None)
 
     def list_contacts(self) -> list[dict]:
@@ -169,10 +174,11 @@ class TransportInput:
         if not isinstance(opened, bool) or not self.can_set_fold():
             return False
         peer = self._fold_peer()
-        profile = peer or self.config.board_status_input
-        level = profile.default if opened else profile.default ^ profile.mask
         if peer is not None:
+            level = peer.default if opened else peer.default ^ peer.mask
             return self._set_board_input_level(level, 1)
+        profile = self.config.board_status_input
+        level = profile.default if opened else profile.default ^ _fold_mask(getattr(self, 'matrix_input_profile', None), profile)
         if self.list_contacts():
             return self.set_contact_level(0, bool(level))
         return self._set_board_input_level(level)
