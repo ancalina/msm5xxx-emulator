@@ -2122,6 +2122,10 @@ void msm5xxx_poc_init(MachineState *machine)
         DeviceState *dev = qdev_new(TYPE_PFLASH_CFI02);
         uint32_t device_size = pow2ceil(s->secondary_nor_size);
         uint32_t remaining;
+        bool bottom_boot = s->secondary_nor_boot_layout ==
+                           MSM5XXX_POC_NOR_BOOT_BOTTOM;
+        bool dual_boot = s->secondary_nor_boot_layout ==
+                         MSM5XXX_POC_NOR_BOOT_DUAL;
 
         dinfo = drive_get(IF_PFLASH, 0,
                           s->primary_x16_nor_enabled +
@@ -2133,13 +2137,11 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
         qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
-        if (s->secondary_nor_id0 == 0x0004 &&
-            s->secondary_nor_id1 == 0x005f) {
+        if (bottom_boot || dual_boot) {
             qdev_prop_set_uint32(dev, "num-blocks0", 8);
             qdev_prop_set_uint32(dev, "sector-length0", 0x2000);
             remaining = s->secondary_nor_size - 0x10000;
-            if (s->secondary_nor_size == 0x800000 &&
-                s->secondary_nor_base < s->secondary_primary_size) {
+            if (dual_boot) {
                 remaining -= 0x10000;
                 qdev_prop_set_uint32(dev, "num-blocks2", 8);
                 qdev_prop_set_uint32(dev, "sector-length2", 0x2000);

@@ -26,9 +26,28 @@ class Tests(unittest.TestCase):
         self.assertEqual(frame[at:at+3],b'\xff\x00\x00')
         self.assertEqual(frame[at+3:at+6],b'\xff'*3)
 
+    def draw(self, panel, colour, order):
+        frame=None
+        for y in range(160):
+            for register in order:
+                panel.write(0x2000000,1,register)
+                panel.write(0x2000002,1,y if register==5 else 0)
+            panel.write(0x2000000,1,11)
+            for x in range(128):
+                word=colour(x,y)
+                panel.write(0x2000002,1,word>>8)
+                frame=panel.write(0x2000002,1,word&255)[1] or frame
+        return frame
+
+    def test_row_may_be_selected_before_the_column(self):
+        frame=self.draw(m.Row565(),lambda x,y:0xf800 if y==3 else 0x1f,(5,3))
+        self.assertEqual(frame[3*128*3:3*128*3+3],b'\xff\x00\x00')
+        self.assertEqual(frame[:3],b'\x00\x00\xff')
+
     def test_sequence_and_interrupted_pixels(self):
         p=m.Row565()
-        for address,value in ((0x2000000,5),(0x2000002,0),(0x2000000,3),
+        for address,value in ((0x2000000,5),(0x2000002,0),(0x2000000,11),
+                              (0x2000002,0),(0x2000002,0),(0x2000000,3),
                               (0x2000002,0),(0x2000000,11),(0x2000002,255)):
             self.assertIsNone(p.write(address,1,value)[1])
         self.assertEqual(p.seen_count,0)

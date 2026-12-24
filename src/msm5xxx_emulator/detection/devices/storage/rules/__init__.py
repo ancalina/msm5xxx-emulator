@@ -25,7 +25,7 @@ from .amd import (seeded_amd_x16_nor_profile, find_record_amd_x16_nor, find_cata
     direct_intel_x16_nor_profile, mapped_primary_intel_x16_nor_profile)
 from .primary import (primary_probe_x16_nor_profile, qualcomm_efs_seed, fujitsu_x16_bulk_write_mode_at, fujitsu_x16_bulk_write_at, find_fujitsu_x16_bulk_write,
     find_adjacent_fujitsu_x16_nor)
-from .fujitsu import find_embedded_fujitsu_x16_nor, find_compound_fujitsu_layout, fujitsu_x16_flash_ids
+from .fujitsu import find_embedded_fujitsu_x16_nor, find_compound_fujitsu_layout, find_inline_x16_nor, fujitsu_x16_flash_ids
 REQUIRES = {'DIRECT_INTEL_X16_PROBE_SIGNATURE': ('storage.boot_rules', 'DIRECT_INTEL_X16_PROBE_SIGNATURE'), 'FLASH_ID_SIGNATURE': ('storage.boot_rules',
     'FLASH_ID_SIGNATURE'), 'PRIMARY_FLASH_DESCRIPTOR_PROBE_SIGNATURE': ('storage.boot_rules', 'PRIMARY_FLASH_DESCRIPTOR_PROBE_SIGNATURE'),
     'PRIMARY_FLASH_EXTERNAL_DESCRIPTOR_PROBE_SIGNATURE': ('storage.boot_rules', 'PRIMARY_FLASH_EXTERNAL_DESCRIPTOR_PROBE_SIGNATURE'),

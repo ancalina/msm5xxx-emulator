@@ -5,6 +5,7 @@ import re
 
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.facts import facts_for
+from msm5xxx_emulator.detection.startup_reset_copy import reset_linked_copy
 
 
 def _half(image, at):
@@ -137,4 +138,45 @@ def _direct_ioctl_dte(image, facts):
         if any(target in wrappers and _half(image, site - 2) == 0x210a for site, target in calls):
             mask = 1 << (count - 1)
             found.add(BoardStatusInput(address, mask, mask))
+    return next(iter(found)) if len(found) == 1 else None
+
+
+# ioctl(port, stream, number, parameter): bounded halfword jump table.
+_LATCH_ENTRY = re.compile(rb'\xf0\xb5\x05\x1c\x08\x1c\x1f\x1c\x84\x00.\x2a.[\x48-\x4f].[\x48-\x4f]\x04\xd2\x03\xa3'
+                          rb'\x9b\x18\x9b\x5a\xdb\x18\x9f\x44', re.S)
+# Stream 0: read the latch table's port, store one bit, then store its inverse.
+_LATCH_CASE = re.compile(rb'\x00\x28\x03\xd0\x01\x28.\xd0.\x48.[\xe0-\xe7]'
+                         rb'.\x48(..)\x00\x88(..)\x01\xd3\x01\x20\x00\xe0\x00\x20\x39\x68\x08\x70'
+                         rb'\x39\x68\x01\x20\x0a\x78\x00\x2a\x00\xd0\x00\x20\x08\x70', re.S)
+
+
+def find_latched_sio_dte_input(image: bytes, config) -> BoardStatusInput | None:
+    """Resolve the DTE-ready pin that ioctl 10 reads through a GPIO latch table."""
+    facts, found = facts_for(image), set()
+    calls = None
+    for match in _LATCH_ENTRY.finditer(image):
+        entry, jumps = match.start(), match.start() + 0x20
+        if entry & 1 or jumps + 22 > len(image) or image[entry + 10] <= 10:
+            continue
+        case = _LATCH_CASE.match(image, entry + 0x1E + 2 * _half(image, jumps + 20))
+        if case is None:
+            continue
+        load, shift = (int.from_bytes(case.group(index), 'little') for index in (1, 2))
+        table = facts.thumb_literal_value(case.start() + 12, 0)
+        count = shift >> 6 & 31
+        if load & 0xF83F != 0x6800 or shift & 0xF83F != 0x0800 or not count or table is None:
+            continue
+        calls = facts.call_candidates() if calls is None else calls
+        wrappers = {image.rfind(b'\xf0\xb5', max(0, site - 80), site) for site, target in calls if target == entry}
+        if not any(target in wrappers and _half(image, site - 2) == 0x210A for site, target in calls):
+            continue
+        pointer = table + (load >> 6 & 31) * 4
+        copy = reset_linked_copy(image, ((pointer, 4),), ram_base=config.ram_base, ram_size=config.ram_size, flash_size=config.flash_size)
+        source = None if copy is None else copy.source_address(pointer, 4)
+        if source is None or source + 4 > len(image):
+            continue
+        port, mask = int.from_bytes(image[source:source + 4], 'little'), 1 << (count - 1)
+        if port in (0x03000720, 0x03000724, 0x03000728) and mask <= 0x8000:
+            address, level = (port + 1, mask >> 8) if mask > 0xFF else (port, mask)
+            found.add(BoardStatusInput(address, level, level))
     return next(iter(found)) if len(found) == 1 else None

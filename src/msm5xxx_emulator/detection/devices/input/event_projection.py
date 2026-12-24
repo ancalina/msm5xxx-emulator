@@ -14,13 +14,15 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
             and isinstance(profile, dict) and not any(key.endswith("_mapping_status") for key in profile)):
         # Clear/send/end use the same handset event codes in every surveyed key table;
         # grammars with per-key evidence gates keep their own decision.
-        return _manual_event_position(self.matrix_input_profile, SHARED_CALL_KEY_EVENTS[bit])
+        # Beside a whole proven numbering, two clear cells raise the same event and the first one serves.
+        return _manual_event_position(self.matrix_input_profile, SHARED_CALL_KEY_EVENTS[bit],
+                                      repeated=bit == 2 and bool(profile.get("navigation_events")))
     return position if position is not None or event_code is None else _manual_event_position(self.matrix_input_profile, event_code)
 
 
 SHARED_CALL_KEY_EVENTS = {2: 0x52, 3: 0x50, 7: 0x51}
 
-def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | None:
+def _manual_event_position(profile, event_code: int, repeated: bool = False) -> tuple[int, int, int] | None:
     """A user-entered event byte goes to its one cell in the detected ROM key table, even
     when no key semantics were proven for it."""
     if profile is None or type(event_code) is not int or event_code in {0, 0xFF, profile.get("no_key")}:
@@ -38,7 +40,8 @@ def _manual_event_position(profile, event_code: int) -> tuple[int, int, int] | N
     if len(cells) == 1 and type(cells[0].get("row")) is int and type(cells[0].get("column")) is int:
         return event_code, cells[0]["row"], cells[0]["column"]
     events, rows = profile.get("event_codes"), profile.get("rows")
-    if not isinstance(events, (list, tuple)) or type(rows) is not int or rows <= 0 or list(events).count(event_code) != 1:
+    if (not isinstance(events, (list, tuple)) or type(rows) is not int or rows <= 0 or event_code not in events
+            or not repeated and list(events).count(event_code) != 1):
         return None
     index = list(events).index(event_code)
     return event_code, index % rows, index // rows

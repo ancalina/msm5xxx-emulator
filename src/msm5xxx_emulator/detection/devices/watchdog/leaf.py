@@ -19,6 +19,35 @@ _INIT_SPEC = BodySpec.thumb(0x6C, { 0: 0xB5F0, 4: 0x2201, 6: 0x02D2, 8: 0x1C30, 
     0x2164, 64: 0x1C30, 74: 0x2400, 76: 0x2519, 78: 0x02ED, 80: 0x1C28, 86: 0x1C07, 88: 0x0B00, 90: 0xD308, 96: 0x2164, 98: 0x1C30, 104: 0x3401, 106: 0x0424, },
     {2: 6, 10: 1, 18: 0, 28: 7}, (12, 20, 0x42, 0x46, 0x52, 0x5C, 0x64),)
 
+# Twenty waits of 50 units per report scan; ten successive misses of one task
+# are tolerated before the assertion, unless a RAM byte inhibits it.
+_STRIKE_TASK = { 0x00: 0xB5F0, 0x02: 0x2400, 0x0A: 0x2700, 0x0C: 0x2232, 0x0E: 0x200D, 0x10: 0x02C0, 0x18: 0x1C05, 0x1E: 0x0BE8, 0x20: 0xD301, 0x26: 0x0BA8,
+    0x28: 0xD308, 0x2A: 0x2108, 0x2C: 0x1C30, 0x32: 0x2101, 0x34: 0x0349, 0x3C: 0x3701, 0x3E: 0x043F, 0x40: 0x0C3F, 0x42: 0x2F14, 0x44: 0xDBE2, 0x48: 0x2000,
+    0x4A: 0x1DEA, 0x4C: 0x3219, 0x4E: 0x2700, 0x50: 0x26FF, 0x52: 0x5C11, 0x54: 0x3901, 0x56: 0x0609, 0x58: 0x0E09, 0x5A: 0x5411, 0x5C: 0xD11A, 0x5E: 0x00C1,
+    0x62: 0x1A09, 0x64: 0x18C9, 0x66: 0x7989, 0x68: 0x2900, 0x6A: 0xDD12, 0x6C: 0x3401, 0x6E: 0x0424, 0x70: 0x0C24, 0x72: 0x2C0A, 0x74: 0xDB0B, 0x78: 0x7809,
+    0x7A: 0x2900, 0x7C: 0xD1C4, 0x7E: 0x00C3, 0x82: 0x1A18, 0x84: 0x1841, 0x86: 0x2000, 0x8C: 0xE7BC, 0x8E: 0x61EF, 0x90: 0xE000, 0x92: 0x5416, 0x94: 0x3001,
+    0x96: 0x0400, 0x98: 0x0C00, 0x9A: 0x2400, 0x9C: 0x2827, 0x9E: 0xD3D8, 0xA0: 0xE7B2, }
+_STRIKE_SPEC = BodySpec.thumb(0xA2, _STRIKE_TASK, {0x08: 6, 0x12: 1, 0x36: 0, 0x46: 5, 0x60: 3, 0x76: 1, 0x80: 1}, (0x04, 0x14, 0x1A, 0x22, 0x2E, 0x38, 0x88))
+
+def _strike_task_profile(image, facts, services):
+    """Bind the tolerant report scan to its pet service and rebuild reset."""
+    from msm5xxx_emulator.detection.devices.watchdog.rebuild import find_pet_loop_reset_owner
+    candidates = []
+    for task in facts.string_candidates(struct.pack("<2H", 0xB5F0, 0x2400)):
+        body = _STRIKE_SPEC.match(facts, task)
+        if body is None or body.targets[0x1A] not in services:
+            continue
+        values, service = body.values, body.targets[0x1A]
+        wait = _WAIT_SPEC.match(facts, body.targets[0x14])
+        owner = find_pet_loop_reset_owner(image, service)
+        if (wait is None or wait.targets[8] == wait.targets[14] or owner is None or values[0x46] != values[0x12] or not _ram(values[0x12]) or values[0x12] & 3
+                or values[0x60] != values[0x80] or not 0 <= values[0x60] <= len(image) - 39 * 7 or not all(_ram(values[off]) for off in (0x08, 0x36, 0x76))):
+            continue
+        candidates.append(dict(signature="thumb-byte-leaf-strike39-rebuild-reset-v1", image_size=len(image), register=services[service][8], mask=1,
+            timeout_ms=DEFAULT_TIMEOUT_MS, service_address=service, task_address=task, suppression_address=services[service][0], shadow_address=None,
+            wait_argument=50, report_count=39, report_stride=7, rebuild_reset_owner=owner))
+    return candidates[0] if len(candidates) == 1 else None
+
 def find_leaf_watchdog_profile(image: bytes):
     facts = facts_for(image)
     services = {}
@@ -62,13 +91,16 @@ def find_leaf_watchdog_profile(image: bytes):
         candidates.append(dict(signature="thumb-byte-leaf-dog39-task-v1", image_size=len(image), register= services[service][8], mask=1, timeout_ms=DEFAULT_TIMEOUT_MS,
             service_address=service, task_address= task, suppression_address=services[service][0], shadow_address=None, wait_argument=100, report_count =39,
             report_stride=7,))
+    if not candidates:
+        return _strike_task_profile(image, facts, services)
     if len(candidates) != 1:
         return None
     # This compiler class also owns a source-closed rebuild/reset path.  It
     # narrows the generic periodic grammar without changing unrelated boards.
-    from msm5xxx_emulator.detection.devices.watchdog.rebuild import find_rebuild_reset_owner
+    from msm5xxx_emulator.detection.devices.watchdog.rebuild import find_pet_loop_reset_owner, find_rebuild_reset_owner
     profile = candidates[0]
-    owner = find_rebuild_reset_owner(image, profile["service_address"])
+    service = profile["service_address"]
+    owner = find_rebuild_reset_owner(image, service) or find_pet_loop_reset_owner(image, service)
     if owner is None:
         return None
     profile["signature"] = "thumb-byte-leaf-dog39-rebuild-reset-v1"
