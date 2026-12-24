@@ -3227,6 +3227,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
     char layout[16] = { 0 };
     char trailing;
     int fields;
+    bool bottom_part = false;
 
     fields = sscanf(value, "%x:%x:%x:%x:%x:%15[^:]%c", &primary, &base,
                     &size, &id0, &id1, layout, &trailing);
@@ -3234,6 +3235,18 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
         boot_layout = MSM5XXX_POC_NOR_BOOT_BOTTOM;
     } else if (fields == 6 && !strcmp(layout, "dual")) {
         boot_layout = MSM5XXX_POC_NOR_BOOT_DUAL;
+    } else if (fields == 5) {
+        /* shortcut: callers without a code-proved sector map keep the part-ID
+         * boot layout; drop this once every caller passes the layout. */
+        bottom_part = id0 == 0x0004 && id1 == 0x005f;
+        if (size == 0x800000 &&
+                ((id0 == 0x0001 && id1 == 0x227e) ||
+                 (id0 == 0x0098 && id1 == 0x009c) ||
+                 (bottom_part && base < primary))) {
+            boot_layout = MSM5XXX_POC_NOR_BOOT_DUAL;
+        } else if (bottom_part) {
+            boot_layout = MSM5XXX_POC_NOR_BOOT_BOTTOM;
+        }
     }
     if ((fields != 5 && fields != 6) ||
             (fields == 6 && boot_layout == MSM5XXX_POC_NOR_BOOT_UNIFORM) ||
@@ -3245,7 +3258,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
             size % 0x10000 || id0 > UINT16_MAX || id1 > UINT16_MAX ||
             (boot_layout == MSM5XXX_POC_NOR_BOOT_DUAL && size < 0x20000) ||
             (base < primary &&
-             (boot_layout != MSM5XXX_POC_NOR_BOOT_BOTTOM ||
+             ((boot_layout != MSM5XXX_POC_NOR_BOOT_BOTTOM && !bottom_part) ||
               !((size == 0x200000 && base % 0x200000 == 0) ||
                 (size == 0x800000 && base % 0x800000 == 0 &&
                  (uint64_t)base + size == primary))))) {
