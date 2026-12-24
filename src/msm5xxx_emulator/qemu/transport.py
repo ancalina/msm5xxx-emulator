@@ -1834,9 +1834,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         storage_args.extend(external_nv_args)
         if external_nv_args:
             pflash_unit += 1
-        fragment, banked_nor_args, banked_nor_data = device_domain('storage.banked_nor').prepare(
+        banked_nor = device_domain('storage.banked_nor')
+        fragment, banked_nor_args, banked_nor_data = banked_nor.prepare(
             self.config, detector_image, primary_seed, state_dir, temporary, pflash_unit)
         machine += fragment
+        upper_x16_profile = banked_nor.standalone_upper(upper_x16_profile, banked_nor_data)
         storage_args.extend(banked_nor_args)
         pflash_unit += len(banked_nor_args) // 2
         if banked_nor_data is not None and banked_nor_data < self.config.flash_size:

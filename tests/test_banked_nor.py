@@ -110,6 +110,18 @@ class BankedNorTests(unittest.TestCase):
         base, _, _, _ = capture_layout(firmware(), None, "MSM5000", 0, 0x1000000, None, "firmware", notes)
         self.assertEqual(base, 0x1000000)
 
+    def test_admitted_banks_already_own_the_upper_chip(self):
+        upper = (0x02000000, 0x800000, 0x10000)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            image = split_firmware()
+            _, drives, data = prepare(config(), image, image, root, root, 0)
+            self.assertEqual(len(drives), 6)
+            self.assertIsNone(banked_nor.standalone_upper(upper, data))
+            self.assertEqual(banked_nor.standalone_upper(upper, None), upper)
+            with self.assertRaises(ValueError):
+                banked_nor.standalone_upper((0x02800000, *upper[1:]), data)
+
     def test_state_seeds_user_data_only_and_persists(self):
         image = firmware()
         loaded = image.ljust(0x7B0000, b"\x11") + b"\x22" * 0x50000

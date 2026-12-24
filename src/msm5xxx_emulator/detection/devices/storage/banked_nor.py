@@ -123,6 +123,15 @@ def find_banked_nor(image):
     return None if identity is None else _chips(data, _FILESYSTEM, identity)
 
 
+def standalone_upper(profile, banked_data):
+    """An admitted bank map already backs its filesystem chip with pflash2."""
+    if profile is None or banked_data is None:
+        return profile
+    if profile[:2] != (_FILESYSTEM, _CHIP_SIZES[_FILESYSTEM]):
+        raise ValueError("conflicting banked and upper NOR geometry")
+    return None
+
+
 def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
     """Back each chip with its own state; the supplied ROM is never written."""
     chips = find_banked_nor(original)
