@@ -38,7 +38,8 @@ _SHIFTED_EVENTS = ((0x01A, 'write', _PORTS[2], 1, 0), (0x034, 'write', _PORTS[0]
 # size, calls (lock, 4 ID reads, 2 strobes, unlock, 2 failure reports), strobe helper calls, literals, events, native layout
 _LAYOUTS = (*((size, (14, (28, 56, 160, 256), (52, 130), 144, calls[8:]), (10, 38, 42, 62),
                (*_LITERAL_ROLES, (374 if size == 382 else 380, 1, 'descriptor_end')), _EVENTS, 0) for size, calls in _CALL_LAYOUTS),
-            (376, (14, (28, 58, 166, 252), (54, 136), 150, (360, 370)), (10, 44, 48, 68), _SHIFTED_ROLES, _SHIFTED_EVENTS, 1))
+            *((size, (14, (28, 58, 166, 252), (54, 136), 150, reports), (10, 44, 48, 68), _SHIFTED_ROLES, _SHIFTED_EVENTS, 1)
+              for size, reports in ((376, (360, 370)), (370, (354, 364)))))
 
 def _const(value):
     return (value.value if getattr(value, 'kind', None) == 'const' and type(value.value) is int else value if type(value) is int else None)
