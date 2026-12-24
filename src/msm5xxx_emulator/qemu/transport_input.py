@@ -205,10 +205,16 @@ class TransportInput:
         self.decoder.input_error = ""
         return True
 
+    def _status_key_mask(self, bit: int) -> int:
+        """The active-low board status pin of a key outside the matrix, or zero."""
+        return ((getattr(self, 'matrix_input_profile', None) or {}).get("status_key_masks") or {}).get(bit, 0)
+
     def can_set_key(self, bit: int, event_code: int | None = None) -> bool:
         profile = self.matrix_input_profile
         if bit == 7 and profile is not None and profile.get("end_status_levels"):
             return event_code in (None, 0x51)
+        if event_code is None and self._status_key_mask(bit):
+            return self.board_status_snapshot is not None
         return (profile is not None and
                 (self._sideband_input_producer(bit, event_code) is not None
                  or self._matrix_input_position(bit, event_code)
@@ -290,6 +296,13 @@ class TransportInput:
         if bit == 7 and levels and event_code in (None, 0x51):
             # The end key is a status pin, not a matrix contact.
             return self._set_board_input_level(levels[0 if pressed else 1])
+        mask = self._status_key_mask(bit) if event_code is None else 0
+        if mask:
+            if self.board_status_snapshot is None:
+                return False
+            # The other pins, the fold among them, keep their levels.
+            level = self.board_status_snapshot["level"]
+            return self._set_board_input_level(level & ~mask if pressed else level | mask)
         sideband = self._sideband_input_producer(bit, event_code) if pressed else None
         position = self._matrix_input_position(bit, event_code) if pressed else None
         return self._set_input_contact(bit, pressed, position, sideband)

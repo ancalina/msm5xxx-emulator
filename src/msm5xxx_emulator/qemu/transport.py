@@ -3264,7 +3264,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
         self._virtual_paused = True
         for bit, pressed in inputs:
-            board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
+            board_key = (bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
+                         or bool(self._status_key_mask(bit)))
             already_held = bit in self.matrix_held or bit in self.sideband_held
             if board_key and self.board_status_snapshot is None:
                 raise RuntimeError('board input readback unavailable')
