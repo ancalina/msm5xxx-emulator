@@ -67,6 +67,17 @@ def qemu_sd810_sxs_menu_selection(image: bytes, config: object, profile: dict[st
     mappings[5] = {"event": 0x8c, "rule": "sxs-guest-menu-selection"}
     return {**profile, "provisional_mappings": mappings}
 
+def _last_row_on_first_port(image: bytes, scanner: int, descriptor: int) -> bool:
+    """The all-rows-low helper clears bit 4 of the descriptor's first port, 0x03000720."""
+    from . import facts_for, struct
+    facts = facts_for(image)
+    helper = facts.thumb_call_target(scanner + 0x20)
+    # ldrh r1, [r7, #12]; movs r3, #16; bics r1, r3; strh; ldrh; ldr r2, [r7]; strh r1, [r2]
+    return (helper is not None and 0 <= helper <= len(image) - 0x30
+            and facts.thumb_literal_value(helper + 6, 7) == descriptor
+            and struct.unpack_from('<7H', image, helper + 0x22)
+                == (0x89b9, 0x2310, 0x4399, 0x81b9, 0x89b9, 0x683a, 0x8011))
+
 def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Serialize the code-proved GPIO row and active-low column wiring."""
     from . import facts_for, matrix_senses, qemu_sd840_low5_contacts, qemu_sd840_status_source, qemu_sd9210_low5_contacts, sd810_gpio_board_status_profile, struct
@@ -119,7 +130,9 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
     if (not isinstance(order, list) or any(type(pin) is not int for pin in order)
             or sorted(order) != list(range(6))):
         return None, 'row-order-unclosed'
-    wiring = dict(row_ports=[0x03000728, 0x03000724], row_masks=[0x1f, 0x4000],
+    last_port, last_mask = ((0x03000720, 0x10) if type(scanner) is int and _last_row_on_first_port(
+        image, scanner - config.load_address, descriptor) else (0x03000724, 0x4000))
+    wiring = dict(row_ports=[0x03000728, last_port], row_masks=[0x1f, last_mask],
                   row_wire_order=list(order), row_active_level=0)
     if len(sites) == 3:
         profile.update(wiring)
