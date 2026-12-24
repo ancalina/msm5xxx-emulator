@@ -40,7 +40,45 @@ def image(keys=KEYS, columns=COLUMNS, drive=0x03000660, sense=0x03000660, port=0
     return bytes(data)
 
 
+SIDE = {0: 0x5b, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x8c, 6: 0x0b, 8: 0x88, 9: 0x55, 10: 0x87, 24: 0x53}
+SIDE_KEYS = bytes((*SIDE.values(), *b'0123456789*#', 0x8a, 0x8b, 0x6f))
+
+
+def side_image(state=0x01001a80, table=0x632, mask='c9'):
+    """The same scan with its key table picked by a fold contact on bit 6."""
+    data = bytearray(0x800)
+
+    def place(at, code, *literals):
+        data[at:at + len(bytes.fromhex(code))] = bytes.fromhex(code)
+        for index, (offset, register, value) in enumerate(literals):
+            pool = at + 0x100 + index * 4
+            struct.pack_into('<H', data, at + offset, 0x4800 | register << 8 | (pool - (at + offset + 4 & ~3)) // 4)
+            struct.pack_into('<I', data, pool, value)
+
+    place(0x1d4, '3078800901d26f27')
+    place(0x200, '1978 4909 4901 0122 aa40 1206 120e d243 3240 1143 1970 1978 0000 1170 0028 01d1 00000000 0000 3030 0079 c006 c00e'
+          '1f28 00d0 0000 085c 0000 1031 4979 0029 00d0 8300 0000 1818 3239 00e0' + '00' * 8 + '4018 475d 00e0 0135 2d06 2d0e 052d',
+          (0x18, 2, 0x03000660), (0x24, 0, 0x03000660), (0x32, 1, 0x632), (0x36, 1, 0x01001a80), (0x42, 1, table))
+    place(0x400, f'0000 0120 0979 {mask}09 00d2 0020 0006 0049 000e 1031 4979 8842 00d0 0000 1031 4871' + '00' * 26 + '0028 01d0 8420',
+          (0, 1, 0x03000660), (26, 1, state))
+    data[0x600:0x619] = SIDE_KEYS
+    for column, pattern in zip(COLUMNS, (30, 29, 27, 23, 15)):
+        data[0x632 + pattern] = column
+    return bytes(data)
+
+
 class PolledFiveRowTests(unittest.TestCase):
+    def test_fold_contact_and_its_open_key_table(self):
+        value, profile = status_port_row_property(side_image())
+        self.assertEqual(value, PROPERTY.replace(':20:20', ':40:40').replace('660:40:40', '660:20:20'))
+        self.assertEqual(profile['fold_peer'], {'address': 0x03000664, 'mask': 0x40, 'default': 0x40})
+        self.assertEqual(profile['end_input'], (0x03000660, 0x20, 0x20))
+        self.assertEqual((profile['event_codes'].count(0x8a), profile['handset_key_events']), (1, SIDE))
+        for changes in ({'state': 0x01001a90}, {'table': 0x633}, {'mask': '89'}):
+            with self.subTest(changes):
+                self.assertEqual(status_port_row_property(side_image(**changes)), (None, None))
+        self.assertEqual(status_port_row_property(side_image()[:0x410]), (None, None))
+
     def test_wiring_and_key_mapping(self):
         value, profile = status_port_row_property(image())
         self.assertEqual(value, PROPERTY)
