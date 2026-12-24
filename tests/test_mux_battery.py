@@ -42,6 +42,15 @@ def scaled_image(channel=0, gap=0xc):
     return bytes(data)
 
 
+def loaded_scale_image(channel=2, gate=0x200):
+    """One stored reading, limits chosen by the load, then the 0..255 calibration."""
+    data = bytearray(image()) + bytes(0x200)
+    data[0x240:0x260] = bytes(0x20)
+    data[0x400:0x40a] = bytes((channel, 0x20)) + call(0x402, gate) + bytes.fromhex('071ca071')
+    data[0x4a0:0x4b6] = bytes.fromhex('874203dc0020f8bc08bc1847381a0102091aa0880000')
+    return bytes(data)
+
+
 def level_image(channel=2, gate=0x200):
     data = bytearray(image()) + bytes(0x100)
     data[0x100] = 0xbe
@@ -84,6 +93,12 @@ class MuxBatteryTests(unittest.TestCase):
         self.assertEqual(find_mux_battery_selector(scaled_image(channel=1)), 0x33)
         self.assertIsNone(find_mux_battery_selector(scaled_image(channel=4)))
         self.assertIsNone(find_mux_battery_selector(scaled_image(gap=8)))
+
+    def test_calibration_behind_load_limits_names_the_channel(self):
+        self.assertEqual(find_mux_battery_selector(loaded_scale_image()), 0x13)
+        self.assertEqual(find_mux_battery_selector(loaded_scale_image(channel=1)), 0x03)
+        for changed in (loaded_scale_image(gate=0x210), loaded_scale_image()[:0x4b0]):
+            self.assertIsNone(find_mux_battery_selector(changed))
 
     def test_reads_the_mux_of_the_scaled_channel(self):
         self.assertEqual(find_mux_battery_selector(triple_read_image()), 0x13)
