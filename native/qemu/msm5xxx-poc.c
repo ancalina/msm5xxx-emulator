@@ -1852,13 +1852,7 @@ void msm5xxx_poc_init(MachineState *machine)
         bool intel_c3 = s->whole_primary_x16_enabled &&
                         s->primary_x16_nor_id0 == 0x89 &&
                         s->primary_x16_nor_id1 == 0x88c3;
-        /* Mitsubishi parts take command set 1 and a 128-word page program. */
-        bool top_boot_page = !s->whole_primary_x16_enabled &&
-                             s->primary_x16_nor_id0 == 0x1c &&
-                             s->primary_x16_nor_region_count == 2 &&
-                             s->primary_x16_nor_region_size[0] == 0x10000 &&
-                             s->primary_x16_nor_block_count[1] == 8 &&
-                             s->primary_x16_nor_region_size[1] == 0x2000;
+        bool top_boot_page = s->primary_x16_page_program;
         bool cfi01 = intel_c3 || top_boot_page;
         DeviceState *dev = qdev_new(cfi01 ? TYPE_PFLASH_CFI01 : TYPE_PFLASH_CFI02);
         unsigned region;

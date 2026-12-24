@@ -16,7 +16,7 @@ class TopBootPageNorNativeTests(unittest.TestCase):
                 [os.environ['MSM5XXX_BOOT_PAGE_QEMU'], '-display', 'none', '-monitor', 'none',
                  '-serial', 'none', '-m', '16M', '-M',
                  'msm5xxx-poc,memory-profile=800000:1000000:17ffffc,'
-                 'primary-x16-nor=700000:100000:10000:1c:1234:f:10000:8:2000',
+                 'primary-x16-nor=cfi01-page:700000:100000:10000:1c:1234:f:10000:8:2000',
                  '-drive', f'file={media.as_posix()},if=pflash,format=raw,unit=0', '-qtest', 'stdio'],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             try:

@@ -187,7 +187,7 @@ class DmdDualProtocolTests(unittest.TestCase):
         self.assertEqual(profile, {'completion': 0x01000000, 'entry': 0x100, 'descriptors': (0x5000, 0x5008),
                                    'payloads': (0x1000, 0x3000), 'pairs': 0x800, 'layout': 1})
         self.assertEqual(capability(profile).properties,
-                         (('dmd5000-program', '100:5000:1000:5008:3000:800:1'),))
+                         (('dmd-programming-ports', 'on'), ('dmd-programming-readback-760', 'on')))
         self.assertEqual(board_revision_property(image, len(image), {}, bus_qualified=True),
                          'board-revision=300075c:60')
         self.assertIsNone(board_revision_property(_shifted_image(revision=False), len(image), {}, bus_qualified=True))

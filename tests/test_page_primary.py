@@ -27,6 +27,13 @@ def image(*, manufacturer=0x1c, device=0x1234, sectors=SECTORS, start=0x10000, w
 
 
 class PagePrimaryTests(unittest.TestCase):
+    def test_command_set_is_explicit(self):
+        from msm5xxx_emulator.detection.devices.storage.native_projection import primary_fragment
+        args = (0x20000, 0x20000, 0x10000, 0x1c, 0x1234, ((1, 0x10000), (8, 0x2000)))
+        self.assertNotIn("cfi01-page", primary_fragment(*args))
+        self.assertEqual(primary_fragment(*args, page=True),
+                         ",primary-x16-nor=cfi01-page:20000:20000:10000:1c:1234:1:10000:8:2000")
+
     def test_part_geometry_comes_from_the_image(self):
         self.assertEqual(find_page_primary_profile(image(), SIZE),
                          (0x20000, 0x20000, ((1, 0x10000), (8, 0x2000)), 0x1c, 0x1234))

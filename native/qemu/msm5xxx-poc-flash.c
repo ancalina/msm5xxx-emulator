@@ -3127,7 +3127,9 @@ char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp)
         return g_strdup("");
     }
     value = g_string_new(NULL);
-    g_string_printf(value, "%x:%x:%x:%x:%x", s->primary_x16_nor_base,
+    g_string_printf(value, "%s%x:%x:%x:%x:%x",
+                    s->primary_x16_page_program ? "cfi01-page:" : "",
+                    s->primary_x16_nor_base,
                     s->primary_x16_nor_size,
                     s->primary_x16_nor_sector_size,
                     s->primary_x16_nor_id0,
@@ -3270,7 +3272,8 @@ void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
+    bool page = g_str_has_prefix(value, "cfi01-page:");
+    g_auto(GStrv) fields = g_strsplit(page ? value + strlen("cfi01-page:") : value, ":", -1);
     uint32_t parsed[5 + MSM5XXX_POC_NOR_MAX_REGIONS * 2];
     uint32_t block_count[MSM5XXX_POC_NOR_MAX_REGIONS] = { 0 };
     uint32_t region_size[MSM5XXX_POC_NOR_MAX_REGIONS] = { 0 };
@@ -3326,6 +3329,12 @@ void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
         error_setg(errp, "primary-x16-nor regions do not match SIZE");
         return;
     }
+    if (page && (region_count != 2 || region_size[0] != 0x10000 ||
+                 block_count[1] != 8 || region_size[1] != 0x2000)) {
+        error_setg(errp, "cfi01-page requires eight small top sectors");
+        return;
+    }
+    s->primary_x16_page_program = page;
     s->primary_x16_nor_base = parsed[0];
     s->primary_x16_nor_size = parsed[1];
     s->primary_x16_nor_sector_size = parsed[2];

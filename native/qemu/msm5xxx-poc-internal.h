@@ -988,6 +988,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t primary_x16_nor_region_size[MSM5XXX_POC_NOR_MAX_REGIONS];
     uint16_t primary_x16_nor_id0;
     uint16_t primary_x16_nor_id1;
+    bool primary_x16_page_program;
     bool primary_x16_write_while_suspended;
     bool record_x16_nor_enabled;
     uint32_t record_x16_nor_base;
