@@ -32,6 +32,7 @@ from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
+from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
 
 
@@ -151,6 +152,22 @@ def _paired_window(original, loaded, cfg):
         properties=(('sub-lcd', '+'.join(f'{port:x}' for port in ports)),),
         claims=tuple(ResourceClaim('address', 'source-display-writer', port + offset, port + offset + 2)
                      for port in ports for offset in (COMMAND, DATA)))
+
+
+def _linear_gram(original, loaded, cfg):
+    """Admit the memory-mapped panel from its boot initializer and frame copy."""
+    panel = find_linear_gram(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = (panel['width'], panel['height'], panel['port'])
+    evidence = Evidence('display-writer', ('linear-gram', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('linear_gram', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 0x40),))
 
 
 def _decision(ctx):
@@ -334,7 +351,8 @@ def _decision(ctx):
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
-        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)) if layout else None
+        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)
+                or _linear_gram(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
         selected += (('indexed28', indexed28['width'], indexed28['height']),)
