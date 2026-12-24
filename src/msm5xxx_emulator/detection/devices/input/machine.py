@@ -6,7 +6,6 @@ from msm5xxx_emulator.detection.facts import source_prefix
 from .descriptor_contacts import name_end_contact
 from .table_rows import table_row_property
 from .three_port_rows import three_port_row_property
-from .ordered_seven_rows import ordered_seven_row_property
 from .sparse_rows import sparse_row_property
 from .encoded_ports import encoded_ports_property
 from .byte_rows import byte_row_property, direct_row_wiring_from_profile
@@ -370,19 +369,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                 self.config.detection_notes.append("Six-row keypad with code-selected board inputs")
             else:
                 self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
-    if self.matrix_input_profile is None and direct is None and self.rex_c80_profile is not None:
+    if self.matrix_input_profile is None and direct is None:
         property_value, profile = three_port_row_property(detector_image, self.config,
+            irq=self.rex_c80_profile is not None,
             status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
-            self.config.detection_notes.append("Seven-row keypad: three-port row wires, key interrupt and numeric lookup source-closed")
-    if self.matrix_input_profile is None and direct is None:
-        property_value, profile = ordered_seven_row_property(detector_image, self.config)
-        if property_value is not None:
-            machine += "," + property_value
-            self.matrix_input_profile = profile
-            self.config.detection_notes.append("Seven-row keypad: listed row order, three-port row wires and key events source-closed")
+            self.config.detection_notes.append("Seven-row keypad: three GPIO ports and key events source-closed")
     contact_property, contact_profile = None, None
     # A scan that proves which pin is the end key and which is the folder outranks an unnamed released level.
     contacts = (find_latch_contacts(detector_image, self.matrix_input_profile, self.config)

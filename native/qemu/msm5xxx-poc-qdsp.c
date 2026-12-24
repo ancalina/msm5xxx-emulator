@@ -6,6 +6,7 @@
  * ARM left in the flag variable. Variables are resolved through the firmware's
  * own index table each time. The DSP program is not executed: the model gives
  * the states the vocoder waits for after reset release and after commands.
+ * shortcut: mailbox replies only, add DSP execution for voice samples.
  */
 typedef struct MSM5xxxPOCQdsp {
     bool enabled;

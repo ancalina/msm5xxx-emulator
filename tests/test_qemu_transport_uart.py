@@ -122,7 +122,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
                                  load_address=0, flash_size=len(image))
         self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
-                         ("dmd-5500=100:7d:3", None))
+                         ("dmd-5500-device=on", None))
         for offset in (4, 0x20, 0x32, 0x3a, 0x4c):
             damaged = bytearray(image)
             damaged[0x100 + offset + 1] ^= 0x80
