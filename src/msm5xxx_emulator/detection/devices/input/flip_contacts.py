@@ -36,6 +36,11 @@ _DESCRIPTOR_POLL = bytes.fromhex('4b49012049680988490900d20020ea7b45491043000600
                                  'e5f1deff0004000c061c06990620002900d108200006000e0190')
 
 # Startup skips the closed event 8 when bit 0 of the descriptor's second port is high.
+# level = *descriptor[1] & 1; post 6 (open) or 8 (closed) and then 0xff, and
+# register the pin's edge callback for the opposite level.
+_DISPLAY_INIT = bytes.fromhex("004840680088c007c00f1b220049920151180028004f09d04c72062000f000f8ff2000f0"
+                      "00f83a1c002109e000204872082000f000f8ff2000f000f83a1c0121002000f000f8")
+
 _DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716fd')
 
 
@@ -109,7 +114,10 @@ def find_descriptor_flip(image, config=None):
     """Return the flip contact read through an initialised port table, open by default."""
     if config is None:
         init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
-        if init is None or len(set(init[1].values())) != 1:
+        if init is None:
+            init = _unique(image, _DISPLAY_INIT, 2, 10, (0x1c, 0x22, 0x32, 0x38, 0x42),
+                           ((0, 0), (0x0c, 1), (0x14, 7)))
+        if init is None or len({target for offset, target in init[1].items() if offset != 0x42}) != 1:
             return None
         row = _descriptor_mmio_provenance(image, init[2][0])
         if row is None or row['kind'] != 'validated-scatter':

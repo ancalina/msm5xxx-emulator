@@ -1,6 +1,5 @@
 """Source-bound machine property for the paired DMD upload path."""
 from .detector import find_dmd5100_profile
-from .completion import detect_dmd_download_5500
 
 def padding_sources_requested(profile, original, loaded, config, *, uart_can_pad: bool = False) -> tuple[bool, bool]:
     """Decide whether DMD admission needs independent tail-padding proofs."""

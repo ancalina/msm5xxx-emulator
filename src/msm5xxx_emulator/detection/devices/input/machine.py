@@ -178,7 +178,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if rex_property is not None:
             machine += "," + rex_property
         self.matrix_input_profile = direct
-        fold = sv130_fold_level(detector_image)
+        # shortcut: expose the open level until the edge interrupt is wired.
+        fold = find_descriptor_flip(detector_image)
         if fold is not None:
             board_status = self.config.board_status_input = fold
             machine += "," + _required_board_contact_property_value(fold)
@@ -510,7 +511,7 @@ REQUIRES = {'project_external_input': ('input.row_fallback_projection', 'project
     'qemu_sv130_initial_ram_seed': ('input.transport_projection', 'qemu_sv130_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
     'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'sd810_fold_irq_source': ('input.sd810',
     'sd810_fold_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'),
-    'sv130_fold_level': ('input.sv130', 'sv130_fold_level'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
+    'find_descriptor_flip': ('input.flip_contacts', 'find_descriptor_flip'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
     '_required_board_contact_property_value': ('board_contact', 'property_value'), '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata',
     'legacy_irq_route_metadata_valid'), 'qemu_boot_keysense_property': ('input.transport_projection', 'qemu_boot_keysense_property'),
     'qemu_boot_contact_property': ('external_bus.transport_projection', 'qemu_boot_contact_property'), 'eeprom_gpio_window': ('eeprom', 'eeprom_gpio_window'),
