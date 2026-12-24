@@ -4,7 +4,8 @@ import hashlib
 import json
 import re
 
-DIRECT_MATRIX_TAIL = re.compile(rb".\x48\x00\x79\x00\x07\x00\x0f\x0f\x28.\xd0.\x49" rb"\x06\x23\x08\x5c\x18\x39\x58\x43\x40\x18..", re.S,)
+# An ADDS r1,#imm appears when the column table shares a literal with another table.
+DIRECT_MATRIX_TAIL = re.compile(rb".\x48\x00\x79\x00\x07\x00\x0f\x0f\x28.\xd0.\x49" rb"\x06\x23(?:.\x31)?\x08\x5c\x18\x39\x58\x43\x40\x18..", re.S,)
 THUMB_BL = re.compile(rb"[\x00-\xff][\xf0-\xf7][\x00-\xff][\xf8-\xff]", re.S)
 MAX_DIRECT_MATRIX_TAILS = 64
 DIRECT_MATRIX_SEMANTICS = {'mmio_base': '0x03000690', 'sense_offset': '0x04', 'sense_width': 'byte', 'sense_mask': 'low-nibble', 'no_key': '0x0F',
@@ -160,6 +161,41 @@ def _thumb_immediate_byte_stores(image: bytes, path: set[int], end: int, value: 
                 stores.add((site, store >> 3 & 7, store >> 6 & 0x1F))
     return stores
 
+def _samsung_sideband_51_counter(image, active_path, inactive_path, event_site, common_start, end, event_sink, reachable, sense_site):
+    """Debounce by a byte counter: press counts up, release clears the same byte.
+
+    Returns the press and release sink calls when the event register reaches
+    the shared sink unchanged, otherwise None.
+    """
+    from . import _thumb_reachable, _thumb_path_preserves_register, facts_for, struct
+    def word(at):
+        return struct.unpack_from("<H", image, at)[0]
+    before_event = {site for site in active_path if site < event_site}
+    counters = set()
+    for site in before_event:
+        load = word(site)
+        if load & 0xF800 != 0x7800 or site + 6 > event_site:
+            continue
+        register, address = load & 7, (load >> 3 & 7, load >> 6 & 0x1F)
+        # LDRB c,[s,#k] ... ADDS c,#1; STRB c,[s,#k]
+        for step in range(site + 2, min(site + 0x10, event_site), 2):
+            if (step in before_event and word(step) == 0x3001 | register << 8 and word(step + 2) & 0xF800 == 0x7000
+                    and (word(step + 2) & 7, word(step + 2) >> 3 & 7, word(step + 2) >> 6 & 0x1F) == (register, *address)):
+                counters.add(address)
+    cleared = {(word(site + 2) >> 3 & 7, word(site + 2) >> 6 & 0x1F) for site in inactive_path if site < event_site and word(site) & 0xF800 == 0x2000
+               and word(site) & 0xFF == 0 and word(site + 2) & 0xF800 == 0x7000 and word(site + 2) & 7 == word(site) >> 8 & 7}
+    if len(counters & cleared) != 1:
+        return None
+    register = word(event_site) >> 8 & 7
+    common = _thumb_reachable(image, common_start, end)
+    press = [site + 2 for site in common if word(site) == 0x1C00 | register << 3 and facts_for(image).thumb_call_target(site + 2) == event_sink
+             and _thumb_path_preserves_register(image, common_start, site, end, register)]
+    release = [site + 2 for site in common if word(site) == 0x20FF and facts_for(image).thumb_call_target(site + 2) == event_sink]
+    calls = {site for site in common if facts_for(image).thumb_call_target(site) == event_sink}
+    if len(press) != 1 or len(release) != 1 or calls != {press[0], release[0]}:
+        return None
+    return press[0], release[0]
+
 def _samsung_sideband_51_family_metadata(image: bytes, scanner: int, sense_site: int, event_sink: int, load_address: int) -> dict[str, object]:
     """Close compiler variants of one bit4-to-event-0x51 producer."""
     from . import _accepted_samsung_sideband_51, _thumb_immediate_byte_stores, _thumb_path_preserves_register, _thumb_reachable, _thumb_reachable_preserving_register, _thumb_successors, facts_for, struct
@@ -180,7 +216,8 @@ def _samsung_sideband_51_family_metadata(image: bytes, scanner: int, sense_site:
             0x03000690 and _thumb_path_preserves_register(image, site + 2, read, search_end, base_register))]
         if len(loads) == 1:
             base_reads.append((read, value_register, loads[0]))
-    event_sites = [site for site in reachable if scanner <= site < sense_site and struct.unpack_from("<H", image, site)[0] == 0x2751]
+    # MOVS rN,#0x51 in any low register.
+    event_sites = [site for site in reachable if scanner <= site < sense_site and struct.unpack_from("<H", image, site)[0] & 0xF8FF == 0x2051]
     if not base_reads and not event_sites:
         return {}
     if not base_reads or not event_sites:
@@ -266,6 +303,9 @@ def _samsung_sideband_51_family_metadata(image: bytes, scanner: int, sense_site:
             base, offset in inactive_stores)):
             flag_gates.add((gate, *address))
     if len(flag_gates) != 1:
+        counted = _samsung_sideband_51_counter(image, active_path, inactive_path, event_site, successors[0], end, event_sink, reachable, sense_site)
+        if counted is not None:
+            return _accepted_samsung_sideband_51(counted[0], counted[1], event_sink, load_address)
         return { "sideband_detection_status": "rejected", "sideband_detection_reject_reasons":["sideband-active-flag-dataflow-not-closed"], }
     common = _thumb_reachable(image, successors[0], end)
     press_calls = [site + 2 for site in common if struct.unpack_from("<H", image, site)[0] == 0x1C38 and facts_for(image).thumb_call_target(site + 2) ==

@@ -228,7 +228,9 @@ def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dic
         0x4800) }
     inbound_entries = _thumb_inbound_entries(image, possible_entries)
     for site in sites:
-        table_load = struct.unpack_from("<H", image, site + 24)[0]
+        # Optional ADDS r1,#imm before the table loads moves the tail by two bytes.
+        extra = 2 if image[site + 17] == 0x31 else 0
+        table_load = struct.unpack_from("<H", image, site + 24 + extra)[0]
         if table_load & 0xFE00 != 0x5C00 or table_load >> 3 & 7:
             continue
         row_register = table_load >> 6 & 7
@@ -242,7 +244,7 @@ def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dic
         if branch_delta & 0x100:
             branch_delta -= 0x200
         row_increment = site + 14 + branch_delta
-        if not site + 26 <= row_increment <= len(image) - 12:
+        if not site + 26 + extra <= row_increment <= len(image) - 12:
             continue
         increment_words = struct.unpack_from("<3H", image, row_increment)
         normalize_row = (0x0600 | row_register << 3 | row_register, 0x0E00 | row_register << 3 | row_register,)
@@ -276,19 +278,21 @@ def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dic
         move_to_r0 = 0x1C00 | key_register << 3
         sink_calls: list[tuple[int, int]] = []
         sink_search_end = min(site + 0x120, len(image) - 3)
-        reachable = _thumb_reachable(image, site + 26, sink_search_end)
+        reachable = _thumb_reachable(image, site + 26 + extra, sink_search_end)
         for current in reachable:
             word = struct.unpack_from("<H", image, current)[0]
             if word != move_to_r0 or current + 6 > sink_search_end:
                 continue
             target = facts_for(image).thumb_call_target(current + 2)
-            if (target is not None and 0 <= target < len(image) and _thumb_path_preserves_register(image, site + 26, current, sink_search_end, key_register)):
+            if (target is not None and 0 <= target < len(image) and _thumb_path_preserves_register(image, site + 26 + extra, current, sink_search_end, key_register)):
                 sink_calls.append((current + 2, target))
         if len(sink_calls) != 1:
             continue
         sink_callsite, sink = sink_calls[0]
         register_base = facts_for(image).thumb_literal_value(site, 0)
         column_table_address = facts_for(image).thumb_literal_value(site + 12, 1)
+        if column_table_address is not None and extra:
+            column_table_address += image[site + 16]
         column_table = (column_table_address - load_address if column_table_address is not None else -1)
         if (register_base is None or register_base != 0x03000690 or not 0x18 <= column_table <= len(image) - 0x10):
             continue

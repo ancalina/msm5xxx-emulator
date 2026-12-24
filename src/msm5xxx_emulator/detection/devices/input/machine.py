@@ -18,6 +18,7 @@ from .status_port_rows import status_port_row_property
 from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property, append_row_contact_properties
 from .stack_contact import stack_contact_property
+from .fold_switch import find_fold_switch
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_profile
 from .transport_projection.contacts import qemu_halfword_wire_property
@@ -39,6 +40,12 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         lid = seven_row["lid_input"]
         self.config.board_status_input = BoardStatusInput(lid["address"], lid["mask"], lid["open_value"])
         self.config.detection_notes.append("source-closed seven-row scanner: default open lid contact")
+    if (self.config.board_status_input is None and isinstance(direct, dict)
+            and direct.get("grammar") == "direct-low-nibble-6-row-v1" and type(direct.get("event_sink")) is int):
+        fold = find_fold_switch(detector_image, direct["event_sink"] - self.config.load_address)
+        if fold is not None:
+            self.config.board_status_input = fold
+            self.config.detection_notes.append("keypad event sink: folder switch open by default")
     board_status = self.config.board_status_input
     if qemu_legacy_keypad_status_available(legacy_keypad, board_status):
         board_status = BoardStatusInput(0x03000664, 0x10, 0x10)

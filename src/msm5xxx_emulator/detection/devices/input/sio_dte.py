@@ -1,6 +1,8 @@
 """Detect the SIO ioctl DTE-ready query and its active-low GPIO input."""
 from __future__ import annotations
 
+import re
+
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.facts import facts_for
 
@@ -90,4 +92,49 @@ def find_sio_dte_input(image: bytes) -> BoardStatusInput | None:
                             found.add(BoardStatusInput(address, mask, mask))
                             break
                     q += 2
+    if not found:
+        return _direct_ioctl_dte(image, facts)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+# ioctl(port, stream, number, out): r1 = 1, bounded halfword jump table on r2.
+_DIRECT_ENTRY = re.compile(rb'\xf0\xb5\x06\x1c\x08\x1c\x1f\x1c\x8c\x00\x01\x21.\x2a.[\x48-\x4f]\x04\xd2\x03\xa3'
+                           rb'\x9b\x18\x9b\x5a\xdb\x18\x9f\x44', re.S)
+# Stream 0 samples the pin into *out (1 when high) and then inverts *out.
+_DIRECT_CASE = re.compile(rb'\x00\x28.\xd0\x01\x28.\xd0', re.S)
+_DIRECT_SAMPLE = re.compile(rb'.\x48(.\x30)?(..)(..)\x02\xd3\x38\x68\x01\x70\x02\xe0\x3a\x68\x00\x20\x10\x70'
+                            rb'\x38\x68\x02\x78\x00\x2a\x00\xd0\x00\x21\x01\x70', re.S)
+
+
+def _direct_ioctl_dte(image, facts):
+    """The same query when the case reads the GPIO port address directly."""
+    found, calls = set(), None
+    for match in _DIRECT_ENTRY.finditer(image):
+        entry = match.start()
+        table = ((entry + 0x16) & ~3) + 0xc
+        if entry & 1 or image[entry + 12] <= 10 or table + 22 > len(image):
+            continue
+        case = entry + 0x1e + 2 * _half(image, table + 20)
+        if _DIRECT_CASE.match(image, case) is None:
+            continue
+        stream0 = case + 6 + 2 * ((image[case + 2] ^ 0x80) - 0x80)
+        sample = _DIRECT_SAMPLE.match(image, stream0)
+        if sample is None:
+            continue
+        add = int.from_bytes(sample.group(1), 'little') & 0xff if sample.group(1) else 0
+        load, shift = (int.from_bytes(sample.group(index), 'little') for index in (2, 3))
+        base = facts.thumb_literal_value(stream0, 0)
+        count = shift >> 6 & 31
+        if (base is None or load & 0xf83f != 0x7800 or shift & 0xf83f != 0x0800 or not 0 < count <= 8):
+            continue
+        address = base + add + (load >> 6 & 31)
+        if not 0x03000600 <= address < 0x03000800:
+            continue
+        # A wrapper of the ioctl is called with ioctl number 10.
+        calls = facts.call_candidates() if calls is None else calls
+        wrappers = {site for site, target in calls if target == entry}
+        wrappers = {image.rfind(b'\xf0\xb5', max(0, site - 0x40), site) for site in wrappers}
+        if any(target in wrappers and _half(image, site - 2) == 0x210a for site, target in calls):
+            mask = 1 << (count - 1)
+            found.add(BoardStatusInput(address, mask, mask))
     return next(iter(found)) if len(found) == 1 else None
