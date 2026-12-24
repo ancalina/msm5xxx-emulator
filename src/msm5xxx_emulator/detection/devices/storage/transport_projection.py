@@ -158,12 +158,12 @@ def qemu_spi_nv_properties(config: object, image: bytes, *, input_claimed: bool 
 
 def qemu_amd_bank_profile(original: bytes, loaded: bytes, config: object, *, nor_claimed: bool = False) -> tuple[dict | None, str | None]:
     """Bind a bounded bank to the actual loaded immutable producer graph."""
-    from msm5xxx_emulator.detection.devices.storage.amd_bank import find_amd_bank_profile
+    from msm5xxx_emulator.detection.devices.storage.amd_bank import (
+        find_amd_bank_profile, find_autoselect_x16_nor_profile)
     from msm5xxx_emulator.detection.devices.storage.fixed_ram_amd import find_fixed_ram_amd_profile
-    from msm5xxx_emulator.detection.devices.storage.fs_probe_nor import find_fs_probe_nor_profile
     if not nor_claimed and config.load_address == 0:
-        probed = find_fs_probe_nor_profile(original, config.flash_size)
-        if probed is not None and probed == find_fs_probe_nor_profile(loaded, config.flash_size):
+        probed = find_autoselect_x16_nor_profile(original, config.flash_size)
+        if probed is not None and probed == find_autoselect_x16_nor_profile(loaded, config.flash_size):
             return probed, None
     limit = _source_class_limit(original, config)
     if (limit is not None and limit < config.flash_size and not nor_claimed and config.load_address == 0 and len (loaded) >= limit):

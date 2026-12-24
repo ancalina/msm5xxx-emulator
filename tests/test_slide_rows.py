@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 
 from msm5xxx_emulator.core.config import BoardStatusInput
-from msm5xxx_emulator.detection.devices.input import event_projection, slide_rows
+from msm5xxx_emulator.detection.devices.input import event_projection, halfword_jump_rows
 from msm5xxx_emulator.detection.devices.input.descriptor import DESCRIPTOR_MMIO_ROLES
 from msm5xxx_emulator.detection.devices.input.transport_projection import matrix_input_command, sideband_input_command
 from msm5xxx_emulator.qemu.transport import TransportInput
@@ -27,7 +27,7 @@ ROW_OF = bytes((0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4))
 CHARGER_AT, HEADSET_AT, SLIDE_AT, POST_AT = 0x2140, 0x2180, 0x21C0, 0x2200
 
 
-def fixture(*, codes=CODES, row_of=ROW_OF, line=0x20, slide_shift=0x08AB, slide_descriptor=DESCRIPTOR, port=slide_rows.PORT):
+def fixture(*, codes=CODES, row_of=ROW_OF, line=0x20, slide_shift=0x08AB, slide_descriptor=DESCRIPTOR, port=halfword_jump_rows._SLIDE_PORT):
     image = bytearray(0x8000)
     scan = bytearray(SCAN_CODE)
     lookup = scan.index(bytes.fromhex("00490623"))
@@ -50,11 +50,16 @@ def fixture(*, codes=CODES, row_of=ROW_OF, line=0x20, slide_shift=0x08AB, slide_
 
 
 class SlideKeypadTests(unittest.TestCase):
+    @staticmethod
+    def detect(image):
+        return halfword_jump_rows._fixed_offset_six_row_property(
+            image, SimpleNamespace(board_status_input=None))
+
     def host(self, image):
-        return SimpleNamespace(matrix_input_profile=slide_rows.slide_row_property(image)[1], matrix_input_sideband_producer=None)
+        return SimpleNamespace(matrix_input_profile=self.detect(image)[1], matrix_input_sideband_producer=None)
 
     def test_property_and_keys(self):
-        value, _ = slide_rows.slide_row_property(fixture())
+        value, _ = self.detect(fixture())
         self.assertEqual(value, "matrix-halfword-wires=3000728:1f:3000720:20:543210:6880,matrix-contact-input=300072c:10:10,"
                                 "board-status-input=3000720:b:b")
         host = self.host(fixture())
@@ -68,7 +73,7 @@ class SlideKeypadTests(unittest.TestCase):
         self.assertIsNone(event_projection._sideband_input_producer(host, 2, None))
 
     def test_pins_and_codes_come_from_the_code(self):
-        value, profile = slide_rows.slide_row_property(fixture(line=0x80, slide_shift=0x09EB))
+        value, profile = self.detect(fixture(line=0x80, slide_shift=0x09EB))
         self.assertIn("3000720:80:", value)
         self.assertTrue(value.endswith("board-status-input=3000720:49:49"))
         self.assertEqual(profile["fold_mask"], 0x40)
@@ -81,15 +86,15 @@ class SlideKeypadTests(unittest.TestCase):
         for image in (fixture(codes=b"\x32" + CODES[1:]), fixture(row_of=bytes(16)), fixture(line=0x60), fixture(slide_shift=0x092B), fixture(line=0x08),
                       fixture(slide_shift=0x1088), fixture(slide_descriptor=DESCRIPTOR + 4), fixture(port=0x03000724),
                       fixture()[:SCAN + 0x90], fixture()[:SOURCE], bytes(0x8000), b""):
-            self.assertEqual(slide_rows.slide_row_property(image), (None, None))
+            self.assertEqual(self.detect(image), (None, None))
         twice = bytearray(fixture())
         twice[0x6000:0x6000 + len(SCAN_CODE)] = SCAN_CODE
-        self.assertIsNone(slide_rows.find_slide_keypad(bytes(twice)))
+        self.assertIsNone(halfword_jump_rows._fixed_offset_six_row_profile(bytes(twice)))
 
     def test_slide_moves_only_its_own_pin(self):
         levels = []
         class Host(TransportInput):
-            config = SimpleNamespace(board_status_input=BoardStatusInput(slide_rows.PORT, 0x0B, 0x0B))
+            config = SimpleNamespace(board_status_input=BoardStatusInput(halfword_jump_rows._SLIDE_PORT, 0x0B, 0x0B))
             matrix_input_profile = {"fold_mask": 2}
             board_status_snapshot = {"level": 0x0B}
             def _set_board_input_level(self, level, endpoint=0):

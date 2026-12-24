@@ -1,6 +1,7 @@
 """Reset-owned six-row keypad scans using halfword-offset row switches."""
 from __future__ import annotations
 
+import re
 import struct
 
 from capstone import CS_GRP_CALL, CS_GRP_JUMP
@@ -8,6 +9,7 @@ from capstone import arm as a
 
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from .descriptor import _descriptor_mmio_provenance
 from .halfword_jump_flow import (
     _contact_read, _jump_switch, _matrix_lookup, _prove_computed_rows,
 )
@@ -24,6 +26,92 @@ from .transport_projection.contacts import (qemu_halfword_wire_property,
 GRAMMAR = "halfword-offset-six-row-v1"
 _SENSES = (14, 13, 11, 7)
 _PORTS = (0x03000720, 0x03000724, 0x03000728)
+
+# Some six-row scanners use a fixed-offset halfword loop rather than the
+# reset-owned dispatch shape below. Keep that proof in the shared halfword
+# keypad detector and project it through the same wire/contact model.
+_SLIDE_PORT, _SLIDE_LINES, _SLIDE_SENSE = 0x03000720, 0x03000728, 0x0300072C
+_SLIDE_KEYS = {0: 0x09, 1: 0x5D, 4: 0x5F, 5: 0x0A, 6: 0x60, 8: 0x55, 9: 0x5E, 10: 0x54}
+_SLIDE_SCAN = re.compile(
+    rb"(.)\x4d\x00\x27\x68\x6b\x00\x88\x40\x09\x01\xd2(.)\x27.\xe0.{4}"
+    rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.{20}"
+    rb"\x00\x24\x1f\x26\x05\x2c.\xda.{4}\xa9\x8d\x49\x09\x49\x01\x01\x22\xa2\x40\x12\x06\x12\x0e\xd2\x43\x32\x40\x11\x43"
+    rb"\xa9\x85\xa9\x8d\x2a\x6a\x11\x80\x00\x28\x01\xd1.{8}\xa9\x89(.)\x22\x11\x43\xa9\x81\xa9\x89\x2a\x68\x11\x80\x00\x28.\xd1.\xe0"
+    rb".{4}\xa9\x8d\x31\x43\xa9\x85\xa9\x8d\x2a\x6a\x11\x80\x00\x28\x01\xd1.{8}\xa9\x89\3\x23\x99\x43\xa9\x81\xa9\x89\x2a\x68\x11\x80"
+    rb"\x00\x28\x01\xd1.{4}"
+    rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x49\x06\x23\x08\x5c\x18\x39\x58\x43\x40\x18\x07\x5d.\xe0"
+    rb"\x01\x34\x24\x06\x24\x0e\x06\x2c.\xdb", re.S)
+_SLIDE_CHARGER = re.compile(rb"(.)\x49\x01\x20\x49\x68\x09\x88(..)\x00\xd3\x00\x20.{8}.\xd0\x86\x20\x00\x2d\x00\xd1\x87\x20", re.S)
+_SLIDE_HEADSET = re.compile(rb"(.)\x48\x01\x21\x40\x68\x00\x88(..)\x00\xd3\x00\x21.{10}.\xd0.{10}\x82\x20\x00\x2d\x00\xd1\x83\x20", re.S)
+_SLIDE_CONTACT = re.compile(rb"(.)\x4e\x01\x21\x70\x68\x0a\x1c\x05\x88(..)\x00\xd2\x00\x22\x15\x06", re.S)
+_SLIDE_CONTACT_POST = re.compile(rb"\x85\x42.\xd0\xf5\x71.{8}\x06\x20\x00\x2d\x00\xd1\x08\x20", re.S)
+
+
+def _one_even_match(pattern, image, start=0, end=None):
+    matches = [match for match in pattern.finditer(image, start, len(image) if end is None else end)
+               if not match.start() & 1]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _fixed_offset_six_row_profile(image):
+    """Prove one descriptor-backed six-row scan and its four board pins."""
+    scan = _one_even_match(_SLIDE_SCAN, image)
+    if scan is None:
+        return None
+    facts = facts_for(image)
+    descriptor = facts.thumb_literal_value(scan.start(), 5)
+    row_of = facts.thumb_literal_value(scan.start(4), 1)
+    line = scan[3][0]
+    if (descriptor is None or descriptor & 3 or row_of is None or not 24 <= row_of <= len(image) - 16
+            or line & (line - 1) or not line):
+        return None
+    provenance = _descriptor_mmio_provenance(image, descriptor)
+    if provenance is None or struct.unpack_from("<I", image, provenance["source"] + 4)[0] != _SLIDE_PORT:
+        return None
+    pins = []
+    for pattern, register in ((_SLIDE_CHARGER, 1), (_SLIDE_HEADSET, 0), (_SLIDE_CONTACT, 6)):
+        read = _one_even_match(pattern, image, scan.end(), scan.end() + 0x500)
+        if read is None or facts.thumb_literal_value(read.start(), register) != descriptor:
+            return None
+        shift = int.from_bytes(read[2], "little")
+        bit = shift >> 6 & 31
+        if shift & 0xF800 != 0x0800 or not 1 <= bit <= 8:
+            return None
+        pins.append(1 << (bit - 1))
+    if len({line, *pins}) != 4 or _one_even_match(_SLIDE_CONTACT_POST, image, scan.end(), scan.end() + 0x500) is None:
+        return None
+    rows = image[row_of:row_of + 16]
+    senses = sorted((15 ^ 1 << bit for bit in range(4)), key=lambda sense: rows[sense])
+    codes = image[row_of - 24:row_of]
+    if [rows[sense] for sense in senses] != [0, 1, 2, 3] or any(codes.count(code) != 1 for code in b"0123456789*#"):
+        return None
+    return {"line_mask": line, "senses": senses, "codes": codes,
+            "end_event": scan[2][0], "end_site": scan.start() + 4,
+            "board_mask": sum(pins), "slide_mask": pins[2]}
+
+
+def _fixed_offset_six_row_property(image, config):
+    """Return the common halfword keypad projection for this scanner form."""
+    if getattr(config, "board_status_input", None) is not None:
+        return None, None
+    keypad = _fixed_offset_six_row_profile(image)
+    if keypad is None:
+        return None, None
+    value = ",".join((
+        qemu_halfword_wire_property([_SLIDE_LINES, _SLIDE_PORT], [0x1F, keypad["line_mask"]],
+                                    row_wire_order=list(range(6)), senses=keypad["senses"]),
+        qemu_matrix_contact_property(_SLIDE_SENSE),
+        f"board-status-input={_SLIDE_PORT:x}:{keypad['board_mask']:x}:{keypad['board_mask']:x}"))
+    named = all(keypad["codes"].count(code) == 1 for code in _SLIDE_KEYS.values())
+    return value, {
+        "grammar": GRAMMAR, "rows": 6, "columns": 4, "no_key": 15,
+        "sense_address": _SLIDE_SENSE, "single_key_column_sense": keypad["senses"],
+        "row_wire_order": list(range(6)), "event_codes": list(keypad["codes"]),
+        "handset_key_events": _SLIDE_KEYS if named else {},
+        "fold_mask": keypad["slide_mask"], "board_pins": (_SLIDE_PORT, keypad["board_mask"], keypad["board_mask"]),
+        "released_contact": {"status_site": keypad["end_site"]},
+        "sideband_input": {"register": _SLIDE_SENSE, "register_width": 1, "mask": 0x10,
+                           "polarity": "active-low", "event": keypad["end_event"]}}
 
 
 def _nibble_samples(image: bytes, start: int = 0, end: int | None = None):
@@ -465,6 +553,8 @@ def halfword_jump_row_property(image: bytes, config, *,
             or getattr(config, "load_address", None) != 0):
         return None, None
     profiles = _scan_profiles(image, config)
+    if not profiles:
+        return _fixed_offset_six_row_property(image, config)
     if len(profiles) != 1:
         return None, None
     profile = profiles[0]

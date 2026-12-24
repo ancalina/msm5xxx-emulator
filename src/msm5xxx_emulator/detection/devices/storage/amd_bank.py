@@ -1,9 +1,11 @@
 """Temporary source-owned AMD x16 logical bank; not a physical part identity."""
 from __future__ import annotations
+import re
 import struct
 from msm5xxx_emulator.detection.arm import arm_b_word_target
 from msm5xxx_emulator.detection.contracts import BodySpec
 from msm5xxx_emulator.detection.facts import facts_for, source_prefix
+from msm5xxx_emulator.detection.signatures import find_all
 from msm5xxx_emulator.detection.startup_entry import startup_copy_contexts, startup_load_operations
 
 _SPEC = { 'copy': (bytes.fromhex('0120474908700020087046480068464909684018061c45480068051c41480068041cb44208d204e0281d051c201d041cf7e728682060f7e7012039490870002008703b4800683b4909684018061c38480068041cb44206d202e0201d041cf9e700202060f9e701202d4908700020087031480068314909684018061c30480068051c2d480068041cb44208d204e0281d051c201d041cf7e728682060f7e701201f4908700020087026480068264909684018061c23480068041cb4420dd202e0201d041cf9e700202060a003f8d101201349087000200870f2e70120104908700020087019480068194909684018061c18480068051c15480068041cb44208d204e0281d051c201d041cf7e728682060f7e7012002490870002008707047'),
@@ -186,6 +188,135 @@ def _profile(image, init, initial, context, ram_base, ram_size):
         'probe_table': probe_table,'active_table':active_table,'methods':methods,'copy_layouts':copies, 'zero_ranges':[list(p) for p in zeros],'copy_entry':copy,'reset_entry':root,'initializer':init,
         'reserved_range':[base+size, base+backing],'unsupported_callbacks':unsupported, 'physical_part':None,'library_policy':
         'guest-executed array copy; bounded entry shapes only, no HLE'}
+
+_AUTOSELECT_BL = rb".[\xf0-\xf7].[\xf8-\xff]"
+_AUTOSELECT_PROBE = re.compile(
+    rb".\x48\x90\xb5.\x49(..)\x09\x68\x40\x00\x47\x18" + _AUTOSELECT_BL +
+    rb"\x00\x04\x00\x0c\xf0\x23\x3b\x80\xaa\x22\x11\x01\x79\x18\x4a\x81"
+    rb"\x55\x22\x15\x24\xa4\x01\x3c\x19\xa2\x82\x90\x22\x4a\x81\x39\x88\x7a\x88"
+    rb"\x3b\x80\x12\x04\x0a\x43\x17\x1c\x00\x28\x01\xd1" + _AUTOSELECT_BL +
+    rb".\x48\x07\xe0(.)\x31\x8a\x88\xc9\x88\x09\x04\x11\x43\xb9\x42\x03\xd0"
+    rb"\x04\x30\x01\x68\x00\x29\xf4\xd1\x00\x68", re.S)
+_AUTOSELECT_CORE = bytes.fromhex("aa22110179184a8155221524a4013c19a28290224a813988")
+_AUTOSELECT_CORE_OFFSET = 26
+_AUTOSELECT_OWNER = re.compile(rb".\x4f.\x4c\x00\x20\x38\x60\x20\x60" + _AUTOSELECT_BL +
+                               rb"\x20\x60\x00\x28", re.S)
+_AUTOSELECT_OWNER_CORE = bytes.fromhex("002038602060")
+_AUTOSELECT_PROGRAM_STEPS = (
+    0x27AA, 0x013D, 0x815F, 0x2355, 0x2515, 0x01AD, 0x82BB,
+    0x2320, 0x2555, 0x016D, 0x817B, 0x23A0, 0x8023, 0x8021,
+    0x2090, 0x8030, 0x2000, 0x8030)
+_AUTOSELECT_ERASE_STEPS = (
+    0x23AA, 0x0118, 0x8143, 0x2255, 0x2715, 0x01BF, 0x828A,
+    0x2780, 0x8147, 0x8143, 0x828A, 0x2130, 0x8141)
+
+
+def _autoselect_matches(image, pattern, core, offset):
+    for position in find_all(image, core):
+        start = position - offset
+        if start >= 0 and not start & 1 and (match := pattern.match(image, start)):
+            yield match
+
+
+def _autoselect_literal(image, site):
+    if type(site) is not int or not 0 <= site <= len(image) - 2:
+        return None
+    opcode = struct.unpack_from("<H", image, site)[0]
+    literal = ((site + 4) & ~3) + 4 * (opcode & 0xFF)
+    return _word(image, literal) if 0 <= literal <= len(image) - 4 else None
+
+
+def _autoselect_runs(image, pointer, size, steps, cells):
+    """Close one driver's ordered command routine over its literal cell values."""
+    start = pointer & ~1
+    if not pointer & 1 or start + size > len(image):
+        return False
+    body = struct.unpack_from(f"<{size // 2}H", image, start)
+    position = 0
+    for step in steps:
+        try:
+            position = body.index(step, position) + 1
+        except ValueError:
+            return False
+    literals = {_autoselect_literal(image, start + index * 2)
+                for index, opcode in enumerate(body) if opcode & 0xF800 == 0x4800}
+    return None not in literals and cells <= literals
+
+
+def _autoselect_record(image, record, codes, cells, limit):
+    """Return geometry and IDs from one code-selected x16 NOR part record."""
+    if record < 0 or record + codes + 0x24 > len(image):
+        return None
+    name, count = struct.unpack_from("<2I", image, record)
+    if not 1 <= count <= (codes - 8) // 4 or not 0 < name < len(image):
+        return None
+    end = image.find(b"\0", name, name + 64)
+    if end < name + 4 or any(not 0x20 <= byte <= 0x7E for byte in image[name:end]):
+        return None
+    sectors = struct.unpack_from(f"<{count}I", image, record + 8)
+    manufacturer, device, reserved, banks, first, words = struct.unpack_from(
+        "<2H4I", image, record + codes)
+    program, erase = struct.unpack_from("<2I", image, record + codes + 0x1C)
+    base, size = first * 2, words * 2
+    if (reserved or banks != 1 or manufacturer in (0, 0xFFFF) or device in (0, 0xFFFF)
+            or base <= 0 or sum(sectors) != size or base + size > limit
+            or len(set(sectors)) != 1 or sectors[0] < 0x1000
+            or sectors[0] & (sectors[0] - 1) or base % sectors[0]
+            or not _autoselect_runs(image, program, 0x128, _AUTOSELECT_PROGRAM_STEPS, cells)
+            or not _autoselect_runs(image, erase, 0x66, _AUTOSELECT_ERASE_STEPS, cells)):
+        return None
+    return base, size, sectors[0], manufacturer, device
+
+
+def find_autoselect_x16_nor_profile(image: bytes, flash_size: int):
+    """Find a firmware-recorded x16 NOR reached by its AMD command-set probe."""
+    if not isinstance(image, (bytes, bytearray)) or type(flash_size) is not int or flash_size <= 0:
+        return None
+    limit = min(flash_size, len(image))
+    probes = list(_autoselect_matches(image, _AUTOSELECT_PROBE,
+                                      _AUTOSELECT_CORE, _AUTOSELECT_CORE_OFFSET))
+    if len(probes) != 1:
+        return None
+    probe = probes[0].start()
+    first_load = struct.unpack("<H", probes[0][1])[0]
+    codes = probes[0][2][0] + 4
+    if first_load & 0xF83F != 0x6800 or (first_load >> 6 & 31) * 4 != codes + 0xC:
+        return None
+    bank_cell = _autoselect_literal(image, probe + 4)
+    owners = {_autoselect_literal(image, match.start() + 2)
+              for match in _autoselect_matches(image, _AUTOSELECT_OWNER,
+                                                _AUTOSELECT_OWNER_CORE, 4)
+              if facts_for(image).thumb_call_target(match.start() + 10) == probe
+              and _autoselect_literal(image, match.start()) == bank_cell}
+    if len(owners) != 1 or None in owners or bank_cell in owners:
+        return None
+    cells = owners | {bank_cell}
+    records = {}
+    for match in re.finditer(rb"(?=\x00{4}\x01\x00{3})", image):
+        record = match.start() - codes - 4
+        if not record & 3 and (profile := _autoselect_record(image, record, codes, cells, limit)):
+            records[record] = profile
+    lists = []
+    for record in records:
+        head = image.find(struct.pack("<I", record))
+        while head >= 0:
+            entries = []
+            while (head + len(entries) * 4 <= len(image) - 4
+                   and (entry := _word(image, head + len(entries) * 4)) in records):
+                entries.append(entry)
+            entry = (_word(image, head + len(entries) * 4)
+                     if head + len(entries) * 4 <= len(image) - 4 else None)
+            if not head & 3 and entry == 0 and set(entries) == set(records):
+                lists.append(entries)
+            head = image.find(struct.pack("<I", record), head + 1)
+    geometry = {profile[:3] for profile in records.values()}
+    if (len(lists) != 1 or len(geometry) != 1 or _autoselect_literal(image, probe) not in records
+            or (_autoselect_literal(image, probe + 0x44) or 0) & 3):
+        return None
+    base, size, sector_size, id0, id1 = records[lists[0][0]]
+    return dict(signature="driver-record-autoselect-x16-v1", base=base, size=size,
+                sector_size=sector_size, id0=id0, id1=id1, probe=probe, record=lists[0][0])
+
 
 def find_amd_bank_profile(image:bytes, load_address:int, flash_size:int, ram_base:int, ram_size:int)->tuple[dict |None,str]:
     if (not isinstance(image,(bytes,bytearray)) or any(type(value)is not int for value in (load_address, flash_size,ram_base,ram_size)) or load_address!=0 or
