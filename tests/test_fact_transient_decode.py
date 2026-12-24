@@ -16,6 +16,17 @@ def signature(instruction):
 
 
 class TransientDecodeTests(unittest.TestCase):
+    def test_decode_cache_evicts_cold_entries_without_changing_instructions(self):
+        facts = FirmwareFacts(struct.pack('<3H', 0xB510, 0x2900, 0xBD10))
+        facts._DECODE_LIMIT = 2
+        first, second, third = map(CodeAddress, (0, 2, 4))
+        hot = facts.decode(first)
+        cold = facts.decode(second)
+        self.assertIs(facts.decode(first), hot)
+        facts.decode(third)
+        self.assertEqual(list(facts._decoded), [first, third])
+        self.assertEqual(signature(facts.decode(second)), signature(cold))
+
     def test_transient_arm_and_thumb_reads_preserve_decoding_and_cached_identity(self):
         image = struct.pack('<4H2I', 0xB510, 0x2900, 0xD000, 0xBD10,
                             0xE3A00001, 0xE12FFF1E)

@@ -231,6 +231,16 @@ def model_field_fixture(label=b'TEST-1234', reference=None, field=b'Model'):
 
 
 class CodeReferencedModelTests(unittest.TestCase):
+    def test_rescans_reuse_references_only_for_the_same_image(self):
+        from msm5xxx_emulator.detection.devices.identity import model
+        linked = bytes(model_field_fixture(reference='literal', field=b'mOdEl'))
+        unlinked = bytes(model_field_fixture(field=b'mOdEl'))
+        with patch.object(model, '_scan_model_references', wraps=model._scan_model_references) as scan:
+            self.assertEqual(detect_model(linked, Path('unrelated.bin')), 'TEST-1234')
+            self.assertEqual(verified_embedded_model(linked), 'TEST-1234')
+            self.assertIsNone(verified_embedded_model(unlinked))
+            self.assertEqual(scan.call_count, 2)
+
     def test_explicit_model_field_is_candidate_until_code_reaches_it(self):
         raw = bytes(model_field_fixture())
         self.assertEqual(detect_model(raw, Path('unrelated.bin')), 'TEST-1234')
