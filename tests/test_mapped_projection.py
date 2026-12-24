@@ -29,7 +29,7 @@ class MappedProjectionTests(unittest.TestCase):
                 position = _matrix_input_position(self.owner, bit, None)
                 self.assertEqual(position, (event, row, column))
                 self.assertEqual(matrix_input_command(self.profile, position, True),
-                    bytes((HOST_INPUT, 1, self.order[row], 15 ^ (1 << column))))
+                    bytes((HOST_INPUT, 1, row, 15 ^ (1 << column))))
 
     def test_unknown_or_ambiguous_events_do_not_inject(self):
         self.assertIsNone(_matrix_input_position(self.owner, 0, None))

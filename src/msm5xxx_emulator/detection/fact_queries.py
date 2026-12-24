@@ -6,10 +6,9 @@ from capstone import arm as a
 import capstone as cs
 
 class FactQueries:
-    def _reaching_sites(self, function, use, removed, include_entry, defines):
-        """Walk complete local predecessors with a register/memory write query."""
+    def _reaching_index(self, function, removed):
         nodes = set(function.instructions)
-        if (not function.complete or function.unresolved or use not in nodes or function.entry not in nodes):
+        if (not function.complete or function.unresolved or function.entry not in nodes):
             return None
         predecessors, successors = {}, {}
         for source, target in function.control_edges:
@@ -24,6 +23,16 @@ class FactQueries:
             if pc not in reached:
                 reached.add(pc)
                 pending.extend(successors.get(pc, ()))
+        return nodes, predecessors, successors, reached
+
+    def _reaching_sites(self, function, use, removed, include_entry, defines):
+        """Walk complete local predecessors with a register/memory write query."""
+        index = self.memo('reaching-index', (id(function), removed), lambda: self._reaching_index(function, removed))
+        if index is None:
+            return None
+        nodes, predecessors, _successors, reached = index
+        if use not in nodes:
+            return None
         if use not in reached or use == function.entry and not include_entry:
             return None
         pending = [pc for pc in predecessors.get(use, ()) if pc in reached]

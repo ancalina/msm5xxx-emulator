@@ -13,6 +13,7 @@ from .row_execution import _Bits, _region_values, _row_outputs, _word
 from .source_flow import closed_input_region
 from .startup_copy import reset_linked_input_copy
 from .descriptor_contacts import end_contact, navigation_events, released_inputs
+from .transport_projection.contacts import qemu_halfword_wire_property
 from .five_column_loops import (_descending_footer, _footer, _no_intervening_write,
     _path_exists, _writes)
 from .five_column_flow import (event_map, no_thumb_it, preserves_register,
@@ -429,15 +430,12 @@ def _property(image, config, profiles):
     status = getattr(config, "board_status_input", None)
     if status is not None and status.address in [profile["sense_address"], *profile["row_ports"]]:
         return None, None
-    ports = list(zip(profile["row_ports"], profile["row_masks"]))
-    ports.extend([(0, 0)] * (2 - len(ports)))
-    fields = [profile["descriptor"], profile["presence_site"], profile["sense_site"]]
-    fields.extend(value for pair in ports for value in pair)
-    fields.extend(site for site in profile["read_sites"]
-                  if site not in (profile["presence_site"], profile["sense_site"]))
     profile["source_sites"] = [{key: profile[key] for key in
         ("presence_site", "sense_site", "event_load_site", "event_sink_site", "read_sites") if key in profile}]
-    value = "matrix-halfword-five-wires=" + ":".join(f"{field:x}" for field in fields)
+    value = qemu_halfword_wire_property(
+        profile["row_ports"], profile["row_masks"], five_columns=True,
+        row_wire_order=profile["row_wire_order"],
+        senses=profile["single_key_column_sense"])
     for name, pin in zip(("board-status-input", "board-status-input-peer"),
                          profile.get("released_inputs", ())):
         value += f",{name}=" + ":".join(f"{field:x}" for field in pin)

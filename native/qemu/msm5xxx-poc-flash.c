@@ -1,81 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-static void msm5xxx_poc_raw_nand_reject(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_raw_nand_latch_cursor(
-    MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_raw_nand_program_page(
-    MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_raw_nand_erase_block(
-    MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_raw_nand_control_read(
-    void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_raw_nand_command_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size);
-static void msm5xxx_poc_raw_nand_address_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_raw_nand_data_read(
-    void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_raw_nand_data_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size);
-static void msm5xxx_poc_small_nand_trace(MSM5xxxPOCMachineState *s,
-                                         const char *operation, uint64_t now,
-                                         hwaddr address, uint64_t value,
-                                         unsigned width, bool ok);
-static void msm5xxx_poc_small_nand_log(MSM5xxxPOCMachineState *s,
-                                       const char *operation);
-static void msm5xxx_poc_small_nand_tick(void *opaque);
-static MemTxResult msm5xxx_poc_small_nand_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_small_nand_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_small_nand_ready_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_small_nand_ready_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
-static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_spi_nv_geometry_bounds(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_spi_nv_geometry_valid(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_spi_nv_persist(MSM5xxxPOCMachineState *s, bool committed);
-static void msm5xxx_poc_spi_nv_tick(void *opaque);
-static void msm5xxx_poc_spi_nv_step(MSM5xxxPOCMachineState *s, bool cs,
-                                    bool clk, bool data);
-static bool msm5xxx_poc_spi_nv_geometry_gate(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_spi_nv_read(void *opaque, hwaddr offset,
-                                       unsigned size);
-static void msm5xxx_poc_spi_nv_revoke(MSM5xxxPOCMachineState *s,
-                                      unsigned reason, hwaddr offset,
-                                      uint64_t value, unsigned size);
-static void msm5xxx_poc_spi_nv_write(void *opaque, hwaddr offset,
-                                    uint64_t value, unsigned size);
-static bool msm5xxx_poc_protected_owned_read(MSM5xxxPOCMachineState *s,
-        uint32_t address, void *data, unsigned length, bool rom);
-static bool msm5xxx_poc_protected_source_bounds(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_protected_source_check(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_protected_persist(MSM5xxxPOCMachineState *s,
-                                          uint64_t programs, uint64_t erases);
-static void msm5xxx_poc_protected_sync(MSM5xxxPOCMachineState *s);
-static MemTxResult msm5xxx_poc_protected_read(void *opaque, hwaddr offset,
-        uint64_t *value, unsigned size, MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_protected_write(void *opaque, hwaddr offset,
-        uint64_t value, unsigned size, MemTxAttrs attrs);
-static bool msm5xxx_poc_protected_bank_needs_overlay(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_protected_bank_read(void *opaque, hwaddr offset,
-                                               unsigned size);
-static void msm5xxx_poc_protected_bank_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size);
-static bool msm5xxx_poc_protected_bank_available(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_whole_primary_geometry(uint32_t size, uint32_t sector,
-                                               unsigned regions,
-                                               const uint32_t *counts,
-                                               const uint32_t *lengths);
-static uint64_t msm5xxx_poc_boot_nand_read(void *opaque, hwaddr offset,
-                                          unsigned size);
-static void msm5xxx_poc_boot_nand_write(void *opaque, hwaddr offset,
-                                       uint64_t value, unsigned size);
 /* split-source: edc8f8e8255671fe */
 
 
@@ -491,32 +415,6 @@ const MemoryRegionOps msm5xxx_poc_raw_nand_data_ops = {
     .impl.max_access_size = 2,
 };
 /* split-source-end: a4cd6f108c3cddf8 */
-/* split-source: d0b2bd036d9aedf6 */
-
-
-/* An explicit experimental protocol class, independently relocated in firmware.
- * It shares the LCD aperture: no overlay, and foreign accesses retain backing.
- * Check the currently mapped NOR, after loader/state import, on each owned I/O. */
-bool msm5xxx_poc_audio_packet_nor(MSM5xxxPOCMachineState *s,
-                                        hwaddr address, uint8_t *data,
-                                        unsigned size)
-{
-    MemoryRegionSection section;
-    bool valid;
-
-    if (size > s->primary_nor_size || address > s->primary_nor_size - size) {
-        return false;
-    }
-    section = memory_region_find(get_system_memory(), address, size);
-    valid = section.mr == &s->nor &&
-            int128_ge(section.size, int128_make64(size));
-    if (section.mr) {
-        memory_region_unref(section.mr);
-    }
-    return valid && address_space_read(&address_space_memory, address,
-        MEMTXATTRS_UNSPECIFIED, data, size) == MEMTX_OK;
-}
-/* split-source-end: d0b2bd036d9aedf6 */
 /* split-source: 5fd53ecf85d738e8 */
 
 
@@ -660,7 +558,7 @@ void msm5xxx_poc_small_nand_poison(MSM5xxxPOCMachineState *s,
     }
 }
 /* split-source-end: a897b07947bfa905 */
-/* split-source: 93fa43a3c3ef69f7 */
+/* split-source: 945f9de6a28b8ed6 */
 
 
 bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *s,
@@ -709,7 +607,7 @@ bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *s,
                                  s->small_nand_data, 0, 0, true);
     return true;
 }
-/* split-source-end: 93fa43a3c3ef69f7 */
+/* split-source-end: 945f9de6a28b8ed6 */
 /* split-source: 7d55b585197a2a18 */
 
 
@@ -739,7 +637,7 @@ static void msm5xxx_poc_small_nand_tick(void *opaque)
     msm5xxx_poc_small_nand_arm(s);
 }
 /* split-source-end: 6d9f2708b7def756 */
-/* split-source: fb1117ae8b89645f */
+/* split-source: 38a57436f5d4fa62 */
 
 
 static MemTxResult msm5xxx_poc_small_nand_port_read(
@@ -778,6 +676,9 @@ static MemTxResult msm5xxx_poc_small_nand_port_read(
     }
     return ok ? MEMTX_OK : MEMTX_ERROR;
 }
+/* split-source-end: 38a57436f5d4fa62 */
+/* split-source: c89af1734e984457 */
+
 
 static MemTxResult msm5xxx_poc_small_nand_read(
     void *opaque, hwaddr offset, uint64_t *value, unsigned size,
@@ -790,8 +691,8 @@ static MemTxResult msm5xxx_poc_small_nand_read(
                                             offset == 0 ? 0 : 3, offset,
                                             value, size);
 }
-/* split-source-end: fb1117ae8b89645f */
-/* split-source: 6a53df12eeedd87e */
+/* split-source-end: c89af1734e984457 */
+/* split-source: f10768135d6cd86e */
 
 
 static MemTxResult msm5xxx_poc_small_nand_port_write(
@@ -834,6 +735,9 @@ static MemTxResult msm5xxx_poc_small_nand_port_write(
     msm5xxx_poc_small_nand_arm(s);
     return ok ? MEMTX_OK : MEMTX_ERROR;
 }
+/* split-source-end: f10768135d6cd86e */
+/* split-source: cd43c4e1c204d3b5 */
+
 
 static MemTxResult msm5xxx_poc_small_nand_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size,
@@ -849,7 +753,7 @@ static MemTxResult msm5xxx_poc_small_nand_write(
     return msm5xxx_poc_small_nand_port_write(s, s->small_nand_data, kind,
                                              sub_off, value, size);
 }
-/* split-source-end: 6a53df12eeedd87e */
+/* split-source-end: cd43c4e1c204d3b5 */
 /* split-source: 05e4c22ce8abcc9b */
 
 
@@ -937,7 +841,7 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_ready_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: 112c687e203a3b35 */
-/* split-source: 57e2c34a12d3b4c2 */
+/* split-source: 70f5d27adc011934 */
 
 
 static MemTxResult msm5xxx_poc_small_nand_data_read(
@@ -948,6 +852,9 @@ static MemTxResult msm5xxx_poc_small_nand_data_read(
     return msm5xxx_poc_small_nand_port_read(s, s->small_nand_data, 0, offset,
                                             value, size);
 }
+/* split-source-end: 70f5d27adc011934 */
+/* split-source: 216f6f6229b01616 */
+
 
 static MemTxResult msm5xxx_poc_small_nand_data_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
@@ -957,6 +864,9 @@ static MemTxResult msm5xxx_poc_small_nand_data_write(
     return msm5xxx_poc_small_nand_port_write(s, s->small_nand_data, 0, offset,
                                              value, size);
 }
+/* split-source-end: 216f6f6229b01616 */
+/* split-source: 79290a06f60ad38d */
+
 
 static MemTxResult msm5xxx_poc_small_nand_ale_read(
     void *opaque, hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
@@ -966,6 +876,9 @@ static MemTxResult msm5xxx_poc_small_nand_ale_read(
     return msm5xxx_poc_small_nand_port_read(s, s->small_nand_ale, 1, offset,
                                             value, size);
 }
+/* split-source-end: 79290a06f60ad38d */
+/* split-source: 7bfec5e504f00edc */
+
 
 static MemTxResult msm5xxx_poc_small_nand_ale_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
@@ -975,6 +888,9 @@ static MemTxResult msm5xxx_poc_small_nand_ale_write(
     return msm5xxx_poc_small_nand_port_write(s, s->small_nand_ale, 1, offset,
                                              value, size);
 }
+/* split-source-end: 7bfec5e504f00edc */
+/* split-source: a0235d681eb0acf1 */
+
 
 static MemTxResult msm5xxx_poc_small_nand_cle_read(
     void *opaque, hwaddr offset, uint64_t *value, unsigned size, MemTxAttrs attrs)
@@ -984,6 +900,9 @@ static MemTxResult msm5xxx_poc_small_nand_cle_read(
     return msm5xxx_poc_small_nand_port_read(s, s->small_nand_cle, 2, offset,
                                             value, size);
 }
+/* split-source-end: a0235d681eb0acf1 */
+/* split-source: e290418daea60854 */
+
 
 static MemTxResult msm5xxx_poc_small_nand_cle_write(
     void *opaque, hwaddr offset, uint64_t value, unsigned size, MemTxAttrs attrs)
@@ -993,6 +912,9 @@ static MemTxResult msm5xxx_poc_small_nand_cle_write(
     return msm5xxx_poc_small_nand_port_write(s, s->small_nand_cle, 2, offset,
                                              value, size);
 }
+/* split-source-end: e290418daea60854 */
+/* split-source: 87274c67750a1347 */
+
 
 static const MemoryRegionOps msm5xxx_poc_small_nand_data_ops = {
     .read_with_attrs = msm5xxx_poc_small_nand_data_read,
@@ -1001,6 +923,9 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_data_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
+/* split-source-end: 87274c67750a1347 */
+/* split-source: ee6eea2d45577dee */
+
 
 static const MemoryRegionOps msm5xxx_poc_small_nand_ale_ops = {
     .read_with_attrs = msm5xxx_poc_small_nand_ale_read,
@@ -1009,6 +934,9 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_ale_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
+/* split-source-end: ee6eea2d45577dee */
+/* split-source: ba1ee6f5bb2a8d0b */
+
 
 static const MemoryRegionOps msm5xxx_poc_small_nand_cle_ops = {
     .read_with_attrs = msm5xxx_poc_small_nand_cle_read,
@@ -1017,11 +945,17 @@ static const MemoryRegionOps msm5xxx_poc_small_nand_cle_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
+/* split-source-end: ba1ee6f5bb2a8d0b */
+/* split-source: abaefe34c8ea42fc */
+
 
 static bool msm5xxx_poc_addr_in_lcd_port(hwaddr address, hwaddr base)
 {
     return address >= base && address < base + MSM5XXX_POC_LCD_SIZE;
 }
+/* split-source-end: abaefe34c8ea42fc */
+/* split-source: f4f58240eb3f9490 */
+
 
 static bool msm5xxx_poc_lcd_claimed_by_small_nand(
     const MSM5xxxPOCMachineState *s, unsigned port_index)
@@ -1046,14 +980,11 @@ static bool msm5xxx_poc_lcd_claimed_by_small_nand(
     if (msm5xxx_poc_ma5_shared_lcd_port(s) == (int)port_index) {
         return false;
     }
-    if (s->ready_poll_enabled &&
-        (msm5xxx_poc_addr_in_lcd_port(s->ready_status_address, base) ||
-         (s->ready_poll_control_enabled &&
-          msm5xxx_poc_addr_in_lcd_port(s->ready_control_address, base)))) {
-        return false;
-    }
     return true;
 }
+/* split-source-end: f4f58240eb3f9490 */
+/* split-source: 066a66fc92899df9 */
+
 
 static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
 {
@@ -1111,7 +1042,7 @@ static bool msm5xxx_poc_small_nand_conflict(MSM5xxxPOCMachineState *s)
     memory_region_unref(ready.mr);
     return conflict;
 }
-/* split-source-end: 57e2c34a12d3b4c2 */
+/* split-source-end: 066a66fc92899df9 */
 /* split-source: 17a595bcfb5b0442 */
 
 
@@ -1134,7 +1065,7 @@ void msm5xxx_poc_small_nand_reset(void *opaque)
     msm5xxx_poc_small_nand_arm(s);
 }
 /* split-source-end: 17a595bcfb5b0442 */
-/* split-source: 6edcb36ff78f4414 */
+/* split-source: 6f724f5d6491e1e4 */
 
 
 static void msm5xxx_poc_small_nand_pad_sync(void *opaque, uint64_t now_ns)
@@ -1143,12 +1074,18 @@ static void msm5xxx_poc_small_nand_pad_sync(void *opaque, uint64_t now_ns)
     msm5xxx_poc_small_nand_sync(s, now_ns);
     msm5xxx_poc_small_nand_arm(s);
 }
+/* split-source-end: 6f724f5d6491e1e4 */
+/* split-source: f4d276b6713d5fd6 */
+
 
 static bool msm5xxx_poc_small_nand_pad_read(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
     return msm5xxx_nand_ready(&s->small_nand);
 }
+/* split-source-end: f4d276b6713d5fd6 */
+/* split-source: 2aaeda971d58388a */
+
 
 void msm5xxx_poc_small_nand_init(MachineState *machine,
                                        MSM5xxxPOCMachineState *s, Error **errp)
@@ -1294,7 +1231,7 @@ void msm5xxx_poc_small_nand_init(MachineState *machine,
         }
     }
 }
-/* split-source-end: 6edcb36ff78f4414 */
+/* split-source-end: 2aaeda971d58388a */
 /* split-source: eb76b2b0d21f2447 */
 
 
@@ -1341,7 +1278,7 @@ char *msm5xxx_poc_get_small_nand(Object *obj, Error **errp)
                            s->small_nand_ready_address, s->small_nand_ready_mask);
 }
 /* split-source-end: 5b9bad84f49d144c */
-/* split-source: b9ba46d9e11b3a0c */
+/* split-source: 5e446c7fc8a535c0 */
 
 
 void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
@@ -1408,6 +1345,9 @@ void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
     s->small_nand_ready_active_high = true;
     s->small_nand_enabled = true;
 }
+/* split-source-end: 5e446c7fc8a535c0 */
+/* split-source: 3c5f194b9e837da4 */
+
 
 char *msm5xxx_poc_get_nand_part(Object *obj, Error **errp)
 {
@@ -1425,6 +1365,9 @@ char *msm5xxx_poc_get_nand_part(Object *obj, Error **errp)
         s->small_nand_ready_active_high ? 1U : 0U,
         blocks, c->page_size, c->spare_size, c->pages_per_block, c->bus_width);
 }
+/* split-source-end: 3c5f194b9e837da4 */
+/* split-source: 0e11d7a3175812a5 */
+
 
 static uint8_t msm5xxx_poc_nand_default_dev_id(uint64_t data_bytes,
                                                unsigned bus_width)
@@ -1440,6 +1383,9 @@ static uint8_t msm5xxx_poc_nand_default_dev_id(uint64_t data_bytes,
     if (data_bytes <= 64ULL * MiB) { return 0x76; }
     return 0x79;
 }
+/* split-source-end: 0e11d7a3175812a5 */
+/* split-source: 02b3d91263aca1bf */
+
 
 void msm5xxx_poc_set_nand_part(Object *obj, const char *value, Error **errp)
 {
@@ -1554,7 +1500,7 @@ void msm5xxx_poc_set_nand_part(Object *obj, const char *value, Error **errp)
     s->small_nand_split_ports = true;
     s->small_nand_enabled = true;
 }
-/* split-source-end: b9ba46d9e11b3a0c */
+/* split-source-end: 02b3d91263aca1bf */
 /* split-source: 1e933fa36ac98b79 */
 
 /* These overlays observe only source-bound guest reads, never debugger peeks. */
@@ -2491,7 +2437,7 @@ static bool msm5xxx_poc_protected_bank_available(MSM5xxxPOCMachineState *s)
           s->external_ram_base < end);
 }
 /* split-source-end: 82fae317afb7280e */
-/* split-source: be887595c3a23084 */
+/* split-source: 1c0d5620d1a87885 */
 
 
 void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
@@ -2607,7 +2553,7 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
     }
     qemu_register_reset(msm5xxx_poc_protected_reset, s);
 }
-/* split-source-end: be887595c3a23084 */
+/* split-source-end: 1c0d5620d1a87885 */
 /* split-source: 707ca597cf484f9d */
 
 
@@ -3813,6 +3759,10 @@ void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
     s->ram_reserved_size = values[1];
 }
 /* split-source-end: f690c0e2377c7525 */
+/* split-source: b1f589ccaf8e6068 */
+
+
+
 
 static bool msm5xxx_poc_dinor_parse(const char *value, uint32_t out[5],
                                     unsigned *out_count)
@@ -3841,6 +3791,11 @@ static bool msm5xxx_poc_dinor_parse(const char *value, uint32_t out[5],
     *out_count = count;
     return true;
 }
+/* split-source-end: b1f589ccaf8e6068 */
+/* split-source: a93a23096d6a7954 */
+
+
+
 
 char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp)
 {
@@ -3852,6 +3807,11 @@ char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp)
                         s->protected_nor_bank_id, s->protected_nor_ticks) :
         g_strdup("");
 }
+/* split-source-end: a93a23096d6a7954 */
+/* split-source: 41b504f632a58012 */
+
+
+
 
 void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp)
 {
@@ -3887,4 +3847,4 @@ void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp)
     s->protected_nor_enabled = true;
     s->dinor_part_enabled = true;
 }
-
+/* split-source-end: 41b504f632a58012 */

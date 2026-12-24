@@ -7,8 +7,8 @@ from .ma5_gpio_irq import find_ma5_gpio_irq_candidate
 def indexed_ram_profile(audio, config):
     audio_family = audio.get('family') if audio is not None else None
     audio_grammar = audio.get('grammar') if audio is not None else None
-    return (audio_family == "ma3" and audio_grammar == "ma3-indexed-v1" and getattr(config, "chipset", None) == "MSM5100" and getattr(config, "flash_size", None)
-        == 0x01000000 and getattr(config, "ram_base", None) == 0x01000000 and getattr(config, "ram_size", None) == 0x00800000)
+    return (audio_family == "ma3" and audio_grammar == "ma3-indexed-v1" and
+            audio.get("base") == 0x01400000 and audio.get("data_offset") == 2)
 
 def ma2_eligible(audio, config, *, upper_nor_present=False):
     if (audio is None or audio.get('static_status') != 'accepted'
@@ -59,14 +59,10 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
     audio_family = audio.get('family') if audio is not None else None
     audio_grammar = audio.get('grammar') if audio is not None else None
     if ma2_eligible(audio, config, upper_nor_present=upper_nor_present):
-        sites = projection.qemu_audio_sites(audio)
+        aperture = projection.qemu_audio_aperture(audio)
         properties, notes = [], []
-        if sites is not None:
-            properties.extend((
-                f"audio-aperture={int(audio['base']):x}:"
-                f"{int(audio['data_offset']):x}:{audio_family}",
-                f"audio-sites={sites}",
-            ))
+        if aperture is not None:
+            properties.append(aperture)
             if (experimental_audio_refill or (audio.get('irq_controller_candidate') or {}).get('profile') == 'byte-count-halfword-mask-v1'):
                 irq_property, irq_reject = projection.qemu_audio_irq_property(audio, config)
                 if irq_property is not None:
@@ -75,16 +71,12 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
                     'QEMU audio refill provisional: half-full/empty occupancy approximation; live route gate'
                     if irq_property else
                     f'QEMU audio refill rejected: {irq_reject}; native fallback retained')
-        return {'branch': 'ma2', 'properties': tuple(properties), 'notes': tuple(notes), 'stream': sites is not None, 'ma3_native': False}
+        return {'branch': 'ma2', 'properties': tuple(properties), 'notes': tuple(notes), 'stream': aperture is not None, 'ma3_native': False}
     if register_transport_eligible(audio, config, ma3_indexed_ram_profile, upper_nor_present):
-        sites = projection.qemu_audio_sites(audio)
+        aperture = projection.qemu_audio_aperture(audio)
         properties, notes = [], []
-        if sites is not None:
-            properties.extend((
-                f"audio-aperture={int(audio['base']):x}:"
-                f"{int(audio['data_offset']):x}:{audio_family}",
-                f"audio-sites={sites}",
-            ))
+        if aperture is not None:
+            properties.append(aperture)
             notes.append("QEMU MA5 indexed write-only boot aperture enabled; " "reads remain fail-closed" if audio_family == 'ma5' else
                 "QEMU MA3 register transport enabled with linked " "readback and MMIO accessors" if audio_family == 'ma3' else
                 "QEMU command/status/data boot aperture enabled with " "inactive zero readback")
@@ -96,8 +88,8 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
                 else:
                     notes.append(
                         f"QEMU MA3 GPIO IRQ route rejected: {irq_reject}; audio transport retained")
-        return {'branch': 'register', 'properties': tuple(properties), 'notes': tuple(notes), 'stream': sites is not None and audio_family == 'ma3',
-            'ma3_native': sites is not None and audio_family == 'ma3'}
+        return {'branch': 'register', 'properties': tuple(properties), 'notes': tuple(notes), 'stream': aperture is not None and audio_family == 'ma3',
+            'ma3_native': aperture is not None and audio_family == 'ma3'}
     if (audio is not None and audio_grammar == 'repeated-bit-sequence-v1' and not upper_nor_present):
         packet_property, packet_reject = projection.qemu_audio_packet_property(detector_image, config, audio)
         if packet_property is not None:

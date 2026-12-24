@@ -109,6 +109,6 @@ class KeypadStatusSearchTests(unittest.TestCase):
             with patch.object(projection, '_descriptor_mmio_provenance',
                               return_value={'source': 0x60, 'kind': 'validated-scatter'}):
                 self.assertEqual(qemu_kp2100_low5_property(bytes(image), config, profile),
-                    f'matrix-low5={descriptor:x}:{scanner + 0x94:x}:{scanner + 0x136:x}:{scanner + 0x82:x}:{scanner + 0x146:x}')
+                    'matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10')
                 image[pool] ^= 1
                 self.assertIsNone(qemu_kp2100_low5_property(bytes(image), config, profile))

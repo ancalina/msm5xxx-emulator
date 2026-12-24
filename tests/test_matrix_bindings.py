@@ -43,7 +43,7 @@ class MatrixBindingTests(unittest.TestCase):
         self.backend.session_set_matrix_binding(4, 4, 11)
         self.assertTrue(self.backend.session_key(11, False))
         self.assertEqual(self.t.matrix_held, {})
-        self.assertEqual(self.packets, [bytes((0x80, 1, 0, 15)), bytes((0x80, 0, 0, 0))])
+        self.assertEqual(self.packets, [bytes((0x80, 1, 5, 15)), bytes((0x80, 0, 0, 0))])
         self.assertTrue(self.backend.session_key(11, True))
         self.assertEqual(self.t.matrix_held[11], (0, 4, 4))
         self.assertTrue(self.backend.session_key(11, False))

@@ -125,6 +125,21 @@ def _extract_bank_api_ranges() -> list[tuple[str, str, int, int]]:
 
 
 class ChipTablesTests(unittest.TestCase):
+    def test_uart_status_aliases_have_register_file_owners(self) -> None:
+        expected = {
+            0x030007B4: "uart-sr-csr",
+            0x030007C0: "uart-isr-imr",
+            0x03000B14: "uart-sr-csr",
+            0x03000E94: "uart-sr-csr",
+            0x03000F14: "uart-sr-csr",
+        }
+        for layout in ("MSM5100-style", "MSM5500-style"):
+            by_addr = {row["addr"]: row for row in _parse_tsv(TABLES_DIR / f"{layout}.tsv")}
+            for addr, name in expected.items():
+                with self.subTest(layout=layout, addr=f"{addr:08x}"):
+                    self.assertEqual(by_addr[addr]["register_name"], name)
+                    self.assertEqual(by_addr[addr]["owner"], "uart-register-file")
+
     def test_committed_tables_parse_and_have_no_overlapping_rows(self) -> None:
         for layout in LAYOUTS:
             path = TABLES_DIR / f"{layout}.tsv"

@@ -1,7 +1,7 @@
 """Source-bound completion protocol and native property contract."""
 from msm5xxx_emulator.detection.facts import facts_for
 import struct
-from ...facts import facts_for, source_prefix
+from ...facts import facts_for
 from ...signatures import find_all
 
 DMD_DOWNLOAD_5500_LITERALS = struct.pack("<5I", 0x030E0000, 0x030F0120, 0x00001388, 0x030E01A0, 0x0000FFFF)
@@ -70,32 +70,14 @@ def detect_dmd_download_5500(image: bytes) -> int | None:
     entries += [literal - 0x5c for literal in find_all(image, DMD_DOWNLOAD_5500_MOVED_LITERALS) if is_dmd_download_5500_moved(image, literal - 0x5c)]
     return entries[0] if len(entries) == 1 else None
 
-def qemu_5500_property(image: bytes, config: object, immutable_limit: int | None = None,) -> tuple[str | None, str | None]:
-    """Admit only the unique complete MSM5500 DMD completion grammar."""
-    entry = getattr(config, "dmd_download_address", None)
-    if entry is None:
+def qemu_5500_property(image: bytes, config: object = None,
+                       immutable_limit: int | None = None,) -> tuple[str | None, str | None]:
+    """Select the register device only when its code protocol is present."""
+    if not isinstance(image, bytes):
+        return None, "invalid-image"
+    limit = len(image) if immutable_limit is None else immutable_limit
+    if type(limit) is not int or not 0 < limit <= len(image):
+        return None, "invalid-immutable-prefix"
+    if detect_dmd_download_5500(image[:limit]) is None:
         return None, None
-    load = getattr(config, "load_address", None)
-    flash_size = getattr(config, "flash_size", None)
-    if (type(entry) is not int or type(load) is not int or type(flash_size) is not int or flash_size <= 0):
-        return None, "malformed-config"
-    limit = min(len(image), flash_size, immutable_limit if immutable_limit is not None else len(image))
-    primary = source_prefix(image, limit)
-    detected = detect_dmd_download_5500(primary)
-    if detected is None:
-        return None, None
-    if getattr(config, "chipset", None) != "MSM5500":
-        return None, "unsupported-chipset"
-    if entry != load + detected:
-        return None, "address-mismatch"
-    diagnostic = is_dmd_download_5500_diagnostic(primary, detected)
-    moved = is_dmd_download_5500_moved(primary, detected)
-    size = (DMD_DOWNLOAD_5500_DIAGNOSTIC_SIZE if diagnostic else
-            DMD_DOWNLOAD_5500_MOVED_SIZE if moved else DMD_DOWNLOAD_5500_SIZE)
-    if detected + size > limit:
-        return None, "outside-immutable-primary-nor"
-    if diagnostic:
-        return f"dmd-5500={entry:x}:{primary[detected + 0x26]:x}:1", None
-    if moved:
-        return f"dmd-5500={entry:x}:{primary[detected + 0x1a]:x}:2", None
-    return f"dmd-5500={entry:x}:{primary[detected + 16]:x}", None
+    return "dmd-5500-device=on", None

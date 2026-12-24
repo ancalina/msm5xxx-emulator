@@ -16,7 +16,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         for row in range(6):
             for column, sense in enumerate(profile['single_key_column_sense']):
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
-                self.assertEqual(packets[-1], bytes((0x80, 1, profile['row_wire_order'][row], sense)))
+                self.assertEqual(packets[-1], bytes((0x80, 1, row, sense)))
                 count = len(packets)
                 self.assertTrue(transport.set_matrix_cell(row, column, True))
                 self.assertEqual(len(packets), count)
@@ -51,7 +51,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         for row,wire in enumerate(profile['row_wire_order']):
             for column,sense in enumerate(profile['single_key_column_sense']):
                 self.assertTrue(transport.set_matrix_cell(row,column,True))
-                self.assertEqual(packets[-1],bytes((0x80,1,wire,sense)))
+                self.assertEqual(packets[-1],bytes((0x80,1,row,sense)))
                 self.assertTrue(transport.set_matrix_cell(row,column,False))
         transport.matrix_input_profile['row_wire_order']=[0]*6
         self.assertFalse(transport.set_matrix_cell(0,0,True))
@@ -560,7 +560,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                        global_sense_sites=[0x10], row_sense_sites=[0x20])
         helper = MODULE.qemu_low5_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-low5=1800100:12:22', None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000', None))
         self.assertEqual(profile['row_ports'], [0x03000728, 0x03000724])
         self.assertEqual(profile['row_masks'], [31, 0x4000])
         self.assertEqual(profile['row_wire_order'], list(range(6)))
@@ -581,7 +581,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         paired_profile = dict(profile, function=0x8216c, prologue=0x8216e,
             global_sense_sites=[0x82192], row_sense_sites=[0x822b8, 0x822d4])
         self.assertEqual(helper(bytes(paired_image), paired_config, paired_profile),
-            ('matrix-low5=1800100:82194:822ba:822d6', None))
+            ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000', None))
         self.assertEqual(helper(bytes(paired_image), paired_config,
             dict(paired_profile, row_sense_sites=[0x822b8, 0x822d6])),
             (None, 'ambiguous-sense-roles'))
@@ -616,7 +616,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
               mock.patch.object(FirmwareFacts, 'thumb_literal_value', autospec=True,
                                 side_effect=lambda *_args: 0x1816618)):
             self.assertEqual(helper(bytes(image), config, sd810),
-                             ('matrix-low5=1816618:12:22:3c:62:82', None))
+                             ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10', None))
             self.assertEqual(helper(bytes(image), config, profile),
                              (None, 'conflicting-status-profile'))
         with mock.patch.object(INPUT_PROJECTION, 'sd810_gpio_board_status_profile',
@@ -684,7 +684,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config.board_status_input = SimpleNamespace(address=0x3000720, mask=1, default=1)
         prop, reject = MODULE.qemu_low5_matrix_property(probe.image, config, profile)
         self.assertIsNone(reject)
-        self.assertTrue(prop.startswith('matrix-low5=181661c:'))
+        self.assertTrue(prop.startswith('matrix-halfword-five-wires=3000728:'))
 
 
     def test_loop_matrix_property_and_numeric_packets(self):
@@ -700,14 +700,18 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                        promotion='temporary-evidence-gated',
                        descriptor=0x1000100, copied_descriptor=0x17fe000,
                        descriptor_copy=dict(copy_loop=0x80,source=0x40,target=0x17fe000,size=0x54),
+                       row_selection=dict(ports=[0x3000728,0x3000720],
+                                          masks=[31,32],
+                                          row_values=[(31^(1<<r),32) for r in range(5)]+[(31,0)],
+                                          presence_values=[(30,32),(0,0)]),
                        contact_site=0x12,presence_site=0x22,sense_site=0x32,
                        token_cells=[dict(event=v,row=i%6,column=i//6)
                                     for i,v in enumerate(b'123456789*0#')])
         helper=MODULE.qemu_halfword_matrix_property
         self.assertEqual(helper(bytes(image),config,profile),
-                         ('matrix-halfword-loop=1000100:12:22:32',None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000720:20:543210:68800000,matrix-contact-input=300072c:10:10',None))
         self.assertEqual(helper(bytes(image),config,profile,enabled=False),
-                         ('matrix-halfword-loop=1000100:12:22:32',None))
+                         ('matrix-halfword-five-wires=3000728:1f:3000720:20:543210:68800000,matrix-contact-input=300072c:10:10',None))
         for changed in ({'grammar':'indirect-halfword-six-row-v1'},
                         {'grammar':'indirect-halfword-mapped-row-v1'},
                         {'grammar':'unknown'}, {'promotion':'experimental-only'},
@@ -956,11 +960,10 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         owner = (0x3000720, 0, 0x20, 0, 0x40, 0xc, 0x8000)
         with mock.patch.object(INPUT_PROJECTION, 'eeprom_gpio_profile', return_value=(owner, None)):
             self.assertEqual(helper(bytes(image), config, profile, enabled=False),
-                             ('matrix-halfword=1000628:12:22:3b03,'
-                              'experimental-matrix-contact=32:10,'
-                              'matrix-halfword-electrical=on', None))
+                             ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880,'
+                              'matrix-contact-input=300072c:10:10', None))
             self.assertEqual(helper(bytes(image), config, profile, enabled=True),
-                             ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
+                             ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880', None))
             # A source-proven lid owner preserves the contact projection.
             from msm5xxx_emulator.core.config import BoardStatusInput
             lid = BoardStatusInput(0x3000728, 2, 2)
@@ -970,8 +973,8 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             with mock.patch('msm5xxx_emulator.detection.devices.board_contact.indirect_scanner_at',
                             return_value=(lid, '')) as prove:
                 self.assertEqual(helper(bytes(image), owned, closed, enabled=False),
-                                 ('matrix-halfword=1000628:12:22:3b03,'
-                                  'experimental-matrix-contact=32:10,matrix-halfword-electrical=on', None))
+                                 ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880,'
+                                  'matrix-contact-input=300072c:10:10', None))
                 prove.assert_called_once_with(bytes(image), 0x3c)
                 mismatched = deepcopy(closed)
                 mismatched['scan_gates']['status_entry'] += 2
@@ -1049,7 +1052,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                                     for i, event in enumerate(b'123456789*0#')])
         helper = MODULE.qemu_halfword_matrix_property
         self.assertEqual(helper(bytes(image), config, profile),
-                         ('matrix-halfword=1000628:12:22:3b03,matrix-halfword-electrical=on', None))
+                         ('matrix-halfword-wires=3000724:3b03:0:0:6543210:6880', None))
         self.assertEqual(helper(bytes(image), config, dict(profile,
                          grammar='indirect-halfword-six-row-v1', rows=6)),
                          ('matrix-halfword=1000628:12:22', None))
@@ -1095,135 +1098,6 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         self.assertTrue(transport.can_set_key(1, 0x54))  # explicit user event byte
         profile['token_cells'].append(dict(profile['token_cells'][0]))
         self.assertFalse(transport.can_set_key(11))
-
-
-    def test_ready_poll_property_is_explicit_and_fail_closed(self) -> None:
-        compact = {
-            "signature": "thumb-lsrs-bhs-pulse-v1",
-            "status_address": 0x030007B4,
-            "mask": 8,
-            "pulse_address": 0x03000600,
-            "entries": [0x100],
-        }
-        control = {
-            "signature": "thumb-byte-ready-pulse-control-v1",
-            "admission": "temporary-evidence-gated",
-            "status_address": 0x03000F14,
-            "mask": 8,
-            "pulse_address": 0x03000700,
-            "control_address": 0x03000F1C,
-            "control_value": 0x20,
-            "status_read_pc_offset": 4,
-            "pulse_set_pc_offset": 0x18,
-            "pulse_clear_pc_offset": 0x1C,
-            "control_pc_offset": 0x22,
-            "entries": [0xD5C],
-        }
-        control_uart = {
-            **control,
-            "signature": "thumb-byte-ready-pulse-control-uart-empty-v1",
-            "uart_rx_empty_read_pc_offset": 0x96,
-        }
-        rotated = {
-            "signature": "thumb-lsrs-bcc-pulse-rotated-v1",
-            "admission": "temporary-evidence-gated",
-            "status_address": 0x03000F14,
-            "mask": 8,
-            "pulse_address": 0x03000700,
-            "status_read_pc_offset": 0x10,
-            "pulse_set_pc_offset": 0x0C,
-            "pulse_clear_pc_offset": 0x0E,
-            "entries": [0x1100],
-        }
-        uart = {
-            "signature": "thumb-uart-csr-sr-rx-empty-v1",
-            "admission": "temporary-evidence-gated",
-            "status_address": 0x030007B4,
-            "mask": 8,
-            "pulse_address": 0x03000600,
-            "status_read_pc_offset": 2,
-            "pulse_set_pc_offset": 0x0C,
-            "pulse_clear_pc_offset": 0x10,
-            "uart_rx_empty_read_pc_offset": 0xA0,
-            "entries": [0x2314],
-        }
-        uart_framed = {
-            **uart,
-            "uart_rx_empty_frame_read_pc_offset": 0x100,
-        }
-        lcd = {
-            "signature": "thumb-lcd-halfword-busy-clear-v1",
-            "admission": "temporary-evidence-gated",
-            "status_address": 0x0280000C,
-            "mask": 8,
-            "command_address": 0x02800008,
-            "command_value": 8,
-            "status_read_pc_offset": 6,
-            "command_write_pc_offset": 4,
-            "entries": [0x1B437A],
-        }
-        self.assertEqual(MODULE.qemu_ready_poll_property(compact), (
-            "ready-poll=30007b4:8:3000600:100", None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property(control), (
-            "ready-poll-control=3000f14:8:3000700:3000f1c:20:d5c:4:18:1c:22",
-            None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property(control_uart), (
-            "ready-poll-control=3000f14:8:3000700:3000f1c:20:d5c:4:18:1c:22:96",
-            None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property(rotated), (
-            "ready-poll=3000f14:8:3000700:1100:10:c:e", None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property(uart), (
-            "ready-poll=30007b4:8:3000600:2314:2:c:10:a0", None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property(uart_framed), (
-            "ready-poll=30007b4:8:3000600:2314:2:c:10:a0:100", None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **rotated,
-            "signature": "thumb-lsrs-bcc-pulse-rotated-followup-v1",
-            "followup_entry": 0x11A8,
-            "followup_mask": 1,
-        }), (None, "unsupported-signature"))
-        self.assertEqual(MODULE.qemu_ready_poll_property(lcd), (
-            "lcd-status-poll=280000c:8:2800008:8:1b437a:6:4", None,
-        ))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "signature": "future-ready-v2",
-        }), (None, "unsupported-signature"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "entries": [0x100, 0x200],
-        }), ("ready-poll-sites=30007b4:8:3000600:100;200", None))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **rotated, "entries": [0x100, 0x200],
-        }), (None, "ambiguous-entry-count"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "entries": [0x100, 0x100],
-        }), (None, "malformed-entries"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "entries": [0x100 + 2 * index for index in range(9)],
-        }), (None, "entry-count-limit"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "entries": (0x100,),
-        }), (None, "malformed-entries"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **compact, "mask": "8",
-        }), (None, "malformed-fields"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **control, "admission": "experimental-only",
-        }), (None, "unsupported-admission"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **rotated, "admission": "experimental-only",
-        }), (None, "unsupported-admission"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **lcd, "admission": "experimental-only",
-        }), (None, "unsupported-admission"))
-        self.assertEqual(MODULE.qemu_ready_poll_property({
-            **uart, "admission": "experimental-only",
-        }), (None, "unsupported-admission"))
 
 
     def test_board_revision_property_is_complete_and_fail_closed(self) -> None:

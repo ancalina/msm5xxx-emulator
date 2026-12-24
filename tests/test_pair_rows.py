@@ -476,6 +476,21 @@ class PairRowTests(unittest.TestCase):
             self.assertEqual(pair_rows.pair_row_property(bytes(0x200), config),
                              (None, None))
 
+    def test_property_keeps_source_resolved_wire_order_and_senses(self):
+        image = bytes(0x200)
+        config = SimpleNamespace(load_address=0, ram_base=0x01000000,
+            ram_size=0x00800000, flash_size=len(image), board_status_input=None)
+        order = [1, 0, 2, 3, 4, 5, 6]
+        profile = {"dependencies": [(0x100, 4)], "sense_address": 0x0300072c,
+            "row_ports": [0x03000660, 0x03000664],
+            "row_masks": [0x4200, 0x6412], "row_wire_order": order,
+            "single_key_column_sense": [14, 13, 11, 7]}
+        with patch.object(pair_rows, "find_pair_row_scanners", return_value=[profile]):
+            value, admitted = pair_rows.pair_row_property(image, config)
+        self.assertEqual(value,
+            "matrix-halfword-wires=3000660:4200:3000664:6412:6543201:6880")
+        self.assertIs(admitted, profile)
+
 
 if __name__ == "__main__":
     unittest.main()

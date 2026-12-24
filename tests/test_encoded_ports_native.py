@@ -36,6 +36,7 @@ class EncodedPortsNativeTests(unittest.TestCase):
 #include <stdint.h>
 #include <string.h>
 #define MSM5XXX_POC_MSM_BASE 0x03000000
+#define MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW UINT8_MAX
 #define MSM5XXX_POC_EEPROM_GPIO_SIZE """ + eeprom_size + r"""
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 typedef uint32_t hwaddr;

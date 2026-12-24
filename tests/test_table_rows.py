@@ -250,7 +250,7 @@ class TableRowScannerTests(unittest.TestCase):
         self.assertEqual(transport._auxiliary_input_profile().address, 0x03000670)
         permuted = {**profile, 'row_wire_order': list(reversed(range(7)))}
         self.assertEqual(matrix_input_command(permuted, (0, 1, 2), True),
-                         bytes((HOST_INPUT, 1, 5, 11)))
+                         bytes((HOST_INPUT, 1, 1, 11)))
         # Removing the stack-record owner invalidates only the special path.
         _put16(image, 0x3f0, 0x46c0)
         _, profile = table_row_property(bytes(image), config)
@@ -276,7 +276,7 @@ class TableRowScannerTests(unittest.TestCase):
         config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                  ram_size=0x00800000, flash_size=0x5000)
         prop, profile = table_row_property(image, config)
-        self.assertEqual(prop, "matrix-halfword-wires=1000100:580:600:3000724:7f:0:0")
+        self.assertEqual(prop, "matrix-halfword-wires=3000724:7f:0:0:6543210:6880")
         self.assertIsNotNone(profile)
         config.flash_size = 0x1000
         self.assertEqual(table_row_property(image, config), (None, None))
@@ -288,7 +288,7 @@ class TableRowScannerTests(unittest.TestCase):
                 config = SimpleNamespace(load_address=0, ram_base=0x01000000,
                                          ram_size=0x00800000, flash_size=len(image))
                 prop, profile = table_row_property(image, config)
-                self.assertEqual(prop, f"matrix-halfword-wires=1000100:580:600:3000724:{mask:x}:0:0")
+                self.assertEqual(prop, f"matrix-halfword-wires=3000724:{mask:x}:0:0:6543210:6880")
                 self.assertEqual(profile['row_ports'], [0x03000724, 0])
                 self.assertEqual(profile['row_masks'], [mask, 0])
                 self.assertEqual(profile['row_active_level'], 0)

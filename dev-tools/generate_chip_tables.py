@@ -56,7 +56,9 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x03000C84: "irq-controller",
         0x03000C94: "irq-controller",
         0x03000C98: "irq-controller",
-        **{0x03000F0C + 4 * i: "uart-register-file" for i in range(14)},
+        **{base + 4 * i: "uart-register-file"
+           for base in (0x030007AC, 0x03000B0C, 0x03000E8C, 0x03000F0C)
+           for i in range(14)},
         0x04800020: "sleep-timer:pause",
     },
     "MSM5105-style": {
@@ -89,7 +91,9 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x03000CB0: "irq-controller",
         0x03000CC4: "irq-controller",
         0x03000CCC: "irq-controller",
-        **{0x03000F0C + 4 * i: "uart-register-file" for i in range(14)},
+        **{base + 4 * i: "uart-register-file"
+           for base in (0x030007AC, 0x03000B0C, 0x03000E8C, 0x03000F0C)
+           for i in range(14)},
         0x04800020: "sleep-timer:pause",
     },
 }
@@ -139,9 +143,13 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
         0x03000720: (1, "gpio", "gpio-bank", "rw"),
     }
 
-    uart_base = 0x030007AC if layout in ("MSM5000-style", "MSM5105-style") else 0x03000F0C
-    for off, width, name, access in _UART_SLOTS:
-        sem[uart_base + off] = (width, "uart", name, access)
+    uart_bases = [0x030007AC if layout in ("MSM5000-style", "MSM5105-style")
+                  else 0x03000F0C]
+    if layout in ("MSM5100-style", "MSM5500-style"):
+        uart_bases.extend((0x030007AC, 0x03000B0C, 0x03000E8C))
+    for uart_base in dict.fromkeys(uart_bases):
+        for off, width, name, access in _UART_SLOTS:
+            sem[uart_base + off] = (width, "uart", name, access)
 
     if layout == "MSM5000-style":
         sem.update({
@@ -170,7 +178,6 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
             0x03000740: (1, "timer", "sleep-counter", "r"),
             0x03000760: (1, "dsp", "dmd5100-port", "w"),
             0x030007A0: (1, "timer", "irq-tick-timer", "w"),
-            0x030007C0: (1, "uart", "uart2-tx-ready", "rw"),
             0x030007E0: (2, "dsp", "dmd5100-port", "w"),
             0x030007E8: (2, "dsp", "dmd5100-port", "rw"),
             0x030007EC: (1, "dsp", "dmd5100-port", "rw"),
@@ -206,7 +213,6 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
             0x03000740: (1, "timer", "sleep-counter", "r"),
             0x03000760: (1, "dsp", "dmd5100-port", "w"),
             0x030007A0: (1, "timer", "irq-tick-timer", "w"),
-            0x030007C0: (1, "uart", "uart2-tx-ready", "rw"),
             0x030007E0: (2, "dsp", "dmd5100-port", "w"),
             0x030007E8: (2, "dsp", "dmd5100-port", "rw"),
             0x030007EC: (1, "dsp", "dmd5100-port", "rw"),
@@ -264,8 +270,6 @@ def legacy_owner(layout: str, addr: int) -> str | None:
         return "legacy:ma5-gpio-trigger"
     if layout in ("MSM5100-style", "MSM5500-style") and addr == 0x03000760:
         return "legacy:dmd5100"
-    if layout in ("MSM5100-style", "MSM5500-style") and addr == 0x030007C0:
-        return "legacy:uart2-tx-ready"
     if layout in ("MSM5100-style", "MSM5500-style") and addr in (0x030007E0, 0x030007E8, 0x030007EC):
         return "legacy:dmd5100"
     if 0x03000800 <= addr < 0x0300081C:

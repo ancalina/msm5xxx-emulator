@@ -121,32 +121,3 @@ int main(void) {
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                             str(root / 'check.c'), '-o', str(root / 'check')], check=True)
             subprocess.run([str(root / 'check')], check=True)
-
-    def test_matrix_property_can_precede_matrix_configuration(self):
-        source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
-        start = source.index('static bool msm5xxx_poc_get_matrix_electrical(')
-        end = source.index('static bool msm5xxx_poc_get_sharp_nv_wp_high(', start)
-        code = r'''
-#include <assert.h>
-#include <stdbool.h>
-typedef int Error;
-typedef struct { void *cpu; bool matrix_input_electrical; } MSM5xxxPOCMachineState;
-typedef MSM5xxxPOCMachineState Object;
-#define MSM5XXX_POC_MACHINE(o) (o)
-static void error_setg(Error **err, const char *message) { static Error e; (void)message; *err=&e; }
-''' + source[start:end] + r'''
-int main(void) {
-  Object s={0}; Error *err=0;
-  msm5xxx_poc_set_matrix_electrical(&s,true,&err);
-  assert(!err && msm5xxx_poc_get_matrix_electrical(&s,&err));
-  s.cpu=&s; msm5xxx_poc_set_matrix_electrical(&s,false,&err);
-  assert(err && s.matrix_input_electrical);
-  return 0;
-}
-'''
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / 'check.c').write_text(code)
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-Wno-unused-parameter', str(root / 'check.c'), '-o', str(root / 'check')], check=True)
-            subprocess.run([str(root / 'check')], check=True)

@@ -1,32 +1,5 @@
 #include "msm5xxx-poc-internal.h"
-#include "system/runstate.h"
 
-static char *msm5xxx_poc_get_mdocplus(Object *obj, Error **errp);
-static void msm5xxx_poc_set_mdocplus(Object *obj, const char *value,
-                                     Error **errp);
-static char *msm5xxx_poc_get_companion_link(Object *obj, Error **errp);
-static void msm5xxx_poc_set_companion_link(Object *obj, const char *value,
-                                           Error **errp);
-static char *msm5xxx_poc_get_signal_memory(Object *obj, Error **errp);
-static void msm5xxx_poc_set_signal_memory(Object *obj, const char *value,
-                                          Error **errp);
-static char *msm5xxx_poc_get_ldr_unaligned_range(Object *obj, Error **errp);
-static void msm5xxx_poc_set_ldr_unaligned_range(Object *obj, const char *value,
-                                                  Error **errp);
-static char *msm5xxx_poc_get_external_intel_nv(Object *obj, Error **errp);
-static void msm5xxx_poc_set_external_intel_nv(Object *obj, const char *value,
-                                             Error **errp);
-static bool msm5xxx_poc_get_primary_x16_write_while_suspended(
-    Object *obj, Error **errp);
-static void msm5xxx_poc_set_primary_x16_write_while_suspended(
-    Object *obj, bool value, Error **errp);
-static char *msm5xxx_poc_get_sio_dte_idle(Object *obj, Error **errp);
-static void msm5xxx_poc_set_sio_dte_idle(Object *obj, const char *value,
-                                         Error **errp);
-static bool msm5xxx_poc_get_sharp_nv_wp_high(Object *obj, Error **errp);
-static void msm5xxx_poc_set_sharp_nv_wp_high(Object *obj, bool value, Error **errp);
-static bool msm5xxx_poc_get_sharp_nv_status_mirror(Object *obj, Error **errp);
-static void msm5xxx_poc_set_sharp_nv_status_mirror(Object *obj, bool value, Error **errp);
 /* split-source: bbbe0536c01de81c */
 
 
@@ -361,14 +334,11 @@ static void msm5xxx_poc_set_ldr_unaligned_range(Object *obj, const char *value,
     s->ldr_unaligned_end = limit;
 }
 /* split-source-end: dc26eb701663a000 */
-/* split-source: 36c1bd737227bcc3 */
+/* split-source: f247ac16f0823343 */
 
-
-/* split-source-end: 36c1bd737227bcc3 */
-/* split-source: 54c9420319dc0db3 */
 EXTERNAL_BOOL_PROPERTY(boot_legacy_services, boot_legacy_services)
 
-/* split-source-end: 54c9420319dc0db3 */
+/* split-source-end: f247ac16f0823343 */
 /* split-source: de979e5a7ecefd97 */
 EXTERNAL_BOOL_PROPERTY(boot_dual_nor, boot_dual_nor)
 
@@ -642,14 +612,18 @@ static void msm5xxx_poc_set_sio_dte_idle(Object *obj, const char *value,
     s->sio_dte_level = level;
 }
 /* split-source-end: d3e84af1e1b66be1 */
-/* split-source: 0b112168b51a0c62 */
+/* split-source: 3bb40f87806b5310 */
+
+/* Removed: the wire property selects physical matrix sensing. */
+
+/* Removed: the wire property selects physical matrix sensing. */
 
 
 static bool msm5xxx_poc_get_sharp_nv_wp_high(Object *obj, Error **errp)
 {
     return MSM5XXX_POC_MACHINE(obj)->sharp_nv_wp_high;
 }
-/* split-source-end: 0b112168b51a0c62 */
+/* split-source-end: 3bb40f87806b5310 */
 /* split-source: 8ee8b41f6ed9a640 */
 
 
@@ -684,18 +658,24 @@ static void msm5xxx_poc_set_sharp_nv_status_mirror(Object *obj, bool value, Erro
     s->sharp_nv_status_mirror = value;
 }
 /* split-source-end: c6223b53193a817d */
-/* split-source: 405fc725e71f29b8 */
+/* split-source: 46a69902d17df500 */
 
 
 static char *msm5xxx_poc_get_virtual_time(Object *obj, Error **errp)
 {
     return g_strdup_printf("%" PRId64, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL));
 }
+/* split-source-end: 46a69902d17df500 */
+/* split-source: 2ec454c20a009475 */
+
 
 static bool get_verification_lossless(Object *obj, Error **errp)
 {
     return MSM5XXX_POC_MACHINE(obj)->verification_lossless;
 }
+/* split-source-end: 2ec454c20a009475 */
+/* split-source: 15bf9b3039818d11 */
+
 
 static void set_verification_lossless(Object *obj, bool value, Error **errp)
 {
@@ -710,6 +690,9 @@ static void set_verification_lossless(Object *obj, bool value, Error **errp)
     }
     s->verification_lossless = value;
 }
+/* split-source-end: 15bf9b3039818d11 */
+/* split-source: 8e158f1100a48ef8 */
+
 
 static char *get_verification_drops(Object *obj, Error **errp)
 {
@@ -723,6 +706,9 @@ static char *get_verification_drops(Object *obj, Error **errp)
     }
     return g_strdup_printf("%" PRIu64, drops);
 }
+/* split-source-end: 8e158f1100a48ef8 */
+/* split-source: 0a30ad74b11dc4ec */
+
 
 static char *get_verification_accesses(Object *obj, Error **errp)
 {
@@ -737,119 +723,9 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[2], s->lcd_writes[2],
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
+/* split-source-end: 0a30ad74b11dc4ec */
+/* split-source: b59f6af5cfa0ab92 */
 
-static void verification_pause(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    /* Keep idle icount warp at the deadline until a vCPU stop is handled. */
-    timer_mod(s->verification_pause_timer,
-              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1);
-    vm_stop(RUN_STATE_PAUSED);
-    if (!runstate_is_running()) {
-        timer_del(s->verification_pause_timer);
-    }
-    msm5xxx_poc_audio_verification_flush(s);
-    if (s->lcd_trace_timer) {
-        msm5xxx_poc_lcd_trace_flush(s);
-    }
-}
-
-static char *get_verification_pause(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return g_strdup_printf("%" PRId64, s->verification_pause_ns);
-}
-
-static void set_verification_pause(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    int64_t deadline;
-
-    if (qemu_strtoi64(value, NULL, 10, &deadline) || deadline > INT64_MAX - 64 ||
-        deadline <= qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) {
-        error_setg(errp, "virtual pause deadline must be a future nanosecond time");
-        return;
-    }
-    if (!s->verification_pause_timer) {
-        s->verification_pause_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
-                                                    verification_pause, s);
-    }
-    s->verification_pause_ns = deadline;
-    timer_mod(s->verification_pause_timer, deadline);
-}
-
-static char *get_verification_lcd_pending(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->lcd_trace_buffer && s->lcd_trace_buffer->len && s->lcd_trace_timer) {
-        if (s->verification_lossless) {
-            msm5xxx_poc_lcd_trace_drain(s);
-        } else {
-            msm5xxx_poc_lcd_trace_flush(s);
-        }
-    }
-    return g_strdup_printf("%u", s->lcd_trace_buffer ? s->lcd_trace_buffer->len : 0);
-}
-
-char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
-                                                       Error **errp)
-{
-    static const char *const names[] = {"search1", "search2", "fingers"};
-    static const unsigned bases[] = {0x03000000, 0x03000800, 0x03000060};
-    static const unsigned lengths[] = {0x50, 0x1c, 0x88};
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *out = g_string_new("{");
-    unsigned block, offset, width;
-
-    for (block = 0; block < G_N_ELEMENTS(names); block++) {
-        bool first = true;
-
-        if (block) {
-            g_string_append_c(out, ',');
-        }
-        g_string_append_printf(out, "\"%s\":[", names[block]);
-        for (offset = 0; offset < lengths[block]; offset++) {
-            MSM5xxxPOCRegisterAccess *access =
-                &s->searcher_register_access[block][offset];
-            bool used = false;
-
-            for (width = 0; width < 4; width++) {
-                used |= access->reads[width] || access->writes[width];
-            }
-            if (!used) {
-                continue;
-            }
-            if (!first) {
-                g_string_append_c(out, ',');
-            }
-            first = false;
-            g_string_append_printf(out,
-                                   "{\"address\":\"0x%08x\",\"reads\":[",
-                                   bases[block] + offset);
-            for (width = 0; width < 4; width++) {
-                if (width) {
-                    g_string_append_c(out, ',');
-                }
-                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
-                                       access->reads[width]);
-            }
-            g_string_append(out, "],\"writes\":[");
-            for (width = 0; width < 4; width++) {
-                if (width) {
-                    g_string_append_c(out, ',');
-                }
-                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
-                                       access->writes[width]);
-            }
-            g_string_append(out, "]}");
-        }
-        g_string_append_c(out, ']');
-    }
-    g_string_append_c(out, '}');
-    return g_string_free(out, FALSE);
-}
 
 char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
                                                       Error **errp)
@@ -1028,27 +904,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_sbi_battery_input);
     object_class_property_set_description(oc, "sbi-battery-input",
         "Live SBI battery mux and ADC byte; a00: selects queued PMIC input; empty restores board input");
-    object_class_property_add_bool(
-        oc, "sbi-bootstrap-only", msm5xxx_poc_get_sbi_bootstrap_only,
-        msm5xxx_poc_set_sbi_bootstrap_only
-    );
-    object_class_property_set_description(
-        oc, "sbi-bootstrap-only",
-        "Reject post-bootstrap SBI semantics after exact validation"
-    );
-    object_class_property_add_str(
-        oc, "sbi-bootstrap-repeat", msm5xxx_poc_get_sbi_bootstrap_repeat,
-        msm5xxx_poc_set_sbi_bootstrap_repeat
-    );
-    object_class_property_set_description(
-        oc, "sbi-bootstrap-repeat",
-        "Source-closed write PC for repeated exact SBI bootstrap validation"
-    );
-    object_class_property_add_str(oc, "uart2-tx-ready",
-                                 msm5xxx_poc_get_uart2_tx_ready,
-                                 msm5xxx_poc_set_uart2_tx_ready);
-    object_class_property_set_description(oc, "uart2-tx-ready",
-        "Source-bound ROM read PC for synchronous UART2 TX sink ready bit");
     object_class_property_add_bool(oc, "boot-legacy-map",
         msm5xxx_poc_get_boot_legacy_map, msm5xxx_poc_set_boot_legacy_map);
     object_class_property_add_str(oc, "ldr-unaligned-range",
@@ -1359,39 +1214,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_watchdog_mask, msm5xxx_poc_set_watchdog_mask, NULL, NULL);
     object_class_property_add(oc, "watchdog-timeout-ms", "uint32",
         msm5xxx_poc_get_watchdog_timeout_ms, msm5xxx_poc_set_watchdog_timeout_ms, NULL, NULL);
-    object_class_property_add_str(oc, "ready-poll",
-                                  msm5xxx_poc_get_ready_poll,
-                                  msm5xxx_poc_set_ready_poll);
-    object_class_property_set_description(
-        oc, "ready-poll", "Detector-provided byte-ready/pulse protocol");
-    object_class_property_add_str(oc, "ready-poll-sites",
-                                  msm5xxx_poc_get_ready_poll_sites,
-                                  msm5xxx_poc_set_ready_poll_sites);
-    object_class_property_set_description(
-        oc, "ready-poll-sites",
-        "Detector-provided shared byte-ready/pulse protocol sites");
-    object_class_property_add_str(oc, "ready-poll-control",
-                                  msm5xxx_poc_get_ready_poll_control,
-                                  msm5xxx_poc_set_ready_poll_control);
-    object_class_property_set_description(
-        oc, "ready-poll-control",
-        "Detector-provided byte-ready/pulse/control protocol");
-    object_class_property_add_str(oc, "lcd-status-poll",
-                                  msm5xxx_poc_get_lcd_status_poll,
-                                  msm5xxx_poc_set_lcd_status_poll);
-    object_class_property_set_description(
-        oc, "lcd-status-poll",
-        "Detector-provided LCD halfword busy-status protocol");
     object_class_property_add_str(oc, "board-revision",
                                   msm5xxx_poc_get_board_revision,
                                   msm5xxx_poc_set_board_revision);
     object_class_property_set_description(
         oc, "board-revision", "Detector-provided fixed revision readback");
-    object_class_property_add_str(oc, "dmd5100-program-760",
-        msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100_760);
-    object_class_property_add_str(oc, "dmd5100-program-760-layout",
-        msm5xxx_poc_get_dmd5100_760_layout, msm5xxx_poc_set_dmd5100_760_layout);
-
     object_class_property_add_str(oc, "experimental-lcd029",
         msm5xxx_poc_get_lcd029, msm5xxx_poc_set_lcd029);
     object_class_property_add_str(oc, "experimental-gpio660-lcd",
@@ -1401,19 +1228,13 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "experimental-gpio728-raster",
         msm5xxx_poc_get_gpio728_raster, msm5xxx_poc_set_gpio728_raster);
 
-    object_class_property_add_str(oc, "dmd5000-program",
-                                  msm5xxx_poc_get_dmd5000, msm5xxx_poc_set_dmd5000);
-    object_class_property_add_str(oc, "dmd5100-program",
-                                  msm5xxx_poc_get_dmd5100, msm5xxx_poc_set_dmd5100);
-    object_class_property_add_str(oc, "dmd5100-stats",
-                                  msm5xxx_poc_get_dmd5100_stats, NULL);
-    object_class_property_add_str(oc, "dmd5100-rejection",
-                                  msm5xxx_poc_get_dmd5100_rejection, NULL);
-    object_class_property_add_str(oc, "dmd-5500",
-                                  msm5xxx_poc_get_dmd_5500,
-                                  msm5xxx_poc_set_dmd_5500);
-    object_class_property_set_description(
-        oc, "dmd-5500", "Detector-provided exact DMD completion protocol");
+    object_class_property_add_bool(oc, "dmd-programming-ports",
+        msm5xxx_poc_get_dmd_programming, msm5xxx_poc_set_dmd_programming);
+    object_class_property_add_bool(oc, "dmd-programming-readback-760",
+        msm5xxx_poc_get_dmd_program_readback_760,
+        msm5xxx_poc_set_dmd_program_readback_760);
+    object_class_property_add_bool(oc, "dmd-5500-device",
+        msm5xxx_poc_get_dmd_5500_device, msm5xxx_poc_set_dmd_5500_device);
     object_class_property_add_str(oc, "board-status-input",
                                   msm5xxx_poc_get_board_status_input,
                                   msm5xxx_poc_set_board_status_input);
@@ -1444,9 +1265,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_matrix_input);
     object_class_property_set_description(
         oc, "matrix-input", "Detector-provided direct matrix input state");
-    object_class_property_add_bool(oc, "matrix-halfword-electrical",
-                                   msm5xxx_poc_get_matrix_electrical,
-                                   msm5xxx_poc_set_matrix_electrical);
     object_class_property_add_str(oc, "matrix-halfword",
                                   msm5xxx_poc_get_matrix_halfword,
                                   msm5xxx_poc_set_matrix_halfword);
@@ -1457,7 +1275,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_get_matrix_halfword_wires,
                                   msm5xxx_poc_set_matrix_halfword_wires);
     object_class_property_set_description(oc, "matrix-halfword-wires",
-        "Descriptor-gated halfword matrix with selected GPIO row wires");
+        "GPIO row latches and halfword column sense for a keypad matrix");
     object_class_property_add_str(oc, "matrix-halfword-third-port",
         msm5xxx_poc_get_matrix_third_port,
         msm5xxx_poc_set_matrix_third_port);
@@ -1473,6 +1291,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_matrix_halfword_wire_registers);
     object_class_property_set_description(oc, "matrix-halfword-wire-registers",
         "Source-bound sense and row-control registers for halfword GPIO wires");
+    object_class_property_add_str(oc, "matrix-halfword-wire-sites",
+        msm5xxx_poc_get_matrix_halfword_wire_sites,
+        msm5xxx_poc_set_matrix_halfword_wire_sites);
+    object_class_property_set_description(oc, "matrix-halfword-wire-sites",
+        "Scanner read sites retained for a source-proved shared-pad reset reader");
     object_class_property_add_str(oc, "matrix-halfword-five-wires",
         msm5xxx_poc_get_matrix_halfword_five_wires,
         msm5xxx_poc_set_matrix_halfword_five_wires);
@@ -1488,40 +1311,16 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_matrix_encoded_ports);
     object_class_property_set_description(oc, "matrix-encoded-ports",
         "Descriptor-gated encoded keypad on GPIO728 and GPIO72c");
-    object_class_property_add_str(oc, "experimental-matrix-contact",
-                                  msm5xxx_poc_get_experimental_matrix_contact,
-                                  msm5xxx_poc_set_experimental_matrix_contact);
-    object_class_property_set_description(oc, "experimental-matrix-contact",
-        "Explicit mapped-matrix contact electrical approximation; no default level");
-    object_class_property_add_str(oc, "matrix-row734",
-        msm5xxx_poc_get_matrix_row734, msm5xxx_poc_set_matrix_row734);
-    object_class_property_add_str(oc, "matrix-row734-state",
-        msm5xxx_poc_get_matrix_row734_state, NULL);
-    object_class_property_add_str(oc, "matrix-low5",
-                                  msm5xxx_poc_get_matrix_low5,
-                                  msm5xxx_poc_set_matrix_low5);
-    object_class_property_set_description(
-        oc, "matrix-low5", "Temporary descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-kp-low5",
-                                  msm5xxx_poc_get_matrix_kp_low5,
-                                  msm5xxx_poc_set_matrix_kp_low5);
-    object_class_property_set_description(
-        oc, "matrix-kp-low5", "KP descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-sv130",
-                                  msm5xxx_poc_get_matrix_sv130,
-                                  msm5xxx_poc_set_matrix_sv130);
-    object_class_property_set_description(
-        oc, "matrix-sv130", "SV130 descriptor-qualified low-five sense plane");
-    object_class_property_add_str(oc, "matrix-halfword-loop",
-                                  msm5xxx_poc_get_matrix_loop,
-                                  msm5xxx_poc_set_matrix_loop);
-    object_class_property_set_description(oc, "matrix-halfword-loop",
-        "Temporary opt-in loop matrix sense plane; contact released approximation");
+    object_class_property_add_str(oc, "matrix-contact-input",
+                                  msm5xxx_poc_get_matrix_contact_input,
+                                  msm5xxx_poc_set_matrix_contact_input);
+    object_class_property_set_description(oc, "matrix-contact-input",
+        "Active-low contact bit on the selected keypad sense register");
     object_class_property_add_str(oc, "matrix-gpio",
                                   msm5xxx_poc_get_matrix_gpio,
                                   msm5xxx_poc_set_matrix_gpio);
     object_class_property_set_description(
-        oc, "matrix-gpio", "Temporary qualified distributed byte matrix");
+        oc, "matrix-gpio", "GPIO row latches and byte column sense for a keypad matrix");
     object_class_property_add_str(oc, "audio-aperture",
                                   msm5xxx_poc_get_audio_aperture,
                                   msm5xxx_poc_set_audio_aperture);
@@ -1530,11 +1329,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "audio-irq-route",
                                   msm5xxx_poc_get_audio_irq_route,
                                   msm5xxx_poc_set_audio_irq_route);
-    object_class_property_add_str(oc, "audio-sites",
-                                  msm5xxx_poc_get_audio_sites,
-                                  msm5xxx_poc_set_audio_sites);
-    object_class_property_set_description(
-        oc, "audio-sites", "Detector-provided audio bus access PCs");
     object_class_property_add_str(oc, "experimental-ma5-byte-ns",
                                   msm5xxx_poc_get_ma5_byte_ns,
                                   msm5xxx_poc_set_ma5_byte_ns);
@@ -1568,12 +1362,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "experimental-audio-readback",
         "Opt-in inferred reset readback; not validated silicon behavior");
-    object_class_property_add_str(oc, "experimental-audio-packet-bus",
-                                  msm5xxx_poc_get_audio_packet_bus,
-                                  msm5xxx_poc_set_audio_packet_bus);
-    object_class_property_set_description(
-        oc, "experimental-audio-packet-bus",
-        "Opt-in primary-NOR wrapper for partial command-2 state; no renderer");
     object_class_property_add_bool(oc, "audio-packet-sequence",
                                   msm5xxx_poc_get_audio_packet_sequence,
                                   msm5xxx_poc_set_audio_packet_sequence);
@@ -1782,5 +1570,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: 405fc725e71f29b8 */
-
+/* split-source-end: b59f6af5cfa0ab92 */

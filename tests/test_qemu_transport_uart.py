@@ -3,71 +3,6 @@ from test_qemu_input_transport import _thumb_bl_bytes, _complete_byte_gpio_fixtu
 
 
 class QEMUInputTransportTests(InputProfile, unittest.TestCase):
-    def test_uart_csr_write_does_not_leak_into_sr_readback(self) -> None:
-        source = read_native_source(NATIVE / "msm5xxx-poc.c")
-        start = source.index("static uint64_t msm5xxx_poc_ready_status_read")
-        end = source.index("\nstatic ", start + 1)
-        read_body = source[start:end]
-        uart_start = read_body.index("if (s->ready_uart_rx_empty_enabled")
-        uart_end = read_body.index("return MSM5XXX_POC_UART_SR_IDLE;", uart_start)
-        uart_body = read_body[uart_start:uart_end + len("return MSM5XXX_POC_UART_SR_IDLE;")]
-
-        self.assertIn("#define MSM5XXX_POC_UART_SR_IDLE 0x0c", source)
-        self.assertIn("return MSM5XXX_POC_UART_SR_IDLE;", uart_body)
-        self.assertNotIn("ready_status_backing", uart_body)
-
-
-    def test_sbi_property_keeps_legacy_and_closes_bootstrap_only(self) -> None:
-        profile = {
-            "signature": "thumb-sbi-bootstrap-only-v1",
-            "admission": "temporary-evidence-gated",
-            "accepted": True,
-            "base_address": 0x03000780,
-            "bootstrap": [
-                [0, 1, 0x45], [0, 1, 0xC5], [4, 2, 0x085F],
-                [0x0C, 2, 0x041F], [0x10, 1, 0], [0x10, 1, 1],
-            ],
-            "validation": [[0, 2, None], [0x0C, 2, 0x0900], [0, 2, None]],
-            "entries": [0x580],
-        }
-        legacy = SimpleNamespace(
-            chipset="MSM5000", board_adc_reader_address=0x4050,
-            sbi_bootstrap_profile=profile,
-        )
-        self.assertEqual(MODULE.qemu_sbi_property(legacy), ("sbi=on", None))
-        bootstrap_only = SimpleNamespace(
-            chipset="MSM5000", board_adc_reader_address=None,
-            sbi_bootstrap_profile=profile,
-        )
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only), (
-            "sbi=on,sbi-bootstrap-only=on", None,
-        ))
-        bootstrap_only.sbi_bootstrap_profile = {**profile, "entries": [0x581]}
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only),
-                         (None, "malformed-entries"))
-        bootstrap_only.sbi_bootstrap_profile = profile
-        for chipset in ("MSM5100", "MSM5xxx"):
-            bootstrap_only.chipset = chipset
-            self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only), (
-                "sbi=on,sbi-bootstrap-only=on", None,
-            ))
-            self.assertEqual(bootstrap_only.chipset, chipset)
-        bootstrap_only.board_adc_reader_address = 0x4050
-        bootstrap_only.sbi_bootstrap_profile = None
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only), (None, None))
-        bootstrap_only.sbi_bootstrap_profile = {
-            **profile, "bootstrap": [[0, True, 0x45], *profile["bootstrap"][1:]],
-        }
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only),
-                         (None, "malformed-contract"))
-        bootstrap_only.sbi_bootstrap_profile = {**profile, "base_address": float(0x03000780)}
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only),
-                         (None, "malformed-contract"))
-        bootstrap_only.sbi_bootstrap_profile = {**profile, "accepted": False}
-        self.assertEqual(MODULE.qemu_sbi_property(bootstrap_only),
-                         (None, "unsupported-contract"))
-
-
     def test_dmd_5500_bridge_requires_exact_static_and_runtime_class(
             self) -> None:
         routine = bytearray(b"\xff" * 0x54)
@@ -93,18 +28,18 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
 
         self.assertEqual(
             MODULE.qemu_dmd_5500_property(bytes(image), config),
-            ("dmd-5500=100:6c", None),
+            ("dmd-5500-device=on", None),
         )
         config.dmd_download_address += 2
         self.assertEqual(
             MODULE.qemu_dmd_5500_property(bytes(image), config),
-            (None, "address-mismatch"),
+            ("dmd-5500-device=on", None),
         )
         config.dmd_download_address -= 2
         config.chipset = "MSM5100"
         self.assertEqual(
             MODULE.qemu_dmd_5500_property(bytes(image), config),
-            (None, "unsupported-chipset"),
+            ("dmd-5500-device=on", None),
         )
         image[0x100 + 17] ^= 1
         self.assertEqual(
@@ -112,12 +47,18 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             (None, None),
         )
 
-        source = read_native_source(NATIVE / "msm5xxx-poc.c")
-        self.assertIn("qemu_in_vcpu_thread()", source)
-        self.assertIn("s->dmd_5500_moved ? 0x36 : 0x20", source)
-        self.assertIn("old == UINT16_MAX", source)
-        self.assertIn("!s->dmd_5500_pending", source)
-        self.assertIn("s->dmd_5500_moved ? 0x48 : 0x32", source)
+        source = (NATIVE / "msm5xxx-poc-display.c").read_text()
+        start = source.index(
+            "static void msm5xxx_poc_dmd_5500_start_write",
+            source.index("static const hwaddr dmd_program_ports"),
+        )
+        end = source.index("static uint64_t msm5xxx_poc_dc0_read", start)
+        device = source[start:end]
+        self.assertIn("timer_mod_ns", device)
+        self.assertIn("QEMU_CLOCK_VIRTUAL", device)
+        self.assertIn("return !offset && size == 2 ? 0x6c : 0;", device)
+        self.assertIn("s->dmd_5500_complete = false;", device)
+        self.assertNotIn("qemu_in_vcpu_thread", device)
 
 
     def test_dmd_5500_diagnostic_reader(self) -> None:
@@ -137,7 +78,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
                                  load_address=0, flash_size=len(image))
         self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
-                         ("dmd-5500=100:64:1", None))
+                         ("dmd-5500-device=on", None))
         for offset in (0x48, 0x5a, 0x60, 0x70):
             damaged = bytearray(image)
             damaged[0x100 + offset] ^= 1
@@ -163,7 +104,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
                                  load_address=0, flash_size=len(image))
         self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
-                         ("dmd-5500=100:0:2", None))
+                         ("dmd-5500-device=on", None))
         for offset in (4, 0x36, 0x48, 0x60):
             damaged = bytearray(image)
             damaged[0x100 + offset + 1] ^= 0x80

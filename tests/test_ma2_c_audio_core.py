@@ -17,28 +17,25 @@ class TestMA2CAudioCore(unittest.TestCase):
         body = source[start:end]
         self.assertIn("s->lcd_aperture_backing", body)
         self.assertIn("msm5xxx_poc_audio_read_owned", body)
-        read_start = source.index("static bool msm5xxx_poc_audio_read_owned")
+        read_start = source.index("bool msm5xxx_poc_audio_read_owned")
         read_end = source.index("\nstatic ", read_start + 1)
         read = source[read_start:read_end]
-        self.assertIn("msm5xxx_poc_audio_site_owned", read)
-        self.assertIn("msm5xxx_poc_audio_site_owned(s, false", read)
+        self.assertNotIn("audio_site", read)
+        self.assertIn("offset != s->audio_data_offset", read)
         self.assertIn("MSM5XXX_MA2_ADPCM_WAVE_DATA", read)
         self.assertIn("MSM5XXX_MA2_STATUS1", read)
         self.assertIn("msm5xxx_ma2_data_read", read)
-        write_start = source.index("static bool msm5xxx_poc_audio_write_owned")
+        write_start = source.index("bool msm5xxx_poc_audio_write_owned")
         write_end = source.index("\nstatic ", write_start + 1)
         write = source[write_start:write_end]
-        self.assertIn("msm5xxx_poc_audio_site_owned(s, true", write)
+        self.assertNotIn("audio_site", write)
         self.assertIn("msm5xxx_poc_ma2_audio_kick(s);", write)
-        site = write.index("msm5xxx_poc_audio_site_owned")
+        self.assertIn("offset > s->audio_data_offset", write)
         backing = write.index("s->audio_backing[offset] = value;")
         index_write = write.index("msm5xxx_ma2_index_write")
         data_write = write.index("msm5xxx_ma2_data_write")
-        self.assertLess(site, index_write)
-        self.assertLess(site, data_write)
         self.assertLess(backing, index_write)
         self.assertLess(backing, data_write)
-        self.assertIn("if (!native_site)", write)
         self.assertIn("if (s->audio_ma2", write)
         self.assertIn("msm5xxx_ma2_take_fm_stop", write)
         self.assertIn("msm5xxx_poc_ma2_synth_stop", write)
@@ -49,12 +46,7 @@ class TestMA2CAudioCore(unittest.TestCase):
         self.assertIn("int16_t audio_backend_pcm", source)
         self.assertNotIn("(int16_t (*)[2])s->audio_backend_pcm", source)
         self.assertIn("qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)", stop)
-        stream = write.index("s->audio_stream_started = true;")
-        self.assertLess(write.index("if (!native_site)"), stream)
-        self.assertLess(
-            write.index("return false;", write.index("if (!native_site)")),
-            stream,
-        )
+        self.assertIn("s->audio_stream_started = true;", write)
         aperture_start = source.index(
             "static void msm5xxx_poc_lcd_aperture_write"
         )
@@ -164,8 +156,9 @@ class TestMA2CAudioCore(unittest.TestCase):
         setter = setter[:setter.index("\nstatic ", 1)]
         self.assertIn("ma2_valid =", setter)
         self.assertIn("data_offset == 2", setter)
-        self.assertIn('object_class_property_add_str(oc, "audio-sites"',
+        self.assertIn('object_class_property_add_str(oc, "audio-aperture"',
                       source)
+        self.assertNotIn('"audio-sites"', source)
         self.assertIn('object_class_property_add_bool(oc, "audio-pcm"',
                       source)
         self.assertIn("s->audio_pcm_enabled = true;", source)
@@ -187,6 +180,7 @@ class TestMA2CAudioCore(unittest.TestCase):
             typedef struct {
                 unsigned audio_base, audio_data_offset;
                 bool audio_ma2, audio_ma3, audio_ma5, audio_enabled;
+                bool audio_sites_enabled;
             } MSM5xxxPOCMachineState;
             typedef MSM5xxxPOCMachineState Object;
             typedef struct { int set; } Error;
@@ -204,7 +198,8 @@ class TestMA2CAudioCore(unittest.TestCase):
 
                 msm5xxx_poc_set_audio_aperture(
                     &s, "02012000:2:ma2", &error);
-                assert(!error && s.audio_enabled && s.audio_ma2);
+                assert(!error && s.audio_enabled && s.audio_ma2 &&
+                       s.audio_sites_enabled);
                 assert(s.audio_base == 0x02012000 &&
                        s.audio_data_offset == 2);
 

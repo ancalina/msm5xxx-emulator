@@ -5,7 +5,7 @@ from pathlib import Path
 class IntelAdjacentNativeTests(unittest.TestCase):
  def test_disjoint_compatible_bank_and_all_owner_exclusions(self):
   source=read_native_source(Path(__file__).resolve().parents[1]/'native/qemu/msm5xxx-poc.c')
-  match=re.search(r'^static bool msm5xxx_poc_intel_adjacent_valid\(',source,re.M);self.assertIsNotNone(match)
+  match=re.search(r'^(?:static )?bool msm5xxx_poc_intel_adjacent_valid\(',source,re.M);self.assertIsNotNone(match)
   brace=source.index('{',match.end());depth=1;end=brace+1
   while depth:
    depth+=(source[end]=='{')-(source[end]=='}');end+=1

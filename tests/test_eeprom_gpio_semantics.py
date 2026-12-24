@@ -12,6 +12,7 @@ from msm5xxx_emulator.detection.devices.eeprom.wire_rules import (
     _call_effect_contexts,
     _byte_ack_sample,
     _descriptor_runtime_context,
+    _single_bit_line_masks,
 )
 from msm5xxx_emulator.detection.devices.eeprom.gpio_facts import (
     _gpio_output_transitions,
@@ -35,6 +36,22 @@ def _thumb(words, literals=()):
 
 
 class GPIODataflowTests(unittest.TestCase):
+    def test_line_mask_requires_set_and_clear_transitions(self):
+        facts = _thumb((
+            0x8821, 0x2220, 0x4311, 0x8021,
+            0x8821, 0x2220, 0x4391, 0x8021, 0x4770,
+        ))
+        function = facts.function(
+            CodeAddress(0, 'thumb'),
+            initial_registers={arm.ARM_REG_R4: 0x03000720},
+            symbolic_registers={},
+        )
+        self.assertEqual(
+            _single_bit_line_masks(
+                facts, (function,), 0x03000720, width=2),
+            {0x20},
+        )
+
     def test_descriptor_backing_bytes_must_be_supplied(self):
         expected = (0x03000720, 0x03000720, 0x0300072C)
         image = bytearray(0x100)
@@ -277,6 +294,29 @@ class GPIODataflowTests(unittest.TestCase):
         self.assertFalse(_sampled_gpio_bit(
             facts, function, 0x03000724, width=1, shift=6,
             branch_condition=arm.ARM_CC_HS, descriptor=0))
+
+
+class DirectByteProfileTest(unittest.TestCase):
+    def test_profile_comes_from_entry_call_tree(self):
+        from test_qemu_input_transport import _complete_byte_gpio_fixture, _thumb_bl_bytes
+        from msm5xxx_emulator.detection.devices.eeprom.wire_rules import _direct_byte_gpio_profiles
+        from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+
+        def profiles(sda_direction_mask):
+            image = bytearray(b"\xff" * 0x1400)
+            writer, reader, ack, write, read = 0x400, 0x600, 0x200, 0x800, 0x900
+            _complete_byte_gpio_fixture(image, writer, reader, ack)
+            struct.pack_into("<H", image, ack + 0x26, 0x2100 | sda_direction_mask)  # movs r1, #mask before the SDA release
+            for entry, owner in ((write, writer), (read, reader)):
+                image[entry:entry + 2] = struct.pack("<H", 0xB500)  # push {lr}
+                image[entry + 2:entry + 6] = _thumb_bl_bytes(entry + 2, owner)
+                image[entry + 6:entry + 8] = struct.pack("<H", 0xBD00)  # pop {pc}
+            entries = (CodeAddress(write, "thumb"), CodeAddress(read, "thumb"))
+            return _direct_byte_gpio_profiles(facts_for(bytes(image)), entries, 0x8000)
+
+        self.assertEqual(profiles(1), {(0x03000660, 4, 1, 0, 0x20, 0x18, 0x8000)})
+        # SDA direction no longer releases the sampled bit: no wire profile.
+        self.assertEqual(profiles(2), set())
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,236 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-static void msm5xxx_poc_ready_reject(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_ready_site_for_pc(MSM5xxxPOCMachineState *s,
-                                           uint32_t pc, uint32_t *entry,
-                                           uint32_t *set_offset,
-                                           uint32_t *clear_offset);
-static uint64_t msm5xxx_poc_ready_status_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_ready_status_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_ready_pulse_read(void *opaque, hwaddr offset,
-                                             unsigned size);
-static void msm5xxx_poc_ready_pulse_write(void *opaque, hwaddr offset,
-                                          uint64_t value, unsigned size);
-static void msm5xxx_poc_watchdog_pulse(MSM5xxxPOCMachineState *s,
-                                       uint8_t value);
-static uint64_t msm5xxx_poc_watchdog_read(void *opaque, hwaddr offset,
-                                          unsigned size);
-static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
-                                       uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_ready_control_read(void *opaque, hwaddr offset,
-                                               unsigned size);
-static void msm5xxx_poc_ready_control_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size);
-static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
-                                         unsigned size);
-static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
-                                      uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_rex_irq_arm_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_rex_irq_arm_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_rex_copied_arm_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_rex_copied_arm_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_combiner_position_read(void *opaque, hwaddr offset,
-                                                 unsigned size);
-static void msm5xxx_poc_combiner_position_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_combiner_read(void *opaque, hwaddr offset,
-                                                  unsigned size);
-static void msm5xxx_poc_legacy_combiner_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size);
-/* split-source: 871de15dbf3bd947 */
-
-
-static void msm5xxx_poc_ready_reject(MSM5xxxPOCMachineState *s)
-{
-    s->ready_poll_status = MSM5XXX_POC_READY_REJECTED;
-    s->ready_poll_phase = 0;
-}
-/* split-source-end: 871de15dbf3bd947 */
-/* split-source: 0dffa22b79cf2095 */
-
-
-static bool msm5xxx_poc_ready_site_for_pc(MSM5xxxPOCMachineState *s,
-                                           uint32_t pc, uint32_t *entry,
-                                           uint32_t *set_offset,
-                                           uint32_t *clear_offset)
-{
-    unsigned index;
-
-    if (!s->ready_poll_site_count) {
-        if (pc != s->ready_poll_entry + s->ready_status_pc_offset) {
-            return false;
-        }
-        *entry = s->ready_poll_entry;
-        *set_offset = s->ready_pulse_set_pc_offset;
-        *clear_offset = s->ready_pulse_clear_pc_offset;
-        return true;
-    }
-    for (index = 0; index < s->ready_poll_site_count; index++) {
-        const MSM5xxxPOCReadyPollSite *site = &s->ready_poll_sites[index];
-
-        if (pc == site->entry + site->read_offset) {
-            *entry = site->entry;
-            *set_offset = site->set_offset;
-            *clear_offset = site->clear_offset;
-            return true;
-        }
-    }
-    return false;
-}
-/* split-source-end: 0dffa22b79cf2095 */
-/* split-source: 246eaf76525ab2f8 */
-
-
-static uint64_t msm5xxx_poc_ready_status_read(void *opaque, hwaddr offset,
-                                              unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    CPUClass *cc = CPU_GET_CLASS(s->cpu);
-    uint64_t now = icount_get_raw();
-    uint32_t pc;
-    uint32_t entry = 0;
-    uint32_t set_offset = 0;
-    uint32_t clear_offset = 0;
-    bool primary_read;
-
-    if (offset || size != 1) {
-        return 0;
-    }
-    pc = cc->get_pc(CPU(s->cpu));
-    primary_read = msm5xxx_poc_ready_site_for_pc(
-        s, pc, &entry, &set_offset, &clear_offset
-    );
-    if (s->ready_poll_status == MSM5XXX_POC_READY_ACCEPTED) {
-        if (primary_read) {
-            s->ready_poll_reads++;
-            s->ready_poll_responses++;
-            /* Timeout lsrs#1 loops are encoded as read_offset 0 (the LDRB). */
-            return s->ready_status_backing | s->ready_status_mask |
-                   ((pc - entry) ? 0u : 1u);
-        }
-        if (s->ready_uart_rx_empty_enabled &&
-            (!s->ready_poll_control_enabled ||
-             pc == s->ready_poll_entry +
-                   s->ready_uart_rx_empty_read_pc_offset)) {
-            s->ready_poll_reads++;
-            s->ready_poll_responses++;
-            return MSM5XXX_POC_UART_SR_IDLE;
-        }
-        return s->ready_status_backing;
-    }
-    if (!primary_read) {
-        return s->ready_status_backing;
-    }
-    s->ready_poll_reads++;
-    if (s->ready_poll_status == MSM5XXX_POC_READY_OBSERVING) {
-        s->ready_poll_status = MSM5XXX_POC_READY_CANDIDATE;
-        s->ready_poll_active_entry = entry;
-        s->ready_poll_active_set_offset = set_offset;
-        s->ready_poll_active_clear_offset = clear_offset;
-        s->ready_poll_phase = 1;
-        s->ready_poll_first_icount = now;
-    } else if (s->ready_poll_status == MSM5XXX_POC_READY_CANDIDATE) {
-        unsigned expected_phase = s->ready_poll_control_enabled ? 4 : 3;
-
-        if (entry != s->ready_poll_active_entry) {
-            s->ready_poll_active_entry = entry;
-            s->ready_poll_active_set_offset = set_offset;
-            s->ready_poll_active_clear_offset = clear_offset;
-            s->ready_poll_phase = 1;
-            s->ready_poll_first_icount = now;
-            return s->ready_status_backing;
-        }
-        if (s->ready_poll_phase != expected_phase) {
-            s->ready_poll_phase = 1;
-            return s->ready_status_backing;
-        }
-        s->ready_poll_phase = 1;
-        if (now - s->ready_poll_first_icount >= MSM5XXX_POC_READY_POLL_DELAY) {
-            s->ready_poll_status = MSM5XXX_POC_READY_ACCEPTED;
-        }
-    }
-    if (s->ready_poll_status == MSM5XXX_POC_READY_ACCEPTED) {
-        s->ready_poll_responses++;
-        return s->ready_status_backing | s->ready_status_mask |
-               ((pc - entry) ? 0u : 1u);
-    }
-    return s->ready_status_backing;
-}
-/* split-source-end: 246eaf76525ab2f8 */
-/* split-source: 2a0f5651c88c5638 */
-
-
-static void msm5xxx_poc_ready_status_write(void *opaque, hwaddr offset,
-                                           uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset || size != 1) {
-        msm5xxx_poc_ready_reject(s);
-        return;
-    }
-    s->ready_status_backing = value;
-}
-/* split-source-end: 2a0f5651c88c5638 */
-/* split-source: 91f05d65c703c759 */
-
-
-static uint64_t msm5xxx_poc_ready_pulse_read(void *opaque, hwaddr offset,
-                                             unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset || size != 1) {
-        msm5xxx_poc_ready_reject(s);
-        return 0;
-    }
-    return s->ready_pulse_backing;
-}
-/* split-source-end: 91f05d65c703c759 */
-/* split-source: 867915553c973b28 */
-
-
-static void msm5xxx_poc_ready_pulse_write(void *opaque, hwaddr offset,
-                                          uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    CPUClass *cc = CPU_GET_CLASS(s->cpu);
-    uint32_t pc = cc->get_pc(CPU(s->cpu));
-
-    if (offset || size != 1) {
-        msm5xxx_poc_ready_reject(s);
-        return;
-    }
-    if (s->ready_poll_status == MSM5XXX_POC_READY_CANDIDATE) {
-        if (pc == s->ready_poll_active_entry +
-                  s->ready_poll_active_set_offset) {
-            if (value == 1) {
-                s->ready_poll_phase = 2;
-            } else {
-                msm5xxx_poc_ready_reject(s);
-            }
-        } else if (pc == s->ready_poll_active_entry +
-                         s->ready_poll_active_clear_offset) {
-            if (value != 0) {
-                msm5xxx_poc_ready_reject(s);
-            } else if (s->ready_poll_phase == 2) {
-                s->ready_poll_phase = 3;
-                s->ready_poll_cycles++;
-            } else {
-                s->ready_poll_phase = 1;
-            }
-        }
-    }
-    s->ready_pulse_backing = value;
-}
-/* split-source-end: 867915553c973b28 */
 /* split-source: aee11dcd725818b6 */
 
 
@@ -292,21 +61,20 @@ static void msm5xxx_poc_watchdog_pulse(MSM5xxxPOCMachineState *s,
     s->watchdog_backing = value;
 }
 /* split-source-end: 7aa7329414b155ad */
-/* split-source: 79d315c39224818a */
+/* split-source: 082247f96d5d2676 */
 
 
 static uint64_t msm5xxx_poc_watchdog_read(void *opaque, hwaddr offset,
                                           unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    if (s->ready_poll_enabled && !s->ready_poll_lcd_enabled &&
-        s->ready_pulse_address == s->watchdog_register) {
-        return msm5xxx_poc_ready_pulse_read(s, offset, size);
+    if (offset || size != 1) {
+        return 0;
     }
     return s->watchdog_backing;
 }
-/* split-source-end: 79d315c39224818a */
-/* split-source: ec8ad6a3ca32dfce */
+/* split-source-end: 082247f96d5d2676 */
+/* split-source: 6100b247f6a84f1a */
 
 
 static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
@@ -317,12 +85,8 @@ static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
         return;
     }
     msm5xxx_poc_watchdog_pulse(s, value);
-    if (s->ready_poll_enabled && !s->ready_poll_lcd_enabled &&
-        s->ready_pulse_address == s->watchdog_register) {
-        msm5xxx_poc_ready_pulse_write(s, offset, value, size);
-    }
 }
-/* split-source-end: ec8ad6a3ca32dfce */
+/* split-source-end: 6100b247f6a84f1a */
 /* split-source: e4144a942d8785d2 */
 
 
@@ -336,92 +100,7 @@ const MemoryRegionOps msm5xxx_poc_watchdog_ops = {
     .impl.max_access_size = 1,
 };
 /* split-source-end: e4144a942d8785d2 */
-/* split-source: caf38f7e9077aafa */
-
-
-const MemoryRegionOps msm5xxx_poc_ready_status_ops = {
-    .read = msm5xxx_poc_ready_status_read,
-    .write = msm5xxx_poc_ready_status_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 1,
-};
-/* split-source-end: caf38f7e9077aafa */
-/* split-source: d83428314f71896e */
-
-
-const MemoryRegionOps msm5xxx_poc_ready_pulse_ops = {
-    .read = msm5xxx_poc_ready_pulse_read,
-    .write = msm5xxx_poc_ready_pulse_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 1,
-};
-/* split-source-end: d83428314f71896e */
-/* split-source: 7be16d52178c60cc */
-
-
-static uint64_t msm5xxx_poc_ready_control_read(void *opaque, hwaddr offset,
-                                               unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset || size != 1) {
-        msm5xxx_poc_ready_reject(s);
-        return 0;
-    }
-    return s->ready_control_backing;
-}
-/* split-source-end: 7be16d52178c60cc */
-/* split-source: 0b2d042527445b1c */
-
-
-static void msm5xxx_poc_ready_control_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    CPUClass *cc = CPU_GET_CLASS(s->cpu);
-
-    if (offset || size != 1) {
-        msm5xxx_poc_ready_reject(s);
-        return;
-    }
-    if (s->ready_poll_status == MSM5XXX_POC_READY_CANDIDATE &&
-        cc->get_pc(CPU(s->cpu)) ==
-            s->ready_poll_entry + s->ready_control_pc_offset) {
-        if (value == s->ready_control_value && s->ready_poll_phase == 3) {
-            s->ready_poll_phase = 4;
-        } else {
-            msm5xxx_poc_ready_reject(s);
-        }
-    }
-    s->ready_control_backing = value;
-}
-/* split-source-end: 0b2d042527445b1c */
-/* split-source: f95cf0968716fb1b */
-
-
-const MemoryRegionOps msm5xxx_poc_ready_control_ops = {
-    .read = msm5xxx_poc_ready_control_read,
-    .write = msm5xxx_poc_ready_control_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid.min_access_size = 1,
-    .valid.max_access_size = 1,
-};
-/* split-source-end: f95cf0968716fb1b */
-/* split-source: 8714f941cf4adff5 */
-
-/* split-source-end: 8714f941cf4adff5 */
-/* split-source: 289df74e756dc62a */
-
-/* split-source-end: 289df74e756dc62a */
-/* split-source: 1735b826479c9d6e */
-
-/* split-source-end: 1735b826479c9d6e */
-/* split-source: e17f0f6659ea4b54 */
-
-/* split-source-end: e17f0f6659ea4b54 */
-/* split-source: 3711e45daac9d560 */
+/* split-source: 68d67b42edf3c593 */
 
 static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s)
 {
@@ -504,8 +183,8 @@ static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s)
     s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_ACCEPTED;
     return true;
 }
-/* split-source-end: 3711e45daac9d560 */
-/* split-source: 8babd957b5f880aa */
+/* split-source-end: 68d67b42edf3c593 */
+/* split-source: 7518b74163a24d40 */
 
 
 void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
@@ -549,7 +228,7 @@ void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s)
     s->rex_irq_level = level;
     qemu_set_irq(s->cpu_irq, s->irq_level || s->rex_irq_level || s->a80_irq_level || s->boot_events_irq_level);
 }
-/* split-source-end: 8babd957b5f880aa */
+/* split-source-end: 7518b74163a24d40 */
 /* split-source: 7271056919559b06 */
 
 
@@ -564,7 +243,7 @@ void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s)
     timer_mod(s->rex_irq_timer, MAX(now, s->rex_irq_next));
 }
 /* split-source-end: 7271056919559b06 */
-/* split-source: fc0b88b97f0ed9e8 */
+/* split-source: ec19e3f241fa30af */
 
 
 void msm5xxx_poc_rex_irq_tick(void *opaque)
@@ -587,7 +266,7 @@ void msm5xxx_poc_rex_irq_tick(void *opaque)
     msm5xxx_poc_ma5_irq_update(s);
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: fc0b88b97f0ed9e8 */
+/* split-source-end: ec19e3f241fa30af */
 /* split-source: 52f74769dc88e92b */
 
 
@@ -595,7 +274,7 @@ static const hwaddr msm5xxx_poc_rex_irq_status_offsets[] = {
     0, 4, 0x30,
 };
 /* split-source-end: 52f74769dc88e92b */
-/* split-source: ae12d28bf610d303 */
+/* split-source: 8dbe370445a713bd */
 
 
 static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
@@ -621,8 +300,8 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
 }
-/* split-source-end: ae12d28bf610d303 */
-/* split-source: c5d5e44abdb4f258 */
+/* split-source-end: 8dbe370445a713bd */
+/* split-source: 75a1b043a91e66ef */
 
 
 static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
@@ -663,7 +342,7 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
     msm5xxx_poc_rex_irq_update(s);
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: c5d5e44abdb4f258 */
+/* split-source-end: 75a1b043a91e66ef */
 /* split-source: fb6f01d6f9ed74d6 */
 
 
@@ -706,7 +385,7 @@ static uint64_t msm5xxx_poc_rex_copied_arm_read(void *opaque, hwaddr offset,
                                    0x7a0 + offset, size);
 }
 /* split-source-end: b32c04b311f8b0bd */
-/* split-source: 97b579df48e5b4d5 */
+/* split-source: 50e5681a3fe310b9 */
 
 
 static void msm5xxx_poc_rex_copied_arm_write(void *opaque, hwaddr offset,
@@ -725,7 +404,7 @@ static void msm5xxx_poc_rex_copied_arm_write(void *opaque, hwaddr offset,
                       s->rex_irq_interval;
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: 97b579df48e5b4d5 */
+/* split-source-end: 50e5681a3fe310b9 */
 /* split-source: db46c1508124f8f6 */
 
 
@@ -761,7 +440,9 @@ const MemoryRegionOps msm5xxx_poc_rex_irq_arm_ops = {
     .valid.max_access_size = 1,
 };
 /* split-source-end: 8bcac0b513f9106d */
-/* split-source: 2d7a63f6e15ac632 */
+/* split-source: 701b1851af0bb713 */
+
+
 
 
 bool msm5xxx_poc_radio_irq_gate(MSM5xxxPOCMachineState *s)
@@ -773,8 +454,8 @@ bool msm5xxx_poc_radio_irq_gate(MSM5xxxPOCMachineState *s)
            s->searcher_irq_mask && s->searcher_irq_mask <= UINT16_MAX &&
            !(s->searcher_irq_mask & (s->searcher_irq_mask - 1));
 }
-/* split-source-end: 2d7a63f6e15ac632 */
-/* split-source: 09c68400b36db542 */
+/* split-source-end: 701b1851af0bb713 */
+/* split-source: 9d7081e0b659608c */
 
 
 static uint64_t msm5xxx_poc_combiner_position_read(void *opaque, hwaddr offset,
@@ -794,8 +475,8 @@ static uint64_t msm5xxx_poc_combiner_position_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
                                    0xf4 + offset, size);
 }
-/* split-source-end: 09c68400b36db542 */
-/* split-source: b427ab81384519ca */
+/* split-source-end: 9d7081e0b659608c */
+/* split-source: 54693a82e92ca450 */
 
 
 static void msm5xxx_poc_combiner_position_write(void *opaque, hwaddr offset,
@@ -822,7 +503,7 @@ static void msm5xxx_poc_combiner_position_write(void *opaque, hwaddr offset,
         }
     }
 }
-/* split-source-end: b427ab81384519ca */
+/* split-source-end: 54693a82e92ca450 */
 /* split-source: 5e3bde25078a99f8 */
 
 
@@ -1027,422 +708,7 @@ char *msm5xxx_poc_get_a80_timer_stats(Object *obj, Error **errp)
         s->a80_irq.remaining_ns, s->a80_clock_ns);
 }
 /* split-source-end: b8066a1999519ae6 */
-/* split-source: de43582e3a3d0e4c */
-
-
-char *msm5xxx_poc_get_ready_poll(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->ready_poll_enabled || s->ready_poll_control_enabled ||
-        s->ready_poll_lcd_enabled || s->ready_poll_site_count) {
-        return g_strdup("");
-    }
-    if (s->ready_uart_rx_empty_enabled &&
-        s->ready_uart_rx_empty_frame_read_pc_offset) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x",
-                               s->ready_status_address,
-                               s->ready_status_mask,
-                               s->ready_pulse_address,
-                               s->ready_poll_entry,
-                               s->ready_status_pc_offset,
-                               s->ready_pulse_set_pc_offset,
-                               s->ready_pulse_clear_pc_offset,
-                               s->ready_uart_rx_empty_read_pc_offset,
-                               s->ready_uart_rx_empty_frame_read_pc_offset);
-    }
-    if (s->ready_uart_rx_empty_enabled) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x",
-                               s->ready_status_address,
-                               s->ready_status_mask,
-                               s->ready_pulse_address,
-                               s->ready_poll_entry,
-                               s->ready_status_pc_offset,
-                               s->ready_pulse_set_pc_offset,
-                               s->ready_pulse_clear_pc_offset,
-                               s->ready_uart_rx_empty_read_pc_offset);
-    }
-    if (s->ready_status_pc_offset != 2 ||
-        s->ready_pulse_set_pc_offset != 12 ||
-        s->ready_pulse_clear_pc_offset != 16) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x",
-                               s->ready_status_address,
-                               s->ready_status_mask,
-                               s->ready_pulse_address,
-                               s->ready_poll_entry,
-                               s->ready_status_pc_offset,
-                               s->ready_pulse_set_pc_offset,
-                               s->ready_pulse_clear_pc_offset);
-    }
-    return g_strdup_printf("%x:%x:%x:%x", s->ready_status_address,
-                           s->ready_status_mask, s->ready_pulse_address,
-                           s->ready_poll_entry);
-}
-/* split-source-end: de43582e3a3d0e4c */
-/* split-source: 67c42450a70af5f1 */
-
-
-void msm5xxx_poc_set_ready_poll(Object *obj, const char *value,
-                                       Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, mask, pulse, entry;
-    unsigned read_offset, set_offset, clear_offset, rx_empty_offset;
-    unsigned rx_empty_frame_offset;
-    unsigned max_offset;
-    int fields;
-    char trailing;
-
-    rx_empty_offset = 0;
-    rx_empty_frame_offset = 0;
-    fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x%c",
-                    &status, &mask, &pulse, &entry, &read_offset,
-                    &set_offset, &clear_offset, &rx_empty_offset,
-                    &rx_empty_frame_offset, &trailing);
-    if (fields != 9) {
-        fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x%c",
-                    &status, &mask, &pulse, &entry, &read_offset,
-                    &set_offset, &clear_offset, &rx_empty_offset,
-                    &trailing);
-    }
-    if (fields != 8) {
-        fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x%c",
-                        &status, &mask, &pulse, &entry, &read_offset,
-                        &set_offset, &clear_offset, &trailing);
-    }
-    if (fields != 7 && fields != 8) {
-        fields = sscanf(value, "%x:%x:%x:%x%c", &status, &mask, &pulse,
-                        &entry, &trailing);
-        read_offset = 2;
-        set_offset = 12;
-        clear_offset = 16;
-    }
-    max_offset = MAX(read_offset, MAX(set_offset, clear_offset));
-    if (fields == 8 || fields == 9) {
-        max_offset = MAX(max_offset, rx_empty_offset);
-    }
-    if (fields == 9) {
-        max_offset = MAX(max_offset, rx_empty_frame_offset);
-    }
-    if (s->ready_poll_enabled ||
-            (fields != 4 && fields != 7 && fields != 8 && fields != 9)
-            || status < MSM5XXX_POC_MSM_BASE
-            || status >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE
-            || pulse < MSM5XXX_POC_MSM_BASE
-            || pulse >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE
-            || status == pulse || !mask || mask > UINT8_MAX
-            || (mask & (mask - 1)) || (entry & 1)
-            || (read_offset & 1) || (set_offset & 1) || (clear_offset & 1)
-            || set_offset >= clear_offset || read_offset == set_offset
-            || read_offset == clear_offset || max_offset > 0x1000
-            || ((fields == 8 || fields == 9) && ((rx_empty_offset & 1)
-                                || rx_empty_offset <= clear_offset))
-            || (fields == 9 && ((rx_empty_frame_offset & 1)
-                                || rx_empty_frame_offset <= rx_empty_offset))
-            || s->primary_nor_size < 22
-            || entry > s->primary_nor_size - 22
-            || max_offset + 2 > s->primary_nor_size
-            || entry > s->primary_nor_size - max_offset - 2) {
-        error_setg(errp,
-                   "ready-poll must be STATUS:ONE_BIT_MASK:PULSE:ENTRY"
-                   "[:READ_OFF:SET_OFF:CLEAR_OFF[:RX_EMPTY_READ_OFF"
-                   "[:RX_EMPTY_FRAME_READ_OFF]]]");
-        return;
-    }
-    s->ready_status_address = status;
-    s->ready_status_mask = mask;
-    s->ready_pulse_address = pulse;
-    s->ready_poll_entry = entry;
-    s->ready_status_pc_offset = read_offset;
-    s->ready_pulse_set_pc_offset = set_offset;
-    s->ready_pulse_clear_pc_offset = clear_offset;
-    s->ready_uart_rx_empty_read_pc_offset = rx_empty_offset;
-    s->ready_uart_rx_empty_frame_read_pc_offset = rx_empty_frame_offset;
-    s->ready_uart_rx_empty_enabled = fields == 8 || fields == 9;
-    s->ready_poll_enabled = true;
-}
-/* split-source-end: 67c42450a70af5f1 */
-/* split-source: b87f3bdc97ad3522 */
-
-
-char *msm5xxx_poc_get_ready_poll_sites(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *value;
-    unsigned index;
-
-    if (!s->ready_poll_site_count) {
-        return g_strdup("");
-    }
-    value = g_string_new(NULL);
-    g_string_printf(value, "%x:%x:%x:", s->ready_status_address,
-                    s->ready_status_mask, s->ready_pulse_address);
-    for (index = 0; index < s->ready_poll_site_count; index++) {
-        const MSM5xxxPOCReadyPollSite *site = &s->ready_poll_sites[index];
-
-        g_string_append_printf(value, "%s%x", index ? ";" : "",
-                               site->entry);
-        if (s->ready_poll_sites_explicit) {
-            g_string_append_printf(value, ",%x,%x,%x", site->read_offset,
-                                   site->set_offset, site->clear_offset);
-            if (site->rx_empty_offset) {
-                g_string_append_printf(value, ",%x", site->rx_empty_offset);
-                if (site->rx_frame_offset) {
-                    g_string_append_printf(value, ",%x", site->rx_frame_offset);
-                }
-            }
-        }
-    }
-    return g_string_free(value, false);
-}
-/* split-source-end: b87f3bdc97ad3522 */
-/* split-source: 3511040ca5d69747 */
-
-
-void msm5xxx_poc_set_ready_poll_sites(Object *obj, const char *value,
-                                              Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = NULL;
-    g_auto(GStrv) entries = NULL;
-    uint32_t parsed[3];
-    MSM5xxxPOCReadyPollSite sites[MSM5XXX_POC_READY_POLL_MAX_SITES] = { 0 };
-    size_t count;
-    size_t index;
-    bool explicit;
-    bool uart = false;
-
-    if (!value || !*value || s->ready_poll_enabled) {
-        goto invalid;
-    }
-    fields = g_strsplit(value, ":", -1);
-    if (g_strv_length(fields) != 4) {
-        goto invalid;
-    }
-    for (index = 0; index < 3; index++) {
-        const char *end;
-        unsigned long number;
-
-        if (!*fields[index] ||
-            qemu_strtoul(fields[index], &end, 16, &number) < 0 || *end ||
-            number > UINT32_MAX) {
-            goto invalid;
-        }
-        parsed[index] = (uint32_t)number;
-    }
-    entries = g_strsplit(fields[3], ";", -1);
-    count = g_strv_length(entries);
-    if (count < 2 || count > MSM5XXX_POC_READY_POLL_MAX_SITES ||
-        parsed[0] < MSM5XXX_POC_MSM_BASE ||
-        parsed[0] >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-        parsed[2] < MSM5XXX_POC_MSM_BASE ||
-        parsed[2] >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-        parsed[0] == parsed[2] || !parsed[1] || parsed[1] > UINT8_MAX ||
-        (parsed[1] & (parsed[1] - 1)) || s->primary_nor_size < 22) {
-        goto invalid;
-    }
-    explicit = strchr(entries[0], ',') != NULL;
-    for (index = 0; index < count; index++) {
-        g_auto(GStrv) tuple = g_strsplit(entries[index], ",", -1);
-        size_t length = g_strv_length(tuple);
-        uint32_t values[6] = { 0, 2, 12, 16, 0, 0 };
-        uint32_t max_offset;
-        size_t field;
-        size_t prior;
-
-        if ((!explicit && length != 1) ||
-            (explicit && (length < 4 || length > 6))) {
-            goto invalid;
-        }
-        for (field = 0; field < length; field++) {
-            const char *end;
-            unsigned long number;
-
-            if (!*tuple[field] ||
-                qemu_strtoul(tuple[field], &end, 16, &number) < 0 ||
-                *end || number > UINT32_MAX || (number & 1)) {
-                goto invalid;
-            }
-            values[field] = (uint32_t)number;
-        }
-        max_offset = MAX(values[1], MAX(values[2], values[3]));
-        max_offset = MAX(max_offset, MAX(values[4], values[5]));
-        if (values[0] > s->primary_nor_size - 22 ||
-            values[2] >= values[3] || values[1] == values[2] ||
-            values[1] == values[3] || max_offset > 0x1000 ||
-            max_offset + 2 > s->primary_nor_size ||
-            values[0] > s->primary_nor_size - max_offset - 2 ||
-            (length >= 5 && (parsed[1] != 8 || values[4] <= values[3] ||
-                             values[4] == values[1])) ||
-            (length == 6 && (values[5] <= values[4] ||
-                            values[5] == values[1]))) {
-            goto invalid;
-        }
-        sites[index] = (MSM5xxxPOCReadyPollSite) {
-            .entry = values[0], .read_offset = values[1],
-            .set_offset = values[2], .clear_offset = values[3],
-            .rx_empty_offset = values[4], .rx_frame_offset = values[5],
-        };
-        uart |= length >= 5;
-        for (prior = 0; prior < index; prior++) {
-            if (sites[prior].entry == sites[index].entry) {
-                goto invalid;
-            }
-            if (explicit) {
-                const uint32_t prior_offsets[] = {
-                    sites[prior].read_offset, sites[prior].set_offset,
-                    sites[prior].clear_offset, sites[prior].rx_empty_offset,
-                    sites[prior].rx_frame_offset,
-                };
-                size_t left;
-                size_t right;
-
-                for (left = 1; left < length; left++) {
-                    for (right = 0; right < G_N_ELEMENTS(prior_offsets); right++) {
-                        if ((right < 3 || prior_offsets[right]) &&
-                            sites[index].entry + values[left] ==
-                            sites[prior].entry + prior_offsets[right]) {
-                            goto invalid;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    s->ready_status_address = parsed[0];
-    s->ready_status_mask = parsed[1];
-    s->ready_pulse_address = parsed[2];
-    memcpy(s->ready_poll_sites, sites, count * sizeof(sites[0]));
-    s->ready_poll_site_count = (unsigned)count;
-    s->ready_poll_sites_explicit = explicit;
-    s->ready_poll_entry = sites[0].entry;
-    s->ready_poll_active_entry = sites[0].entry;
-    s->ready_status_pc_offset = sites[0].read_offset;
-    s->ready_pulse_set_pc_offset = sites[0].set_offset;
-    s->ready_pulse_clear_pc_offset = sites[0].clear_offset;
-    s->ready_poll_active_set_offset = sites[0].set_offset;
-    s->ready_poll_active_clear_offset = sites[0].clear_offset;
-    s->ready_uart_rx_empty_read_pc_offset = sites[0].rx_empty_offset;
-    s->ready_uart_rx_empty_frame_read_pc_offset = sites[0].rx_frame_offset;
-    s->ready_uart_rx_empty_enabled = uart;
-    s->ready_poll_enabled = true;
-    return;
-
-invalid:
-    error_setg(errp,
-               "ready-poll-sites must be STATUS:ONE_BIT_MASK:PULSE:"
-               "SITE;SITE[;SITE...] for 2..%u unique even sites; SITE is ENTRY"
-               " or ENTRY,READ_OFF,SET_OFF,CLEAR_OFF[,RX_OFF[,RX_FRAME_OFF]]",
-               MSM5XXX_POC_READY_POLL_MAX_SITES);
-}
-/* split-source-end: 3511040ca5d69747 */
-/* split-source: 59647339583b3c3d */
-
-
-char *msm5xxx_poc_get_ready_poll_control(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->ready_poll_control_enabled) {
-        return g_strdup("");
-    }
-    if (s->ready_uart_rx_empty_enabled) {
-        return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
-                               s->ready_status_address, s->ready_status_mask,
-                               s->ready_pulse_address, s->ready_control_address,
-                               s->ready_control_value, s->ready_poll_entry,
-                               s->ready_status_pc_offset,
-                               s->ready_pulse_set_pc_offset,
-                               s->ready_pulse_clear_pc_offset,
-                               s->ready_control_pc_offset,
-                               s->ready_uart_rx_empty_read_pc_offset);
-    }
-    return g_strdup_printf("%x:%x:%x:%x:%x:%x:%x:%x:%x:%x",
-                           s->ready_status_address, s->ready_status_mask,
-                           s->ready_pulse_address, s->ready_control_address,
-                           s->ready_control_value, s->ready_poll_entry,
-                           s->ready_status_pc_offset,
-                           s->ready_pulse_set_pc_offset,
-                           s->ready_pulse_clear_pc_offset,
-                           s->ready_control_pc_offset);
-}
-/* split-source-end: 59647339583b3c3d */
-/* split-source: 0d80925920c09a5d */
-
-
-void msm5xxx_poc_set_ready_poll_control(Object *obj, const char *value,
-                                               Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned status, mask, pulse, control, control_value, entry;
-    unsigned read_offset, set_offset, clear_offset, control_offset;
-    unsigned rx_empty_offset = 0;
-    int fields;
-    char trailing;
-
-    fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x:%x%c",
-                    &status, &mask, &pulse, &control, &control_value, &entry,
-                    &read_offset, &set_offset, &clear_offset, &control_offset,
-                    &rx_empty_offset, &trailing);
-    if (fields != 11) {
-        fields = sscanf(value, "%x:%x:%x:%x:%x:%x:%x:%x:%x:%x%c",
-                        &status, &mask, &pulse, &control, &control_value,
-                        &entry, &read_offset, &set_offset, &clear_offset,
-                        &control_offset, &trailing);
-    }
-    if (s->ready_poll_enabled || (fields != 10 && fields != 11) ||
-            status < MSM5XXX_POC_MSM_BASE ||
-            status >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            pulse < MSM5XXX_POC_MSM_BASE ||
-            pulse >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            control < MSM5XXX_POC_MSM_BASE ||
-            control >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
-            status == pulse || status == control || pulse == control ||
-            !mask || mask > UINT8_MAX || mask & (mask - 1) ||
-            control_value > UINT8_MAX || entry & 1 ||
-            read_offset & 1 || set_offset & 1 || clear_offset & 1 ||
-            control_offset & 1 || read_offset >= set_offset ||
-            set_offset >= clear_offset || clear_offset >= control_offset ||
-            control_offset > 0x1000 ||
-            (fields == 11 && ((rx_empty_offset & 1) ||
-                              rx_empty_offset <= control_offset ||
-                              rx_empty_offset > 0x1000 ||
-                              rx_empty_offset + 2 > s->primary_nor_size ||
-                              entry > s->primary_nor_size -
-                                      rx_empty_offset - 2)) ||
-            control_offset + 2 > s->primary_nor_size ||
-            entry > s->primary_nor_size - control_offset - 2) {
-        error_setg(
-            errp,
-            "ready-poll-control must be STATUS:ONE_BIT_MASK:PULSE:CONTROL:"
-            "CONTROL_VALUE:ENTRY:READ_OFF:SET_OFF:CLEAR_OFF:CONTROL_OFF"
-            "[:RX_EMPTY_READ_OFF]"
-        );
-        return;
-    }
-    s->ready_status_address = status;
-    s->ready_status_mask = mask;
-    s->ready_pulse_address = pulse;
-    s->ready_control_address = control;
-    s->ready_control_value = control_value;
-    s->ready_poll_entry = entry;
-    s->ready_status_pc_offset = read_offset;
-    s->ready_pulse_set_pc_offset = set_offset;
-    s->ready_pulse_clear_pc_offset = clear_offset;
-    s->ready_control_pc_offset = control_offset;
-    s->ready_uart_rx_empty_read_pc_offset = rx_empty_offset;
-    s->ready_uart_rx_empty_enabled = fields == 11;
-    s->ready_poll_control_enabled = true;
-    s->ready_poll_enabled = true;
-}
-/* split-source-end: 0d80925920c09a5d */
-/* split-source: 8b13afc5a2e63f9b */
-
-/* split-source-end: 8b13afc5a2e63f9b */
-/* split-source: 72bead85badbe014 */
-
-/* split-source-end: 72bead85badbe014 */
-/* split-source: a0d0a6d57676bca8 */
+/* split-source: 0d377e12379b5cc3 */
 
 
 char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp)
@@ -1456,8 +722,8 @@ char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp)
                            s->rex_irq_enable_address, s->rex_irq_arm_address,
                            s->rex_irq_mask, s->rex_irq_interval);
 }
-/* split-source-end: a0d0a6d57676bca8 */
-/* split-source: a061983c9d95dd91 */
+/* split-source-end: 0d377e12379b5cc3 */
+/* split-source: 2ab83a6538b8072f */
 
 
 void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
@@ -1491,7 +757,7 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
     s->rex_irq_bank_count = 2;
     s->rex_irq_enabled = true;
 }
-/* split-source-end: a061983c9d95dd91 */
+/* split-source-end: 2ab83a6538b8072f */
 /* split-source: 6dd701df981e196d */
 
 
@@ -1626,7 +892,7 @@ void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp)
     s->rex_irq_sv130_overlay = true;
 }
 /* split-source-end: 1600c63d0f04130c */
-/* split-source: 0ce34531754e71b2 */
+/* split-source: abeddc2523c37255 */
 
 
 char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp)
@@ -1643,8 +909,8 @@ char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp)
         s->rex_irq_wrapper_rom, s->rex_irq_wrapper_size,
         s->rex_irq_vector_rom);
 }
-/* split-source-end: 0ce34531754e71b2 */
-/* split-source: bc1ab762ec704fcc */
+/* split-source-end: abeddc2523c37255 */
+/* split-source: 21daad25010cfbb1 */
 
 
 void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
@@ -1686,7 +952,7 @@ void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
     s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_VECTOR_WAIT;
     s->rex_irq_enabled = s->rex_irq_c80 = s->rex_irq_copied = true;
 }
-/* split-source-end: bc1ab762ec704fcc */
+/* split-source-end: 21daad25010cfbb1 */
 /* split-source: 7b18c72014d8f8e6 */
 
 
@@ -1747,4 +1013,53 @@ void msm5xxx_poc_set_watchdog_timeout_ms(Object *obj, Visitor *v,
     visit_type_uint32(v, name, &s->watchdog_timeout_ms, errp);
 }
 /* split-source-end: 2c477070f5fe5475 */
+/* split-source: 89111869cb75b594 */
 
+
+static void verification_pause(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    /* Keep idle icount warp at the deadline until a vCPU stop is handled. */
+    timer_mod(s->verification_pause_timer,
+              qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 1);
+    vm_stop(RUN_STATE_PAUSED);
+    if (!runstate_is_running()) {
+        timer_del(s->verification_pause_timer);
+    }
+    msm5xxx_poc_audio_verification_flush(s);
+    if (s->lcd_trace_timer) {
+        msm5xxx_poc_lcd_trace_flush(s);
+    }
+}
+/* split-source-end: 89111869cb75b594 */
+/* split-source: 622cdb312949752b */
+
+
+char *get_verification_pause(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    return g_strdup_printf("%" PRId64, s->verification_pause_ns);
+}
+/* split-source-end: 622cdb312949752b */
+/* split-source: 32f20fa5ca5b5313 */
+
+
+void set_verification_pause(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    int64_t deadline;
+
+    if (qemu_strtoi64(value, NULL, 10, &deadline) || deadline > INT64_MAX - 64 ||
+        deadline <= qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) {
+        error_setg(errp, "virtual pause deadline must be a future nanosecond time");
+        return;
+    }
+    if (!s->verification_pause_timer) {
+        s->verification_pause_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                                    verification_pause, s);
+    }
+    s->verification_pause_ns = deadline;
+    timer_mod(s->verification_pause_timer, deadline);
+}
+/* split-source-end: 32f20fa5ca5b5313 */

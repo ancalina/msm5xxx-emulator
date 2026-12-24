@@ -25,14 +25,9 @@ class NativeAudioIRQTests(unittest.TestCase):
 #define qemu_log_mask(...) ((void)0)
 typedef uint64_t hwaddr;
 typedef struct { bool running; struct { bool can_do_io; } neg; } CPUState;
-typedef struct { uint32_t (*get_pc)(CPUState *); } CPUClass;
 static CPUState test_cpu = {.running=true,.neg={.can_do_io=true}};
 static CPUState *current_cpu = &test_cpu;
-static uint32_t test_pc = 0x120;
-static uint32_t get_pc(CPUState *cpu) { (void)cpu; return test_pc; }
-static CPUClass test_class = {.get_pc=get_pc};
 #define CPU(cpu) (cpu)
-#define CPU_GET_CLASS(cpu) (&test_class)
 #define MSM5XXX_POC_AUDIO_STATUS_REJECTED 3
 #define QEMU_CLOCK_VIRTUAL 0
 typedef struct MSM5xxxMAHwBridge MSM5xxxMAHwBridge;
@@ -58,18 +53,6 @@ typedef struct {
     MSM5xxxMA2Audio ma2_audio;
 } MSM5xxxPOCMachineState;
 #define MACHINE(s) (s)
-static bool msm5xxx_poc_audio_site_owned(const MSM5xxxPOCMachineState *s,
-                                        bool write, hwaddr offset, uint32_t pc) {
-    (void)s; return !write && offset == 2 && pc == 0x120;
-}
-static bool pc_valid = true;
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
-                                       uint32_t *pc) {
-    CPUState *cpu = CPU(s->cpu);
-    if (!pc_valid || current_cpu != cpu) return false;
-    *pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1u;
-    return true;
-}
 static uint32_t memory[64];
 static uint32_t msm5xxx_poc_guest_u32(uint32_t address) {
     assert(address >= 0x1000000 && address < 0x1000100 && !(address & 3));
@@ -132,7 +115,7 @@ int main(void) {
     s.ma2_audio.fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE]=0;
     /* Exercise the actual owned-read branch, including pre-START occupancy.
      * These are current provisional semantics, not physical status evidence. */
-    s.cpu=&test_cpu; s.audio_sites_enabled=true; s.audio_shared_lcd=true;
+    s.cpu=&test_cpu;
     s.audio_data_offset=2;
     s.ma2_audio.adpcm_irq_ctrl=0; s.ma2_audio.control=0;
     s.ma2_audio.page=MSM5XXX_MA2_PAGE_REG0;
@@ -144,9 +127,6 @@ int main(void) {
     s.ma2_audio.control=MSM5XXX_MA2_FM_START;
     s.ma2_audio.fifo_count[0]=49;
     assert(msm5xxx_poc_audio_read_owned(&s,2,1,&value) && value==30);
-    pc_valid=false; value=0xdead;
-    assert(!msm5xxx_poc_audio_read_owned(&s,2,1,&value) && value==0xdead);
-    pc_valid=true;
     memory[20]=0; value=0xdead;
     assert(msm5xxx_poc_audio_read_owned(&s,2,1,&value) && value==30);
     memory[20]=0x3001; s.audio_stream_rejected=true;
@@ -157,9 +137,8 @@ int main(void) {
     s.ma2_audio.index=MSM5XXX_MA2_WAVE_STATUS; value=0xdead;
     assert(msm5xxx_poc_audio_read_owned(&s,2,1,&value) && value==5);
     s.ma2_audio.index=MSM5XXX_MA2_STATUS1;
-    s.audio_base=0; value=0xdead; test_pc=0x122;
-    assert(!msm5xxx_poc_audio_read_owned(&s,2,1,&value) && value==0xdead);
-    test_pc=0x120;
+    value=0xdead;
+    assert(!msm5xxx_poc_audio_read_owned(&s,0,1,&value) && value==0xdead);
     assert(!msm5xxx_poc_audio_read_owned(&s,2,2,&value) && value==0xdead);
     assert(!s.audio_core_lock);
     return 0;

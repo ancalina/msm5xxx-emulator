@@ -60,7 +60,7 @@ class Ma5AdmissionTests(unittest.TestCase):
                 value, reason = self.select(_profile(source_class, stride))
                 self.assertIsNone(reason)
                 self.assertIn(f"audio-aperture=2c00000:{stride:x}:ma5", value)
-                self.assertIn("audio-sites=w0/100;r0/110;w", value)
+                self.assertNotIn("audio-sites=", value)
                 self.assertIn("experimental-ma5-target-rate-hz=48000", value)
 
     def test_unknown_sources_and_disabled_pcm_remain_unselected(self):

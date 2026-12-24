@@ -27,7 +27,7 @@ from msm5xxx_emulator.detection.arm import thumb_bl_target
 from msm5xxx_emulator.detection.layout_queries import find_linker_layout
 from msm5xxx_emulator.devices.audio import AudioMixin
 from msm5xxx_emulator.devices.audio_lle import AudioTransport
-from msm5xxx_emulator.qemu.transport import qemu_audio_sites
+from msm5xxx_emulator.qemu.transport import qemu_audio_aperture
 from msm5xxx_emulator.detection.devices.audio.selection import boot_transport_selection, ma2_eligible
 
 
@@ -211,9 +211,9 @@ class AudioTransportTests(unittest.TestCase):
                 for field, value in (('static_status', 'rejected'), ('data_offset', 4),
                         ('base', config.ram_base), ('base', 0)):
                     self.assertFalse(ma2_eligible(dict(audio, **{field: value}), config))
-                self.assertIsNone(qemu_audio_sites(dict(audio, base=0x02200000)))
+                self.assertIsNone(qemu_audio_aperture(dict(audio, base=0x02200000)))
                 incomplete = dict(audio['sites'], write_0=audio['sites']['write_0'][:1])
-                self.assertIsNone(qemu_audio_sites(dict(audio, sites=incomplete)))
+                self.assertIsNone(qemu_audio_aperture(dict(audio, sites=incomplete)))
 
     def test_ma2_callback_irq_profile(self):
         image = firmware_path("x4000.bin").read_bytes()
@@ -244,19 +244,13 @@ class AudioTransportTests(unittest.TestCase):
                           "read_0": 6, "read_4": 1})
         transport = find_audio_transport(image)
         self.assertEqual(transport, candidate)
-        serialized = qemu_audio_sites(transport)
-        self.assertIsNotNone(serialized)
-        entries = set(serialized.split(";"))
-        self.assertEqual(len(entries), 137)
-        self.assertIn("w4/e22c6", entries)
-        self.assertIn("r0/1147f4", entries)
-        self.assertNotIn("w0/8e9c", entries)
-        self.assertNotIn("r0/1147bc", entries)
+        serialized = qemu_audio_aperture(transport)
+        self.assertEqual(serialized, "audio-aperture=2c00000:4:ma3")
         altered = dict(transport)
         altered["sites"] = dict(transport["sites"])
         altered["sites"]["write_4"] = list(altered["sites"]["write_4"])
         altered["sites"]["write_4"][0] ^= 2
-        self.assertIsNone(qemu_audio_sites(altered))
+        self.assertIsNone(qemu_audio_aperture(altered))
 
     def test_kp6200_ma3_profile_fails_closed_on_link_and_owner_changes(self):
         image = bytearray(firmware_path("LG-KP6200.bin").read_bytes())
@@ -292,13 +286,8 @@ class AudioTransportTests(unittest.TestCase):
 
         transport = find_audio_transport(image)
         self.assertEqual(transport, candidate)
-        serialized = qemu_audio_sites(transport)
-        self.assertIsNotNone(serialized)
-        entries = set(serialized.split(";"))
-        self.assertIn("w0/17580c", entries)
-        self.assertIn("w80/175844", entries)
-        self.assertIn("r80/1759d4", entries)
-        self.assertEqual(len(entries), 149)
+        serialized = qemu_audio_aperture(transport)
+        self.assertEqual(serialized, "audio-aperture=2800000:80:ma3")
 
     def test_sv130_packetized_ma3_profile_fails_closed_on_linkage_changes(self):
         image = bytearray(firmware_path("LG-SV130.bin").read_bytes())

@@ -1,120 +1,22 @@
 #include "msm5xxx-poc-internal.h"
-
-static void msm5xxx_poc_legacy_finger_latch(MSM5xxxPOCMachineState *s);/* split-source: 40d9bba93aa55133 */
+/* split-source: 40d9bba93aa55133 */
 
 static void msm5xxx_poc_legacy_search_start(MSM5xxxPOCMachineState *s);
 /* split-source-end: 40d9bba93aa55133 */
 
-static uint64_t msm5xxx_poc_legacy_search_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_legacy_search_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_pn_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-static void msm5xxx_poc_legacy_pn_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_finger_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_legacy_finger_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_finger_status_read(void *opaque,
-                                                       hwaddr offset,
-                                                       unsigned size);
-static void msm5xxx_poc_legacy_finger_status_write(void *opaque, hwaddr offset,
-                                                    uint64_t value, unsigned size);
-static void msm5xxx_poc_search2_reject(MSM5xxxPOCMachineState *s,
-                                      uint32_t reason, uint32_t pc,
-                                      uint32_t value, uint32_t expected_pc);
-static void msm5xxx_poc_search2_start(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
-                                        unsigned size);
-static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
-                                     uint64_t value, unsigned size);
-static bool msm5xxx_poc_class_literal(MSM5xxxPOCMachineState *s,
-    uint32_t pc, unsigned reg, uint32_t *value);
-static bool msm5xxx_poc_private_paging_shape(MSM5xxxPOCMachineState *s,
-    uint32_t isr);
-static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
-                                      uint64_t value, unsigned size);
-static bool msm5xxx_poc_fingers_gate(MSM5xxxPOCMachineState *s);
 static void msm5xxx_poc_fingers_latch(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_fingers_read(void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_fingers_write(void *opaque, hwaddr offset,
-                                      uint64_t value, unsigned size);
-static bool msm5xxx_poc_decoder_init_gate(MSM5xxxPOCMachineState *s,
-                                         uint32_t *mask);
-static bool msm5xxx_poc_decoder_paging_gate(MSM5xxxPOCMachineState *s,
-                                           uint32_t *mask);
-static bool msm5xxx_poc_traffic_shape(MSM5xxxPOCMachineState *s,
-                                      uint32_t pc, const uint16_t *shape,
-                                      unsigned count);
-static bool msm5xxx_poc_decoder_traffic_gate(MSM5xxxPOCMachineState *s,
-                                            uint32_t *mask);
-static unsigned msm5xxx_poc_decoder_paging_words(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_traffic_service_layout(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_traffic_service_request(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_access_response_reset(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_access_response_queue(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_tx_fifo_cancel(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_tx_fifo_begin(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,
                                            uint32_t registered);
 static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_tx_init_ready(MSM5xxxPOCMachineState *s);
-static uint8_t msm5xxx_poc_tx_init_mode(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_tx_fifo_read(void *opaque, hwaddr offset,
-                                        unsigned size);
-static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
-                                     uint64_t value, unsigned size);
-static bool msm5xxx_poc_tx_frame_schedule(MSM5xxxPOCMachineState *s,
-                                         int64_t base, int64_t now);
-static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate);
-static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s);
-static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
-                                                  unsigned size);
-static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size);
-static unsigned msm5xxx_poc_decoder_output_words(MSM5xxxPOCMachineState *s);
-static uint64_t msm5xxx_poc_decoder_output_read(void *opaque, hwaddr offset,
-                                              unsigned size);
-static void msm5xxx_poc_decoder_output_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size);
 static uint64_t msm5xxx_poc_decoder_init_read(void *opaque, hwaddr offset,
                                             unsigned size);
 static void msm5xxx_poc_decoder_init_write(void *opaque, hwaddr offset,
                                           uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_rf_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-static void msm5xxx_poc_legacy_rf_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_legacy_decoder_read(void *opaque, hwaddr offset,
-                                                 unsigned size);
-static void msm5xxx_poc_legacy_decoder_write(void *opaque, hwaddr offset,
-                                              uint64_t value, unsigned size);
-static void msm5xxx_poc_boot_legacy_key_expired(void *opaque);
-static void msm5xxx_poc_boot_legacy_expired(void *opaque);
-static uint64_t msm5xxx_poc_boot_legacy_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-static void msm5xxx_poc_boot_legacy_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_boot_legacy_map_read(void *opaque, hwaddr offset,
-                                                unsigned size);
-static void msm5xxx_poc_boot_legacy_map_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size);
-static uint64_t msm5xxx_poc_mdsp_read(void *opaque, hwaddr offset, unsigned size);
-static void msm5xxx_poc_mdsp_write(void *opaque, hwaddr offset,
-                                    uint64_t value, unsigned size);
-static void msm5xxx_poc_set_decoder_traffic_data(Object *obj, const char *value,
-                                                bool response, Error **errp);
-static bool msm5xxx_poc_legacy_packet(const char *hex, uint8_t *out,
-                                       size_t maximum, uint8_t *length);
-/* split-source: 06c6796372d15776 */
+/* split-source: 54ec22c754ae37ed */
 
 
-bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
+
+static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
                                          uint32_t *pc)
 {
     CPUState *cpu = CPU(s->cpu);
@@ -139,7 +41,7 @@ bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
     *pc &= ~1U;
     return true;
 }
-/* split-source-end: 06c6796372d15776 */
+/* split-source-end: 54ec22c754ae37ed */
 /* split-source: 215f915b4a46b8aa */
 
 
@@ -392,7 +294,7 @@ const MemoryRegionOps msm5xxx_poc_legacy_finger_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 2,
 };
 /* split-source-end: eac8dc4367aaf56e */
-/* split-source: 6669bd61136ea8d1 */
+/* split-source: 985bf7dda782fe83 */
 
 
 static uint64_t msm5xxx_poc_legacy_finger_status_read(void *opaque,
@@ -414,8 +316,8 @@ static uint64_t msm5xxx_poc_legacy_finger_status_read(void *opaque,
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
                                     0xe4 + offset, size);
 }
-/* split-source-end: 6669bd61136ea8d1 */
-/* split-source: dc46f5e7365dd544 */
+/* split-source-end: 985bf7dda782fe83 */
+/* split-source: 93dbcf8e24500ff1 */
 
 
 static void msm5xxx_poc_legacy_finger_status_write(void *opaque, hwaddr offset,
@@ -426,7 +328,7 @@ static void msm5xxx_poc_legacy_finger_status_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                               0xe4 + offset, value, size);
 }
-/* split-source-end: dc46f5e7365dd544 */
+/* split-source-end: 93dbcf8e24500ff1 */
 /* split-source: ffea438ea979ff0c */
 
 
@@ -437,14 +339,8 @@ const MemoryRegionOps msm5xxx_poc_legacy_finger_status_ops = {
     .valid.min_access_size = 1, .valid.max_access_size = 2,
     .impl.min_access_size = 1, .impl.max_access_size = 2,
 };
-
-
 /* split-source-end: ffea438ea979ff0c */
-/* split-source: 048e1353773eeb22 */
-
-
-/* split-source-end: 048e1353773eeb22 */
-/* split-source: 0c5b205e9509e05a */
+/* split-source: a579b6a778a2f0ba */
 
 
 static void msm5xxx_poc_search2_reject(MSM5xxxPOCMachineState *s,
@@ -458,8 +354,8 @@ static void msm5xxx_poc_search2_reject(MSM5xxxPOCMachineState *s,
     s->search2_reject_value = value;
     s->search2_reject_expected_pc = expected_pc;
 }
-/* split-source-end: 0c5b205e9509e05a */
-/* split-source: 862cfe3e9e0ee467 */
+/* split-source-end: a579b6a778a2f0ba */
+/* split-source: c09e933987fa82ba */
 
 
 static void msm5xxx_poc_searcher_record_access(MSM5xxxPOCMachineState *s,
@@ -479,6 +375,9 @@ static void msm5xxx_poc_searcher_record_access(MSM5xxxPOCMachineState *s,
         access->reads[size - 1]++;
     }
 }
+/* split-source-end: c09e933987fa82ba */
+/* split-source: 82370bd56399715f */
+
 
 static void msm5xxx_poc_search2_start(MSM5xxxPOCMachineState *s)
 {
@@ -504,8 +403,8 @@ static void msm5xxx_poc_search2_start(MSM5xxxPOCMachineState *s)
     timer_mod(s->search2_timer,
               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + s->search2_delay_ns);
 }
-/* split-source-end: 862cfe3e9e0ee467 */
-/* split-source: cb9c49aaf4fb7481 */
+/* split-source-end: 82370bd56399715f */
+/* split-source: 9da14c5e8646213b */
 
 
 void msm5xxx_poc_search2_complete(void *opaque)
@@ -533,8 +432,8 @@ void msm5xxx_poc_search2_complete(void *opaque)
         msm5xxx_poc_search2_start(s);
     }
 }
-/* split-source-end: cb9c49aaf4fb7481 */
-/* split-source: 07a06133185c8a18 */
+/* split-source-end: 9da14c5e8646213b */
+/* split-source: 6e27d90b130c84bb */
 
 
 static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
@@ -562,8 +461,8 @@ static uint64_t msm5xxx_poc_search2_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(backing, 0x800 + offset, size);
 }
-/* split-source-end: 07a06133185c8a18 */
-/* split-source: b7319c1366d4d391 */
+/* split-source-end: 6e27d90b130c84bb */
+/* split-source: cb3a70493543308e */
 
 
 static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
@@ -591,7 +490,7 @@ static void msm5xxx_poc_search2_write(void *opaque, hwaddr offset,
         msm5xxx_search2_write(&s->search2, offset, size, value);
     }
 }
-/* split-source-end: b7319c1366d4d391 */
+/* split-source-end: cb3a70493543308e */
 /* split-source: 7334759e6c0347be */
 
 
@@ -603,10 +502,6 @@ const MemoryRegionOps msm5xxx_poc_search2_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: 7334759e6c0347be */
-/* split-source: b755d57c483632ca */
-
-
-/* split-source-end: b755d57c483632ca */
 /* split-source: 0c4d59830f545a61 */
 
 static const unsigned search1_offsets[] = {
@@ -647,10 +542,6 @@ static bool msm5xxx_poc_class_literal(MSM5xxxPOCMachineState *s,
     *value=msm5xxx_poc_guest_u32(pool);return true;
 }
 /* split-source-end: 5cbd7a53abf73288 */
-/* split-source: 360ca0cd711902a5 */
-
-
-/* split-source-end: 360ca0cd711902a5 */
 /* split-source: ce8590f701efac7b */
 
 
@@ -678,15 +569,7 @@ static bool msm5xxx_poc_private_paging_shape(MSM5xxxPOCMachineState *s,
     return lduw_le_p(code)==0x46f7;
 }
 /* split-source-end: ce8590f701efac7b */
-/* split-source: d8a9857060ad8765 */
-
-
-/* split-source-end: d8a9857060ad8765 */
-/* split-source: 648d62c601fe245a */
-
-
-/* split-source-end: 648d62c601fe245a */
-/* split-source: 69765e83820af0cb */
+/* split-source: e5111b350752f00f */
 
 
 void msm5xxx_poc_search1_complete(void *opaque)
@@ -708,6 +591,9 @@ void msm5xxx_poc_search1_complete(void *opaque)
         msm5xxx_poc_rex_irq_update(s);
     }
 }
+/* split-source-end: e5111b350752f00f */
+/* split-source: 26c20b56b7890066 */
+
 
 
 static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
@@ -786,8 +672,8 @@ static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
     timer_mod(s->search1_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                                s->search2_delay_ns);
 }
-/* split-source-end: 69765e83820af0cb */
-/* split-source: 06a174803b98b593 */
+/* split-source-end: 26c20b56b7890066 */
+/* split-source: 550653e6c70403af */
 
 
 static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
@@ -813,12 +699,8 @@ static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(backing, offset, size);
 }
-/* split-source-end: 06a174803b98b593 */
-/* split-source: 336f92f70055dbe0 */
-
-
-/* split-source-end: 336f92f70055dbe0 */
-/* split-source: 11149fff08220750 */
+/* split-source-end: 550653e6c70403af */
+/* split-source: c1e539e1354e6f34 */
 
 
 static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
@@ -842,7 +724,7 @@ static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
         msm5xxx_poc_search1_register_write(s, offset, value, size);
     }
 }
-/* split-source-end: 11149fff08220750 */
+/* split-source-end: c1e539e1354e6f34 */
 /* split-source: d24286cb780a7e56 */
 
 
@@ -853,7 +735,7 @@ const MemoryRegionOps msm5xxx_poc_search1_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: d24286cb780a7e56 */
-/* split-source: 109a0ce980066dd4 */
+/* split-source: b1bd8e7964312487 */
 
 
 static bool msm5xxx_poc_fingers_gate(MSM5xxxPOCMachineState *s)
@@ -861,7 +743,7 @@ static bool msm5xxx_poc_fingers_gate(MSM5xxxPOCMachineState *s)
     return s->searcher_register_model && s->finger_enabled &&
            s->search2_virtual;
 }
-/* split-source-end: 109a0ce980066dd4 */
+/* split-source-end: b1bd8e7964312487 */
 /* split-source: dc3a70c28c0b9ac3 */
 
 
@@ -887,7 +769,7 @@ static void msm5xxx_poc_fingers_latch(MSM5xxxPOCMachineState *s)
     s->finger_latches++;
 }
 /* split-source-end: dc3a70c28c0b9ac3 */
-/* split-source: 5b50ded7700894d4 */
+/* split-source: 4c4848c9cf1be180 */
 
 
 static uint64_t msm5xxx_poc_fingers_read(void *opaque, hwaddr offset, unsigned size)
@@ -904,8 +786,8 @@ static uint64_t msm5xxx_poc_fingers_read(void *opaque, hwaddr offset, unsigned s
     }
     return msm5xxx_poc_backing_read(backing, offset + 0x60, size);
 }
-/* split-source-end: 5b50ded7700894d4 */
-/* split-source: 562d1d25c1c46dce */
+/* split-source-end: 4c4848c9cf1be180 */
+/* split-source: 850f0d932433231a */
 
 
 static void msm5xxx_poc_fingers_write(void *opaque, hwaddr offset,
@@ -921,7 +803,7 @@ static void msm5xxx_poc_fingers_write(void *opaque, hwaddr offset,
         s->finger_fallback_writes++;
     }
 }
-/* split-source-end: 562d1d25c1c46dce */
+/* split-source-end: 850f0d932433231a */
 /* split-source: 5c1e2491138c9639 */
 
 
@@ -931,6 +813,9 @@ const MemoryRegionOps msm5xxx_poc_fingers_ops = {
     .valid.min_access_size = 1, .valid.max_access_size = 4,
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
+/* split-source-end: 5c1e2491138c9639 */
+/* split-source: 4390f74782b7142c */
+
 
 static uint64_t msm5xxx_poc_finger_status_read(void *opaque,
                                                 hwaddr offset,
@@ -951,6 +836,9 @@ static uint64_t msm5xxx_poc_finger_status_read(void *opaque,
     }
     return msm5xxx_poc_backing_read(backing, 0xe4 + offset, size);
 }
+/* split-source-end: 4390f74782b7142c */
+/* split-source: 7c998034496e93aa */
+
 
 static void msm5xxx_poc_finger_status_write(void *opaque, hwaddr offset,
                                              uint64_t value, unsigned size)
@@ -961,6 +849,9 @@ static void msm5xxx_poc_finger_status_write(void *opaque, hwaddr offset,
     msm5xxx_poc_searcher_record_access(s, 2, 0x84 + offset, size, true);
     msm5xxx_poc_backing_write(backing, 0xe4 + offset, value, size);
 }
+/* split-source-end: 7c998034496e93aa */
+/* split-source: 9da8b5b327243ad2 */
+
 
 const MemoryRegionOps msm5xxx_poc_finger_status_ops = {
     .read = msm5xxx_poc_finger_status_read,
@@ -969,7 +860,7 @@ const MemoryRegionOps msm5xxx_poc_finger_status_ops = {
     .valid.min_access_size = 1, .valid.max_access_size = 4,
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
-/* split-source-end: 5c1e2491138c9639 */
+/* split-source-end: 9da8b5b327243ad2 */
 /* split-source: 422685ce6e5ffbc6 */
 
 
@@ -998,7 +889,7 @@ bool msm5xxx_poc_decoder_bl(MSM5xxxPOCMachineState *s,
     return *target < s->primary_nor_size;
 }
 /* split-source-end: 422685ce6e5ffbc6 */
-/* split-source: 9ac9baf40597e1ec */
+/* split-source: 6c173c572e9fe95e */
 
 
 static bool msm5xxx_poc_decoder_init_gate(MSM5xxxPOCMachineState *s,
@@ -1056,8 +947,8 @@ static bool msm5xxx_poc_decoder_init_gate(MSM5xxxPOCMachineState *s,
            msm5xxx_poc_thumb_literal(s, write - 8, 3, 0xfff8) &&
            msm5xxx_poc_thumb_literal(s, write - 0x24, 4, 0x03000a00);
 }
-/* split-source-end: 9ac9baf40597e1ec */
-/* split-source: 230eb7234e6ef2bd */
+/* split-source-end: 6c173c572e9fe95e */
+/* split-source: cd42ca67a976560c */
 
 
 bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
@@ -1104,8 +995,8 @@ bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
         !memcmp(code + 34, "\x00\xa8\x00\x88\x08\xbd", 6) &&
         msm5xxx_poc_thumb_literal(s, reader + 10, 0, 0x030000f0);
 }
-/* split-source-end: 230eb7234e6ef2bd */
-/* split-source: 133b75f16d110ff4 */
+/* split-source-end: cd42ca67a976560c */
+/* split-source: c630a58b9a4da5c7 */
 
 
 static bool msm5xxx_poc_decoder_paging_gate(MSM5xxxPOCMachineState *s,
@@ -1233,7 +1124,7 @@ static bool msm5xxx_poc_decoder_paging_gate(MSM5xxxPOCMachineState *s,
     }
     return true;
 }
-/* split-source-end: 133b75f16d110ff4 */
+/* split-source-end: c630a58b9a4da5c7 */
 /* split-source: 64722f337af16a25 */
 
 
@@ -1256,7 +1147,7 @@ static bool msm5xxx_poc_traffic_shape(MSM5xxxPOCMachineState *s,
     return true;
 }
 /* split-source-end: 64722f337af16a25 */
-/* split-source: 4b8a46dfd2f272c0 */
+/* split-source: 8ba51251b3c24aaf */
 
 
 static bool msm5xxx_poc_decoder_traffic_gate(MSM5xxxPOCMachineState *s,
@@ -1363,7 +1254,7 @@ static bool msm5xxx_poc_decoder_traffic_gate(MSM5xxxPOCMachineState *s,
     s->decoder_traffic_reject_reason = 0;
     return true;
 }
-/* split-source-end: 4b8a46dfd2f272c0 */
+/* split-source-end: 8ba51251b3c24aaf */
 /* split-source: 51d4118a9fc61701 */
 
 
@@ -1702,7 +1593,7 @@ static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,
         msm5xxx_poc_decoder_bl(s, entry + 0xca, &target) && target == setter;
 }
 /* split-source-end: 7fcd798334f9c3c6 */
-/* split-source: cf0620aef5074c3e */
+/* split-source: ed92dee3d5d9f572 */
 
 
 static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
@@ -1792,7 +1683,7 @@ static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
     }
     return true;
 }
-/* split-source-end: cf0620aef5074c3e */
+/* split-source-end: ed92dee3d5d9f572 */
 /* split-source: 7a80ef56abeb6c25 */
 
 
@@ -2084,7 +1975,7 @@ static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate)
         s->decoder_sync_words);
 }
 /* split-source-end: 2802e195c07bd798 */
-/* split-source: ec12544d5f0d44d6 */
+/* split-source: b26554de824ff3cf */
 
 
 static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
@@ -2384,7 +2275,7 @@ static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
-/* split-source-end: ec12544d5f0d44d6 */
+/* split-source-end: b26554de824ff3cf */
 /* split-source: ee60663e046bfc14 */
 
 
@@ -2466,7 +2357,7 @@ const MemoryRegionOps msm5xxx_poc_decoder_output_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: ebb51fa7e93fbf38 */
-/* split-source: 2a9674f1324af425 */
+/* split-source: c229d531a61d499b */
 
 
 void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
@@ -2661,7 +2552,7 @@ void msm5xxx_poc_decoder_init_complete(void *opaque)
     s->rex_irq_pending[0] |= mask;
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: 2a9674f1324af425 */
+/* split-source-end: c229d531a61d499b */
 /* split-source: e22804fc96ca5376 */
 
 
@@ -3594,15 +3485,15 @@ void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
     s->mdsp_irq_mask = fields[2];
 }
 /* split-source-end: 5eb78c584c8b35ee */
-/* split-source: 7a3d34ed1fe5eebd */
+/* split-source: 304d0c656839a602 */
 
 
 char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp)
 {
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->searcher_register_inputs_description);
 }
-/* split-source-end: 7a3d34ed1fe5eebd */
-/* split-source: 11477d4168d40e2c */
+/* split-source-end: 304d0c656839a602 */
+/* split-source: 96ebba729698b3a4 */
 
 
 void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
@@ -3640,43 +3531,7 @@ void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
     s->search2_virtual = s->search1_enabled = s->finger_enabled = true;
     s->searcher_register_inputs_description = g_strdup(value);
 }
-/* split-source-end: 11477d4168d40e2c */
-/* split-source: 9a5d56b1c8b4ec9a */
-
-
-/* split-source-end: 9a5d56b1c8b4ec9a */
-/* split-source: b1410d017d1bb3e2 */
-
-
-/* split-source-end: b1410d017d1bb3e2 */
-/* split-source: baa8aa8be6e22fb4 */
-
-
-/* split-source-end: baa8aa8be6e22fb4 */
-/* split-source: 9f1a33172718c226 */
-
-
-/* split-source-end: 9f1a33172718c226 */
-/* split-source: 0a78c321f81cf5d8 */
-
-
-bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->searcher_register_model;
-}
-
-void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
-                                             Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->msm.name) {
-        error_setg(errp, "searcher-register-model must be set before init");
-        return;
-    }
-    s->searcher_register_model = value;
-}
-
+/* split-source-end: 96ebba729698b3a4 */
 bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
 {
     return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
@@ -3693,7 +3548,6 @@ void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
     }
     s->decoder_register_model = value;
 }
-/* split-source-end: 0a78c321f81cf5d8 */
 /* split-source: 9988c28c53cc5541 */
 
 
@@ -3807,7 +3661,7 @@ char *msm5xxx_poc_get_decoder_init_probe(Object *obj, Error **errp)
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->decoder_init_description);
 }
 /* split-source-end: 5b55f624e2b902dd */
-/* split-source: 5403028449bdfea2 */
+/* split-source: 96546f0a2bd40e47 */
 
 
 void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
@@ -3846,7 +3700,7 @@ void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
     g_free(s->decoder_init_description);
     s->decoder_init_description = g_strdup(value);
 }
-/* split-source-end: 5403028449bdfea2 */
+/* split-source-end: 96546f0a2bd40e47 */
 /* split-source: e58c415925909b03 */
 
 
@@ -4146,7 +4000,7 @@ char *msm5xxx_poc_get_virtual_service(Object *obj, Error **errp)
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->virtual_service_off ? "off" : "on");
 }
 /* split-source-end: 651693d653259dce */
-/* split-source: 7646a292bb9c3912 */
+/* split-source: 33a81e305f5a1d52 */
 
 
 void msm5xxx_poc_set_virtual_service(Object *obj, const char *value,
@@ -4175,7 +4029,7 @@ void msm5xxx_poc_set_virtual_service(Object *obj, const char *value,
         error_setg(errp, "virtual-service requires on or off");
     }
 }
-/* split-source-end: 7646a292bb9c3912 */
+/* split-source-end: 33a81e305f5a1d52 */
 /* split-source: a21effd621518eb8 */
 
 
@@ -4358,4 +4212,87 @@ void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
     s->legacy_decoder_description = g_strdup(value);
 }
 /* split-source-end: 4c65adbe1aa3f928 */
+/* split-source: 9ce0de97be6016ff */
 
+
+char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
+                                                       Error **errp)
+{
+    static const char *const names[] = {"search1", "search2", "fingers"};
+    static const unsigned bases[] = {0x03000000, 0x03000800, 0x03000060};
+    static const unsigned lengths[] = {0x50, 0x1c, 0x88};
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    GString *out = g_string_new("{");
+    unsigned block, offset, width;
+
+    for (block = 0; block < G_N_ELEMENTS(names); block++) {
+        bool first = true;
+
+        if (block) {
+            g_string_append_c(out, ',');
+        }
+        g_string_append_printf(out, "\"%s\":[", names[block]);
+        for (offset = 0; offset < lengths[block]; offset++) {
+            MSM5xxxPOCRegisterAccess *access =
+                &s->searcher_register_access[block][offset];
+            bool used = false;
+
+            for (width = 0; width < 4; width++) {
+                used |= access->reads[width] || access->writes[width];
+            }
+            if (!used) {
+                continue;
+            }
+            if (!first) {
+                g_string_append_c(out, ',');
+            }
+            first = false;
+            g_string_append_printf(out,
+                                   "{\"address\":\"0x%08x\",\"reads\":[",
+                                   bases[block] + offset);
+            for (width = 0; width < 4; width++) {
+                if (width) {
+                    g_string_append_c(out, ',');
+                }
+                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                       access->reads[width]);
+            }
+            g_string_append(out, "],\"writes\":[");
+            for (width = 0; width < 4; width++) {
+                if (width) {
+                    g_string_append_c(out, ',');
+                }
+                g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                       access->writes[width]);
+            }
+            g_string_append(out, "]}");
+        }
+        g_string_append_c(out, ']');
+    }
+    g_string_append_c(out, '}');
+    return g_string_free(out, FALSE);
+}
+/* split-source-end: 9ce0de97be6016ff */
+/* split-source: da2fd91c9e16c6aa */
+
+
+bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->searcher_register_model;
+}
+/* split-source-end: da2fd91c9e16c6aa */
+/* split-source: 4f97c808cceae362 */
+
+
+void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
+                                             Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->msm.name) {
+        error_setg(errp, "searcher-register-model must be set before init");
+        return;
+    }
+    s->searcher_register_model = value;
+}
+/* split-source-end: 4f97c808cceae362 */

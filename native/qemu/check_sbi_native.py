@@ -8,8 +8,6 @@ import tempfile
 
 def check(qemu, mode):
     machine = "msm5xxx-poc,sbi=on,board-adc-value=194"
-    if mode == "bootstrap-only":
-        machine += ",sbi-bootstrap-only=on"
     with tempfile.TemporaryFile() as errors:
         process = subprocess.Popen(
             [qemu, "-machine", machine, "-accel", "tcg", "-S",
@@ -77,6 +75,6 @@ if __name__ == "__main__":
     parser.add_argument("qemu")
     args = parser.parse_args()
     for mode in ("ordinary", "extended", "wrong-value", "missing-poll",
-                 "wrong-poll-width", "bootstrap-only"):
+                 "wrong-poll-width"):
         check(args.qemu, mode)
         print(f"{mode}: PASS", flush=True)

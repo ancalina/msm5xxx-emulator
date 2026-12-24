@@ -199,7 +199,7 @@ class DmdDualProtocolTests(unittest.TestCase):
         property_value, reason = qemu_property(image, loaded, config)
         self.assertIsNone(reason)
         self.assertEqual(property_value,
-                         'dmd5000-program=100:5000:1000:5008:3000:800')
+                         'dmd-programming-ports=on,dmd-programming-readback-760=on')
         config.key_register = _PORTS[1]
         self.assertEqual(qemu_property(image, loaded, config),
                          (None, 'dmd5000-input-owner-conflict'))

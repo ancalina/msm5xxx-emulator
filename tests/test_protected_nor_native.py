@@ -341,7 +341,10 @@ int main(void) {
         flash_src = (native / "msm5xxx-poc-flash.c").read_text()
 
         def any_function(name):
-            match = re.search(r"^(?:static )?[^{\n]*\b" + re.escape(name) + r"\(", flash_src, re.M)
+            match = re.search(
+                r"^(?:static )?[^;{}]*\b" + re.escape(name) + r"\([^;{}]*\)\s*\{",
+                flash_src, re.M | re.S,
+            )
             assert match, name
             opening = flash_src.index("{", match.start())
             depth, end = 1, opening + 1

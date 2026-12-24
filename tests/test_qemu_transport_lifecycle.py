@@ -31,7 +31,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             self.assertEqual(decoder.direct_input_positions[11], (ord("1"), 1, 3))
             self.assertEqual(MODULE.qemu_low5_matrix_property(
                 decoder.image, config, profile
-            ), ("matrix-low5=18383f4:82194:822ba:822d6", None))
+            ), ("matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10", None))
             self.assertEqual(MODULE.qemu_low5_rex_c80_property(
                 config, profile
             ), ("rex-static-c80=3000c80:3000c94:200:4c4b40:1800000:3460:"
@@ -114,7 +114,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                 FirmwareFacts, 'thumb_literal_value', autospec=True,
                 side_effect=lambda _facts, _position, _register: descriptor):
             self.assertEqual(MODULE.qemu_low5_matrix_property(bytes(image), config, profile),
-                ('matrix-low5=181661c:12:22:15c:182:340', None))
+                ('matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10', None))
             numeric = MODULE.qemu_sd840_numeric_profile(profile)
             self.assertEqual({bit: v['event'] for bit, v in numeric['provisional_mappings'].items()},
                              dict(zip(range(11,23), b'123456789*0#')))

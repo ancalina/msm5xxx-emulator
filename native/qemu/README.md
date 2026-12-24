@@ -127,14 +127,13 @@ accumulate across resets. Automatic binding is limited to complete reset/key/LCD
 source classes, reparsed against the immutable loaded image with RAM and GPIO
 ownership checks. Other uses remain manual diagnostics.
 
-The source-qualified `dmd5100-program-760=ENTRY:DESCRIPTOR:PAYLOAD:PAIR_COUNT`
-variant uses the paired DMD word-memory controller with readback registers at
-`03000768` and `0300076c`. The original `dmd5100-program` property keeps its
-`030007e8`/`030007ec` register bank and four-field syntax. Both variants capture
-actual uploaded words, preserve backing writes, and require the typed transfer
-sequence, source PCs, descriptor/payload registers, and readback counters.
-Automatic selection of the new bank also requires the matching reset-linked
-boot-contact source class. Live guest validation is required for each family.
+The DMD programming device is selected from the firmware register protocol.
+`dmd-programming-ports=on` enables its command, data and reset state machine;
+`dmd-programming-readback-760=on` selects the alternate readback port pair.
+The device captures uploaded halfwords and serves the two readback streams in
+protocol order without consulting guest PCs or CPU registers. `dmd-5500-device=on`
+enables the start/status/completion protocol; completion is raised by a QEMU
+virtual timer and acknowledged by the guest.
 
 `experimental-gpio660-lcd=on` enables a passive GPIO observer.
 Halfword writes to 0x03000660 enter the existing LCD trace stream regardless
@@ -144,11 +143,8 @@ no input, status, clock, GPIO or pixel value is synthesized. `gpio660-lcd-state`
 reports captures. Source graph/loaded-image admission and serial decoding are
 separate requirements before automatic use.
 
-`dmd5100-program-760-layout=ENTRY:DESCRIPTOR:PAYLOAD:PAIR_COUNT:LAYOUT`
-extends the opt-in paired readback controller with four fixed source layouts.
-Layout 0 retains the original late reset release; layout 1 observes release at
-+56 before verification and the six-byte shifted readback block. Layout 2 also
-uses the alternate program-address and close register roles; layout 3 retains
+The paired DMD readback layout is selected by the source-code recognizer and
+uses the alternate readback port pair when required by that protocol.
 late release with the alternate address register. Values are hexadecimal.
 No layout preloads DSP words or skips guest comparisons. All captured halfwords,
 barriers, widths, source PCs and register contexts remain required. This property
@@ -311,8 +307,9 @@ does not acknowledge a level condition. CPU interrupt routing remains owned by t
 The 64-byte FIFO bound follows the Linux MSM UART driver; older-silicon depth
 and other M/N/D/MND clocks require additional source/transaction evidence.
 
-The classic ready bridge selects the FIFO only for its qualified bit-3 UART
-SR aliases at 0x030007b4 or 0x03000f14; other GPIO/LCD ready bridges retain
-their contracts. Existing console and UART2 TX-ready owners keep their ports;
-automatic binding does not overlap them. UART state applies at every caller PC, including RX timeout
-loops, so the generic poll delay never creates UART input or readiness.
+The classic UART register file owns the bit-3 SR aliases at 0x030007b4 and
+0x03000f14 and the interrupt-status read at 0x030007c0. Separate UART register
+files model status at 0x03000b14 and 0x03000e94. Status follows each UART's
+FIFO and RX state. The LCD controller at 0x02800000 starts
+a busy interval on halfword command/data writes at +8/+0xc; halfword reads at
++0xc report bit 3 busy for 200000 guest instructions.

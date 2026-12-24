@@ -119,8 +119,7 @@ def qemu_audio_packet_property(image: bytes, config: object, audio: object) -> t
         ram_size - size for address, size in audio["ram_dependencies"])):
         return None, "consumer-state-unmapped"
     clear = ",audio-packet-clear-pulse=on" if audio.get("control_clear_status") == "accepted" else ""
-    return (f"experimental-audio-packet-bus={audio['begin']:x},"
-            "audio-packet-sequence=on" + clear), None
+    return "audio-packet-sequence=on" + clear, None
 
 def qemu_ma5_readback_property(image: bytes, config: object, byte_ns: int | None, *, upper_nor_present: bool = False, clki_hz: int | None = None, target_rate_hz:
     int | None = None,) -> tuple[str | None, str | None]:
@@ -154,8 +153,8 @@ def qemu_ma5_readback_property(image: bytes, config: object, byte_ns: int | None
         return None, "consumer-state-unmapped"
     base, stride = candidate["base"], candidate["data_offset"]
     source_class = candidate.get("structural_evidence", {}).get("transport_class")
-    # The native shared aperture routes only the source-qualified accessor PCs;
-    # other accesses retain the LCD backing and trace path.
+    # The shared aperture routes the exact byte index/data ports; other
+    # accesses retain the LCD backing and trace path.
     shared_lcd = _MA5_SOURCE_STRIDES.get(source_class) == stride and any(lcd <= base and base + stride < lcd + 0x1000 for lcd in (0x02000000,
         0x02800000, 0x02C00000, 0x02200000))
     if (not 0x02001000 <= base <= 0x02FFFF00 or not (stride in (2, 128) or (stride == 4 and _MA5_SOURCE_STRIDES.get(source_class) == stride)) or base < config.flash_size or (upper_nor_present and base <
@@ -163,16 +162,11 @@ def qemu_ma5_readback_property(image: bytes, config: object, byte_ns: int | None
         (not shared_lcd and any(base < lcd + 0x1000 and base + stride + 1 > lcd for lcd in (0x02000000, 0x02800000, 0x02C00000, 0x02200000)))):
         return None, "aperture-unmapped-or-conflicting"
     sites = candidate["sites"]
-    entries = [f"{kind}{port:x}/{pc:x}"
-               for key, kind, port in (("write_0", "w", 0), ("read_0", "r", 0),
-                                       (f"write_{stride}", "w", stride),
-                                       (f"read_{stride}", "r", stride))
-               for pc in sites[key]]
     clock = "" if clki_hz is None else f",experimental-ma5-clki-hz={clki_hz}"
     target_rate = ("" if target_rate_hz is None else
                    f",experimental-ma5-target-rate-hz={target_rate_hz}")
     return (f"audio-aperture={base:x}:{stride:x}:ma5,"
-            f"audio-sites={';'.join(entries)},experimental-ma5-byte-ns={byte_ns}"
+            f"experimental-ma5-byte-ns={byte_ns}"
             f"{clock}{target_rate}"), None
 
 def qemu_ma5_temporary_auto_property(image: bytes, config: object, *, audio_pcm: bool, upper_nor_present: bool = False,) -> tuple[str | None, str | None]:
@@ -292,8 +286,8 @@ def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None
         return None, "ma5-irq-controller-unverified"
     return "experimental-ma5-irq-route=" + ":".join(f"{value:x}" for value in fields), None
 
-def qemu_audio_sites(audio: object) -> str | None:
-    """Serialize detector-owned audio bus PCs for the native QEMU gate."""
+def qemu_audio_aperture(audio: object) -> str | None:
+    """Return an admitted register-port layout without exporting code PCs."""
     if not isinstance(audio, dict):
         return None
     family = audio.get("family")
@@ -400,8 +394,7 @@ def qemu_audio_sites(audio: object) -> str | None:
     if 0 not in write_ports or data_offset not in write_ports:
         return None
     entries.sort()
-    return ";".join(f"{kind}{port:x}/{pc:x}"
-                    for kind, port, pc in entries)
+    return f"audio-aperture={base:x}:{data_offset:x}:{family}"
 
 # Required evidence providers are bound by registry discovery.
 REQUIRES = {'c80_rex_irq_profile': ('rex.transport_projection', 'c80_rex_irq_profile'), 'w1c_rex_irq_profile': ('rex.transport_projection',

@@ -10,7 +10,7 @@ class UARTBlockNativeTest(unittest.TestCase):
     def test_chip_layout_wiring_and_register_behavior(self):
         root = Path(__file__).resolve().parents[1] / 'native/qemu'
         source = (root / 'msm5xxx-poc-uart.c').read_text()
-        start = source.index('typedef struct POCUARTBlock {')
+        start = source.index('/* shortcut: current chip-layout UART variants only;')
         end = source.index('static void poc_uart_update_irq', start)
         definitions = source[start:end]
 
@@ -41,29 +41,41 @@ typedef struct {
     bool has_base;
     uint32_t base;
 } MSM5xxxPOCBlockLayout;
-typedef struct { MSM5xxxPOCBlockLayout uart; } MSM5xxxPOCChipLayout;
+typedef struct MSM5xxxPOCMachineState MSM5xxxPOCMachineState;
 typedef struct {
+    MemoryRegion region;
+    QEMUTimer *timer;
+    MSM5xxxPOCMachineState *machine;
+    MSM5xxxUART registers;
+    hwaddr base;
+    uint64_t last_ns, accepted;
+    uint8_t last_byte;
+    bool enabled, irq;
+} MSM5xxxPOCUARTBlock;
+typedef struct { MSM5xxxPOCBlockLayout uart, uart_secondary; } MSM5xxxPOCChipLayout;
+struct MSM5xxxPOCMachineState {
     bool rex_irq_enabled;
     uint32_t rex_irq_status_address;
     uint16_t rex_irq_pending[3];
     MSM5xxxPOCChipLayout *chip_layout;
-} MSM5xxxPOCMachineState;
+    MSM5xxxPOCUARTBlock uart_blocks[2];
+};
 typedef struct { int unused; } MemoryRegionOps;
 #define QEMU_CLOCK_VIRTUAL 0
 #define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
 #define OBJECT(p) (p)
 static uint64_t now;
 static MemoryRegion system_memory;
-static MemoryRegion *mapped_region;
-static QEMUTimer timer;
-static hwaddr mapped_base;
-static unsigned map_count;
+static MemoryRegion *mapped_regions[2];
+static QEMUTimer timers[2];
+static hwaddr mapped_bases[2];
+static unsigned map_count, timer_count;
 static const MemoryRegionOps poc_uart_ops;
 static uint64_t qemu_clock_get_ns(int c) { (void)c; return now; }
 static void timer_mod_ns(QEMUTimer *t, uint64_t v) { t->armed = true; t->deadline = v; }
 static void timer_del(QEMUTimer *t) { t->armed = false; }
 static QEMUTimer *timer_new_ns(int c, void (*fn)(void *), void *opaque)
-{ (void)c; (void)fn; (void)opaque; return &timer; }
+{ (void)c; (void)fn; (void)opaque; assert(timer_count < 2); return &timers[timer_count++]; }
 static void *get_system_memory(void) { return &system_memory; }
 static void memory_region_init_io(MemoryRegion *region, void *owner,
                                   const void *ops, void *opaque,
@@ -71,16 +83,17 @@ static void memory_region_init_io(MemoryRegion *region, void *owner,
 {
     (void)owner; (void)ops; (void)opaque; (void)name;
     assert(size == 0x38);
-    mapped_region = region;
+    assert(map_count < 2);
+    mapped_regions[map_count] = region;
 }
 static void memory_region_add_subregion_overlap(MemoryRegion *system,
                                                 hwaddr base,
                                                 MemoryRegion *region,
                                                 int priority)
 {
-    assert(system == &system_memory && region == mapped_region && priority == 4);
-    mapped_base = base;
-    map_count++;
+    assert(map_count < 2 && system == &system_memory &&
+           region == mapped_regions[map_count] && priority == 4);
+    mapped_bases[map_count++] = base;
 }
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; }
 '''
@@ -107,12 +120,13 @@ static void select_layout(const char *variant, uint32_t base, bool has_base,
         machine.chip_layout = &layout;
     }
     map_count = 0;
+    timer_count = 0;
     poc_uart_block_init(&machine);
     if (supported) {
-        assert(map_count == 1 && mapped_base == base);
-        assert(poc_uart_instance.enabled && poc_uart_instance.base == base);
+        assert(map_count == 1 && mapped_bases[0] == base);
+        assert(machine.uart_blocks[0].enabled && machine.uart_blocks[0].base == base);
     } else {
-        assert(map_count == 0 && !poc_uart_instance.enabled);
+        assert(map_count == 0 && !machine.uart_blocks[0].enabled);
     }
 }
 
@@ -126,10 +140,26 @@ int main(void)
     select_layout("f0c", 0x03000f0c, false, false); /* no base */
     select_layout("unknown", 0x030007ac, true, false);
     select_layout(NULL, 0, false, false);
+    {
+        MSM5xxxPOCMachineState machine = {0};
+        MSM5xxxPOCChipLayout layout = {0};
+        layout.uart.present = layout.uart.has_base = true;
+        strcpy(layout.uart.variant, "f0c"); layout.uart.base = 0x03000f0c;
+        layout.uart_secondary.present = layout.uart_secondary.has_base = true;
+        strcpy(layout.uart_secondary.variant, "e8c");
+        layout.uart_secondary.base = 0x03000e8c;
+        machine.chip_layout = &layout;
+        map_count = timer_count = 0;
+        poc_uart_block_init(&machine);
+        assert(map_count == 2 && mapped_bases[0] == 0x03000f0c &&
+               mapped_bases[1] == 0x03000e8c);
+        assert(machine.uart_blocks[0].enabled && machine.uart_blocks[1].enabled);
+    }
 
     const char *variants[] = { "7ac", "f0c", "b0c", "800-f0c" };
     const uint32_t bases[] = { 0x030007ac, 0x03000f0c, 0x03000b0c, 0x80000f0c };
     for (unsigned i = 0; i < ARRAY_SIZE(variants); i++) {
+        map_count = timer_count = 0;
         MSM5xxxPOCMachineState machine = {
             .rex_irq_enabled = true,
             .rex_irq_status_address = 0x03000620,
@@ -141,13 +171,14 @@ int main(void)
         layout.uart.base = bases[i];
         machine.chip_layout = &layout;
         poc_uart_block_init(&machine);
-        POCUARTBlock *uart = &poc_uart_instance;
+        MSM5xxxPOCUARTBlock *uart = &machine.uart_blocks[0];
         msm5xxx_uart_reset(&uart->registers);
         uart->irq = false;
         uart->accepted = 0;
         uart->last_byte = 0;
         uart->last_ns = 0;
-        timer.armed = false;
+        memset(timers, 0, sizeof(timers));
+        timer_count = 0;
         now = 0;
 
         poc_uart_write(uart, 8, 0xffff, 4); /* CSR is independent from SR. */
@@ -158,13 +189,13 @@ int main(void)
         assert((machine.rex_irq_pending[0] & 0x400) == (i == 0 ? 0x400 : 0));
         poc_uart_write(uart, 12, 0x55, 1);
         assert(uart->accepted == 1 && uart->last_byte == 0x55);
-        assert(!(poc_uart_read(uart, 8, 1) & 8) && uart->irq && timer.armed);
+        assert(!(poc_uart_read(uart, 8, 1) & 8) && uart->irq && timers[0].armed);
         for (unsigned n = 0; n < 100; n++) assert(!(poc_uart_read(uart, 8, 1) & 8));
         now = 86805; poc_uart_tick(uart); assert(!(poc_uart_read(uart, 8, 1) & 8));
         now++; poc_uart_tick(uart); assert(poc_uart_read(uart, 8, 1) == 12 && uart->irq);
         poc_uart_write(uart, 12, 0x42, 1); poc_uart_write(uart, 16, 0x20, 1);
         assert(uart->accepted == 2 && uart->last_byte == 0x42);
-        assert(poc_uart_read(uart, 8, 1) == 12 && !timer.armed);
+        assert(poc_uart_read(uart, 8, 1) == 12 && !timers[0].armed);
     }
     return 0;
 }

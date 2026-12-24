@@ -1,46 +1,13 @@
-"""LCD and source-member aggregation for ready-poll protocols."""
+"""Source-member aggregation for UART polling evidence."""
 from __future__ import annotations
 import struct
 from ...facts import facts_for
-from .helpers import _LCD_HALFWORD_HELPER, _conditional_target, _find_uart_csr_sr_rx_empty_profile, _supplied
+from .helpers import _find_uart_csr_sr_rx_empty_profile, _supplied
 from .semantic import (_find_compact_ready_poll_profile, _find_control_ready_poll_profile, _find_rotated_ready_poll_profile, _find_rotated_uart_csr_sr_profile, _find_timeout_bit0_ready_poll_profile)
 from .uart_profiles import _find_control_uart_rx_empty_profile
 
-def _find_lcd_halfword_ready_poll_profile(image: bytes) -> dict[str, object] | None:
-    """Find the exact LCD command/status helper and its closed busy loop."""
-    helpers: set[int] = set()
-    cursor = 0
-    while True:
-        helper = image.find(_LCD_HALFWORD_HELPER, cursor)
-        if helper < 0:
-            break
-        cursor = helper + 2
-        if not helper & 1 and _supplied(image, helper, helper + len(_LCD_HALFWORD_HELPER)):
-            helpers.add(helper)
-    if not helpers:
-        return None
-    calls = facts_for(image).call_candidates()
-    candidates: list[int] = []
-    tail = (0x2006, 0x2105, 0x05C9, 0x8108, 0x818A, 0xBC08, 0x4718)
-    for callsite, target in calls:
-        entry = callsite - 2
-        wrapper = entry - 8
-        if (wrapper < 0 or entry + 24 > len(image) or target not in helpers or not _supplied(image, wrapper, entry + 24)):
-            continue
-        words = struct.unpack_from("<12H", image, entry)
-        prefix = struct.unpack_from("<4H", image, wrapper)
-        wrapper_called = any(called_target == wrapper and not wrapper <= caller < entry + 24 for caller, called_target in calls)
-        if (prefix != (0x0200, 0x4308, 0x1C02, 0xB500) or not wrapper_called or words[0] != 0x2008 or words[3] != 0x0900 or words[4] & 0xFF00 != 0xD200 or
-            _conditional_target(entry + 8, words[4]) != entry or words[5:] != tail):
-            continue
-        candidates.append(facts_for(image).thumb_call_target(callsite))
-    if len(candidates) != 1:
-        return None
-    return { "signature": "thumb-lcd-halfword-busy-clear-v1", "admission": "experimental-only", "status_address": 0x0280000C, "mask": 0x08, "command_address":
-        0x02800008, "command_value": 0x08, "status_read_pc_offset": 6, "command_write_pc_offset": 4, "entries": candidates, }
-
 def _extract_ready_poll_profile(image: bytes) -> dict[str, object] | None:
-    """Return one unambiguous firmware-proven ready-poll class."""
+    """Return one unambiguous firmware-proven UART polling class."""
     compact = _find_compact_ready_poll_profile(image)
     if compact is not None:
         uart = _find_uart_csr_sr_rx_empty_profile(image, compact)
@@ -69,10 +36,6 @@ def _extract_ready_poll_profile(image: bytes) -> dict[str, object] | None:
         if control_uart is not None:
             control = control_uart
     profiles = [profile for profile in (compact, rotated, control,) if profile is not None]
-    if not profiles:
-        lcd = _find_lcd_halfword_ready_poll_profile(image)
-        if lcd is not None:
-            profiles.append(lcd)
     if len(profiles) > 1:
         return None
     profile = profiles[0] if profiles else None
@@ -81,7 +44,7 @@ def _extract_ready_poll_profile(image: bytes) -> dict[str, object] | None:
         return profile
     if profile is None:
         return timeout
-    if profile.get("signature") == "thumb-lcd-halfword-busy-clear-v1" or "pulse_address" not in profile:
+    if "pulse_address" not in profile:
         return profile
     if any(profile[field] != timeout[field] for field in ("status_address", "pulse_address")):
         return None
