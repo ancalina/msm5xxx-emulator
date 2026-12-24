@@ -27,7 +27,7 @@ class Ma5AdmissionTests(unittest.TestCase):
                  "installation": {"profile": "conditional-install-direct-or-task-v1"}}
         invalid = [dict(route, status="rejected"), dict(route, gpio={"pin": 6}),
                    dict(route, installation={"profile": "direct-install-no-flag-v1"})]
-        for source_class in ("direction-strobe-4-v1", "direction-strobe-128-v1"):
+        for source_class in ("direction-strobe-4-v1", "direction-strobe-8-v1", "direction-strobe-128-v1"):
             for candidate_route in [route, *invalid]:
                 with self.subTest(source_class=source_class, route=candidate_route), \
                         mock.patch.object(selection, "find_ma5_readback_candidate", return_value=_profile(source_class)), \
@@ -54,6 +54,7 @@ class Ma5AdmissionTests(unittest.TestCase):
             ("alternate-reset-readback-v1", 2),
             ("alternate-direct-reset-readback-v1", 2),
             ("direction-strobe-4-v1", 4),
+            ("direction-strobe-8-v1", 8),
             ("direction-strobe-128-v1", 128))
         for source_class, stride in classes:
             with self.subTest(source_class=source_class):

@@ -38,9 +38,13 @@ def _end(*, release_sink=SINK):
     return image
 
 
-def _descriptor_flip(*, sink=SINK, port=0x03000720, roles=True):
+def _descriptor_flip(*, sink=SINK, port=0x03000720, roles=True, state=False):
     image = bytearray(0x1000)
-    _place(image, INIT, contacts._DESCRIPTOR_INIT, {0x0E: SINK, 0x14: sink}, {0: (0, 0x01000100)})
+    if state:
+        _place(image, INIT, contacts._DESCRIPTOR_STATE_INIT, {0x1A: SINK, 0x20: SINK, 0x30: SINK, 0x36: sink},
+               {0: (0, 0x01000100), 0x0A: (5, STATE), 0x12: (4, OTHER | 1)})
+    else:
+        _place(image, INIT, contacts._DESCRIPTOR_INIT, {0x0E: SINK, 0x14: sink}, {0: (0, 0x01000100)})
     for offset, value in ((0, 0xC00), (4, 0x01000000), (8, 0x200), (12, 0x01000200), (16, 0x100)):
         put32(image, 0x40 + offset, value)
     for offset, value in {0: 0x03000720, 4: port, 8: 0x0300072C, 0x10: 0x03000724, 0x18: 0x03000730,
@@ -73,6 +77,15 @@ class FlipContactTests(unittest.TestCase):
         image[INIT + 0x0C] = 6  # posts another event
         for rejected in (image, _descriptor_flip(sink=OTHER), _descriptor_flip(port=0x03000100),
                          _descriptor_flip(roles=False), _descriptor_flip()[:0xD20]):
+            self.assertIsNone(contacts.find_flip_status(bytes(rejected)))
+
+    def test_descriptor_flip_accepts_the_stored_state_form(self):
+        self.assertEqual(contacts.find_flip_status(bytes(_descriptor_flip(state=True))),
+                         BoardStatusInput(0x03000720, 1, 1))
+        image = _descriptor_flip(state=True)
+        image[INIT + 0x18] = 7  # posts another event
+        for rejected in (image, _descriptor_flip(state=True, sink=OTHER), _descriptor_flip(state=True, roles=False),
+                         _descriptor_flip(state=True)[:INIT + 0x30]):
             self.assertIsNone(contacts.find_flip_status(bytes(rejected)))
 
     def test_end_contact_shares_the_matrix_filter(self):

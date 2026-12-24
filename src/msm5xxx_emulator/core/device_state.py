@@ -461,7 +461,7 @@ class DeviceStateMixin:
                             and start == other_start == 0x03000720
                             and config.board_status_input.mask == 1):
                         from msm5xxx_emulator.detection.registry import device_domain
-                        if (device_domain('input.flip_contacts').find_flip_status(available)
+                        if (device_domain('input.flip_contacts').find_flip_status(available[:config.flash_size])
                                 == config.board_status_input):
                             continue
                     if (label == "board status input"

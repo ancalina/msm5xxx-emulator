@@ -933,6 +933,7 @@ static void msm5xxx_poc_dmd_5500_start_write(void *opaque, hwaddr offset,
 
     msm5xxx_poc_backing_write(start, offset, value, size);
     if (!msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x48 :
+                                    s->dmd_5500_moved_short ? 0x20 :
                                     s->dmd_5500_moved ? 0x36 : 0x20)) {
         return;
     }
@@ -964,6 +965,7 @@ static uint64_t msm5xxx_poc_dmd_5500_completion_read(void *opaque,
                           MSM5XXX_POC_MSM_BASE;
 
     if (msm5xxx_poc_dmd_5500_pc_is(s, s->dmd_5500_diagnostic ? 0x5a :
+                                   s->dmd_5500_moved_short ? 0x32 :
                                    s->dmd_5500_moved ? 0x48 : 0x32)) {
         if (!offset && size == 2 && s->dmd_5500_pending) {
             msm5xxx_poc_backing_write(completion, 0, UINT16_MAX, 2);
@@ -2210,6 +2212,7 @@ char *msm5xxx_poc_get_dmd_5500(Object *obj, Error **errp)
         g_strdup_printf("%x:%x%s", s->dmd_5500_entry,
                         s->dmd_5500_expected_first,
                         s->dmd_5500_diagnostic ? ":1" :
+                        s->dmd_5500_moved_short ? ":3" :
                         s->dmd_5500_moved ? ":2" : "") : g_strdup("");
 }
 /* split-source-end: ec901c8d5f27c62c */
@@ -2227,23 +2230,25 @@ void msm5xxx_poc_set_dmd_5500(Object *obj, const char *value,
     uint64_t expected_first;
     bool diagnostic = variant && !strcmp(variant, ":1");
     bool moved = variant && !strcmp(variant, ":2");
+    bool moved_short = variant && !strcmp(variant, ":3");
     uint32_t size = diagnostic ? MSM5XXX_POC_DMD5500_DIAGNOSTIC_SIZE :
                     moved ? MSM5XXX_POC_DMD5500_MOVED_SIZE :
                             MSM5XXX_POC_DMD5500_ROUTINE_SIZE;
 
     if (s->dmd_5500_enabled || !separator || separator == value ||
-        !separator[1] || (variant && !diagnostic && !moved) ||
+        !separator[1] || (variant && !diagnostic && !moved && !moved_short) ||
         qemu_strtou64(value, &end, 16, &entry) < 0 || end != separator ||
         qemu_strtou64(separator + 1, &end, 16, &expected_first) < 0 ||
         (variant ? end != variant : *end != '\0') ||
         entry > UINT32_MAX || expected_first > UINT16_MAX || (entry & 1) ||
         s->primary_nor_size < size || entry > s->primary_nor_size - size) {
-        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1|:2]");
+        error_setg(errp, "dmd-5500 must be even ENTRY:EXPECTED_FIRST[:1|:2|:3]");
         return;
     }
     s->dmd_5500_entry = entry;
     s->dmd_5500_diagnostic = diagnostic;
-    s->dmd_5500_moved = moved;
+    s->dmd_5500_moved = moved || moved_short;
+    s->dmd_5500_moved_short = moved_short;
     s->dmd_5500_expected_first = expected_first;
     s->dmd_5500_enabled = true;
 }

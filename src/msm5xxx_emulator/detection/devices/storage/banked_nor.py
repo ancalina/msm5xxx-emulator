@@ -3,6 +3,10 @@
 The mapper registers two writable ranges: everything after the code up to
 board RAM, and a part of the filesystem chip on its own chip select. The
 eraser compares the address with each bank base to place its unlock cycles.
+
+A second driver pair gives the same chips: the filesystem driver checks both
+mapped ranges itself, and the NV driver owns the range below them. The NV
+eraser takes its unlock base from the chip that holds the address.
 """
 import struct
 from ...facts import facts_for
@@ -15,6 +19,12 @@ _FILESYSTEM = 0x02000000
 _CHIP_SIZES = {0: 0x01000000, 0x01000000: 0x00800000, _FILESYSTEM: 0x00800000}
 _BANKS = (0x02000000, 0x01200000, 0x01000000, 0x00E00000, 0x00800000, 0x00200000)
 _MAPPER_TAIL = bytes.fromhex("80bc08bc01201847")
+# Accept 0x1200000 to board RAM and the filesystem chip.
+_RANGE_CHECK = bytes.fromhex("0849411803235b05994200d204e0054940188b10d84201d2012070470020704700000000e0fe000000fe")
+# Accept 0xe00000 to 0x1200000, then use 0xe00000 or 0x1000000 as the unlock base.
+_NV_RANGE = bytes.fromhex("07235b059c4203d309235b059c420ad3")
+_NV_ERASE = bytes.fromhex("01231b069c4200d31f1c5520400115218901ce19c519aa2169815522b282802068816981b28230212180")
+_NV_BASE, _NV_SIZE = 0x00E00000, 0x00400000
 _FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw")
 
 
@@ -60,8 +70,44 @@ def _eraser_banks(image, command):
     return tuple(reversed(banks))
 
 
+def _identity(image, base, limit):
+    """Return the only JEDEC identity whose descriptor lies inside the range."""
+    identities = set()
+    for at in find_all(image, struct.pack("<2I", 0, 1)):
+        if at < 4 or at + 16 > len(image):
+            continue
+        identity, _, _, words, size = struct.unpack_from("<5I", image, at - 4)
+        if (base <= words * 2 < limit and words * 2 + size * 2 <= limit
+                and size and size & 0x7FFF == 0 and identity & 0xFF00FF00 == 0
+                and identity & 0xFFFF and identity >> 16):
+            identities.add(identity)
+    return identities.pop() if len(identities) == 1 else None
+
+
+def _chips(data, identified, identity):
+    return tuple(dict(base=base, size=size, data=0 if base else data,
+                      id0=identity & 0xFFFF if base == identified else 0,
+                      id1=identity >> 16 if base == identified else 0)
+                 for base, size in _CHIP_SIZES.items())
+
+
+def _split_driver_nor(image):
+    """The filesystem range check and the NV driver together cover the writable flash."""
+    checks = find_all(image, _RANGE_CHECK)
+    nv = [at for at in find_all(image, _NV_RANGE)
+          if image[at + 0x26:at + 0x26 + len(_NV_ERASE)] == _NV_ERASE]
+    # Its literals are only in place at this alignment.
+    if len(checks) != 1 or checks[0] & 3 != 2 or len(nv) != 1 or nv[0] & 1:
+        return None
+    identity = _identity(image, _NV_BASE, _NV_BASE + _NV_SIZE)
+    return None if identity is None else _chips(_NV_BASE, 0, identity)
+
+
 def find_banked_nor(image):
     """Return the chip list, or None unless mapper and eraser agree."""
+    split = _split_driver_nor(image)
+    if split is not None:
+        return split
     mappers = [ranges for at in find_all(image, _UPPER_X16_MAPPER_PREFIX)
                if (ranges := _mapped_ranges(image, at + 0x0C)) is not None]
     erasers = [at for at in find_all(image, _UPPER_X16_ERASE_COMMAND) if at >= 14]
@@ -73,23 +119,8 @@ def find_banked_nor(image):
     if (end != RAM_BASE or not 0x1000 <= data < 0x01000000 or data & 0xFFFF
             or not _FILESYSTEM <= store < store_end <= _FILESYSTEM + _CHIP_SIZES[_FILESYSTEM]):
         return None
-    identities = set()
-    for at in find_all(image, struct.pack("<2I", 0, 1)):
-        if at < 4 or at + 16 > len(image):
-            continue
-        identity, _, _, words, size = struct.unpack_from("<5I", image, at - 4)
-        if (_FILESYSTEM <= words * 2 < _FILESYSTEM + _CHIP_SIZES[_FILESYSTEM]
-                and words * 2 + size * 2 <= _FILESYSTEM + _CHIP_SIZES[_FILESYSTEM]
-                and size and size & 0x7FFF == 0 and identity & 0xFF00FF00 == 0
-                and identity & 0xFFFF and identity >> 16):
-            identities.add(identity)
-    if len(identities) != 1:
-        return None
-    identity = identities.pop()
-    return tuple(dict(base=base, size=size, data=0 if base else data,
-                      id0=identity & 0xFFFF if base == _FILESYSTEM else 0,
-                      id1=identity >> 16 if base == _FILESYSTEM else 0)
-                 for base, size in _CHIP_SIZES.items())
+    identity = _identity(image, _FILESYSTEM, _FILESYSTEM + _CHIP_SIZES[_FILESYSTEM])
+    return None if identity is None else _chips(data, _FILESYSTEM, identity)
 
 
 def prepare(config, original, loaded, state_dir, temporary, pflash_unit):

@@ -3761,7 +3761,8 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     ma2_valid = ma2 && base >= 0x02001000 && base <= 0x02ffff00 && data_offset == 2;
     /* New apertures require the explicit experimental device at realize. */
     ma5_valid = ma5 && base >= 0x02001000 && base <= 0x02ffff00 &&
-                (data_offset == 2 || data_offset == 4 || data_offset == 128);
+                (data_offset == 2 || data_offset == 4 || data_offset == 8 ||
+                 data_offset == 128);
     ma3_valid = ma3 && base >= 0x01400000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 ||
                  (base == 0x02800000 && data_offset == 128));

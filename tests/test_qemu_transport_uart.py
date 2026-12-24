@@ -119,6 +119,25 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                              (None, None))
 
 
+    def test_dmd_5500_short_reader_with_moved_words(self) -> None:
+        routine = bytearray.fromhex(
+            "b0b5002000f078fa002803d10c4800887d2803d00020b0bc08bc184709480024"
+            "448300f077fa084f084d02e0381c00f0e9f9e88b064b9842f8d1ec830120eae7"
+            "00000e0320010f0388130000c0010e03ffff0000")
+        image = bytearray(0x400)
+        image[0x100:0x100 + len(routine)] = routine
+        config = SimpleNamespace(chipset="MSM5500", dmd_download_address=0x100,
+                                 load_address=0, flash_size=len(image))
+        self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image), config),
+                         ("dmd-5500=100:7d:3", None))
+        for offset in (4, 0x20, 0x32, 0x3a, 0x4c):
+            damaged = bytearray(image)
+            damaged[0x100 + offset + 1] ^= 0x80
+            self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(damaged), config),
+                             (None, None))
+        self.assertEqual(MODULE.qemu_dmd_5500_property(bytes(image[:0x150]), config), (None, None))
+
+
     def test_qemu_sbi_adc_status_poll_preserves_completed_phase(self) -> None:
         source = read_native_source(NATIVE / "msm5xxx-poc.c")
         read_start = source.index("static uint64_t msm5xxx_poc_sbi_read")

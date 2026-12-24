@@ -1367,6 +1367,7 @@ struct MSM5xxxPOCMachineState {
     bool dmd_5500_pending;
     uint32_t dmd_5500_entry;
     bool dmd_5500_moved;
+    bool dmd_5500_moved_short;
     bool dmd_5500_diagnostic;
     uint16_t dmd_5500_expected_first;
     uint64_t dmd_5500_starts;
