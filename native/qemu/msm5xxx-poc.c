@@ -1359,7 +1359,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: 1e183a9b9ece0883 */
+/* split-source: 3751eacf868c5ad6 */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -4202,7 +4202,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: 1e183a9b9ece0883 */
+/* split-source-end: 3751eacf868c5ad6 */
 /* split-source: a6804404495b6148 */
 
 

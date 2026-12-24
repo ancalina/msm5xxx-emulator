@@ -3114,7 +3114,7 @@ char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp)
                            s->secondary_nor_id0, s->secondary_nor_id1);
 }
 /* split-source-end: 1a657dceac37ff3a */
-/* split-source: 915a2a8a72205d64 */
+/* split-source: a5145aee5e69b373 */
 
 
 char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp)
@@ -3142,7 +3142,7 @@ char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp)
     }
     return g_string_free(value, false);
 }
-/* split-source-end: 915a2a8a72205d64 */
+/* split-source-end: a5145aee5e69b373 */
 /* split-source: 3222c7abcfab0c3e */
 
 
@@ -3265,7 +3265,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
     s->fujitsu_x16_nor_enabled = true;
 }
 /* split-source-end: b36da2eb44cc5d59 */
-/* split-source: a1cd51028c81bdc5 */
+/* split-source: abedf33fd1e6d497 */
 
 
 void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
@@ -3347,7 +3347,7 @@ void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
     s->primary_x16_nor_id1 = parsed[4];
     s->primary_x16_nor_enabled = true;
 }
-/* split-source-end: a1cd51028c81bdc5 */
+/* split-source-end: abedf33fd1e6d497 */
 /* split-source: 12fa9e0ab1fd85f0 */
 
 

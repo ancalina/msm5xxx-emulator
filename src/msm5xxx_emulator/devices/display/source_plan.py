@@ -77,4 +77,3 @@ def apply_source_plan(decoder, plan):
 
     elif choices.get('page_clock'):
         decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])
-

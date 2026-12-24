@@ -234,7 +234,7 @@ const MemoryRegionOps msm5xxx_poc_board_revision_ops = {
     .impl.max_access_size = 4,
 };
 /* split-source-end: 25e9bc155f92065a */
-/* split-source: 7b2cee51b936aaac */
+/* split-source: f5ad0dc58b2b6cc1 */
 
 
 static uint64_t msm5xxx_poc_board_status_input_read(void *opaque,
@@ -285,8 +285,8 @@ static uint64_t msm5xxx_poc_board_status_input_read(void *opaque,
     }
     return value;
 }
-/* split-source-end: 7b2cee51b936aaac */
-/* split-source: 2980cbac49ff6fd0 */
+/* split-source-end: f5ad0dc58b2b6cc1 */
+/* split-source: a52b34e54386e84c */
 
 
 void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
@@ -326,7 +326,7 @@ void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
         }
     }
 }
-/* split-source-end: 2980cbac49ff6fd0 */
+/* split-source-end: a52b34e54386e84c */
 /* split-source: ba146c3f0270c0bf */
 
 
@@ -789,7 +789,7 @@ const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops = {
     .valid.max_access_size = 2,
 };
 /* split-source-end: 7c81ccf3cfd44690 */
-/* split-source: 9e9140b5220f0a5f */
+/* split-source: 93c49df72f1b645c */
 
 
 bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
@@ -824,7 +824,7 @@ bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s)
     }
     return false;
 }
-/* split-source-end: 9e9140b5220f0a5f */
+/* split-source-end: 93c49df72f1b645c */
 /* split-source: 2a476ff667ef22eb */
 
 
@@ -1564,7 +1564,7 @@ void msm5xxx_poc_set_board_revision(Object *obj, const char *value,
     s->board_revision_enabled = true;
 }
 /* split-source-end: 732fe0928c4c4d65 */
-/* split-source: 4c670bd1de459295 */
+/* split-source: 59318e1c293d7ede */
 
 
 void msm5xxx_poc_set_board_status_input(Object *obj, const char *value,
@@ -1599,7 +1599,7 @@ void msm5xxx_poc_set_board_status_input(Object *obj, const char *value,
     s->board_status_input_level = default_value;
     s->board_status_input_enabled = true;
 }
-/* split-source-end: 4c670bd1de459295 */
+/* split-source-end: 59318e1c293d7ede */
 /* split-source: 3c39913514fdbda8 */
 
 
@@ -1629,7 +1629,7 @@ void msm5xxx_poc_set_board_status_descriptor(Object *obj,
     s->board_status_input_descriptor = descriptor;
 }
 /* split-source-end: 85402e4209b62edb */
-/* split-source: ddb0de33795fcf54 */
+/* split-source: 13a9707ef62c5146 */
 
 
 char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp)
@@ -1653,8 +1653,8 @@ char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp)
         s->matrix_input_gpio_mask[1], s->matrix_input_gpio_port[2],
         s->matrix_input_gpio_mask[2]) : g_strdup("");
 }
-/* split-source-end: ddb0de33795fcf54 */
-/* split-source: 1e1113e160cf4944 */
+/* split-source-end: 13a9707ef62c5146 */
+/* split-source: 6550e929f255e747 */
 
 
 void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
@@ -1755,6 +1755,9 @@ invalid:
                "SENSE_ADDRESS:PORT0:MASK0:PORT1:MASK1:PORT2:MASK2"
                "[:SIDEBAND_MASK]");
 }
+/* split-source-end: 6550e929f255e747 */
+/* split-source: 1523b7dddb62730d */
+
 
 char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp)
 {
@@ -1766,6 +1769,9 @@ char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp)
                         s->matrix_input_gpio_port[0],
                         s->matrix_input_gpio_mask[0]) : g_strdup("");
 }
+/* split-source-end: 1523b7dddb62730d */
+/* split-source: 0e8b194c2f9f2da4 */
+
 
 /* One byte port drives the rows; five active-low lines sense the columns. */
 void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
@@ -1801,7 +1807,7 @@ void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
     s->matrix_input_host_enabled = true;
     s->matrix_input_enabled = true;
 }
-/* split-source-end: 1e1113e160cf4944 */
+/* split-source-end: 0e8b194c2f9f2da4 */
 /* split-source: 7e4238bca7bc3757 */
 
 

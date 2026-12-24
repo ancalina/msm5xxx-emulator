@@ -88,7 +88,7 @@ int msm5xxx_poc_host_input_can_read(void *opaque)
         MSM5XXX_POC_HOST_INPUT_SIZE - s->matrix_input_buffer_length : 0;
 }
 /* split-source-end: de0cac4bb43e2052 */
-/* split-source: 20ddc2bce6268a0d */
+/* split-source: 0549863cdc5d0605 */
 
 
 void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
@@ -170,7 +170,7 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
         msm5xxx_poc_input_stream_write(s);
     }
 }
-/* split-source-end: 20ddc2bce6268a0d */
+/* split-source-end: 0549863cdc5d0605 */
 /* split-source: ce3776c120296884 */
 
 

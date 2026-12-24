@@ -911,7 +911,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "c62eff38438b2902",
+    "dbdc8b32c16373af",
     ""
   ],
   [
@@ -1027,7 +1027,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "20ddc2bce6268a0d",
+    "0549863cdc5d0605",
     "static "
   ],
   "\n\nstatic bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);",
@@ -1165,12 +1165,12 @@
   "\nstatic void msm5xxx_poc_eeprom_gpio_write(void *opaque, hwaddr offset,\n                                         uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "7b2cee51b936aaac",
+    "f5ad0dc58b2b6cc1",
     ""
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "2980cbac49ff6fd0",
+    "a52b34e54386e84c",
     "static "
   ],
   [
@@ -1507,7 +1507,7 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "9e9140b5220f0a5f",
+    "93c49df72f1b645c",
     "static "
   ],
   [
@@ -4436,7 +4436,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1e183a9b9ece0883",
+    "3751eacf868c5ad6",
     "static "
   ],
   [
@@ -4721,7 +4721,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "915a2a8a72205d64",
+    "a5145aee5e69b373",
     "static "
   ],
   [
@@ -4796,7 +4796,7 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "4c670bd1de459295",
+    "59318e1c293d7ede",
     "static "
   ],
   [
@@ -4816,7 +4816,7 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "aa6cf712c23ccba7",
+    "46132452afeadc97",
     "static "
   ],
   [
@@ -4936,13 +4936,23 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "ddb0de33795fcf54",
+    "13a9707ef62c5146",
     "static "
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "1e1113e160cf4944",
+    "6550e929f255e747",
     "static "
+  ],
+  [
+    "msm5xxx-poc-gpio-eeprom.c",
+    "1523b7dddb62730d",
+    ""
+  ],
+  [
+    "msm5xxx-poc-gpio-eeprom.c",
+    "0e8b194c2f9f2da4",
+    ""
   ],
   [
     "msm5xxx-poc-flash.c",
@@ -4951,7 +4961,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "a1cd51028c81bdc5",
+    "abedf33fd1e6d497",
     "static "
   ],
   [
@@ -5426,7 +5436,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "fd0bbaaebe651800",
+    "ce46a7f70df89e5f",
     ""
   ],
   [

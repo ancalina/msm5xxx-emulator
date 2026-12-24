@@ -819,7 +819,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: c62eff38438b2902 */
+/* split-source: dbdc8b32c16373af */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1655,7 +1655,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: c62eff38438b2902 */
+/* split-source-end: dbdc8b32c16373af */
 /* split-source: f59cb72b52c07ddf */
 
 
