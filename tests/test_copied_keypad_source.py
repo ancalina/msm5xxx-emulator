@@ -117,6 +117,12 @@ class CopiedKeypadSourceTests(unittest.TestCase):
         matrix, error = qemu_low5_matrix_property(bytes(image), config, profile)
         self.assertIsNone(error)
         self.assertEqual(matrix, 'matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000')
+        # The restore helper's last store names the port of the sixth row.
+        struct.pack_into('<2H', image, 0x12a, 0x89b9, 0x683a)
+        matrix, error = qemu_low5_matrix_property(bytes(image), config, profile)
+        self.assertIsNone(error)
+        self.assertEqual(matrix, 'matrix-halfword-five-wires=3000728:1f:3000720:10:543210:68808000')
+        self.assertEqual((profile['row_ports'], profile['row_masks']), ([0x03000728, 0x03000720], [0x1f, 0x10]))
         rex, error = qemu_low5_rex_c80_property(config, profile)
         self.assertIsNone(error)
         self.assertIsNotNone(rex)
