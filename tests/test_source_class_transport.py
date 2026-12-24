@@ -294,7 +294,8 @@ class SourceClassTransportTests(unittest.TestCase):
                        admission='temporary-evidence-gated', base=0x4000,
                        size=0x3000, sector_size=0x1000, backing_size=0x4000,
                        id0=0x98, id1=0x95, guard_intervals=[[0x20, 0x40], [0x50, 0x58]])
-        module = SimpleNamespace(find_amd_bank_profile=lambda *_: (profile, 'accepted'))
+        module = SimpleNamespace(find_autoselect_x16_nor_profile=lambda *_: None,
+                                 find_amd_bank_profile=lambda *_: (profile, 'accepted'))
         with patch.dict(sys.modules, {'msm5xxx_emulator.detection.devices.storage.amd_bank': module}):
             self.assertEqual(qemu_amd_bank_profile(image, image, c), (profile, None))
             nv = bytearray(image); nv[0x4000] = 0x55
