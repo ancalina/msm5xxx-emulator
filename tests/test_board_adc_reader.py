@@ -13,6 +13,7 @@ from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_DATA_AD
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_READ_OFFSET)
 from msm5xxx_emulator.detection.registry import device_domain
 detect = boot_plan.detect
+from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_STACK_CHECKED_BL_OFFSETS, BOARD_ADC_READER_STACK_CHECKED_FIXED)
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_EXTENDED_FIXED, BOARD_ADC_READER_EXTENDED_SIZE, BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_FOUR_SELECTOR_FIXED, BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED, BOARD_ADC_READER_LITERAL, BOARD_ADC_READER_REORDERED_FIXED, BOARD_ADC_READER_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_SELECTOR_FIXED, BOARD_ADC_READER_SELECTOR_SIZE, BOARD_ADC_READER_VARIANT_SIZE, board_adc_reader_at, board_adc_reader_read_offset_at, find_dc0_board_adc_profile)
 from corpus import FIRMWARE_ROOT
 
@@ -131,6 +132,31 @@ class BoardADCReaderTests(unittest.TestCase):
             struct.pack_into("<HH", image, site, 0xF000 | (delta >> 12 & 0x7FF), 0xF800 | (delta >> 1 & 0x7FF))
         self.assertTrue(board_adc_reader_at(image, 0))
         self.assertEqual(find_board_adc_reader(image), 0)
+
+    def test_stack_checked_reader_binds_the_controller_without_a_chipset_name(self) -> None:
+        from types import SimpleNamespace
+        from msm5xxx_emulator.detection.devices.sbi.projection import bootstrap_property
+        image = bytearray(0x200)
+        for offset, expected in BOARD_ADC_READER_STACK_CHECKED_FIXED:
+            image[offset:offset + len(expected)] = expected
+        struct.pack_into("<I", image, 0xB0, BOARD_ADC_READER_LITERAL)
+        image[0x100:0x102] = b"\x70\x47"
+        for site in BOARD_ADC_READER_STACK_CHECKED_BL_OFFSETS:
+            delta = 0x100 - (site + 4)
+            struct.pack_into("<HH", image, site, 0xF000 | (delta >> 12 & 0x7FF), 0xF800 | (delta >> 1 & 0x7FF))
+        image = bytes(image)
+        self.assertEqual(find_board_adc_reader(image), 0)
+        self.assertEqual(image[0x98:0x9A], b"\x80\x89")
+        config = SimpleNamespace(chipset="MSM5xxx", board_adc_reader_address=0, flash_size=len(image))
+        self.assertEqual(bootstrap_property(config, original=image, loaded=image), ("sbi=on", None))
+        self.assertEqual(bootstrap_property(config, original=image, loaded=bytes(len(image))), (None, "sbi-adc-source-unclosed"))
+        self.assertEqual(bootstrap_property(config, original=bytes(len(image)), loaded=image), (None, None))
+        self.assertEqual(bootstrap_property(config), (None, None))
+        for at in (0x04, 0x34, 0x99, 0xB0):
+            changed = bytearray(image)
+            changed[at] ^= 1
+            self.assertIsNone(find_board_adc_reader(bytes(changed)))
+        self.assertIsNone(find_board_adc_reader(image[:0xB3]))
 
     def test_four_selector_reader_grammar_is_exact(self) -> None:
         image = bytearray(0x200)
