@@ -11,6 +11,10 @@ from msm5xxx_emulator.detection.facts import facts_for
 _POLL = bytes.fromhex('64490120097a02231940022900d000200006000e05905e490598c97b88422dd005985b49c873'
                       '7bf095f90004000c009005990620002900d1082007063f0e5449087b032802d1ff20fff730fe381cfff7')
 _INIT = bytes.fromhex('524c0120217a02231940022900d000204f4ff873f97b0620002900d108200006000efff703fb')
+# The same contact in a poll that keeps its event in R5 and hops over a branch island.
+_ISLAND_POLL = bytes.fromhex('84490120097a02231940022900e0ece000d0002005062d0e7a48c07b854227d07848c57300f1bffa0604'
+                             '360c0620002d00d1082005062d0e7248007b032802d1ff20fff796fd281cfff793fdff20fff790fd')
+_ISLAND_INIT = bytes.fromhex('397a012002231940022900d000203b4ff873f97b0620002900d108200006000efff770faff20fff76dfa')
 # Bit 4 low selects event 0x51 ahead of the matrix scan, then joins its debounce.
 _END = bytes.fromhex('f0b5494da87b00286cd14848042115f08dfe0027464c2079102318400126002801d151274ee0')
 _JOIN = bytes.fromhex('297b01290dd00020022910d0032921d1002f05d168732e73ff20fff74fff14e004e06f73002f'
@@ -39,8 +43,23 @@ def _unique(image, pattern, anchor, size, calls, literals):
     return found[0] if len(found) == 1 else None
 
 
+def _island_flip_status(image, poll):
+    init = _unique(image, _ISLAND_INIT, 2, 12, (0x20, 0x26), ((0x0e, 7),))
+    if init is None:
+        return None
+    _, calls, values = poll
+    sinks = {calls[0x42], calls[0x48], calls[0x4e], *init[1].values()}
+    states = {values[0x18], values[0x20], values[0x38], init[2][0x0e]}
+    if not 0x03000000 <= values[0] < 0x03001000 or len(sinks) != 1 or len(states) != 1:
+        return None
+    return BoardStatusInput(values[0] + 8, 2, 2)
+
+
 def find_flip_status(image):
     """Return the flip contact, open by default, when boot and poll post the same events."""
+    island = _unique(image, _ISLAND_POLL, 2, 12, (0x24, 0x42, 0x48, 0x4e), ((0, 1), (0x18, 0), (0x20, 0), (0x38, 0)))
+    if island is not None:
+        return _island_flip_status(image, island)
     poll = _unique(image, _POLL[:-2], 2, 14, (0x26, 0x48), ((0, 1), (0x16, 1), (0x22, 1), (0x3e, 1)))
     init = _unique(image, _INIT, 2, 14, (0x22,), ((0, 4), (0x10, 7)))
     if poll is None or init is None:

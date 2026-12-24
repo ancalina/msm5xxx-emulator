@@ -99,6 +99,18 @@ class BytePhaseTests(unittest.TestCase):
         self.assertEqual(profile['event_load_site'], details['sense'] + 22)
         self.assertFalse(profile['labels_verified'])
 
+    def test_navigation_names_need_the_whole_key_set_once(self):
+        image, _ = fixture()
+        codes = bytes((9, 0x14, 0x12, 0x16, 0x11, 0x0f, 0x13, 0x10, 0x50, 0x52)) + b'123456789*0#'
+        image[0x14e4:0x1500] = codes + bytes(6)
+        _, profile = byte_row_property(bytes(image), self.config)
+        self.assertTrue(profile['labels_verified'])
+        self.assertEqual(profile['navigation_events'][1], 0x14)
+        image[0x14e4 + len(codes)] = 0x14
+        _, profile = byte_row_property(bytes(image), self.config)
+        self.assertFalse(profile['labels_verified'])
+        self.assertNotIn('navigation_events', profile)
+
     def test_unclosed_seventh_phase_is_rejected_instead_of_reported_as_six(self):
         image, details = fixture()
         for site in (0x228, 0x21e, details['finish'] + 28, details['extra'] + 22):

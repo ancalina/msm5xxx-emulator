@@ -15,6 +15,9 @@ from .startup_copy import reset_linked_input_copy
 
 GRAMMAR = "byte-row-six-keypad-v1"
 PHASE_GRAMMAR = "byte-row-seven-keypad-v1"
+# Host key bit to event, from menu, list and volume behavior of this driver:
+# menu, up, left, OK, right, volume down, down, volume up.
+_PHASE_NAVIGATION = {0: 0x09, 1: 0x14, 4: 0x12, 5: 0x16, 6: 0x11, 8: 0x0f, 9: 0x13, 10: 0x10}
 _PORTS = (0x03000660, 0x03000664, 0x03000668, 0x0300066c,
           0x03000720, 0x03000724, 0x03000728)
 
@@ -311,6 +314,14 @@ def _status_inputs(image, profile, config):
                                     *((literal.pool, 4) for literal in literals)})}}
 
 
+def _phase_navigation(codes):
+    """Name the seven-row keys only when the table holds the whole set once."""
+    if codes is None or any(codes.count(event) != 1 for event in
+                            (*_PHASE_NAVIGATION.values(), 0x50, 0x52, *b"123456789*0#")):
+        return {}
+    return dict(_PHASE_NAVIGATION)
+
+
 def find_byte_row_scanners(image, config):
     facts = facts_for(image)
     found = []
@@ -397,13 +408,15 @@ def find_byte_row_scanners(image, config):
             dependencies.update(copy.evidence)
             if any(copy.source_address(address, size) is None for address, size in ram_dependencies):
                 continue
+        navigation = _phase_navigation(phase_codes)
         found.append({"grammar": PHASE_GRAMMAR if phase is not None else GRAMMAR, "rows": rows, "columns": 4,
             **({"phase_sense_site": phase[1], "read_sites": [presence[0], sense, phase[1]]} if phase is not None else {}),
             "sense_address": literal + 4, "presence_site": presence[0], "sense_site": sense,
             **({"event_load_site": event_load, "event_register": _word(image, event_load) & 7,
                 "event_table": events_at, "event_codes": phase_codes if phase_codes is not None else list(image[events_at:events_at + 24])}
                if events_at is not None else {"key_table_status": "not-source-closed"}),
-            "labels_verified": phase is None and events_at is not None and all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
+            **({"navigation_events": navigation} if navigation else {}),
+            "labels_verified": bool(navigation) or phase is None and events_at is not None and all(image[events_at:events_at + 24].count(event) == 1 for event in b"123456789*0#"),
             "row_ports": [port for port, _ in ports], "row_masks": [mask for _, mask in ports],
             "row_wire_order": order, "row_loop": loop, "no_key": 15, "row_active_level": 0,
             "single_key_column_sense": [14, 13, 11, 7],

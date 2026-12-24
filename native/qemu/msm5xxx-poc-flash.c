@@ -3561,7 +3561,7 @@ void msm5xxx_poc_set_amd_x16_nor(Object *obj, const char *value,
             size > UINT32_MAX - base || sector_size < 0x1000 ||
             sector_size & (sector_size - 1) || base % sector_size ||
             size % sector_size || id0 > UINT16_MAX || id1 > UINT16_MAX ||
-            options > 1) {
+            options > 2) {
         error_setg(errp,
                    "amd-x16-nor must be BASE:SIZE:SECTOR:ID0:ID1:OPTIONS");
         return;
