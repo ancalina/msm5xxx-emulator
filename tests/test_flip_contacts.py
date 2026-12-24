@@ -202,7 +202,7 @@ class FlipContactTests(unittest.TestCase):
             return line_end_contact(bytes(image), POLL + 6, 0x01000100, ports, order, events)
 
         self.assertEqual(cell(), (1, 4))
-        for rejected in ({'change': 8}, {'change': 0x6A}, {'literal': 0x01000200}, {'ports': ports[::-1]},
+        for rejected in ({'events': events[:-1]}, {'change': 8}, {'change': 0x6A}, {'literal': 0x01000200}, {'ports': ports[::-1]},
                          {'events': [1] * 30}, {'events': [1] * 24 + [0] * 6}, {'order': [0, 1, 2, 3, 4, 5]}):
             with self.subTest(rejected):
                 self.assertIsNone(cell(**rejected))

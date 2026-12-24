@@ -149,7 +149,7 @@ def line_end_contact(image, first_read, descriptor, ports, order, events):
     match = match_thumb_pattern(image, first_read - 6, _LINE_CHECK, (0x12, 0x2a, 0x2e, 0x44, 0x48, 0x5c),
                                 ((0, 0), (0x16, 4), (0x60, 4)))
     if (match is None or set(match[1].values()) != {descriptor}
-            or ports != [0x03000724, 0x03000728] or len(order) != 6):
+            or ports != [0x03000724, 0x03000728] or sorted(order) != list(range(6)) or len(events) != 30):
         return None
     # Wires are numbered bit 14 first, then bits 0 to 4 of the second port.
     low = [row for row, wire in enumerate(order) if wire not in (0, 1, 2)]

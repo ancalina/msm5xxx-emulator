@@ -39,7 +39,6 @@ _DESCRIPTOR_POLL = bytes.fromhex('4b49012049680988490900d20020ea7b45491043000600
 _DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716fd')
 
 
-
 def _unique(image, pattern, anchor, size, calls, literals):
     """Match the only occurrence of a fixed instruction run and its masked sites."""
     found = []
@@ -50,7 +49,6 @@ def _unique(image, pattern, anchor, size, calls, literals):
             found.append((cursor - anchor, *match))
         cursor += 2
     return found[0] if len(found) == 1 else None
-
 
 
 def _island_flip_status(image, poll):
@@ -64,19 +62,6 @@ def _island_flip_status(image, poll):
         return None
     return BoardStatusInput(values[0] + 8, 2, 2)
 
-def _descriptor_flip_status(image):
-    """The keypad driver's GPIO descriptor names the flip port."""
-    init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
-    if init is None or len(set(init[1].values())) != 1:
-        return None
-    row = _descriptor_mmio_provenance(image, init[2][0])
-    if row is None or row['kind'] != 'validated-scatter':
-        return None
-    port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
-    return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None
-
-
-
 def find_flip_status(image):
     """Return the flip contact, open by default, when boot and poll post the same events."""
 
@@ -84,7 +69,7 @@ def find_flip_status(image):
     if island is not None:
         return _island_flip_status(image, island)
 
-    descriptor = _descriptor_flip_status(image)
+    descriptor = find_descriptor_flip(image)
     if descriptor is not None:
         return descriptor
 
@@ -120,8 +105,17 @@ def find_fold_poll(image):
         if 0x03000000 <= port < 0x03001000:
             found.add(BoardStatusInput(port, 8, 8))
     return next(iter(found)) if len(found) == 1 else None
-def find_descriptor_flip(image, config):
+def find_descriptor_flip(image, config=None):
     """Return the flip contact read through an initialised port table, open by default."""
+    if config is None:
+        init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
+        if init is None or len(set(init[1].values())) != 1:
+            return None
+        row = _descriptor_mmio_provenance(image, init[2][0])
+        if row is None or row['kind'] != 'validated-scatter':
+            return None
+        port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
+        return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None
     linker = getattr(config, 'linker', None)
     poll = _unique(image, _DESCRIPTOR_POLL, 2, 14, (0x26,), ((0, 1), (0x10, 1), (0x20, 1)))
     if poll is None or linker is None or poll[2][0x10] != poll[2][0x20]:
