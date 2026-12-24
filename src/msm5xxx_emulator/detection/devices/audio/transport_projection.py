@@ -22,7 +22,8 @@ def qemu_tone_property(image: bytes, config: object) -> str | None:
         return None
     grammar = tone.get("grammar")
     linked_counts = {"linked-divider-cfg-plus-ten-strb-v1": 10,
-                     "linked-divider-cfg-plus-control-strb-v1": 12}
+                     "linked-divider-cfg-plus-control-strb-v1": 12,
+                     "note-table-plus-control-strb-v1": 12}
     if grammar in linked_counts:
         limit = getattr(config, "flash_size", None)
         spans = tone.get("source_dependencies")
