@@ -1,14 +1,23 @@
 from __future__ import annotations
+from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
+
+_PER_WORD_WRITER_PREFIX = bytes.fromhex(
+    "f8b5041c8818171c3c4a1268ff32c13293695b00984205d8"
+)
+_PER_WORD_WRITER_CALLS = (0x4A, 0x64, 0x6C, 0xA2, 0xBE, 0xC6, 0xD4, 0xE8, 0xF2)
 
 def find_embedded_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, int, int, int] | None:
     """Return a uniquely linked Fujitsu command-bus region in the dump."""
     from . import FUJITSU_MB84VD2219X_IDS, find_all, find_fujitsu_x16_bulk_write, struct
     device_size = 0x200000
     device_id = FUJITSU_MB84VD2219X_IDS[0] | (FUJITSU_MB84VD2219X_IDS[1] << 16)
-    if (b"fs_fujitsu.c\0" not in image or flash_size <= 0 or flash_size > len(image)):
+    if flash_size <= 0 or flash_size > len(image):
         return None
+    has_source_marker = b"fs_fujitsu.c\0" in image
     profiles: list[tuple[int, int, int, int]] = []
     for descriptor in find_all(image, struct.pack("<I", device_id)):
+        if not has_source_marker:
+            break
         if descriptor & 3 or descriptor + 0x2C > flash_size:
             continue
         identity, reserved, banks, usable_base, usable_size = (struct.unpack_from("<5I", image, descriptor))
@@ -36,7 +45,8 @@ def find_embedded_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, 
             continue
         profiles.append((command_base, device_size, *FUJITSU_MB84VD2219X_IDS))
     # Later inline layout places 112 sector entries before seven callbacks.
-    name_positions = find_all(image, b"Fujitsu MB84VD2219X\0")
+    name_positions = (find_all(image, b"Fujitsu MB84VD2219X\0")
+                      if has_source_marker else ())
     if len(name_positions) == 1:
         for descriptor in find_all(image, struct.pack("<I", name_positions[0])):
             if descriptor & 3 or descriptor + 8 > flash_size:
@@ -66,7 +76,68 @@ def find_embedded_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, 
                 1 >= flash_size for pointer in functions)):
                 continue
             profiles.append((command_base, physical_size, *FUJITSU_MB84VD2219X_IDS))
+    if not profiles:
+        profiles = _second_chip_partitions(image, flash_size)
     return profiles[0] if len(profiles) == 1 else None
+
+def _second_chip_partitions(image: bytes, flash_size: int) -> list[tuple[int, int, int, int]]:
+    """Partitions inside the uniform sectors of an 8 MiB dual-boot chip that ends the NOR space."""
+    # shortcut: only uniform-sector 8 MiB geometry is admitted; extend when another code-linked layout is proven.
+    from . import FUJITSU_MB84VD2219X_IDS, find_all, struct
+    size, sector = 0x800000, 0x10000
+    profiles = []
+    # Autoselect IDs, reserved word, one bank, then base, size, read and program callbacks.
+    for info in find_all(image, struct.pack("<2H2I", 0x98, 0x9C, 0, 1)):
+        if info & 3 or info + 0x2C > flash_size:
+            continue
+        base, length, *functions = struct.unpack_from("<8I", image, info + 0xC)
+        writer = functions[1] & ~1
+        command_base = _per_word_unlock_writer_base_at(image, writer)
+        if command_base is None or command_base <= 0 or command_base % size:
+            continue
+        boundaries = (list(range(command_base, command_base + sector, 0x2000))
+                      + list(range(command_base + sector,
+                                   command_base + size - sector, sector))
+                      + list(range(command_base + size - sector,
+                                   command_base + size, 0x2000)))
+        count = length // sector
+        record = info - 8 - 4 * count
+        if (len(find_all(image, struct.pack(f"<{len(boundaries)}I", *boundaries))) != 1
+            or length <= 0 or length % sector or base % sector or base < command_base + sector or base + length > command_base + size - sector or record < 0
+            or image[record + 4:info] != struct.pack("<I", count) + struct.pack("<I", sector) * count
+            or any(not pointer & 1 or pointer >= flash_size for pointer in functions)
+            ):
+            continue
+        profiles.append((command_base, size, *FUJITSU_MB84VD2219X_IDS))
+    return profiles
+
+# shortcut: only this linked two-cycle Thumb writer is admitted; extend after another programmer sequence is proven.
+def _per_word_unlock_writer_base_at(image: bytes, entry: int) -> int | None:
+    """Return the address bus base proved by a linked two-cycle x16 programmer."""
+    if (type(entry) is not int or entry < 0 or entry & 1 or
+            entry + 0x108 > len(image) or
+            image[entry:entry + len(_PER_WORD_WRITER_PREFIX)] != _PER_WORD_WRITER_PREFIX):
+        return None
+    if (image[entry + 0x50:entry + 0x54] != bytes.fromhex("aa215181") or
+            image[entry + 0x56:entry + 0x5E] != bytes.fromhex("55219982a0215181") or
+            image[entry + 0xA8:entry + 0xAC] != bytes.fromhex("aa215181") or
+            image[entry + 0xAE:entry + 0xB6] != bytes.fromhex("55219982a0215181")):
+        return None
+    unlock_a = thumb_literal_value(image, entry + 0x4E, 2)
+    unlock_b = thumb_literal_value(image, entry + 0x54, 3)
+    if unlock_a is None or unlock_b is None or unlock_a - 0xAAA0 != unlock_b - 0x5540:
+        return None
+    command_base = unlock_a - 0xAAA0
+    if command_base <= 0:
+        return None
+    call_offsets = tuple(offset for offset in range(0, 0xFC, 2)
+                         if thumb_bl_target(image, entry + offset) is not None)
+    if call_offsets != _PER_WORD_WRITER_CALLS:
+        return None
+    if not all((target := thumb_bl_target(image, entry + offset)) is not None
+               and 0 <= target < len(image) for offset in _PER_WORD_WRITER_CALLS):
+        return None
+    return command_base
 
 def find_compound_fujitsu_layout(image: bytes, load_address: int = 0) -> tuple[int, int] | None:
     """Return primary/secondary sizes for a complete Fujitsu 4+2 MiB dump."""

@@ -850,6 +850,9 @@ class PageProtocolMixin:
         write stream after it has happened.  The ordinary command decoders
         take precedence and therefore remain lossless for known panels.
         """
+        # Once the source-bound main panel drew a frame, other ports belong to a second LCD.
+        if getattr(self._lcd_b0_source_page, 'owns_primary', False):
+            return
         if (lowbyte_page_sidecar
                 and self._lcd_lowbyte_page_raw_word(address, size, value)):
             return
