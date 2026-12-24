@@ -244,8 +244,52 @@ static void dual_checks(void) {
   memset(&s,0,sizeof(s));err=NULL;msm5xxx_poc_set_dmd5000(&s,bad[i],&err);assert(err && !s.dmd5100_enabled);
  }
 }
+static void shifted_checks(void) {
+ for(unsigned branch=0;branch<2;branch++) {
+  MSM5xxxPOCMachineState s=fresh();s.dmd5000_dual=true;s.dmd5000_layout=1;
+  s.dmd5000_descriptor[0]=0x2000;s.dmd5000_descriptor[1]=0x2100;
+  s.dmd5000_payload[0]=0x3000;s.dmd5000_payload[1]=0x3100;
+  memset(test_rom,0,sizeof(test_rom));
+  for(unsigned k=0;k<2;k++) {
+   unsigned d=s.dmd5000_descriptor[k],v=s.dmd5000_payload[k];
+   test_rom[d]=v&255;test_rom[d+1]=v>>8;test_rom[d+6]=6;
+  }
+  select_state(&s);
+  cpu.env.regs[7]=0;wr(&s,2,0x1a,0,1);wr(&s,0,0x34,0,2);
+  assert(s.dmd5000_selected==2 && s.dmd5100_phase==DMD5100_PROGRAM);
+  MSM5xxxPOCMachineState saved=s;
+  /* The first pair must name one of the two descriptors. */
+  cpu.env.regs[2]=0x2200;wr(&s,1,branch?0x56:0x78,odd(0),2);assert(s.dmd5100_phase==DMD5100_REJECTED);
+  s=saved;
+  for(unsigned i=0;i<3;i++) {
+   cpu.env.regs[7]=2*i;cpu.env.regs[2]=s.dmd5000_descriptor[branch];
+   wr(&s,1,branch?0x56:0x78,odd(i),2);assert(s.dmd5000_selected==branch);
+   cpu.env.regs[1]=s.dmd5000_payload[branch];wr(&s,1,branch?0x5c:0x7e,even(i),2);
+  }
+  assert(s.dmd5100_phase==DMD5100_FULL);
+  wr(&s,2,0x90,1,1);wr(&s,3,0x9e,0xe,1);wr(&s,4,0xa2,0,1);rd(&s,3,0xa4,1);
+  assert(s.dmd5100_phase==DMD5100_EVEN && s.dmd5100_barrier);
+  cpu.env.regs[2]=s.dmd5100_payload;cpu.env.regs[3]=3;
+  for(unsigned i=0;i<3;i++) {
+   cpu.env.regs[0]=i;cpu.env.regs[4]=2*i;cpu.env.regs[6]=0x3000760;
+   saved=s;rd(&s,3,branch?0xe0:0xc0,2);assert(s.dmd5100_phase==DMD5100_REJECTED);s=saved;
+   assert(rd(&s,3,branch?0xc0:0xe0,2)==even(i));
+  }
+  assert(s.dmd5100_phase==DMD5100_EVEN_DONE);
+  wr(&s,4,0xf4,0,1);rd(&s,3,0xf8,1);
+  for(unsigned i=0;i<3;i++) {
+   cpu.env.regs[0]=i;cpu.env.regs[7]=2*i;cpu.env.regs[4]=0x3000760;
+   assert(rd(&s,4,branch?0x11a:0x13c,2)==odd(i));
+  }
+  assert(s.dmd5100_phase==DMD5100_ODD_DONE);
+  wr(&s,3,0x150,0,1);assert(s.dmd5100_phase==DMD5100_CLOSED);
+ }
+ MSM5xxxPOCMachineState s={0};Error *err=NULL;
+ msm5xxx_poc_set_dmd5000(&s,"1000:2000:3000:2100:3100:3:1",&err);
+ assert(!err && s.dmd5000_dual && s.dmd5000_layout==1 && s.dmd5100_count==3);
+}
 int main(void){
- dual_checks();finds=unrefs=0;
+ dual_checks();shifted_checks();finds=unrefs=0;
 
  MSM5xxxPOCMachineState s=fresh(),saved;Error *err=NULL;char *text;
  select_state(&s);assert(msm5xxx_poc_dmd5100_topology(&s));assert(finds==unrefs);

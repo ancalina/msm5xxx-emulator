@@ -322,6 +322,10 @@ def qemu_audio_sites(audio: object) -> str | None:
     shifted_ma2 = (family == "ma2" and grammar == "ma2-command-v1" and audio.get("static_status") == "accepted"
         and audio.get("source_class") == "shifted-paired-port-command-v1" and type(base) is int
         and 0x02001000 <= base <= 0x02ffff00 and data_offset == 2)
+    # This class may use the chip select between the primary flash and RAM.
+    shifted_ma2 = shifted_ma2 or (family == "ma2" and grammar == "ma2-command-v1" and audio.get("static_status") == "accepted"
+        and audio.get("source_class") == "cached-index-port-command-v1" and type(base) is int and data_offset == 2
+        and (0x00800000 <= base <= 0x00ffff00 or 0x02001000 <= base <= 0x02ffff00))
     ma2 = (family == "ma2" and type(base) is int and (0x02001000 <= base < 0x02800000 or base == 0x02880000 and audio.get("sites") == { "read_2":[0x1595c4],
         "write_0":[0x15953c, 0x15957e, 0x1595be, 0x159f2c], "write_2":[0x159542, 0x159590], }) and type(data_offset) is int and data_offset == 2 and (base +
         data_offset < 0x02800000 or base == 0x02880000) and (base + data_offset < 0x02200000 or base >= 0x02201000)) or shifted_ma2 or banked_ma2

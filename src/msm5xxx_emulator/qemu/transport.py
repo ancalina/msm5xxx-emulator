@@ -1305,7 +1305,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 input_profile=self.matrix_input_profile,
                 eeprom_window=device_domain('eeprom').eeprom_gpio_window(eeprom_profile),
                 layout_claimed=ma2_patch is not None or any(value is not None for value in (
-                    ram_reserved, primary_profile, record_profile, mapped_primary_profile,
+                    ram_reserved, record_profile, mapped_primary_profile,
                     upper_x16_profile, intel_profile if sharp_intel is None else None, amd_profile,
                     self.config.upper_flash_address, self.config.secondary_flash_address,
                     self.config.native_nand_profile, self.config.nand_image)),

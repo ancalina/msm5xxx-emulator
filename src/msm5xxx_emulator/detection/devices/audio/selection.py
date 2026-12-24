@@ -15,7 +15,7 @@ def ma2_eligible(audio, config, *, upper_nor_present=False):
             or audio.get('family') != 'ma2' or audio.get('grammar') != 'ma2-command-v1'):
         return False
     source_bound = audio.get('source_class') in (
-        'banked-register-port-v1', 'shifted-paired-port-command-v1')
+        'banked-register-port-v1', 'shifted-paired-port-command-v1', 'cached-index-port-command-v1')
     if not source_bound:
         return config.ma2_silent_boot_address is not None or audio.get('base') == 42467328
     # A source-qualified banked transport does not require a boot-wait patch.

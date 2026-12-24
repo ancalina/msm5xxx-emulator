@@ -376,8 +376,17 @@ static bool msm5xxx_poc_dmd5000_descriptors_valid(MSM5xxxPOCMachineState *s)
 static bool msm5xxx_poc_dmd5000_write_next(MSM5xxxPOCMachineState *s,
     unsigned port, uint64_t value, unsigned size)
 {
+    /* Mode, pair (and its second branch), release, readback, rewinds, close. */
+    static const struct DMD5000Layout {
+        uint16_t mode, odd, even, branch, release, readback, rewind, second, close;
+    } layouts[] = {
+        {0x32, 0x52, 0x58, 0x20, 0x8a, 0x98, 0x9c, 0xfa, 0x160},
+        {0x34, 0x56, 0x5c, 0x22, 0x90, 0x9e, 0xa2, 0xf4, 0x150},
+    };
+    const struct DMD5000Layout *pc = &layouts[s->dmd5000_layout];
     uint32_t *r = s->cpu->env.regs;
     unsigned p = s->dmd5100_phase, n = s->dmd5100_count;
+    uint32_t descriptor = r[s->dmd5000_layout ? 2 : 3];
     if (port == 2 && size == 1 && value == 0 && r[7] == 0 &&
         msm5xxx_poc_dmd5100_pc(s, 0x1a)) {
         if (!msm5xxx_poc_dmd5000_descriptors_valid(s)) {
@@ -390,33 +399,41 @@ static bool msm5xxx_poc_dmd5000_write_next(MSM5xxxPOCMachineState *s,
         s->dmd5000_selected = 2;
         return true;
     }
-    if (port == 0 && size == 2 && value == 0 && p == DMD5100_HOLD &&
-        r[7] == 0 && msm5xxx_poc_dmd5100_pc(s, 0x32)) {
+    bool mode = port == 0 && size == 2 && value == 0 && p == DMD5100_HOLD &&
+        r[7] == 0 && msm5xxx_poc_dmd5100_pc(s, pc->mode);
+    if (mode && s->dmd5000_layout) {
+        /* The descriptor pointer is gone here; the first pair selects it. */
+        s->dmd5100_phase = DMD5100_PROGRAM;
+        return true;
+    }
+    if (mode || (s->dmd5000_layout && port == 1 && p == DMD5100_PROGRAM &&
+                 s->dmd5000_selected > 1)) {
         for (unsigned i = 0; i < 2; i++) {
-            if (r[3] == s->dmd5000_descriptor[i]) {
+            if (descriptor == s->dmd5000_descriptor[i]) {
                 s->dmd5000_selected = i;
                 s->dmd5100_descriptor = s->dmd5000_descriptor[i];
                 s->dmd5100_payload = s->dmd5000_payload[i];
-                s->dmd5100_phase = DMD5100_PROGRAM;
-                return true;
             }
         }
-        return false;
+        if (mode && s->dmd5000_selected < 2) {
+            s->dmd5100_phase = DMD5100_PROGRAM;
+            return true;
+        }
     }
     if (s->dmd5000_selected > 1) {
         return false;
     }
-    unsigned branch = s->dmd5000_selected == 0 ? 0x20 : 0;
+    unsigned branch = s->dmd5000_selected == 0 ? pc->branch : 0;
     if (port == 1 && size == 2 && value <= UINT16_MAX && p == DMD5100_PROGRAM &&
-        r[3] == s->dmd5100_descriptor && r[7] == 2 * s->dmd5100_pairs &&
+        descriptor == s->dmd5100_descriptor && r[7] == 2 * s->dmd5100_pairs &&
         s->dmd5100_pairs < n) {
-        if (!s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x52 + branch)) {
+        if (!s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, pc->odd + branch)) {
             s->dmd5100_odd[s->dmd5100_pairs] = value;
             s->dmd5100_half_pending = true;
             return true;
         }
-        if (s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, 0x58 + branch) &&
-            r[2] == s->dmd5100_payload) {
+        if (s->dmd5100_half_pending && msm5xxx_poc_dmd5100_pc(s, pc->even + branch) &&
+            r[s->dmd5000_layout ? 1 : 2] == s->dmd5100_payload) {
             s->dmd5100_even[s->dmd5100_pairs++] = value;
             s->dmd5100_half_pending = false;
             if (s->dmd5100_pairs == n) {
@@ -427,21 +444,21 @@ static bool msm5xxx_poc_dmd5000_write_next(MSM5xxxPOCMachineState *s,
         return false;
     }
     if (port == 2 && size == 1 && value == 1 && p == DMD5100_FULL &&
-        !s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, 0x8a)) {
+        !s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, pc->release)) {
         s->dmd5000_released = true;
     } else if (port == 3 && size == 1 && value == 0x0e && p == DMD5100_FULL &&
-        s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, 0x98)) {
+        s->dmd5000_released && msm5xxx_poc_dmd5100_pc(s, pc->readback)) {
         s->dmd5100_phase = DMD5100_MODE;
     } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_MODE &&
-        msm5xxx_poc_dmd5100_pc(s, 0x9c)) {
+        msm5xxx_poc_dmd5100_pc(s, pc->rewind)) {
         s->dmd5100_phase = DMD5100_EVEN;
         s->dmd5100_barrier = false;
     } else if (port == 4 && size == 1 && value == 0 && p == DMD5100_EVEN_DONE &&
-        msm5xxx_poc_dmd5100_pc(s, 0xfa)) {
+        msm5xxx_poc_dmd5100_pc(s, pc->second)) {
         s->dmd5100_phase = DMD5100_ODD;
         s->dmd5100_barrier = false;
     } else if (port == 3 && size == 1 && value == 0 && p == DMD5100_ODD_DONE &&
-        msm5xxx_poc_dmd5100_pc(s, 0x160)) {
+        msm5xxx_poc_dmd5100_pc(s, pc->close)) {
         s->dmd5100_phase = DMD5100_CLOSED;
     } else {
         return false;
@@ -457,6 +474,13 @@ static bool msm5xxx_poc_dmd5000_read_context(MSM5xxxPOCMachineState *s, bool eve
 {
     uint32_t *r = s->cpu->env.regs;
     unsigned branch = s->dmd5000_selected == 0 ? 0x24 : 0;
+    if (s->dmd5000_layout) {
+        branch = s->dmd5000_selected == 0 ? (even ? 0x20 : 0x22) : 0;
+        return s->dmd5000_selected < 2 && r[0] == index &&
+            r[even ? 4 : 7] == 2 * index && r[even ? 6 : 4] == 0x03000760 &&
+            r[2] == s->dmd5100_payload && r[3] == s->dmd5100_count &&
+            msm5xxx_poc_dmd5100_pc(s, (even ? 0xc0 : 0x11a) + branch);
+    }
     if (s->dmd5000_selected > 1 || r[0] != index ||
         !msm5xxx_poc_dmd5100_pc(s, (even ? 0xbc : 0x120) +
                                      (even ? branch : (branch ? 0x28 : 0)))) {
@@ -602,8 +626,8 @@ static MemTxResult msm5xxx_poc_dmd5100_read(void *opaque, hwaddr offset,
     if (guest && msm5xxx_poc_dmd5100_active(s)) {
         bool barrier = !offset && size == 1 && port->index == 3 && !s->dmd5100_barrier &&
             ((s->dmd5000_dual &&
-              ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x9e)) ||
-               (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0xfc)))) ||
+              ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, s->dmd5000_layout ? 0xa4 : 0x9e)) ||
+               (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, s->dmd5000_layout ? 0xf8 : 0xfc)))) ||
              (!s->dmd5000_dual && ((p == DMD5100_EVEN && !i && msm5xxx_poc_dmd5100_pc(s, 0x64) &&
               r[7] == 2 * s->dmd5100_count && r[6] == msm5xxx_poc_dmd5100_read_base(s)) ||
              (p == DMD5100_ODD && !j && msm5xxx_poc_dmd5100_pc(s, 0x90) &&
@@ -736,9 +760,9 @@ malformed:
 char *msm5xxx_poc_get_dmd5000(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->dmd5000_dual ? g_strdup_printf("%x:%x:%x:%x:%x:%x", s->dmd5100_entry,
+    return s->dmd5000_dual ? g_strdup_printf("%x:%x:%x:%x:%x:%x%s", s->dmd5100_entry,
         s->dmd5000_descriptor[0], s->dmd5000_payload[0], s->dmd5000_descriptor[1],
-        s->dmd5000_payload[1], s->dmd5100_count) : g_strdup("");
+        s->dmd5000_payload[1], s->dmd5100_count, s->dmd5000_layout ? ":1" : "") : g_strdup("");
 }
 /* split-source-end: 4644e1bebe21b2ef */
 /* split-source: bc61b01a7cc2a34b */
@@ -755,7 +779,8 @@ void msm5xxx_poc_set_dmd5000(Object *obj, const char *value, Error **errp)
     }
     for (unsigned i = 0; i < 6; i++) {
         if (!g_ascii_isxdigit(*part) || qemu_strtoul(part, &end, 16, &parsed) ||
-            parsed > UINT32_MAX || (i < 5 ? *end != ':' : *end != '\0')) {
+            parsed > UINT32_MAX ||
+            (i < 5 ? *end != ':' : *end != '\0' && strcmp(end, ":1"))) {
             goto malformed;
         }
         v[i] = parsed;
@@ -771,10 +796,11 @@ void msm5xxx_poc_set_dmd5000(Object *obj, const char *value, Error **errp)
     s->dmd5100_payload = s->dmd5000_payload[0] = v[2];
     s->dmd5000_descriptor[1] = v[3]; s->dmd5000_payload[1] = v[4];
     s->dmd5100_count = v[5];
+    s->dmd5000_layout = *end == ':';
     s->dmd5000_dual = s->dmd5100_enabled = true;
     return;
 malformed:
-    error_setg(errp, "dmd5000-program requires ENTRY:DESC0:PAYLOAD0:DESC1:PAYLOAD1:PAIR_COUNT");
+    error_setg(errp, "dmd5000-program requires ENTRY:DESC0:PAYLOAD0:DESC1:PAYLOAD1:PAIR_COUNT[:1]");
 }
 /* split-source-end: bc61b01a7cc2a34b */
 /* split-source: 20d20237b6d8ef19 */

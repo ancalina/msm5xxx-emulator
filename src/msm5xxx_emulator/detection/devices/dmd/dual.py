@@ -13,6 +13,8 @@ _COUNT = 0x1000
 # Preserve the source contract that packs this byte into the returned halfword.
 _REVISION_READER = BodySpec.thumb(20, { 0: 0xB508, 4: 0xAB00, 6: 0x7B00, 8: 0x7058, 10: 0x2000, 12: 0x7018, 14: 0xA800, 16: 0x8800, 18: 0xBD08, }, {2: 0})
 _EARLY_REVISION_READER = BodySpec.thumb(20, { 0: 0xB508, 4: 0x7B00, 6: 0xAB00, 8: 0x7058, 10: 0x2000, 12: 0x7018, 14: 0xA800, 16: 0x8800, 18: 0xBD08, }, {2: 0})
+# Leaf form without a saved frame, from the compiler of the shifted layout below.
+_LEAF_REVISION_READER = BodySpec.thumb(20, { 2: 0xB081, 4: 0x7B00, 6: 0xAB00, 8: 0x7058, 10: 0x2000, 12: 0x7018, 14: 0x8818, 16: 0xB001, 18: 0x4770, }, {0: 0})
 _CALL_LAYOUTS = ((388, (14, 28, 52, 56, 130, 144, 160, 256, 366, 382)), (382, (14, 28, 52, 56, 130, 144, 160, 256, 366, 376)),)
 _LITERAL_ROLES = ((8, 1, 'completion'), (22, 1, 0x03000050), (40, 3, 'descriptor1'), (44, 3, 'descriptor0'), (48, 1, 0x03000040), (68, 0, 0x03000040), (70, 3,
     'descriptor1'), (100, 0, 0x03000040), (102, 3, 'descriptor0'), (134, 1, 0x03000050), (148, 7, _READ_BASE), (172, 3, 'descriptor1'), (208, 3, 'descriptor0'),
@@ -24,6 +26,20 @@ _EVENTS = ((0x01A, 'write', _PORTS[2], 1, 0), (0x032, 'write', _PORTS[0], 2, 0),
     'write', _PORTS[3], 1, 0), (0x0BC, 'read', _PORTS[3], 2, None), (0x0E0, 'read', _PORTS[3], 2, None), (0x120, 'read', _PORTS[4], 2, None), (0x148, 'read',
     _PORTS[4], 2, None),)
 
+# The same protocol from another compiler: port bases are derived with SUBS and
+# the descriptor pointers stay in r0 to r2.
+_SHIFTED_ROLES = ((8, 1, 'completion'), (22, 1, 0x03000050), (40, 0, 'descriptor1'), (44, 0, 'descriptor0'), (48, 3, 0x03000050), (70, 3, 0x03000050),
+    (72, 2, 'descriptor1'), (104, 3, 0x03000050), (106, 2, 'descriptor0'), (140, 1, 0x03000050), (154, 6, _READ_BASE), (176, 1, 'descriptor1'),
+    (208, 1, 'descriptor0'), (264, 1, 'descriptor1'), (298, 1, 'descriptor0'), (342, 1, 'completion'),)
+_SHIFTED_EVENTS = ((0x01A, 'write', _PORTS[2], 1, 0), (0x034, 'write', _PORTS[0], 2, 0), *((off, 'write', _PORTS[1], 2, None) for off in (0x056, 0x05C, 0x078,
+    0x07E)), (0x090, 'write', _PORTS[2], 1, 1), (0x09E, 'write', _PORTS[3], 1, 0x0E), (0x0A2, 'write', _PORTS[4], 1, 0), (0x0F4, 'write', _PORTS[4], 1, 0),
+    (0x150, 'write', _PORTS[3], 1, 0), (0x0C0, 'read', _PORTS[3], 2, None), (0x0E0, 'read', _PORTS[3], 2, None), (0x11A, 'read', _PORTS[4], 2, None),
+    (0x13C, 'read', _PORTS[4], 2, None),)
+# size, calls (lock, 4 ID reads, 2 strobes, unlock, 2 failure reports), strobe helper calls, literals, events, native layout
+_LAYOUTS = (*((size, (14, (28, 56, 160, 256), (52, 130), 144, calls[8:]), (10, 38, 42, 62),
+               (*_LITERAL_ROLES, (374 if size == 382 else 380, 1, 'descriptor_end')), _EVENTS, 0) for size, calls in _CALL_LAYOUTS),
+            (376, (14, (28, 58, 166, 252), (54, 136), 150, (360, 370)), (10, 44, 48, 68), _SHIFTED_ROLES, _SHIFTED_EVENTS, 1))
+
 def _const(value):
     return (value.value if getattr(value, 'kind', None) == 'const' and type(value.value) is int else value if type(value) is int else None)
 
@@ -31,10 +47,10 @@ def _literal(facts, entry, offset, register):
     item = facts.literal(CodeAddress(entry + offset, 'thumb'))
     return item.value if item is not None and item.register == a.ARM_REG_R0 + register else None
 
-def _descriptor_mode_write(facts, function, entry):
+def _descriptor_mode_write(facts, function, entry, mode):
     """Keep each descriptor choice separate until its zero mode is written."""
     starts = {CodeAddress(entry + off, 'thumb') for off in (40, 44)}
-    endpoint = CodeAddress(entry + 50, 'thumb')
+    endpoint = CodeAddress(entry + mode, 'thumb')
     covered = set()
     for start in starts:
         region = facts.function_region(start, endpoint, budget=16)
@@ -55,7 +71,7 @@ def _candidate(facts, image, entry):
     if not function.complete or function.truncated or function.unresolved:
         return None
     access = {item.instruction: item for item in (*function.accesses, *function.symbolic_accesses)}
-    descriptor = _literal(facts, entry, 44, 3)
+    descriptor = _literal(facts, entry, 44, 3) or _literal(facts, entry, 44, 0)
     completion = _literal(facts, entry, 8, 1)
     if descriptor is None or completion is None:
         return None
@@ -66,23 +82,24 @@ def _candidate(facts, image, entry):
     if mode0 or mode1 or count0 != _COUNT or count1 != _COUNT:
         return None
     call_map = {site.address - entry: target for site, target in function.calls}
-    layout = next(((size, offsets) for size, offsets in _CALL_LAYOUTS if set(call_map) == set(offsets)), None)
+    layout = next((layout for layout in _LAYOUTS
+                   if set(call_map) == {layout[1][0], *layout[1][1], *layout[1][2], layout[1][3], *layout[1][4]}), None)
     if layout is None:
         return None
-    size, _ = layout
-    literal_roles = (*_LITERAL_ROLES, (374 if size == 382 else 380, 1, 'descriptor_end'))
+    size, (lock, readers, strobes, unlock, _), helper_calls, literal_roles, events, native_layout = layout
     for off, reg, role in literal_roles:
         expected = {'completion': completion, 'descriptor0': descriptor, 'descriptor1': descriptor + 8, 'descriptor_end': descriptor + 16}.get(role, role)
         if _literal(facts, entry, off, reg) != expected:
             return None
     sites = {item.site: dict(item.registers) for item in function.call_sites}
-    if (call_map[28] != call_map[56] or call_map[28] != call_map[160] or call_map[28] != call_map[256] or call_map[52] != call_map[130]):
+    if len({call_map[off] for off in readers}) != 1 or call_map[strobes[0]] != call_map[strobes[1]]:
         return None
-    args = {reg: value for reg, value in sites.get(CodeAddress(entry + 52, 'thumb'), {}).items() if value is not None}
-    helper = facts.function(call_map[52], budget=96, initial_registers=args, symbolic_registers={}, stop_at_initial_return=True)
-    nested = {site.address - call_map[52].address: target for site, target in helper.calls}
-    if (not helper.complete or helper.truncated or helper.unresolved or set(nested) != {10, 38, 42, 62} or nested[10] != call_map[14] or nested[42] != call_map[14]
-        or nested[38] != call_map[144] or nested[62] != call_map[144]):
+    strobe = call_map[strobes[0]]
+    args = {reg: value for reg, value in sites.get(CodeAddress(entry + strobes[0], 'thumb'), {}).items() if value is not None}
+    helper = facts.function(strobe, budget=96, initial_registers=args, symbolic_registers={}, stop_at_initial_return=True)
+    nested = {site.address - strobe.address: target for site, target in helper.calls}
+    if (not helper.complete or helper.truncated or helper.unresolved
+        or nested != dict(zip(helper_calls, (call_map[lock], call_map[unlock]) * 2))):
         return None
     if not facts.view.covers(entry, size):
         return None
@@ -90,10 +107,10 @@ def _candidate(facts, image, entry):
         return None
     if any(not facts.view.covers(target.address, 2, phase=target.phase, bank=target.bank) for target in call_map.values()):
         return None
-    for off, operation, address, width, value in _EVENTS:
+    for off, operation, address, width, value in events:
         item = access.get(CodeAddress(entry + off, 'thumb'))
         if (item is None or item.operation != operation or _const(item.address) != address or item.width != width or (value is not None and _const(item.value)
-            != value and not (off == 0x032 and _descriptor_mode_write(facts, function, entry)))):
+            != value and not (address == _PORTS[0] and _descriptor_mode_write(facts, function, entry, off)))):
             return None
     # The code-linked reader used by the board-revision property is a separate
     # byte read from the status register at 0x0300075c.
@@ -114,7 +131,7 @@ def _candidate(facts, image, entry):
     callers = [at for at, target in facts.call_candidates('thumb') if target == entry]
     if len(callers) != 1:
         return None
-    return {'completion': completion, 'entry': entry, 'descriptors': (descriptor, descriptor + 8), 'payloads': (payload0, payload1), 'pairs': count0 // 2}
+    return {'completion': completion, 'entry': entry, 'descriptors': (descriptor, descriptor + 8), 'payloads': (payload0, payload1), 'pairs': count0 // 2, **({'layout': native_layout} if native_layout else {})}
 
 def find_dmd5000_profile(image: bytes) -> dict | None:
     """Find a unique dual-descriptor source footprint; payload bytes are guest data."""
@@ -133,10 +150,10 @@ def find_dmd5000_profile(image: bytes) -> dict | None:
 
 def capability(profile: dict) -> Capability:
     """Return typed ownership for the five native DMD port windows."""
-    evidence = Evidence('dmd5000-footprint', profile, tuple(profile['entry'] + event[0] for event in _EVENTS), 'instruction')
+    evidence = Evidence('dmd5000-footprint', profile, tuple(profile['entry'] + event[0] for event in (_SHIFTED_EVENTS if profile.get('layout') else _EVENTS)), 'instruction')
     value = ':'.join(f'{v:x}' for v in (profile['entry'], profile['descriptors'][0],
         profile['payloads'][0], profile['descriptors'][1], profile['payloads'][1],
-        profile['pairs']))
+        profile['pairs'])) + (':1' if profile.get('layout') else '')
     return Capability('dmd5000_dual', (evidence.name,), (evidence,), properties=(('dmd5000-program', value),), claims=tuple(ResourceClaim('address', 'dmd5000',
         port, port + 4, address_space='physical', phase= 'runtime') for port in _PORTS), parameters=(('profile', tuple(profile[key] for key in ('entry',
         'descriptors', 'payloads', 'pairs'))),))
@@ -170,5 +187,6 @@ def board_revision_property(image: bytes, flash_size: int, keypad: dict | None, 
         return None
     facts = facts_for(image)
     reader = facts.thumb_call_target(profile['entry'] + 28)
-    body = (_REVISION_READER.match(facts, reader) or _EARLY_REVISION_READER.match(facts, reader)) if reader is not None else None
-    return ('board-revision=300075c:60' if body is not None and body.values[2] == 0x03000750 else None)
+    body = (_REVISION_READER.match(facts, reader) or _EARLY_REVISION_READER.match(facts, reader)
+            or _LEAF_REVISION_READER.match(facts, reader)) if reader is not None else None
+    return ('board-revision=300075c:60' if body is not None and set(body.values.values()) == {0x03000750} else None)

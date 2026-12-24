@@ -69,7 +69,7 @@ static void *memory_region_get_ram_ptr(MemoryRegion *region) { return region->by
     uint32_t board_status_input_address, board_status_input_descriptor;
     uint32_t eeprom_gpio_base;
     uint8_t board_status_input_mask, board_status_input_backing;
-    bool matrix_input_wires;
+    bool matrix_input_wires, matrix_input_gpio;
     uint32_t matrix_input_wire_port[3];
     uint16_t matrix_input_wire_mask[3];
 } MSM5xxxPOCMachineState;

@@ -1,25 +1,30 @@
 --- a/hw/block/pflash_cfi01.c
 +++ b/hw/block/pflash_cfi01.c
-@@ -92,6 +92,8 @@
+@@ -92,6 +92,9 @@
      bool old_multiple_chip_handling;
      bool sharp_pcr_enabled;
      bool defer_erase_confirm;
 +    bool bottom_boot;
++    bool top_boot;
 +    bool page_program;
      bool sharp_locks_enabled, sharp_wp_high;
      uint8_t sharp_status_mirror;
      uint8_t sharp_wp_migration_level;
-@@ -222,7 +224,8 @@
+@@ -222,7 +225,12 @@
  
  static uint64_t pflash_block_length(const PFlashCFI01 *pfl, hwaddr offset)
  {
++    if (pfl->top_boot) {
++        return offset < (hwaddr)pfl->nb_blocs * pfl->sector_len - 0x10000 ?
++               0x10000 : pfl->sector_len;
++    }
 -    return pflash_intel_c3_geometry(pfl) && offset >= 0x10000 ?
 +    return (pfl->bottom_boot || pflash_intel_c3_geometry(pfl)) &&
 +           offset >= 0x10000 ?
             0x10000 : pfl->sector_len;
  }
  
-@@ -626,6 +629,7 @@
+@@ -626,6 +634,7 @@
      case 0x20: /* Block erase */
      case 0x28: /* Block erase */
      case 0x40: /* single byte program */
@@ -27,7 +32,7 @@
      case 0x50: /* Clear status register */
      case 0x60: /* Block /un)lock */
      case 0x70: /* Status Register */
-@@ -882,6 +886,12 @@
+@@ -882,6 +891,12 @@
          case 0x40: /* Single Byte Program */
              trace_pflash_write(pfl->name, "single byte program (0)");
              break;
@@ -40,7 +45,7 @@
          case 0x20: /* Block erase */
              if (pflash_sharp_erase_start(pfl, offset, value, width)) {
                  break;
-@@ -959,6 +969,22 @@
+@@ -959,6 +974,22 @@
              pfl->status |= 0x80; /* Ready! */
              pfl->wcycle = 0;
          break;
@@ -63,12 +68,14 @@
          case 0x20: /* Block erase */
          case 0x28:
              if (cmd == 0xd0) { /* confirm */
-@@ -1570,6 +1596,9 @@
+@@ -1570,6 +1601,11 @@
  static const Property pflash_cfi01_properties[] = {
      DEFINE_PROP_DRIVE("drive", PFlashCFI01, blk),
      DEFINE_PROP_BOOL("defer-erase-confirm", PFlashCFI01, defer_erase_confirm, false),
 +    /* Eight 8 KiB blocks below 64 KiB; sector-length is the small size. */
 +    DEFINE_PROP_BOOL("bottom-boot", PFlashCFI01, bottom_boot, false),
++    /* The same eight blocks at the end of the device. */
++    DEFINE_PROP_BOOL("top-boot", PFlashCFI01, top_boot, false),
 +    DEFINE_PROP_BOOL("page-program", PFlashCFI01, page_program, false),
      DEFINE_PROP_BOOL("sharp-pcr", PFlashCFI01, sharp_pcr_enabled, false),
      DEFINE_PROP_BOOL("sharp-locks", PFlashCFI01, sharp_locks_enabled, false),

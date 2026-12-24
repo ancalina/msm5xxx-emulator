@@ -29,7 +29,7 @@ typedef uint64_t hwaddr;
 typedef struct { uint8_t bytes[4096]; } MemoryRegion;
 typedef struct {
   MemoryRegion msm; bool eeprom_gpio_enabled, raw_nand_main_enabled;
-  bool matrix_input_wires;
+  bool matrix_input_wires, matrix_input_gpio;
   uint32_t matrix_input_wire_port[3]; uint16_t matrix_input_wire_mask[3];
   uint32_t eeprom_gpio_base, board_status_input_address, raw_nand_ready_address;
   uint8_t eeprom_data_offset, eeprom_direction_offset, eeprom_clock_offset;

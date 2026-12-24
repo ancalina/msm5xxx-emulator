@@ -3758,7 +3758,9 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     ma3 = tagged && !strcmp(family, "ma3");
     ma5 = tagged && !strcmp(family, "ma5");
     opaque = tagged && !strcmp(family, "opaque");
-    ma2_valid = ma2 && base >= 0x02001000 && base <= 0x02ffff00 && data_offset == 2;
+    ma2_valid = ma2 && data_offset == 2 &&
+                ((base >= 0x00800000 && base <= 0x00ffff00) ||
+                 (base >= 0x02001000 && base <= 0x02ffff00));
     /* New apertures require the explicit experimental device at realize. */
     ma5_valid = ma5 && base >= 0x02001000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 || data_offset == 128);

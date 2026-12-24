@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from msm5xxx_emulator.detection.capabilities import MachinePlan
 from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
-from msm5xxx_emulator.detection.devices.dmd.dual import _CALL_LAYOUTS, _EVENTS, _LITERAL_ROLES, _PORTS, capability, find_dmd5000_profile, qemu_dual_property as qemu_property
+from msm5xxx_emulator.detection.devices.dmd.dual import _CALL_LAYOUTS, _EVENTS, _LITERAL_ROLES, _PORTS, _SHIFTED_ROLES, board_revision_property, capability, find_dmd5000_profile, qemu_dual_property as qemu_property
 
 
 def _lit(site, register, pool):
@@ -139,7 +139,62 @@ def _image(*, short=False, wrong_port=None, wrong_count=False,
     return bytes(image), (entry, descriptor, payloads, completion)
 
 
+def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True):
+    """The same transfer with SUBS-derived ports and descriptors in low registers."""
+    entry, caller, descriptor, payloads = 0x100, 0x500, 0x5000, (0x1000, 0x3000)
+    image = bytearray(0x7000)
+    struct.pack_into('<H', image, entry, 0xB5F0)
+    values = {'completion': 0x01000000, 'descriptor0': descriptor, 'descriptor1': descriptor + 8}
+    for index, (off, register, role) in enumerate(_SHIFTED_ROLES):
+        pool = entry + 0x200 + 4 * index
+        struct.pack_into('<H', image, entry + off, _lit(entry + off, register, pool))
+        struct.pack_into('<I', image, pool, values.get(role, role))
+    for off, word in {
+            0x18: 0x2000, 0x1A: _strb(0, 1, 12), 0x2E: _ldrh(0, 0, 4), 0x32: 0x3B04, 0x34: _strh(0, 3, 0),
+            0x56: _strh(0, 3, 0), 0x5C: _strh(0, 3, 0), 0x78: _strh(0, 3, 0), 0x7E: _strh(0, 3, 0),
+            0x8E: 0x2001, 0x90: _strb(0, 1, 12), 0x9C: 0x200E, 0x9E: _strb(0, 6, 8),
+            0xA0: 0x2000, 0xA2: _strb(0, 6, 12), 0xF2: 0x2000, 0xF4: _strb(0, 6, rewind),
+            0x14E: 0x2000, 0x150: _strb(0, 6, 8), 0xC0: _ldrh(0, 6, 8), 0xE0: _ldrh(0, 6, 8),
+            0x11A: _ldrh(0, 6, 12), 0x13C: _ldrh(0, 6, 12), 374: 0xBDF0}.items():
+        struct.pack_into('<H', image, entry + off, word)
+    targets = {14: 0x600, 150: 0x610, 360: 0xA00, 370: 0xA10, 54: 0x900, 136: 0x900,
+               **dict.fromkeys((28, 58, 166, 252), 0x800)}
+    for off, target in targets.items():
+        image[entry + off:entry + off + 4] = _bl(entry + off, target)
+        struct.pack_into('<H', image, target, 0x4770)
+    for index, target in enumerate((0x700, 0x710, entry)):
+        image[caller + 4 * index:caller + 4 * index + 4] = _bl(caller + 4 * index, target)
+    struct.pack_into('<H', image, caller - 2, 0xB500)
+    struct.pack_into('<H', image, caller + 12, 0xBD00)
+    struct.pack_into('<H', image, 0x700, 0x4770)
+    struct.pack_into('<H', image, 0x710, 0x4770)
+    # Leaf revision reader: the status byte is packed into the returned halfword.
+    struct.pack_into('<10H', image, 0x800, _lit(0x800, 0, 0x820), 0xB081, 0x7B00, 0xAB00, 0x7058,
+                     0x2000, 0x7018, 0x8818 if revision else 0x7818, 0xB001, 0x4770)
+    struct.pack_into('<I', image, 0x820, 0x03000750)
+    struct.pack_into('<H', image, 0x900, 0xB500)
+    for relative, leaf in ((10, 0x600), (44, 0x610), (strobe, 0x600), (68, unlock)):
+        image[0x900 + relative:0x904 + relative] = _bl(0x900 + relative, leaf)
+    struct.pack_into('<H', image, 0x900 + 72, 0xBD00)
+    struct.pack_into('<IHHIHH', image, descriptor, payloads[0], 0, 0x1000, payloads[1], 0, 0x1000)
+    return bytes(image)
+
+
 class DmdDualProtocolTests(unittest.TestCase):
+    def test_shifted_layout_and_its_board_revision(self):
+        image = _shifted_image()
+        profile = find_dmd5000_profile(image)
+        self.assertEqual(profile, {'completion': 0x01000000, 'entry': 0x100, 'descriptors': (0x5000, 0x5008),
+                                   'payloads': (0x1000, 0x3000), 'pairs': 0x800, 'layout': 1})
+        self.assertEqual(capability(profile).properties,
+                         (('dmd5000-program', '100:5000:1000:5008:3000:800:1'),))
+        self.assertEqual(board_revision_property(image, len(image), {}, bus_qualified=True),
+                         'board-revision=300075c:60')
+        self.assertIsNone(board_revision_property(_shifted_image(revision=False), len(image), {}, bus_qualified=True))
+        for options in ({'strobe': 52}, {'unlock': 0x600}, {'rewind': 8}):
+            with self.subTest(options=options):
+                self.assertIsNone(find_dmd5000_profile(_shifted_image(**options)))
+
     def test_dual_descriptors_bind_source_footprint_without_payload_hashes(self):
         image, (entry, descriptor, payloads, completion) = _image()
         profile = find_dmd5000_profile(image)

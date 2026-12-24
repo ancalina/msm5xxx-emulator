@@ -1204,7 +1204,7 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion board_revision;
     bool dmd5100_enabled, dmd5100_mapped, dmd5100_ram_verified;
     bool dmd5000_dual, dmd5000_released;
-    uint32_t dmd5000_descriptor[2], dmd5000_payload[2], dmd5000_selected;
+    uint32_t dmd5000_descriptor[2], dmd5000_payload[2], dmd5000_selected, dmd5000_layout;
     bool dmd5100_barrier, dmd5100_half_pending;
     uint32_t dmd5100_entry, dmd5100_descriptor, dmd5100_payload, dmd5100_count;
     uint32_t dmd5100_read_base, dmd5100_layout;
@@ -2294,6 +2294,9 @@ void msm5xxx_poc_set_matrix_external_wires(Object *obj,
                                                   const char *value,
                                                   Error **errp);
 char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
+                                             Error **errp);
 void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
                                        Error **errp);
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,

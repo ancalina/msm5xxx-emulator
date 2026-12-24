@@ -12,7 +12,7 @@ from msm5xxx_emulator.detection.devices.sbi.block import machine_properties
 class EarlySBIControllerTest(unittest.TestCase):
     def test_queue_and_clocked_completion(self):
         source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc-sbi-controller.c').read_text()
-        logic = source[source.index('typedef struct {'):source.index('static const MemoryRegionOps')]
+        logic = 'typedef struct { uint32_t board_adc_value; } MSM5xxxPOCMachineState;\n' + source[source.index('typedef struct {'):source.index('static const MemoryRegionOps')]
         harness = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -76,6 +76,35 @@ int main(void) {
     assert(early_sbi_read(&contract, 0, 2) == 0x5f25);
     now = deadline; early_sbi_complete(&contract);
     assert(early_sbi_read(&contract, 0, 2) == 0x5f20);
+
+    /* The converter answers register 0B after an input was selected in 0A. */
+    MSM5xxxPOCMachineState board = { 0xc2 };
+    EarlySBI adc = { .machine = &board };
+    early_sbi_write(&adc, 0, 0xc5, 1);
+    early_sbi_write(&adc, 16, 1, 1);
+    early_sbi_write(&adc, 4, 0x086a, 2);
+    early_sbi_write(&adc, 12, 0x8b00, 2);
+    early_sbi_complete(&adc);
+    assert(!(early_sbi_read(&adc, 0, 2) & 2));
+    early_sbi_write(&adc, 12, 0x0aa0, 2);
+    early_sbi_complete(&adc);
+    assert(!(early_sbi_read(&adc, 0, 2) & 2));
+    early_sbi_write(&adc, 12, 0x8b00, 2);
+    early_sbi_complete(&adc);
+    assert(early_sbi_read(&adc, 0, 2) & 2);
+    assert(early_sbi_read(&adc, 12, 2) == 0xc2);
+    assert(!(early_sbi_read(&adc, 0, 2) & 2));
+    /* Another slave, another register and an absent converter stay silent. */
+    early_sbi_write(&adc, 4, 0x085f, 2);
+    early_sbi_write(&adc, 12, 0x8b00, 2);
+    early_sbi_complete(&adc);
+    early_sbi_write(&adc, 4, 0x086a, 2);
+    early_sbi_write(&adc, 12, 0x8900, 2);
+    early_sbi_complete(&adc);
+    board.board_adc_value = UINT32_MAX;
+    early_sbi_write(&adc, 12, 0x8b00, 2);
+    early_sbi_complete(&adc);
+    assert(!(early_sbi_read(&adc, 0, 2) & 2));
     return 0;
 }
 '''

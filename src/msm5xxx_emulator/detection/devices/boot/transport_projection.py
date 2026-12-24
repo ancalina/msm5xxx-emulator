@@ -14,6 +14,8 @@ PAUSE_TIMER_FIXED_HELPER = bytes.fromhex("90b4322813dc00211423041c5c431f23e31822
 
 def qemu_legacy_board_revision_property(image: bytes, flash_size: int, keypad: dict | None) -> str | None:
     boot_block = sharp_boot_block_profile(image, flash_size)
+    if boot_block is None:
+        boot_block = find_page_primary_profile(image, flash_size)
     return _required_dmd_board_revision_property(image, flash_size, keypad if boot_block is None else boot_block,
         bus_qualified=boot_block is not None or legacy_sharp_pcr_profile(image, flash_size) is not None)
 
@@ -142,6 +144,6 @@ def ma2_silent_boot_loader_patch(image: bytes, config: object, immutable_limit: 
 # Required evidence providers are bound by registry discovery.
 
 REQUIRES = {'legacy_sharp_pcr_profile': ('storage.sharp_intel', 'legacy_sharp_pcr_profile'),
-    'sharp_boot_block_profile': ('storage.sharp_intel', 'sharp_boot_block_profile'), '_required_dmd_board_revision_property': ('dmd',
+    'sharp_boot_block_profile': ('storage.sharp_intel', 'sharp_boot_block_profile'), 'find_page_primary_profile': ('storage.page_primary', 'find_page_primary_profile'), '_required_dmd_board_revision_property': ('dmd',
     'board_revision_property'), 'DMD_DOWNLOAD_SIGNATURE': ('dmd.boot_rules', 'DMD_DOWNLOAD_SIGNATURE'), 'find_ma2_silent_boot_wait': ('audio.boot_rules',
     'find_ma2_silent_boot_wait')}

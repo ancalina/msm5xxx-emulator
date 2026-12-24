@@ -21,7 +21,7 @@ class BoardStatusEEPROMTests(unittest.TestCase):
 typedef struct { uint8_t bytes[0x1000]; } MemoryRegion;
 struct State {
     MemoryRegion msm;
-    bool matrix_input_wires;
+    bool matrix_input_wires, matrix_input_gpio;
     uint32_t matrix_input_wire_port[3]; uint16_t matrix_input_wire_mask[3];
     bool eeprom_gpio_enabled, raw_nand_main_enabled;
     uint32_t board_status_input_address, eeprom_gpio_base, raw_nand_ready_address;
