@@ -105,8 +105,8 @@ class TransportInput:
         auxiliary = self._auxiliary_input_profile()
         if auxiliary is not None and auxiliary == self._board_input_profile():
             return False
-        if (getattr(self, "_sd840_status_source_closed", False)
-                or getattr(self, "_kp2100_status_source_closed", False)):
+        if (getattr(self, "_descriptor_status_source_closed", False)
+                or getattr(self, "_descriptor_scan_status_source_closed", False)):
             # The default is source-proven; its edge IRQ is not modeled yet.
             return False
         if (getattr(self.config, "sd810_gpio_profile", None) == (0x03000720, 1, 1) and profile is not None

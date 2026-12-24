@@ -19,7 +19,7 @@ def matrix_senses(profile: dict[str, object]) -> tuple[int, ...]:
     """Return the detector-admitted, unique physical sense values."""
     senses = tuple(int(value) for value in profile.get("senses", profile.get("single_key_column_sense", ())))
     no_key = int(profile["no_key"])
-    low5 = profile.get("grammar") in {"lg-descriptor-low5-6x5-raw-v1", "descriptor-row734-low5-6x5-v1", "lg-kp-legacy-low5-6x5-v1", "external-latches-six-row-low5-v1", "halfword-five-column-rows-v1", "descriptor-drive-select-low5-v1"}
+    low5 = profile.get("grammar") in {"lg-descriptor-low5-6x5-raw-v1", "descriptor-row734-low5-6x5-v1", "legacy-descriptor-low5-6x5-v1", "external-latches-six-row-low5-v1", "halfword-five-column-rows-v1", "descriptor-drive-select-low5-v1"}
     loop = profile.get("grammar") == "indirect-halfword-loop-six-row-v1"
     if loop and (no_key != 31 or senses != (30, 29, 27, 23)):
         raise ValueError("invalid detector-resolved loop senses")
@@ -29,11 +29,11 @@ def matrix_senses(profile: dict[str, object]) -> tuple[int, ...]:
         raise ValueError("invalid detector-resolved matrix senses")
     return senses
 
-def qemu_kp2600_matrix_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
+def qemu_split_port_matrix_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
     """Enable only the scanner whose matrix and C80 clock are source-closed."""
-    from . import find_kp2600_scanner
+    from . import find_split_port_low5_matrix_scanner
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
-    source = find_kp2600_scanner(image, config)
+    source = find_split_port_low5_matrix_scanner(image, config)
     if (source is None or profile != source or getattr(config, 'board_status_input', None) is not None):
         return None
     matrix = qemu_halfword_wire_property(
@@ -43,9 +43,20 @@ def qemu_kp2600_matrix_property(image: bytes, config: object, profile: dict[str,
     contact = qemu_matrix_contact_property(0x0300072c)
     return f"{matrix},{contact}" if contact is not None else None
 
-def qemu_kp2600_irq_compatible(c80: str | None, w1c: object, stack_w1c: object, experimental_ma5_irq: bool) -> bool:
-    return (c80 == '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604' and w1c is None and stack_w1c is None and
-        not experimental_ma5_irq)
+def qemu_legacy_c80_matrix_irq_compatible(c80: str | None, w1c: object, stack_w1c: object, experimental_ma5_irq: bool) -> bool:
+    if c80 is None or w1c is not None or stack_w1c is not None or experimental_ma5_irq:
+        return False
+    try:
+        route = tuple(int(value, 16) for value in c80.split(':'))
+    except ValueError:
+        return False
+    if (not qemu_matching_c80_irq(c80, c80)
+            or route[:4] != (0x03000c80, 0x03000c94, 0x200, 0x4c4b40)
+            or any(not 0 < value <= 0xffffffff for value in route[4:])):
+        return False
+    vector, wrapper, handler_slot, handler, _, callback_slot, callback = route[4:]
+    return (not vector & 3 and not wrapper & 3 and not handler_slot & 3
+            and not handler & 1 and not callback_slot & 3 and not callback & 1)
 
 def qemu_sd810_sxs_menu_selection(image: bytes, config: object, profile: dict[str, object]) -> dict[str, object] | None:
     """Use the SXS menu-selection contact verified through the guest UI."""
@@ -69,13 +80,13 @@ def qemu_sd810_sxs_menu_selection(image: bytes, config: object, profile: dict[st
 
 def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Serialize the code-proved GPIO row and active-low column wiring."""
-    from . import facts_for, matrix_senses, qemu_sd840_low5_contacts, qemu_sd840_status_source, qemu_sd9210_low5_contacts, sd810_gpio_board_status_profile, struct
+    from . import facts_for, matrix_senses, qemu_descriptor_low5_contact_sites, qemu_descriptor_status_source, qemu_rotated_low5_contact_sites, sd810_gpio_board_status_profile, struct
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
     if profile is None or profile.get("grammar") != "lg-descriptor-low5-6x5-raw-v1":
         return None, None
     status = getattr(config, "board_status_input", None)
     if status is not None and not ((getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) == (0x03000720, 1, 1) and
-        ((sd810_gpio_board_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == 0x01816618) or qemu_sd840_status_source(image,
+        ((sd810_gpio_board_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == 0x01816618) or qemu_descriptor_status_source(image,
         config, profile))):
         return None, "conflicting-status-profile"
     if (not fields_match(profile, (('rows', 6), ('columns', 5), ('sense_bits', 5), ('register', 50333484), ('event_sink_validation',
@@ -127,7 +138,7 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
             wiring['row_ports'], wiring['row_masks'], five_columns=True,
             row_wire_order=wiring['row_wire_order'],
             senses=matrix_senses(profile)), None
-    contact_sites = (qemu_sd840_low5_contacts(image, config, profile) or qemu_sd9210_low5_contacts(image, config, profile))
+    contact_sites = (qemu_descriptor_low5_contact_sites(image, config, profile) or qemu_rotated_low5_contact_sites(image, config, profile))
     if contact_sites is None and status is not None:
         # The scanner also checks the shared fifth sense line before driving
         # an individual row. Close both conditional halfword reads.
@@ -162,8 +173,8 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
         matrix += "," + contact
     return matrix, None
 
-def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, object],) -> tuple[int, int, int] | None:
-    """Close SD840's sense-bit prechecks over its verified timer callback."""
+def qemu_descriptor_low5_contact_sites(image: bytes, config: object, profile: dict[str, object],) -> tuple[int, int, int] | None:
+    """Close the two descriptor-bound contact prechecks and initializer."""
     from . import ASCII_KEY_EVENTS, _thumb_path_preserves_register, facts_for, struct
     status = getattr(config, "board_status_input", None)
     if (status is not None and (getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) != (0x03000720, 1, 1)):
@@ -202,8 +213,8 @@ def qemu_sd840_low5_contacts(image: bytes, config: object, profile: dict[str, ob
         return None
     return contacts[0], contacts[1], load + init + 2
 
-def qemu_sd9210_low5_contacts(image: bytes, config: object, profile: dict[str, object],) -> tuple[int, int] | None:
-    """Close SD9210's two released bit-4 prechecks for numeric keys."""
+def qemu_rotated_low5_contact_sites(image: bytes, config: object, profile: dict[str, object],) -> tuple[int, int] | None:
+    """Close two reordered-row contact prechecks over the timer IRQ route."""
     from . import ASCII_KEY_EVENTS, _rex_legacy_irq_route_metadata_valid, facts_for, struct
     bridge = profile.get("timer_bridge")
     scanner = profile.get("function")
@@ -236,18 +247,18 @@ def qemu_sd9210_low5_contacts(image: bytes, config: object, profile: dict[str, o
         contacts.append(config.load_address + pos + 2)
     return contacts[0], contacts[1]
 
-def qemu_sd840_numeric_profile(profile: dict[str, object]) -> dict[str, object]:
+def qemu_numeric_matrix_profile(profile: dict[str, object]) -> dict[str, object]:
     """Keep only table-proven numeric key labels for this scanner."""
     from . import ASCII_KEY_EVENTS
     return {**profile, "provisional_mappings": { bit: {"event": event} for bit, event in zip(range(11, 23), ASCII_KEY_EVENTS) }}
 
-def qemu_kp_low5_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
-    """Serialize only a KP scanner with a closed timer and IRQ route."""
-    from . import _rex_legacy_irq_route_metadata_valid, find_kp_legacy_scanner, matrix_senses
+def qemu_legacy_descriptor_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
+    """Serialize a descriptor matrix after its timer and IRQ route close."""
+    from . import _rex_legacy_irq_route_metadata_valid, find_legacy_descriptor_low5_matrix_scanner, matrix_senses
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
-    if (profile is None or profile.get("grammar") != "lg-kp-legacy-low5-6x5-v1" or getattr(config, "board_status_input", None) is not None):
+    if (profile is None or profile.get("grammar") != "legacy-descriptor-low5-6x5-v1" or getattr(config, "board_status_input", None) is not None):
         return None
-    source = find_kp_legacy_scanner(image)
+    source = find_legacy_descriptor_low5_matrix_scanner(image)
     bridge = profile.get("timer_bridge")
     if (source is None or not isinstance(bridge, dict) or not isinstance(bridge.get("irq_route"), dict) or profile.get("event_sink_validation") !=
         "validated-raw-enqueue-callsites"):
@@ -277,12 +288,12 @@ def qemu_kp_low5_property(image: bytes, config: object, profile: dict[str, objec
     contact = qemu_matrix_contact_property(profile['register'])
     return f"{matrix},{contact}" if contact is not None else matrix
 
-def qemu_kp2100_low5_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
-    """Close KP2100's distinct global read and two bit-4 checks."""
-    from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, _rex_legacy_irq_route_metadata_valid, facts_for, matrix_senses, qemu_kp2100_status_source, struct
+def qemu_descriptor_global_sense_matrix_property(image: bytes, config: object, profile: dict[str, object] | None) -> str | None:
+    """Close the descriptor-bound global read and two bit-4 checks."""
+    from . import ASCII_KEY_EVENTS, _descriptor_mmio_provenance, _rex_legacy_irq_route_metadata_valid, facts_for, matrix_senses, qemu_descriptor_scan_status_source, struct
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
     status = getattr(config, "board_status_input", None)
-    if (profile is None or (status is not None and ((status.address, status.mask, status.default) != (50333472, 1, 1) or not qemu_kp2100_status_source(image,
+    if (profile is None or (status is not None and ((status.address, status.mask, status.default) != (50333472, 1, 1) or not qemu_descriptor_scan_status_source(image,
         config, profile))) or (not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'), ('event_sink_validation',
         'validated-raw-enqueue-callsites'), ('row_order',[0, 1, 2, 3, 4, 5])))) or (not profile.get('descriptor_mmio_provenance'))):
         return None
@@ -323,7 +334,7 @@ def qemu_kp2100_low5_property(image: bytes, config: object, profile: dict[str, o
     contact = qemu_matrix_contact_property(0x0300072c)
     return f"{matrix},{contact}" if contact is not None else matrix
 
-def qemu_kp2100_status_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
+def qemu_descriptor_scan_status_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
     """Link the scanner's GPIO720 bit 0 to its ordinary-key admission flag."""
     from . import _descriptor_mmio_provenance, facts_for, struct
     from msm5xxx_emulator.detection.signatures import find_all
@@ -391,11 +402,10 @@ def qemu_kp2100_status_source(image: bytes, config: object, profile: dict[str, o
     return len(readers) == 1
 
 def qemu_lg_matrix_irq_property(config: object, profile: dict[str, object] | None) -> str | None:
-    """Promote a detector-closed LG scan timer to the native C80 route."""
+    """Promote a detector-closed matrix timer to the native C80 route."""
     from . import _rex_legacy_irq_route_metadata_valid
-    if (profile is None or (profile.get("grammar"), profile.get("descriptor_pointer")) not in { ("lg-kp-legacy-low5-6x5-v1", 0x010bd680), ("lg-descriptor-low5-6x5-raw-v1",
-        0x01103684), ("lg-descriptor-low5-6x5-raw-v1", 0x01816618)} or (profile.get("descriptor_pointer") == 0x01816618 and profile.get("row_order") !=[4, 0, 1,
-        2, 3, 5]) or getattr(config, "rex_irq_arm_address", None) is not None):
+    if (profile is None or profile.get("grammar") not in {"legacy-descriptor-low5-6x5-v1", "lg-descriptor-low5-6x5-raw-v1"}
+            or getattr(config, "rex_irq_arm_address", None) is not None):
         return None
     bridge = profile.get("timer_bridge")
     route = bridge.get("irq_route") if isinstance(bridge, dict) else None
@@ -418,7 +428,7 @@ def qemu_lg_matrix_irq_property(config: object, profile: dict[str, object] | Non
     return (f"3000c80:3000c94:200:4c4b40:{vector:x}:{wrapper:x}:"
             f"{handler_slot:x}:{handler:x}:{size:x}:{callback_slot:x}:{callback:x}")
 
-def qemu_matching_lg_irq(existing: str | None, candidate: str | None) -> bool:
+def qemu_matching_c80_irq(existing: str | None, candidate: str | None) -> bool:
     """The handler span may differ; all route endpoints must match."""
     if existing is None or candidate is None:
         return False

@@ -56,8 +56,8 @@ from . import nand_state as native_nand_state
 resolve_indirect_matrix_input = device_domain('input.halfword').resolve_indirect_matrix_input
 resolve_indirect_board_status = device_domain('input.halfword_status').resolve_indirect_board_status
 _descriptor_mmio_provenance = device_domain('input.descriptor')._descriptor_mmio_provenance
-find_kp_legacy_scanner = device_domain('input.lg_kp').find_kp_legacy_scanner
-find_kp2600_scanner = device_domain('input.lg_kp2600').find_kp2600_scanner
+find_legacy_descriptor_low5_matrix_scanner = device_domain('input.legacy_descriptor_low5').find_legacy_descriptor_low5_matrix_scanner
+find_split_port_low5_matrix_scanner = device_domain('input.split_port_low5').find_split_port_low5_matrix_scanner
 sv130_keypad_source = device_domain('input.sv130').sv130_keypad_source
 sd810_fold_irq_source = device_domain('input.sd810').sd810_fold_irq_source
 sd810_gpio_board_status_profile = device_domain('input.sd810').sd810_gpio_board_status_profile
@@ -221,10 +221,10 @@ qemu_sharp_board_status_property = device_domain('storage.transport_projection')
 matrix_senses = device_domain('input.transport_projection').matrix_senses
 
 
-qemu_kp2600_matrix_property = device_domain('input.transport_projection').qemu_kp2600_matrix_property
+qemu_split_port_matrix_property = device_domain('input.transport_projection').qemu_split_port_matrix_property
 
 
-qemu_kp2600_irq_compatible = device_domain('input.transport_projection').qemu_kp2600_irq_compatible
+qemu_legacy_c80_matrix_irq_compatible = device_domain('input.transport_projection').qemu_legacy_c80_matrix_irq_compatible
 
 
 qemu_sd810_sxs_menu_selection = device_domain('input.transport_projection').qemu_sd810_sxs_menu_selection
@@ -233,31 +233,31 @@ qemu_sd810_sxs_menu_selection = device_domain('input.transport_projection').qemu
 qemu_low5_matrix_property = device_domain('input.transport_projection').qemu_low5_matrix_property
 
 
-qemu_sd840_low5_contacts = device_domain('input.transport_projection').qemu_sd840_low5_contacts
+qemu_descriptor_low5_contact_sites = device_domain('input.transport_projection').qemu_descriptor_low5_contact_sites
 
 
-qemu_sd9210_low5_contacts = device_domain('input.transport_projection').qemu_sd9210_low5_contacts
+qemu_rotated_low5_contact_sites = device_domain('input.transport_projection').qemu_rotated_low5_contact_sites
 
 
-qemu_sd840_numeric_profile = device_domain('input.transport_projection').qemu_sd840_numeric_profile
+qemu_numeric_matrix_profile = device_domain('input.transport_projection').qemu_numeric_matrix_profile
 
 
-qemu_kp_low5_property = device_domain('input.transport_projection').qemu_kp_low5_property
+qemu_legacy_descriptor_low5_matrix_property = device_domain('input.transport_projection').qemu_legacy_descriptor_low5_matrix_property
 
 
-qemu_kp2100_low5_property = device_domain('input.transport_projection').qemu_kp2100_low5_property
+qemu_descriptor_global_sense_matrix_property = device_domain('input.transport_projection').qemu_descriptor_global_sense_matrix_property
 
 
-qemu_kp2100_status_source = device_domain('input.transport_projection').qemu_kp2100_status_source
+qemu_descriptor_scan_status_source = device_domain('input.transport_projection').qemu_descriptor_scan_status_source
 
 
 qemu_lg_matrix_irq_property = device_domain('input.transport_projection').qemu_lg_matrix_irq_property
 
 
-qemu_matching_lg_irq = device_domain('input.transport_projection').qemu_matching_lg_irq
+qemu_matching_c80_irq = device_domain('input.transport_projection').qemu_matching_c80_irq
 
 
-qemu_sd840_status_source = device_domain('input.transport_projection').qemu_sd840_status_source
+qemu_descriptor_status_source = device_domain('input.transport_projection').qemu_descriptor_status_source
 
 
 qemu_low5_rex_c80_property = device_domain('input.transport_projection').qemu_low5_rex_c80_property

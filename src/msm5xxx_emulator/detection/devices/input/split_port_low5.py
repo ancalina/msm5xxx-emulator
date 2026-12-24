@@ -27,7 +27,7 @@ _SCANNER_OPS = (
 )
 
 
-def find_kp2600_scanner(image: bytes, config: object) -> dict[str, object] | None:
+def find_split_port_low5_matrix_scanner(image: bytes, config: object) -> dict[str, object] | None:
     """Recover numeric contacts from the scanner, GPIO descriptor and C80 route."""
     flash = getattr(config, 'flash_size', None)
     candidate = getattr(config, 'rex_static_controller_candidate', None)
@@ -137,8 +137,8 @@ def find_kp2600_scanner(image: bytes, config: object) -> dict[str, object] | Non
             continue
         order = (4, 0, 1, 2, 3, 5)
         events = [raw[column * 6 + row] for column in range(5) for row in order]
-        found.append({'grammar': 'lg-descriptor-low5-6x5-raw-v1', 'family': 'lg-kp2600-numeric-v1',
-            'event_sink_family': 'lg-kp2600-numeric-v1', 'function': start, 'descriptor_pointer': descriptor,
+        found.append({'grammar': 'lg-descriptor-low5-6x5-raw-v1', 'family': 'split-port-low5-numeric-v1',
+            'event_sink_family': 'split-port-low5-numeric-v1', 'function': start, 'descriptor_pointer': descriptor,
             'descriptor_mmio_provenance': provenance['kind'], 'raw_enqueue': sink,
             'event_sink_validation': 'validated-raw-enqueue-callsites', 'rows': 6, 'columns': 5,
             'no_key': 31, 'sense_bits': 5, 'register': 0x0300072c, 'event_codes': events,

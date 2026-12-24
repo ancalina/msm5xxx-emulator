@@ -4,8 +4,8 @@ from collections import Counter
 from msm5xxx_emulator.core.constants import HANDSET_KEY_COUNT
 
 REQUIRES = {'detect_input_profile': ('input.rules', 'detect_input_profile'), 'resolve_direct_matrix_input': ('input.matrix', 'resolve_direct_matrix_input'),
-    'resolve_lg_descriptor_input': ('input.descriptor', 'resolve_lg_descriptor_input'), 'find_kp_legacy_scanner': ('input.lg_kp', 'find_kp_legacy_scanner'),
-    'find_kp2600_scanner': ('input.lg_kp2600', 'find_kp2600_scanner'), 'UNCLASSIFIED': ('input.matrix', 'UNCLASSIFIED'), 'SAMSUNG_DUAL_PLANE_RING32': ('input.matrix',
+    'resolve_lg_descriptor_input': ('input.descriptor', 'resolve_lg_descriptor_input'), 'find_legacy_descriptor_low5_matrix_scanner': ('input.legacy_descriptor_low5', 'find_legacy_descriptor_low5_matrix_scanner'),
+    'find_split_port_low5_matrix_scanner': ('input.split_port_low5', 'find_split_port_low5_matrix_scanner'), 'UNCLASSIFIED': ('input.matrix', 'UNCLASSIFIED'), 'SAMSUNG_DUAL_PLANE_RING32': ('input.matrix',
     'SAMSUNG_DUAL_PLANE_RING32'), 'SAMSUNG_RING32': ('input.matrix', 'SAMSUNG_RING32'), 'find_rex_legacy_5ms_irq_route': ('rex.rules',
     'find_rex_legacy_5ms_irq_route'), 'find_rex_legacy_5ms_timer_bridge': ('rex.rules', 'find_rex_legacy_5ms_timer_bridge'),
     '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata', 'legacy_irq_route_metadata_valid')}
@@ -41,7 +41,7 @@ def evidenced_key_events(profile: dict[str, object]) -> dict[int, int]:
             0x32, 0x35, 0x38, 0x30, 0x65, 0x50, 0x33, 0x36, 0x39, 0x23, side, 0x64, 0x52, 0x00, 0x54, 0x55) for side in (0x87, 0x88)}):
             return {**SAMSUNG_RING32_KEY_EVENTS, 1: 0x63, 5: 0x53, 8: 0x55, 9: 0x64, 10: 0x54}
         return SAMSUNG_RING32_KEY_EVENTS
-    if (family == SAMSUNG_DUAL_PLANE_RING32 and profile.get("grammar") == "n330-5x6-dual-plane-ring32-v1"):
+    if (family == SAMSUNG_DUAL_PLANE_RING32 and profile.get("grammar") == "dual-plane-5x6-ring32-v1"):
         return DUAL_PLANE_5X6_KEY_EVENTS
     return {}
 
@@ -54,7 +54,7 @@ def evidenced_key_mapping(profile: dict[str, object], bit: int,) -> dict[str, ob
         semantic_class = "samsung-ring32-cross-firmware-key-events-v1"
         evidence = "4x6-scanner+ring32-queue+cross-firmware-runtime"
     else:
-        semantic_class = "n330-5x6-native-enum-release-v1"
+        semantic_class = "dual-plane-5x6-native-enum-release-v1"
         evidence = "5x6-scanner+dual-plane-queue+event-plus-0x80-release"
     return { "event": event, "rule": semantic_class, "evidence": evidence, }
 
@@ -65,7 +65,7 @@ def init_input_state(self, config) -> None:
         if self.direct_input_profile is None:
             descriptor, status, rejected = resolve_lg_descriptor_input(self.image)
             if descriptor is None:
-                descriptor = find_kp_legacy_scanner(self.image)
+                descriptor = find_legacy_descriptor_low5_matrix_scanner(self.image)
             self.direct_input_rejections.extend(rejected)
             if descriptor is not None:
                 overlays = config.overlays
@@ -150,9 +150,9 @@ def init_input_state(self, config) -> None:
         self.direct_input_detection = "explicit-key-register-override"
         self.direct_input_rejections = []
     if self.direct_input_profile is None and config.key_register is None:
-        kp2600 = find_kp2600_scanner(self.image, config)
-        if kp2600 is not None:
-            self.direct_input_profile = kp2600
+        split_port_matrix = find_split_port_low5_matrix_scanner(self.image, config)
+        if split_port_matrix is not None:
+            self.direct_input_profile = split_port_matrix
             self.direct_input_detection = "accepted"
     self.direct_input_positions = direct_matrix_positions(self.direct_input_profile)
     self.input_error = ""

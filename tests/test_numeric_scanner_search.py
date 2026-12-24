@@ -5,12 +5,25 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 from msm5xxx_emulator.detection.registry import device_domain
-source = device_domain('input.lg_kp2600')
+source = device_domain('input.split_port_low5')
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS
-from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_kp2600_matrix_property
+from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import (
+    qemu_legacy_c80_matrix_irq_compatible,
+    qemu_split_port_matrix_property,
+)
 
 
 class NumericScannerSearchTests(unittest.TestCase):
+    def test_c80_matrix_irq_owner_must_match_without_conflicts(self):
+        route = '3000c80:3000c94:200:4c4b40:1800000:3824:19fb0ec:a47a8:1b6:1949048:c604'
+        self.assertTrue(qemu_legacy_c80_matrix_irq_compatible(route, None, None, False))
+        relocated = '3000c80:3000c94:200:4c4b40:1000000:1000:1001000:2000:100:1002000:3000'
+        self.assertTrue(qemu_legacy_c80_matrix_irq_compatible(relocated, None, None, False))
+        self.assertFalse(qemu_legacy_c80_matrix_irq_compatible(route + ':0', None, None, False))
+        self.assertFalse(qemu_legacy_c80_matrix_irq_compatible(relocated.replace('3000c94', '3000c98'), None, None, False))
+        self.assertFalse(qemu_legacy_c80_matrix_irq_compatible(route, 'other', None, False))
+        self.assertFalse(qemu_legacy_c80_matrix_irq_compatible(route, None, None, True))
+
     def fixture(self, start=0x200, descriptor=0x01002000):
         image = bytearray(0x2400)
         ram, state, timer, restore, sink = 0x01000000, 0x01000080, 0x01001000, 0x800, 0xa00
@@ -87,7 +100,7 @@ class NumericScannerSearchTests(unittest.TestCase):
     def detect(self, image, config):
         with patch.object(source, '_descriptor_mmio_provenance',
                           return_value={'kind': 'validated-scatter'}):
-            return source.find_kp2600_scanner(bytes(image), config)
+            return source.find_split_port_low5_matrix_scanner(bytes(image), config)
 
     def test_relocation_and_both_installer_forms_must_agree(self):
         for start, descriptor in ((0x200, 0x01002000), (0x400, 0x01003000)):
@@ -97,7 +110,7 @@ class NumericScannerSearchTests(unittest.TestCase):
             self.assertEqual((profile['function'], profile['descriptor_pointer']), (start, descriptor))
             self.assertEqual(profile['single_key_column_sense'], [30, 29, 27, 23, 15])
             with patch.object(source, '_descriptor_mmio_provenance', return_value={'kind': 'validated-scatter'}):
-                self.assertEqual(qemu_kp2600_matrix_property(bytes(image), config, profile),
+                self.assertEqual(qemu_split_port_matrix_property(bytes(image), config, profile),
                     'matrix-halfword-five-wires=3000728:1f:3000724:4000:532104:68808000,matrix-contact-input=300072c:10:10')
             for at in (start + 0x24, start + 0x8c, start + 0x290, 0x806, 0xa04,
                        0x1002, 0x1104, 0x1144, 0x1704, 0x1744):

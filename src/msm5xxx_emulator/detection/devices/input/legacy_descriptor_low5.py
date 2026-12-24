@@ -1,4 +1,4 @@
-"""Source-qualified LG KP2000/KP2006 keypad scanner evidence."""
+"""Code-qualified legacy descriptor matrix scanner evidence."""
 from __future__ import annotations
 from msm5xxx_emulator.detection.facts import facts_for
 import struct
@@ -6,8 +6,8 @@ from collections import Counter
 from msm5xxx_emulator.detection.devices.input.descriptor import _descriptor_mmio_provenance, _event_table, _low5_senses, _table_base
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS
 
-def find_kp_legacy_scanner(image: bytes) -> dict[str, object] | None:
-    """Recover one KP scanner; callers must separately close timer and IRQ paths."""
+def find_legacy_descriptor_low5_matrix_scanner(image: bytes) -> dict[str, object] | None:
+    """Recover one descriptor matrix scanner; close timer and IRQ paths separately."""
     marker = struct.pack("<3H", 0xb5f0, 0x7910, 0x2800)
     candidates = []
     cursor = 0
@@ -56,8 +56,8 @@ def find_kp_legacy_scanner(image: bytes) -> dict[str, object] | None:
         if len(sinks) != 1:
             continue
         callsites = [pos for pos in range(start, end - 3, 2) if facts_for(image).thumb_call_target(pos) == sinks[0]]
-        candidates.append({ "grammar": "lg-kp-legacy-low5-6x5-v1", "function": start, "grammar_fingerprint": "lg-kp-legacy-low5-6x5-v1", "family":
-            "lg-kp-legacy-raw-keypad-v1", "prologue": start, "descriptor_pointer": descriptor, "descriptor_mmio_provenance": provenance["kind"], "presence_site":
+        candidates.append({ "grammar": "legacy-descriptor-low5-6x5-v1", "function": start, "grammar_fingerprint": "legacy-descriptor-low5-6x5-v1", "family":
+            "legacy-descriptor-raw-keypad-v1", "prologue": start, "descriptor_pointer": descriptor, "descriptor_mmio_provenance": provenance["kind"], "presence_site":
             start + 0x62, "sense_site": start + 0x194, "contact_site": start + 0x50, "contact2_site": start + 0x1a6, "sense_sites":[start + 0x5e, start + 0x194],
             "global_sense_sites":[start + 0x5e], "row_sense_sites":[start + 0x194], "row_register": 4, "row_register_evidence": "identity-six-row-loop",
             "event_table": event_address, "event_codes": event_codes, "column_map": columns[1], "column_table": columns[0], "raw_enqueue": sinks[0],

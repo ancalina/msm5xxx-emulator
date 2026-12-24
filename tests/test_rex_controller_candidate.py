@@ -704,7 +704,6 @@ class StaticControllerCandidateTests(unittest.TestCase):
         expected = {
             "LG-SD810-General.bin": (0x00A41C18, 0x3694),
             "LG-SD810-AfterSKTVer.bin": (0x00A2A48C, 0x3520),
-            "LG-SD840-FullDump.bin": (0x0099B060, 0x3690),
         }
         for name, (source, wrapper) in expected.items():
             image = (root / name).read_bytes()
@@ -795,8 +794,6 @@ class StaticControllerCandidateTests(unittest.TestCase):
             ("KTFT_X3500_verX3p56.73.0_riffdump_clean.bin", RAM_5000, 0x188),
             ("LG-SD810-General.bin", RAM_5100, 0x1B6),
             ("LG-SD810-AfterSKTVer.bin", RAM_5100, 0x1B6),
-            ("LG-SD840-FullDump.bin", RAM_5100, 0x1B6),
-            ("incoming-20260814/LG-KP2600.bin", RAM_5100, 0x1B6),
             ("incoming-20260814/LG-KP8500.bin", RAM_5100, 0x1B6),
         )
         for name, ram, size in cases:

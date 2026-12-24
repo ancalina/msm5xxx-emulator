@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from msm5xxx_emulator.detection.devices.input import transport_projection as projection
-from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_kp2100_status_source
+from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_descriptor_scan_status_source
 
 
 class KeypadStatusSearchTests(unittest.TestCase):
@@ -59,7 +59,7 @@ class KeypadStatusSearchTests(unittest.TestCase):
 
     def detect(self, image, profile):
         with patch.object(projection, '_descriptor_mmio_provenance', return_value={'source': 0x60}):
-            return qemu_kp2100_status_source(bytes(image), SimpleNamespace(load_address=0), profile)
+            return qemu_descriptor_scan_status_source(bytes(image), SimpleNamespace(load_address=0), profile)
 
     def test_relocation_and_complete_scanner_reader_sink_linkage(self):
         for scanner, sink, reader, caller in ((0x100, 0x400, 0x800, 0xc00),
@@ -75,7 +75,11 @@ class KeypadStatusSearchTests(unittest.TestCase):
             self.assertFalse(self.detect(bytes(len(image)), profile))
 
     def test_matrix_serializer_uses_the_discovered_descriptor(self):
-        from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_kp2100_low5_property
+        from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import (
+            qemu_lg_matrix_irq_property,
+            qemu_descriptor_global_sense_matrix_property,
+            qemu_numeric_matrix_profile,
+        )
         for scanner in (0x1400, 0x1600):
             image, profile = self.fixture()
             descriptor = profile['descriptor_pointer']
@@ -108,7 +112,34 @@ class KeypadStatusSearchTests(unittest.TestCase):
                 rex_irq_handler_address=route['handler'], rex_irq_status_address=status, rex_irq_enable_address=enable)
             with patch.object(projection, '_descriptor_mmio_provenance',
                               return_value={'source': 0x60, 'kind': 'validated-scatter'}):
-                self.assertEqual(qemu_kp2100_low5_property(bytes(image), config, profile),
-                    'matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10')
+                expected = 'matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10'
+                self.assertEqual(qemu_descriptor_global_sense_matrix_property(bytes(image), config, profile), expected)
+                config.model = 'ignored-firmware-label'
+                self.assertEqual(qemu_descriptor_global_sense_matrix_property(bytes(image), config, profile), expected)
+                numeric = qemu_numeric_matrix_profile(profile)
+                self.assertEqual({bit: value['event'] for bit, value in numeric['provisional_mappings'].items()},
+                                 dict(zip(range(11, 23), b'123456789*0#')))
                 image[pool] ^= 1
-                self.assertIsNone(qemu_kp2100_low5_property(bytes(image), config, profile))
+                self.assertIsNone(qemu_descriptor_global_sense_matrix_property(bytes(image), config, profile))
+
+    def test_c80_irq_admission_uses_detected_shape_not_descriptor_address(self):
+        from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_lg_matrix_irq_property
+        ram = 0x01000000
+        route = dict(controller_class='legacy-c80-two-bank-group10-v1',
+            status=0x03000c80, enable=0x03000c94, mask=0x200,
+            vector_target=ram, wrapper=0x1000, handler_slot=ram + 0x100,
+            handler=0x200, handler_runtime_size=0x100,
+            callback_slot=ram + 0x200, outer_callback=0x300)
+        profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1',
+            descriptor_pointer=0x01001000, function=0x400,
+            timer_bridge=dict(scanner=0x400, initial=25, reload=25,
+                              outer_callback=0x300, irq_route=route))
+        config = SimpleNamespace(ram_base=ram, ram_size=0x10000, flash_size=0x10000,
+            rex_irq_arm_address=None, rex_tick_ms=5, rex_tick_address=0x300,
+            rex_irq_wrapper_address=0x1000, rex_irq_handler_address=0x200,
+            rex_irq_handler_slot=ram + 0x100, rex_irq_callback_slot=ram + 0x200,
+            rex_irq_status_address=0x03000c80, rex_irq_enable_address=0x03000c94,
+            rex_irq_mask=0x200)
+        with patch.object(projection, '_rex_legacy_irq_route_metadata_valid', return_value=True):
+            self.assertEqual(qemu_lg_matrix_irq_property(config, profile),
+                '3000c80:3000c94:200:4c4b40:1000000:1000:1000100:200:100:1000200:300')

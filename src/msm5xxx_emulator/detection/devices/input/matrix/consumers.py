@@ -168,23 +168,23 @@ def _thumb_inbound_entries(image: bytes, entries: set[int]) -> set[int]:
                 break
     return inbound
 
-def _find_n330_5x6_scanners(image: bytes, load_address: int) -> list[dict[str, object]]:
-    """Recover the closed temporary N330 producer grammar."""
-    from . import N330_5X6_ENTRY, N330_5X6_FINGERPRINT, N330_GLOBAL_SENSE, N330_PRESS_PREFIX, N330_RELEASE_PREFIX, N330_ROW_SENSE, PRODUCER_FEATURES, SAMSUNG_DUAL_PLANE_RING32, _matches_relocated_thumb_bl, classify_matrix_event_sink, facts_for, struct
+def _find_dual_plane_5x6_scanners(image: bytes, load_address: int) -> list[dict[str, object]]:
+    """Recover the closed dual-plane five-column, six-row producer grammar."""
+    from . import DUAL_PLANE_5X6_ENTRY, DUAL_PLANE_5X6_FINGERPRINT, DUAL_PLANE_GLOBAL_SENSE, DUAL_PLANE_PRESS_PREFIX, DUAL_PLANE_RELEASE_PREFIX, DUAL_PLANE_ROW_SENSE, PRODUCER_FEATURES, SAMSUNG_DUAL_PLANE_RING32, _matches_relocated_thumb_bl, classify_matrix_event_sink, facts_for, struct
     found: list[dict[str, object]] = []
     start = 0
     while True:
-        scanner = image.find(N330_5X6_ENTRY[:12], start)
+        scanner = image.find(DUAL_PLANE_5X6_ENTRY[:12], start)
         if scanner < 0:
             return found
         start = scanner + 1
         press = scanner + 0x3EC
         release = scanner + 0x472
-        press_call = press + len(N330_PRESS_PREFIX)
-        release_call = release + len(N330_RELEASE_PREFIX)
-        if (not _matches_relocated_thumb_bl(image, scanner, N330_5X6_ENTRY, 0x0C) or image[scanner + 0x6A: scanner + 0x6A + len(N330_GLOBAL_SENSE)] !=
-            N330_GLOBAL_SENSE or image[scanner + 0xF8:scanner + 0xF8 + len(N330_ROW_SENSE)] != N330_ROW_SENSE or not _matches_relocated_thumb_bl(image, press,
-            N330_PRESS_PREFIX, 0x1A) or image[release:release_call] != N330_RELEASE_PREFIX):
+        press_call = press + len(DUAL_PLANE_PRESS_PREFIX)
+        release_call = release + len(DUAL_PLANE_RELEASE_PREFIX)
+        if (not _matches_relocated_thumb_bl(image, scanner, DUAL_PLANE_5X6_ENTRY, 0x0C) or image[scanner + 0x6A: scanner + 0x6A + len(DUAL_PLANE_GLOBAL_SENSE)] !=
+            DUAL_PLANE_GLOBAL_SENSE or image[scanner + 0xF8:scanner + 0xF8 + len(DUAL_PLANE_ROW_SENSE)] != DUAL_PLANE_ROW_SENSE or not _matches_relocated_thumb_bl(image, press,
+            DUAL_PLANE_PRESS_PREFIX, 0x1A) or image[release:release_call] != DUAL_PLANE_RELEASE_PREFIX):
             continue
         queue = facts_for(image).thumb_call_target(press_call)
         if queue is None or facts_for(image).thumb_call_target(release_call) != queue:
@@ -202,7 +202,7 @@ def _find_n330_5x6_scanners(image: bytes, load_address: int) -> list[dict[str, o
         events = list(image[table:table + 30])
         if events.count(0) != 5 or events[-5:] !=[0] * 5:
             continue
-        found.append({ "grammar": "n330-5x6-dual-plane-ring32-v1", "grammar_fingerprint": N330_5X6_FINGERPRINT, "evidence":
+        found.append({ "grammar": "dual-plane-5x6-ring32-v1", "grammar_fingerprint": DUAL_PLANE_5X6_FINGERPRINT, "evidence":
             "relocation-normalized-entry+press-release+table-xrefs", "function": load_address + scanner, "sense_site": load_address + scanner + 0xFC,
             "global_sense_sites":[load_address + scanner + 0x6E], "row_sense_sites":[load_address + scanner + 0xFC], "register": 0x09000070, "register_size": 4,
             "register_reset": 0x1F, "row_register": 5, "rows": 6, "columns": 5, "sense_mask": 0x1F, "no_key": 0x1F, "single_key_column_sense":[0x1E, 0x1D, 0x1B,
@@ -215,7 +215,7 @@ def _find_n330_5x6_scanners(image: bytes, load_address: int) -> list[dict[str, o
 
 def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dict[str, object]]:
     """Find a direct-MMIO six-row keypad decode-to-call grammar."""
-    from . import DIRECT_MATRIX_FINGERPRINT, DIRECT_MATRIX_TAIL, MAX_DIRECT_MATRIX_TAILS, SINGLE_KEY_COLUMN_SENSE, UNCLASSIFIED, _find_n330_5x6_scanners, _samsung_sideband_51_family_metadata, _samsung_sideband_51_metadata, _thumb_callable_entry, _thumb_fingerprint, _thumb_function_start, _thumb_inbound_entries, _thumb_path_preserves_register, _thumb_reachable, _thumb_successors, facts_for, struct, validate_matrix_event_sink
+    from . import DIRECT_MATRIX_FINGERPRINT, DIRECT_MATRIX_TAIL, MAX_DIRECT_MATRIX_TAILS, SINGLE_KEY_COLUMN_SENSE, UNCLASSIFIED, _find_dual_plane_5x6_scanners, _samsung_sideband_51_family_metadata, _samsung_sideband_51_metadata, _thumb_callable_entry, _thumb_fingerprint, _thumb_function_start, _thumb_inbound_entries, _thumb_path_preserves_register, _thumb_reachable, _thumb_successors, facts_for, struct, validate_matrix_event_sink
     found: dict[int, dict[str, object]] = {}
     sites: list[int] = []
     for match in DIRECT_MATRIX_TAIL.finditer(image):
@@ -319,7 +319,7 @@ def find_direct_matrix_scanners(image: bytes, load_address: int = 0) -> list[dic
         if not sideband:
             sideband = _samsung_sideband_51_family_metadata(image, start, site, sink, load_address)
         found[start].update(sideband)
-    return ([_ for _ in _find_n330_5x6_scanners(image, load_address)] +[found[start] for start in sorted(found)])
+    return ([_ for _ in _find_dual_plane_5x6_scanners(image, load_address)] +[found[start] for start in sorted(found)])
 
 def resolve_direct_matrix_input(image: bytes, load_address: int = 0) -> tuple[dict[str, object] | None, str, list[dict[str, object]]]:
     """Resolve one safe profile and retain exact candidate reject reasons."""
