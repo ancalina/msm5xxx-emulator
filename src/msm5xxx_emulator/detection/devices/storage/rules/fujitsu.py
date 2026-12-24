@@ -187,7 +187,7 @@ def _unlock_bases(image: bytes, entry: int) -> set[int]:
                 found[low].add(value - low)
     return found[0xAAA0] & found[0x5540]
 
-def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
+def _boot_sector_map_layout(image: bytes, base: int, extent: int | None = None) -> tuple[int, str] | None:
     """Return the physical size and boot-sector layout described by a table."""
     from . import find_all, struct
     if not 0 < base <= 0xFFFFFFFF - 0x800000:
@@ -196,11 +196,21 @@ def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
     layouts = set()
     for position in find_all(image, head):
         last, at = base + 0x20000, position + len(head)
-        while at + 4 <= len(image) and struct.unpack_from("<I", image, at)[0] == last + 0x10000:
+        # A mapped aperture can end before the physical table does. Its
+        # exclusive end is a boundary, never another sector in the window.
+        while (at + 4 <= len(image) and (extent is None or last + 0x10000 < base + extent)
+               and struct.unpack_from("<I", image, at)[0] == last + 0x10000):
             last, at = last + 0x10000, at + 4
         physical = last + 0x10000 - base
         top = struct.pack("<7I", *(last + step * 0x2000 for step in range(1, 8)))
         layout = "dual" if image[at:at + len(top)] == top else "bottom"
+        if extent is not None:
+            end = at + (len(top) if layout == "dual" else 0)
+            if physical != extent or end + 4 > len(image):
+                return None
+            following = struct.unpack_from("<I", image, end)[0]
+            if last < following < base + extent:
+                return None
         layouts.add((physical, layout))
     return layouts.pop() if len(layouts) == 1 else None
 

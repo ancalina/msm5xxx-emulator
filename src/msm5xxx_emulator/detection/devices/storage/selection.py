@@ -7,6 +7,7 @@ from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
 from .page_primary import find_page_primary_profile
+from .rules.fujitsu import _boot_sector_map_layout, find_inline_x16_nor
 
 def yield_to_banked_nor(profile, image):
     """Drop a primary NV profile whose range is one part of the banked chips."""
@@ -211,9 +212,31 @@ def select_secondary(self, detector_image, catalog_profile, primary_profile, leg
             secondary_base = candidate
     secondary_ids = ((0xFFFF, 0xFFFF) if catalog_secondary else (id0, id1) if embedded_secondary is not None or legacy_nv_secondary else fujitsu_x16_flash_ids(detector_image,
         self.config.secondary_flash_write_address, self.config.load_address, int(secondary_base or 0),))
-    if secondary_ids is None:
+    adjacent_probe = secondary_ids is None
+    if adjacent_probe:
         secondary_ids = adjacent_amd_x16_flash_ids(self.config, detector_image,)
-    return (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, loader_exclude,)
+    layout = None
+    if secondary_base is not None and secondary_ids:
+        if catalog_secondary and catalog_profile[2] == 0x10000:
+            layout = "uniform"
+        elif not legacy_nv_secondary:
+            layout = cmdset_0002_layout(detector_image, self.config.load_address, secondary_base,
+                                        secondary_size, bulk_writer=not adjacent_probe and embedded_secondary is None)
+    return (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, layout, loader_exclude,)
+
+def cmdset_0002_layout(image, load, base, size, *, bulk_writer):
+    """Resolve the boot sectors of an admitted secondary x16 command bus."""
+    inline = find_inline_x16_nor(image)
+    if inline is not None and (load + inline[0], inline[1]) == (base, size):
+        return inline[4]
+    mapped = _boot_sector_map_layout(image, base, size)
+    if mapped is None:
+        return None
+    # shortcut: adjacent bulk writers can have dual maps where the existing
+    # device exposes bottom boot. Migrate those only with a geometry change.
+    if mapped[1] == "dual" and bulk_writer:
+        return None
+    return mapped[1]
 
 def loaded_primary(self, loaded, size, sharp_intel, intel_profile):
     if sharp_intel is not None and find_sharp_intel_profile(loaded[:size], self.config.flash_size, self.config.ram_base, self.config.ram_size) != sharp_intel:

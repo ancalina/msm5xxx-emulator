@@ -45,6 +45,24 @@ class InlineRecordTest(unittest.TestCase):
                          0xFFFFAAA0, 0xFFFF5540)
         self.assertIsNone(find_inline_x16_nor(bytes(out_of_range)))
 
+    def test_cmdset_0002_map_on_an_admitted_bus(self):
+        layout = device_domain("storage.selection").cmdset_0002_layout
+        size = 0x400000
+        for kind in ("bottom", "dual"):
+            image, _ = fixture(layout=kind)
+            # No inline record. The writer or probe has already supplied the window.
+            table = bytes(image[MAP:])
+            self.assertEqual(layout(table, 0, BASE, size, bulk_writer=False), kind)
+            self.assertEqual(layout(table, 0, BASE, size // 2, bulk_writer=False), "bottom")
+            self.assertIsNone(layout(table, 0, BASE, size * 2, bulk_writer=False))
+            if kind == "dual":
+                self.assertIsNone(layout(table, 0, BASE, size, bulk_writer=True))
+                self.assertIsNone(layout(table[:72 * 4], 0, BASE, size, bulk_writer=False))
+            else:
+                terminated = table[:71 * 4] + struct.pack("<I", BASE + size)
+                self.assertEqual(layout(terminated, 0, BASE, size, bulk_writer=True), kind)
+        self.assertIsNone(layout(terminated + table, 0, BASE, size, bulk_writer=False))
+
     def test_open_links_are_rejected(self):
         original, info = fixture()
         changes = {

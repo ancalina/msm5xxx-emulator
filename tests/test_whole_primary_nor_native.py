@@ -200,7 +200,18 @@ int main(void) {
            s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_DUAL);
     text=msm5xxx_poc_get_fujitsu_x16_nor(&s,&err);
     assert(!strcmp(text,"800000:800000:800000:98:9c:dual"));g_free(text);
+    s=fresh();s.primary_nor_size=0x1000000;
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"1000000:800000:800000:12:34:dual",&err);
+    assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_DUAL);
+    s=fresh();s.primary_nor_size=0x1200000;
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"1200000:1200000:600000:12:34:uniform",&err);
+    assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_UNIFORM);
+    text=msm5xxx_poc_get_fujitsu_x16_nor(&s,&err);
+    assert(!strcmp(text,"1200000:1200000:600000:12:34:uniform"));g_free(text);
     const char *secondary_bad[]={"800000:800000:800000:98:9c:unknown",
+        "800000:400000:200000:12:34:dual",
+        "1000000:800000:800000:12:34:uniform",
+        "1000000:0:800000:12:34:dual",
         "800000:800000:800000:98:9c:dual:x"};
     for(unsigned i=0;i<ARRAY_SIZE(secondary_bad);i++) {
         saved=s;msm5xxx_poc_set_fujitsu_x16_nor(&s,secondary_bad[i],&err);

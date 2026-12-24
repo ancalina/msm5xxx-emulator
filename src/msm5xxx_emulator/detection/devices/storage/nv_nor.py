@@ -5,6 +5,7 @@ from msm5xxx_emulator.detection.capabilities import Capability, CapabilityPredic
 from msm5xxx_emulator.detection.devices.storage.nv_nor_byte import ByteNORProof, find_byte_nv_nor_proof
 from msm5xxx_emulator.detection.devices.storage.nv_nor_word import WordNORProof, find_word_nv_nor_proof
 from msm5xxx_emulator.detection.devices.storage.rules import find_embedded_fujitsu_x16_nor
+from .rules.fujitsu import _boot_sector_map_layout
 
 _ALTERNATIVE_GROUP = "NV-bank"
 
@@ -76,8 +77,10 @@ def _capability(proof: WordNORProof | ByteNORProof, context: _SelectionInput) ->
         kind = "byte-offset-boot-sectors"
         base, size, id0, id1 = proof.profile
         flash_size = context.config.flash_size
-        properties = (("fujitsu-x16-nor",
-                       f"{flash_size:x}:{base:x}:{size:x}:{id0:x}:{id1:x}"),)
+        value = f"{flash_size:x}:{base:x}:{size:x}:{id0:x}:{id1:x}"
+        if _boot_sector_map_layout(context.image, base, size) == (size, "bottom"):
+            value += ":bottom"
+        properties = (("fujitsu-x16-nor", value),)
         evidence = _byte_evidence(proof)
         required = tuple(item.name for item in evidence)
     claim = ResourceClaim("address", "legacy-nv-nor-bank", base, base + size, address_space= "physical")

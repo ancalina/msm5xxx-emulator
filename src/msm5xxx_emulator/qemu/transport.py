@@ -29,7 +29,6 @@ from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
-find_inline_x16_nor = device_domain('storage.rules').find_inline_x16_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_unaligned_word_reader = device_domain('memory.unaligned_word').find_unaligned_word_reader
@@ -1843,15 +1842,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         pflash_unit += len(banked_nor_args) // 2
         if banked_nor_data is not None and banked_nor_data < self.config.flash_size:
             loader_size = banked_nor_data
-        (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, loader_exclude,) = device_domain('storage.selection').select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude)
-        inline_secondary = find_inline_x16_nor(detector_image)
-        secondary_boot_layout = (
-            inline_secondary[4]
-            if (inline_secondary is not None and secondary_base is not None
-                    and self.config.load_address + inline_secondary[0] == secondary_base
-                    and inline_secondary[1] == secondary_size)
-            else None
-        )
+        (secondary, secondary_base, secondary_size, catalog_secondary, legacy_nv_secondary, adjacent_amd, embedded_secondary, secondary_ids, secondary_boot_layout, loader_exclude,) = device_domain('storage.selection').select_secondary(self, detector_image, catalog_profile, primary_profile, legacy_nv_profile, loader_exclude)
         if secondary_base is not None and secondary_ids:
             secondary_device_size = (
                 1 << (secondary_size - 1).bit_length()
