@@ -4,7 +4,7 @@ import unittest
 
 from msm5xxx_emulator.detection.devices.audio.rules.cached_index_ma2 import SOURCE_CLASS, find_cached_index_ma2
 from msm5xxx_emulator.detection.devices.audio.rules.transport import find_audio_transport
-from msm5xxx_emulator.detection.devices.audio.transport_projection import qemu_audio_sites
+from msm5xxx_emulator.detection.devices.audio.transport_projection import qemu_audio_aperture
 from test_external_devices import _thumb_bl
 
 LOCK, UNLOCK, WRITER, READER, WRITE, READ, PAGE = 0x100, 0x110, 0x200, 0x300, 0x400, 0x420, 0x440
@@ -46,9 +46,9 @@ class CachedIndexMa2Tests(unittest.TestCase):
         self.assertEqual(audio['sites'], {'write_0': [WRITER + 0x2a, READER + 0x24],
                                           'write_2': [WRITER + 0x16, WRITER + 0x2c],
                                           'read_2': [READER + 0x14, READER + 0x26]})
-        self.assertIsNotNone(qemu_audio_sites(audio))
+        self.assertIsNotNone(qemu_audio_aperture(audio))
         for base in (0x700000, 0x01000000, 0x03000000):
-            self.assertIsNone(qemu_audio_sites({**audio, 'base': base}))
+            self.assertIsNone(qemu_audio_aperture({**audio, 'base': base}))
 
     def test_other_drivers_are_rejected(self):
         for changes in ({'reader_select': 0x81}, {'second': 10}, {'reader_state': 0x01000200},

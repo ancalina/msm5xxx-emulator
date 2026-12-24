@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.input.event_projection import _evidenced_matrix_position
-from msm5xxx_emulator.detection.devices.input.polled_five_rows import polled_five_row_property
+from msm5xxx_emulator.detection.devices.input.status_port_rows import status_port_row_property
 from native_source import read_native_source
 from test_matrix_gpio_native import _function
 
@@ -42,7 +42,7 @@ def image(keys=KEYS, columns=COLUMNS, drive=0x03000660, sense=0x03000660, port=0
 
 class PolledFiveRowTests(unittest.TestCase):
     def test_wiring_and_key_mapping(self):
-        value, profile = polled_five_row_property(image())
+        value, profile = status_port_row_property(image())
         self.assertEqual(value, PROPERTY)
         owner = SimpleNamespace(matrix_input_profile=profile)
         for bit, event in {**NAMED, 21: 0x30, 11: 0x31, 20: 0x2a}.items():
@@ -52,7 +52,7 @@ class PolledFiveRowTests(unittest.TestCase):
                              (event, cell % 5, COLUMNS.index(cell // 5)))
 
     def test_function_keys_need_the_whole_set(self):
-        value, profile = polled_five_row_property(image(keys=KEYS[:9] + b'\xc3' + KEYS[10:]))
+        value, profile = status_port_row_property(image(keys=KEYS[:9] + b'\xc3' + KEYS[10:]))
         self.assertEqual(value, PROPERTY)
         self.assertEqual(profile['handset_key_events'], {})
 
@@ -60,9 +60,9 @@ class PolledFiveRowTests(unittest.TestCase):
         for changes in ({'drive': 0x03000664}, {'sense': 0x03000664}, {'port': 0x03000664}, {'end': 0x6e},
                         {'columns': (0, 1, 2, 3, 3)}):
             with self.subTest(changes):
-                self.assertEqual(polled_five_row_property(image(**changes)), (None, None))
-        self.assertEqual(polled_five_row_property(image() + image()), (None, None))
-        self.assertEqual(polled_five_row_property(image()[:0x260]), (None, None))
+                self.assertEqual(status_port_row_property(image(**changes)), (None, None))
+        self.assertEqual(status_port_row_property(image() + image()), (None, None))
+        self.assertEqual(status_port_row_property(image()[:0x260]), (None, None))
 
     def test_native_matrix_shares_its_drive_port_with_a_contact(self):
         source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
