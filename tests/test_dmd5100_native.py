@@ -151,40 +151,43 @@ int main(void) {
     state.dmd_program_words = words;
     active = &state;
     for (unsigned n = 0; n < 5; n++) port[n] = (MSM5xxxPOCDMDProgramPort){&state, n};
-    msm5xxx_poc_dmd_program_reset(&state);
-    assert(msm5xxx_poc_dmd_program_port_address(&state, 0) == 0x0300004c);
-    assert(msm5xxx_poc_dmd_program_port_address(&state, 3) == 0x030007e8);
-    assert(msm5xxx_poc_dmd_program_write(&port[2], 0, 0, 1,
-                                          (MemTxAttrs){0}) == MEMTX_OK);
-    assert(state.dmd_program_phase == DMD_PROGRAM_HOLD);
-    assert(msm5xxx_poc_dmd_program_write(&port[0], 0, 0, 2,
-                                          (MemTxAttrs){0}) == MEMTX_OK);
-    assert(state.dmd_program_phase == DMD_PROGRAM_STREAM);
-    for (unsigned n = 0; n < 4; n++)
-        assert(msm5xxx_poc_dmd_program_write(&port[1], 0, 0x1100 + n, 2,
+    /* Drivers start the second readback pass with a byte or a halfword. */
+    for (unsigned width = 1; width <= 2; width++) {
+        msm5xxx_poc_dmd_program_reset(&state);
+        assert(msm5xxx_poc_dmd_program_port_address(&state, 0) == 0x0300004c);
+        assert(msm5xxx_poc_dmd_program_port_address(&state, 3) == 0x030007e8);
+        assert(msm5xxx_poc_dmd_program_write(&port[2], 0, 0, 1,
                                               (MemTxAttrs){0}) == MEMTX_OK);
-    assert(state.dmd_program_word_count == 4);
-    assert(msm5xxx_poc_dmd_program_write(&port[3], 0, 0x0e, 1,
-                                          (MemTxAttrs){0}) == MEMTX_OK);
-    assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, 1,
-                                          (MemTxAttrs){0}) == MEMTX_OK);
-    uint64_t value = 9;
-    assert(msm5xxx_poc_dmd_program_read(&port[3], 0, &value, 1,
-                                         (MemTxAttrs){0}) == MEMTX_OK);
-    assert(value == 0);
-    for (unsigned n = 0; n < 2; n++) {
-        assert(msm5xxx_poc_dmd_program_read(&port[3], 0, &value, 2,
+        assert(state.dmd_program_phase == DMD_PROGRAM_HOLD);
+        assert(msm5xxx_poc_dmd_program_write(&port[0], 0, 0, 2,
+                                              (MemTxAttrs){0}) == MEMTX_OK);
+        assert(state.dmd_program_phase == DMD_PROGRAM_STREAM);
+        for (unsigned n = 0; n < 4; n++)
+            assert(msm5xxx_poc_dmd_program_write(&port[1], 0, 0x1100 + n, 2,
+                                                  (MemTxAttrs){0}) == MEMTX_OK);
+        assert(state.dmd_program_word_count == 4);
+        assert(msm5xxx_poc_dmd_program_write(&port[3], 0, 0x0e, 1,
+                                              (MemTxAttrs){0}) == MEMTX_OK);
+        assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, 1,
+                                              (MemTxAttrs){0}) == MEMTX_OK);
+        uint64_t value = 9;
+        assert(msm5xxx_poc_dmd_program_read(&port[3], 0, &value, 1,
                                              (MemTxAttrs){0}) == MEMTX_OK);
-        assert(value == 0x1101 + 2 * n);
+        assert(value == 0);
+        for (unsigned n = 0; n < 2; n++) {
+            assert(msm5xxx_poc_dmd_program_read(&port[3], 0, &value, 2,
+                                                 (MemTxAttrs){0}) == MEMTX_OK);
+            assert(value == 0x1101 + 2 * n);
+        }
+        assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, width,
+                                              (MemTxAttrs){0}) == MEMTX_OK);
+        for (unsigned n = 0; n < 2; n++) {
+            assert(msm5xxx_poc_dmd_program_read(&port[4], 0, &value, 2,
+                                                 (MemTxAttrs){0}) == MEMTX_OK);
+            assert(value == 0x1100 + 2 * n);
+        }
+        assert(state.dmd_program_phase == DMD_PROGRAM_DONE);
     }
-    assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, 1,
-                                          (MemTxAttrs){0}) == MEMTX_OK);
-    for (unsigned n = 0; n < 2; n++) {
-        assert(msm5xxx_poc_dmd_program_read(&port[4], 0, &value, 2,
-                                             (MemTxAttrs){0}) == MEMTX_OK);
-        assert(value == 0x1100 + 2 * n);
-    }
-    assert(state.dmd_program_phase == DMD_PROGRAM_DONE);
 
     QEMUTimer timer = {0};
     state.dmd_5500_timer = &timer;

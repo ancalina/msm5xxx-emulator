@@ -1361,7 +1361,7 @@ static MemTxResult msm5xxx_poc_dmd_program_write(
                s->dmd_program_phase == DMD_PROGRAM_READ_SETUP) {
         s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
         s->dmd_program_status_pending = true;
-    } else if (port->index == 4 && size == 1 &&
+    } else if (port->index == 4 && size <= 2 &&
                value == 0 &&
                port->index == s->dmd_program_data_port + 1 &&
                s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
