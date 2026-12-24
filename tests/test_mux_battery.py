@@ -52,6 +52,20 @@ def level_image(channel=2, gate=0x200):
     return bytes(data)
 
 
+def scaled_image(*, last_channel=0, last_gate=0x200, rows=3):
+    """Three channels, and one boot check that scales its third reading."""
+    data = bytearray(image())
+    data[0x100] = 0xbe
+    data[0x240:0x260] = bytes(0x20)
+    for site, number, gate in ((0x240, 0, 0x200), (0x246, 0, 0x200), (0x24c, last_channel, last_gate)):
+        data[site:site + 6] = bytes((number, 0x20)) + call(site + 2, gate)
+    data[0x252:0x25c] = bytes.fromhex('071c03025749181a4118')
+    data[0x300:0x330] = bytes(0x30)
+    data[0x308:0x30e] = bytes.fromhex('001020108010')
+    data[0x310:0x310 + 8 * rows] = b''.join(struct.pack('<II', 0, TABLE - 8 + 2 * index) for index in range(rows))
+    return bytes(data)
+
+
 class MuxBatteryTests(unittest.TestCase):
     def test_reads_the_mux_of_the_twice_checked_channel(self):
         self.assertEqual(find_mux_battery_selector(image()), 0x13)
@@ -70,6 +84,11 @@ class MuxBatteryTests(unittest.TestCase):
         self.assertEqual(find_mux_battery_selector(scaled_image(channel=1)), 0x33)
         self.assertIsNone(find_mux_battery_selector(scaled_image(channel=4)))
         self.assertIsNone(find_mux_battery_selector(scaled_image(gap=8)))
+    def test_reads_the_mux_of_the_scaled_channel(self):
+        self.assertEqual(find_mux_battery_selector(scaled_image()), 0x13)
+        for changed in (scaled_image(last_channel=1), scaled_image(last_gate=0x100), scaled_image(rows=2),
+                        scaled_image()[:0x310], b''):
+            self.assertIsNone(find_mux_battery_selector(changed))
 
 
 if __name__ == '__main__':

@@ -45,7 +45,7 @@ def automatic_irq(detector_image):
     candidate = find_ma5_readback_candidate(detector_image)
     ma5_auto_irq = (candidate.get("structural_evidence", {}).get("transport_class") == "local-counter-direction-timing-v1")
     if candidate.get("structural_evidence", {}).get("transport_class") in (
-            "local-counter-literal-data-v1", "direction-strobe-4-v1", "direction-strobe-128-v1"):
+            "local-counter-literal-data-v1", "direction-strobe-4-v1", "direction-strobe-8-v1", "direction-strobe-128-v1"):
         route = find_ma5_gpio_irq_candidate(detector_image, candidate)
         ma5_auto_irq = (route.get("status") == "candidate" and route.get("gpio", {}).get("pin") == 5 and route.get("installation", {}).get("profile") ==
             "conditional-install-direct-or-task-v1")

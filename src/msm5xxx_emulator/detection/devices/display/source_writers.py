@@ -29,6 +29,7 @@ from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
+from .paired_window import COMMAND, DATA, find_paired_window
 
 
 def _companion(original, loaded, cfg):
@@ -99,6 +100,24 @@ def _page_clock(original, loaded, cfg):
         parameters=(('page_clock', geometry),),
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000003),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
+def _paired_window(original, loaded, cfg):
+    """Admit the main and sub panel that sit on their own chip selects."""
+    panel = find_paired_window(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') not in ('auto-default', 'framebuffer-descriptor')
+            and (cfg.width, cfg.height) != panel['geometry'][:2]):
+        return None
+    ports = panel['geometry'][2], panel['geometry'][5]
+    evidence = Evidence('display-writer', ('paired-window', *panel['geometry']),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('paired_window', panel['geometry']),),
+        properties=(('sub-lcd', '+'.join(f'{port:x}' for port in ports)),),
+        claims=tuple(ResourceClaim('address', 'source-display-writer', port + offset, port + offset + 2)
+                     for port in ports for offset in (COMMAND, DATA)))
+
+
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -109,7 +128,7 @@ def _decision(ctx):
                    getattr(cfg, 'entry', None)) == (0, 0, 0)
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
-    companion = _companion(original, loaded, cfg) if layout else None
+    companion = (_companion(original, loaded, cfg) or _paired_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
     gram_window = _gram_window(original, loaded, cfg) if layout else None
@@ -428,7 +447,7 @@ def machine_properties(plan):
                     port, port + 1) for port in (0x40000000, 0x401e0004))):
             raise ValueError('unsupported byte DCS display contract')
         return ',byte-dcs-lcd=on'
-    if dict(choice.parameters).get('companion') is not None:
+    if dict(choice.parameters).keys() & {'companion', 'paired_window'}:
         (name, value), = choice.properties
         return f',{name}={value}'
     panel = dict(choice.parameters).get('indexed44')

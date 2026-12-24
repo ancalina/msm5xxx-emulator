@@ -22,6 +22,9 @@ _LEVEL = re.compile(rb'(.)\x20.{4}\x07\x1c\xa0\x71.{4}\x00\x28.\xd0.\x4a.\x4b\x0
 _SCALE = re.compile(rb'(.)\x20(.{4})\xb8\x71\x79\x88\x88\x42\x03\xdc\x00\x20.{6}\x40\x1a\x01\x02\x09\x1a\xb8\x88', re.S)
 
 
+# or three reads of one channel, the last one scaled: r3 = r0 << 8; ldr r1; r0 = r3 - r0; r1 += r0
+_SCALED_CHECK = re.compile(rb'(?=(.)\x20.{4}\1\x20.{4}\1\x20.{4}\x07\x1c\x03\x02.\x49\x18\x1a\x41\x18)', re.S)
+
 def adc_gates(image: bytes, reader_pattern: re.Pattern) -> tuple[int, set[int]] | None:
     """Channel table address and the gates in front of the only matching reader."""
     readers = [match for match in reader_pattern.finditer(image) if not match.start() & 1]
@@ -75,6 +78,9 @@ def find_mux_battery_selector(image: bytes) -> int | None:
     if not checks:
         channels = {match[1][0] for match in _SCALE.finditer(image)
                     if not match.start() & 1 and facts.thumb_call_target(match.start(2)) in gates}
+    channels |= {match[1][0] for match in _SCALED_CHECK.finditer(image)
+                 if not match.start() & 1
+                 and all(facts.thumb_call_target(match.start() + offset) in gates for offset in (2, 8, 14))}
     if len(channels) != 1:
         return None
     return channel_mux(image, table, channels.pop())
