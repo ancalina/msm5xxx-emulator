@@ -4,12 +4,16 @@ from .boot_rules import (has_boot_event_control_reset, has_boot_event_direct_res
 from .boot_shadow import (
     boot_shadow_low_ram_reset, has_boot_shadow_ram_reset, has_boot_shadow_reset,
 )
+from .lost_store import find_lost_menu_store, find_lost_queue_store
 
 
 def machine_properties(image, config):
     properties = []
     if has_boot_event_direct_reset(image) or has_boot_event_table_580_reset(image):
         properties.append('boot-board-580=on')
+    stores = [store for store in (find_lost_queue_store(image), find_lost_menu_store(image)) if store is not None]
+    if stores:
+        properties.append('open-bus-store=' + '/'.join(f'{store:x}' for store in stores))
     if not has_boot_shadow_reset(image):
         return properties
     if has_boot_event_control_reset(image):
