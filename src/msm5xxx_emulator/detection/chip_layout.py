@@ -226,16 +226,16 @@ def _add_access_evidence(found, accesses):
         _record_access(candidates, access.address, access.width, is_read, evidence)
         if (access.address == 0x03000fb0 and is_read and access.tested_mask & 0x100):
             found['revision'].setdefault(('fb0', access.address), evidence)
-    # Keep the second UART when other accesses already establish the primary.
-    for key, evidence in candidates['uart'].items():
-        if key[0] == 'e8c':
-            found['uart'].setdefault(key, evidence)
     for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog',
                  'irq_c40', 'tick_timer', 'sbi_a00'):
         # Preserve established paths; isolated extra addresses can be aliases
         # or secondary devices and do not invalidate those paths.
         if not found[name]:
             found[name].update(candidates[name])
+    # Keep the second UART when other accesses already establish the primary.
+    for key, evidence in candidates['uart'].items():
+        if key[0] == 'e8c':
+            found['uart'].setdefault(key, evidence)
     for address, evidence in candidates['third_bank'].items():
         found['third_bank'].setdefault(address, evidence)
 
