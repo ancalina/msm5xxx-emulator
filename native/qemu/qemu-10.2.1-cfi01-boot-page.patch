@@ -68,9 +68,9 @@
          case 0x20: /* Block erase */
          case 0x28:
              if (cmd == 0xd0) { /* confirm */
-@@ -1570,6 +1601,11 @@
- static const Property pflash_cfi01_properties[] = {
+@@ -1580,6 +1611,11 @@
      DEFINE_PROP_DRIVE("drive", PFlashCFI01, blk),
+     DEFINE_PROP_BOOL("w18", PFlashCFI01, w18, false),
      DEFINE_PROP_BOOL("defer-erase-confirm", PFlashCFI01, defer_erase_confirm, false),
 +    /* Eight 8 KiB blocks below 64 KiB; sector-length is the small size. */
 +    DEFINE_PROP_BOOL("bottom-boot", PFlashCFI01, bottom_boot, false),
