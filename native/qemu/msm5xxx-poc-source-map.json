@@ -1028,12 +1028,12 @@
   "\n\nstatic bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);",
   [
     "msm5xxx-poc-uart.c",
-    "1eafeec9a10ec7a3",
+    "f119c596c03bbbf6",
     "static "
   ],
   [
     "msm5xxx-poc-uart.c",
-    "0a6cd08bc17baead",
+    "759758ed660af8e2",
     ""
   ],
   [
@@ -1043,7 +1043,7 @@
   ],
   [
     "msm5xxx-poc-uart.c",
-    "8d54f790b3628ba3",
+    "c665d2f653fdb108",
     ""
   ],
   [
@@ -1053,22 +1053,77 @@
   ],
   [
     "msm5xxx-poc-uart.c",
-    "17f6103aa1b1575c",
+    "8312cde253da2bd3",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "ef273f2e324cd0af",
     ""
   ],
   [
     "msm5xxx-poc-uart.c",
-    "dc66e7ecbd2b9f02",
+    "52750ffa69a32956",
     ""
   ],
   [
     "msm5xxx-poc-uart.c",
-    "0ec5583a6461ebc6",
+    "a5c3abb0775c3198",
     ""
   ],
   [
     "msm5xxx-poc-uart.c",
-    "24f6a9b1fa233f99",
+    "3f30078f6d7cae65",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "a5e6ecddb3b815d2",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "352f91c6733a29c1",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "b5bbe96aba1bf6d5",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "26eb1c990dd9b311",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "364f4525df7469dd",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "12fcfa37e8dcf539",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "4076c486834fea80",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "869586ad312a7274",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "96992797d459a620",
+    ""
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "5d24f0173b0b2788",
     ""
   ],
   [
@@ -1098,8 +1153,58 @@
   ],
   [
     "msm5xxx-poc-uart.c",
-    "655097e84ea4d6ef",
-    ""
+    "94f17b36b999f3c3",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "39005b1c9a988306",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "6cb882d17ccb5023",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "09db89a721c20e87",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "7ec922fa09e65912",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "deb7845964b7d223",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "db180919ef82e38b",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "6c47343d3037aaed",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "dddeaee099c81a6d",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "f62d9b5ecab3f828",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-uart.c",
+    "b08c62c3e70b9aac",
+    "static "
   ],
   [
     "msm5xxx-poc-timers-irq.c",
@@ -3514,7 +3619,7 @@
   "\nstatic void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,\n                                            uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-uart.c",
-    "ec0ed2533dfc7c6e",
+    "6d324af0a7fa7c8d",
     ""
   ],
   [
@@ -5657,71 +5762,6 @@
   [
     "msm5xxx-poc-internal.h",
     "430132db9a3ba4d6",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "9a640f3ff724fe58",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "e7cf393d0517eef3",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "ee6fae27f44f1a0d",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "a4803f47a0cde2b2",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "16f17374c74dc4a9",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "9ee3b311e477075a",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "2fd644deb7a99619",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "6b2f1a02da068dcc",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "9cb2a4259abfa82a",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "806b1dcc80b170f0",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "a05d336d80d2530f",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "1e79cafbe741769c",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "aa0bccdb94842b1d",
     ""
   ],
   [
