@@ -31,13 +31,27 @@ def read_native_source(path, **kwargs):
         chunks.append(raw)
     source = ''.join(chunks)
     types, definitions = [], []
+    defined_functions = set()
+    for match in _DEFINITION.finditer(source):
+        raw = match.group(0)
+        if '{' not in raw:
+            continue
+        name = re.search(r'\b(msm5xxx_poc_\w+)\s*\(', raw[:raw.index('{')])
+        if name:
+            defined_functions.add(name.group(1))
     # Definitions added after the split live outside source regions.
     for name in sorted({p.name for p in path.parent.glob('msm5xxx-poc*.c')} | {'msm5xxx-poc-internal.h'}):
         content = files.get(name) or path.with_name(name).read_text(**kwargs)
         outside = _REGION.sub('', content)
-        for match in _DEFINITION.finditer(outside):
+        candidates = list(_DEFINITION.finditer(outside))
+        if name == 'msm5xxx-poc-internal.h':
+            candidates.extend(_DECLARATION.finditer(outside))
+        for match in candidates:
             raw = match.group(0)
             if raw in source:
+                continue
+            declared = _DECLARATION.match(raw)
+            if declared and declared.group(1) in defined_functions:
                 continue
             type_name = _type_name(raw)
             (types if type_name else definitions).append((type_name, raw))
@@ -81,5 +95,9 @@ def _type_name(raw):
 
 # A function or initializer body, or a struct/enum/union type, starting in column 0.
 _DEFINITION = re.compile(
-    r'^[A-Za-z_][^\n;{}]*?(?:\)|=)\s*\{.*?^\};?[ \t]*$'
+    r'^[A-Za-z_][^\n;{}]*?\([^;{}]*\)\s*\{[^{}]*\}[ \t]*$'
+    r'|^[A-Za-z_][^\n;{}]*?(?:\)|=)\s*\{.*?^\};?[ \t]*$'
     r'|^(?:typedef )?(?:struct|enum|union)\b[^\n;{]*\{.*?^\}[^\n]*;[ \t]*$', re.S | re.M)
+_DECLARATION = re.compile(
+    r'^[ \t]*[A-Za-z_][A-Za-z0-9_ \t*]*\b(msm5xxx_poc_\w+)\s*\([^;{}]*\)\s*;[ \t]*$',
+    re.S | re.M)

@@ -1745,6 +1745,31 @@ typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
 typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
 /* split-source-end: 430132db9a3ba4d6 */
 
+/* split-source: 2c90840de5722a3d */
+
+
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp);
+/* split-source-end: 2c90840de5722a3d */
+
+/* split-source: 8d4476d64a4de786 */
+
+
+uint64_t msm5xxx_poc_gpio_pad_merge(MSM5xxxPOCMachineState *s, hwaddr address,
+                                    uint64_t value, unsigned size);
+/* split-source-end: 8d4476d64a4de786 */
+
+/* split-source: 5205d8afac20adc9 */
+
+
+void msm5xxx_poc_gpio_pad_attach_pin(MSM5xxxPOCMachineState *s,
+                                     uint32_t address, uint32_t mask,
+                                     bool active_high,
+                                     MSM5xxxPadPinSyncFn sync_fn,
+                                     MSM5xxxPadPinReadFn read_fn,
+                                     void *opaque, Error **errp);
+/* split-source-end: 5205d8afac20adc9 */
+
 
 /* Shared declarations. */
 extern const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS];

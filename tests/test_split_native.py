@@ -68,6 +68,13 @@ class LayoutTests(unittest.TestCase):
                       'int msm5xxx_poc_lcd_read(void) { return msm5xxx_poc_uart_read(); }\n')
         self.assertIn('{ static int calls; return ++calls; }', files['msm5xxx-poc-uart.c'])
 
+    def test_external_prototype_without_monolith_definition_stays_shared(self):
+        files = split('void msm5xxx_poc_gpio_pad_attach_pin(void);\n'
+                      'static int msm5xxx_poc_machine_read(void) { '
+                      'msm5xxx_poc_gpio_pad_attach_pin(); return 0; }\n')
+        self.assertIn('void msm5xxx_poc_gpio_pad_attach_pin(void);',
+                      files['msm5xxx-poc-internal.h'])
+
     def test_branch_added_harness_readers_follow_the_split(self):
         import tempfile
         text = ('"""Harness."""\nfrom __future__ import annotations\nfrom pathlib import Path\n'

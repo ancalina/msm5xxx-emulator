@@ -122,6 +122,7 @@ def split(text):
             raise ValueError('conditional top-level preprocessing requires an explicit owner rule')
     units = []
     header = []
+    external_declarations = []
     for kind, raw in originals:
         clean = mask_c(raw).strip()
         if not clean:
@@ -148,6 +149,9 @@ def split(text):
             units.append(['machine', '', raw, '', False])
         elif '(' in clean and '=' not in clean and clean.endswith(';'):
             # Old forward declarations are generated below with final linkage.
+            match = re.search(r'\b(msm5xxx_poc_\w+)\s*\(', mask_c(clean))
+            if match:
+                external_declarations.append((match[1], raw))
             continue
         else:
             match = re.search(r'\b(\w+)\s*(?:\[[^]]*\]\s*)?=', clean)
@@ -155,6 +159,9 @@ def split(text):
                 raise ValueError(f'unrecognized top-level declaration: {clean[:100]}')
             name = match[1]
             units.append([owner(name), name, raw, '', False])
+    defined_names = {name for _, name, _, _, function in units if function and name}
+    header.extend(raw if raw.endswith('\n') else raw + '\n'
+                  for name, raw in external_declarations if name not in defined_names)
     by_owner = defaultdict(str)
     for group, name, raw, signature, function in units:
         by_owner[group] += mask_c(raw)
