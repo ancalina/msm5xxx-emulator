@@ -224,6 +224,17 @@ class FactsTests(unittest.TestCase):
             self.assertIsNone(bind_facts(mutable, ImageView.raw(mutable)))
             self.assertIsNot(facts_for(mutable).view, outer.view)
 
+    def test_fact_scope_can_isolate_and_restore_parent_analysis(self):
+        image = words(0x4770, 0x2001)
+        view = ImageView.raw(image)
+        with fact_scope():
+            outer = bind_facts(image, view)
+            with fact_scope(isolated=True):
+                inner = bind_facts(image, view)
+                self.assertIsNot(inner, outer)
+                self.assertIs(facts_for(image), inner)
+            self.assertIs(facts_for(image), outer)
+
     def test_with_fact_scope_decorator_isolates_bindings(self):
         image = words(0x4770)
 

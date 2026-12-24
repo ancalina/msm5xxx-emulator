@@ -423,6 +423,13 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.config.detection_notes.append(
             f"QEMU status input rejected: {status_reject}; native fallback retained"
         )
+    if isinstance(self.matrix_input_profile, dict):
+        from .key_table_finder import select_scanner_key_table
+        key_table = select_scanner_key_table(
+            detector_image, self.matrix_input_profile, self.config)
+        if key_table is not None:
+            self.matrix_input_profile = dict(
+                self.matrix_input_profile, firmware_key_table=key_table)
     return (machine, legacy_keypad, board_status, seven_row_status, status_property,)
 
 def project_boot_keys(self, machine, detector_image):
