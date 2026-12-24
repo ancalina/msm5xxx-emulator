@@ -14,7 +14,7 @@ from msm5xxx_emulator.detection.devices.input.key_table_grids import (
     find_consecutive_halfword_grids, find_grids,
 )
 from msm5xxx_emulator.detection.image_view import ImageView
-from tools.key_table_audit import merge_ranges, ranges_from_bitmap, scan_data
+from tools.key_table_audit import ranges_from_bitmap, scan_data
 
 
 @unittest.skipUnless(os.name != 'nt' and shutil.which('cc'), 'shared-library compiler unavailable')
@@ -23,7 +23,6 @@ class KeyGridScanNativeTests(unittest.TestCase):
         self.assertEqual(ranges_from_bitmap(bytes((0, 1, 1, 0, 1)), 0x100),
                          [(0x101, 0x102), (0x104, 0x104)])
         self.assertEqual(ranges_from_bitmap(b''), [])
-        self.assertEqual(merge_ranges(((4, 6), (1, 2), (2, 5), (9, 9))), [(1, 6), (9, 9)])
 
     def test_address_results_match_python(self):
         source = Path(__file__).resolve().parents[1] / 'tools' / 'key_grid_scan.c'
@@ -59,14 +58,19 @@ class KeyGridScanNativeTests(unittest.TestCase):
             full = scan_data(ImageView.raw(bytes(large)), function)
             chunked = scan_data(ImageView.raw(bytes(large)), function, chunk_size=1024)
             self.assertEqual(chunked, full)
-            self.assertTrue(any(low <= 1022 <= high for low, high in chunked['dmss-byte']))
-            self.assertTrue(any(low <= 4094 <= high for low, high in chunked['dmss-halfword']))
+            self.assertGreater(full, 0)
+            all_matches = set()
+            for mode in range(3):
+                bitmap = ctypes.create_string_buffer(len(large))
+                self.assertEqual(function(bytes(large), len(large), mode, bitmap), 0)
+                all_matches.update(index for index, value in enumerate(bitmap.raw) if value)
+            self.assertEqual(full, len(all_matches))
             with self.assertRaises(ValueError):
                 scan_data(ImageView.raw(b''), function, chunk_size=129)
             sample = bytes(range(48, 58)) + b'XY'
-            self.assertTrue(scan_data(ImageView.raw(sample), function)['dmss-byte'])
+            self.assertGreater(scan_data(ImageView.raw(sample), function), 0)
             sparse = scan_data(ImageView.sparse(((0, sample[:4]), (5, sample[5:]))), function)
-            self.assertFalse(any(sparse.values()))
+            self.assertEqual(sparse, 0)
             inventory = Path(directory) / 'inventory.json'
             inventory.write_text(json.dumps({'unique': []}))
             output = Path(directory) / 'existing.jsonl'

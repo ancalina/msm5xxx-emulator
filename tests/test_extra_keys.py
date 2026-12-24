@@ -133,6 +133,57 @@ class SharedCallKeyTests(unittest.TestCase):
         profile["back_mapping_status"] = "rejected"
         self.assertIsNone(_matrix_input_position(owner, 2, None))  # evidence-gated grammar decides
 
+    def test_code_referenced_table_maps_defaults_and_manual_event(self):
+        profile = {
+            "grammar": "unclassified-matrix-v1", "rows": 2, "columns": 2,
+            "no_key": 0xFF, "labels_verified": False,
+            "event_codes": [0x21, 0x22, 0x23, 0x24],
+            "firmware_key_table": {
+                "tier": "code-referenced", "rows": 2, "columns": 2,
+                "width": 1, "codes": [0x31, 0x50, 0x51, 0x32],
+            },
+        }
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertEqual(_matrix_input_position(owner, 11, None), (0x31, 0, 0))
+        self.assertEqual(_matrix_input_position(owner, 3, None), (0x50, 1, 0))
+        self.assertEqual(_matrix_input_position(owner, 7, None), (0x51, 0, 1))
+        self.assertEqual(_matrix_input_position(owner, 11, 0x32), (0x32, 1, 1))
+        self.assertEqual(_matrix_input_position(owner, 11, 0x22), (0x22, 1, 0))
+        profile["firmware_key_table"]["tier"] = "data-only"
+        self.assertIsNone(_matrix_input_position(owner, 11, None))
+
+    def test_code_referenced_table_uses_existing_default_key_events(self):
+        profile = {
+            "grammar": "direct-low-nibble-6-row-v1",
+            "event_sink_family": "samsung-filtered-ring32-event-queue-v1",
+            "rows": 2, "columns": 2, "no_key": 0xFF,
+            "labels_verified": False,
+            "firmware_key_table": {
+                "tier": "code-referenced", "rows": 2, "columns": 2,
+                "width": 1, "codes": [0x5B, 0x31, 0x50, 0x51],
+            },
+        }
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertEqual(_matrix_input_position(owner, 0, None), (0x5B, 0, 0))
+        self.assertEqual(_matrix_input_position(owner, 3, None), (0x50, 0, 1))
+
+    def test_code_referenced_table_overrides_extra_key_projection(self):
+        profile_events = list(b"123456789*0#") + [0x87, 0x88] + [0] * 16
+        table_codes = list(b"123456789*0#") + [0x88, 0x87] + [0] * 16
+        profile = {
+            "grammar": "halfword-five-column-rows-v1", "rows": 6, "columns": 5,
+            "no_key": 31, "event_codes": profile_events,
+            "row_wire_order": [2, 3, 4, 5, 1, 0],
+            "single_key_column_sense": [30, 29, 27, 23, 15],
+            "handset_key_events": {23: 0x87},
+            "firmware_key_table": {
+                "tier": "code-referenced", "rows": 6, "columns": 5,
+                "width": 1, "codes": table_codes,
+            },
+        }
+        owner = SimpleNamespace(matrix_input_profile=profile)
+        self.assertEqual(_matrix_input_position(owner, 23, None), (0x87, 1, 2))
+
 
 class MatrixContactTests(unittest.TestCase):
     def transport(self, profile):

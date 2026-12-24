@@ -60,7 +60,7 @@ def main():
     args = parser.parse_args()
     totals = collections.Counter()
     profiles = collections.defaultdict(collections.Counter)
-    selected = selected_code = no_matrix = no_matrix_code = errors = 0
+    selected = selected_code = no_matrix = no_matrix_code = errors = firmware_mapped = 0
     for row in records(args.results):
         category = tier(row)
         totals[category] += 1
@@ -73,6 +73,7 @@ def main():
             no_matrix += 1
             no_matrix_code += code
         errors += bool(row.get('error'))
+        firmware_mapped += bool(row.get('selected_matrix') and row.get('firmware_mapping'))
     spots = json.loads(args.spots.read_text())
     with args.coverage.open('x') as out:
         out.write('# Offline key-table coverage\n\n')
@@ -80,6 +81,9 @@ def main():
         out.write('; '.join(f'{name}: {totals[name]}' for name in TIERS) + '.\n\n')
         out.write(f'Selected matrix with code-referenced or proven table: {selected_code}/{selected}. ')
         out.write(f'No selected matrix with code-referenced or proven table: {no_matrix_code}/{no_matrix}.\n\n')
+        images = sum(totals.values())
+        out.write(f'Finder-derived runtime mappings: 0/{images} before, '
+                   f'{firmware_mapped}/{images} after; code tiers only.\n\n')
         out.write('Tier is the strongest evidence per image. Data-only grids never select runtime behavior. ')
         out.write('Consecutive halfword alphabets are unverified patterns, not key-name assignments. ')
         out.write('Image addresses and normalized scanner addresses are reported in their respective views. ')

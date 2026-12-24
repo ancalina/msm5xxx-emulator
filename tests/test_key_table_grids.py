@@ -7,7 +7,9 @@ from unittest.mock import patch
 from msm5xxx_emulator.detection.devices.input.key_table_grids import (
     GridCandidate, dmss_key_name, find_consecutive_halfword_grids, find_grids,
 )
-from msm5xxx_emulator.detection.devices.input.key_table_finder import find_key_tables
+from msm5xxx_emulator.detection.devices.input.key_table_finder import (
+    _data_key_findings, find_key_tables, select_scanner_key_table,
+)
 from msm5xxx_emulator.detection.devices.input.key_table_index import (
     discover_scanner_entries, gpio_scan_evidence, indexed_grid_candidates, input_path_evidence,
     indexed_table_references, references_input_path, scanner_grid_candidates,
@@ -31,7 +33,9 @@ class KeyTableGridTests(unittest.TestCase):
                                      '930000e0 010080e0 0470d0e7 1080bde8 10030000')
         image[0x100:0x100 + len(literal_code)] = literal_code
         image[0x300:0x30c] = bytes(range(0x30, 0x3a)) + b'XY'
-        self.assertIn(0x100, discover_scanner_entries(bytes(image), 'arm'))
+        entries = tuple(discover_scanner_entries(bytes(image), 'arm'))
+        self.assertIn(0x100, entries)
+        self.assertEqual(entries, tuple(sorted(set(entries))))
         self.assertTrue(indexed_grid_candidates(bytes(image), 0x100, ((4, 3),), isa='arm'))
         scanner = {'rows': 4, 'columns': 3, 'sense_site': 0x10c}
         self.assertTrue(any(grid.isa == 'arm' for _, grid in scanner_grid_candidates(bytes(image), scanner)))
@@ -70,13 +74,48 @@ class KeyTableGridTests(unittest.TestCase):
         profile.update(rows=4, columns=3)
         referenced = next(find_key_tables(bytes(image), profile, config))
         self.assertEqual((referenced.tier, referenced.grid.address), ('code-referenced', 0x2f8))
+        table = select_scanner_key_table(bytes(image), profile, config)
+        self.assertIsNotNone(table)
+        self.assertEqual((table['tier'], table['rows'], table['columns']),
+                         ('code-referenced', 4, 3))
+        self.assertEqual(table['codes'], list(bytes(image[0x2f8:0x304])))
         only_data = list(find_key_tables(bytes(image[0x2f8:0x304])))
         self.assertTrue(only_data)
         self.assertTrue(all(finding.tier == 'data-only' for finding in only_data))
+        self.assertIsNone(select_scanner_key_table(
+            bytes(image[0x2f8:0x304]), profile, config))
         sample = bytes(image[0x2f8:0x304])
         with fact_scope():
             bind_facts(sample, ImageView.sparse(((0, sample[:4]), (5, sample[5:]))))
             self.assertEqual(list(find_key_tables(sample)), [])
+
+    def test_data_scan_uses_overlapped_bounded_windows(self):
+        image = bytearray(2048)
+        image[127:139] = bytes(range(ord('0'), ord('9') + 1)) + b'*#'
+        source = ImageView.raw(bytes(image))
+
+        class TrackingView:
+            def __init__(self, view):
+                self.view = view
+                self.sizes = []
+
+            def contiguous_ranges(self, **kwargs):
+                return self.view.contiguous_ranges(**kwargs)
+
+            def read(self, address, size, **kwargs):
+                self.sizes.append(size)
+                return self.view.read(address, size, **kwargs)
+
+        view = TrackingView(source)
+        findings = list(_data_key_findings(view, set(), chunk_size=128))
+        matches = [finding for finding in findings
+                   if finding.grid.address == 127 and finding.grid.rows == 4
+                   and finding.grid.columns == 3]
+        self.assertTrue(matches)
+        self.assertEqual(len({(item.grid.address, item.grid.width, item.grid.stride,
+                               item.grid.column_major) for item in matches}), len(matches))
+        self.assertGreater(len(view.sizes), 1)
+        self.assertLessEqual(max(view.sizes), 128 + 2 * 512)
 
     def test_gpio_scan_links_input_to_table(self):
         a = _ThumbImage(size=0x500)
@@ -138,7 +177,7 @@ class KeyTableGridTests(unittest.TestCase):
         found = indexed_grid_candidates(bytes(image), 0x100, ((4, 3), (5, 4)))
         self.assertTrue(any(g.address == 0x2f8 and g.rows == 4 and g.columns == 3 for _, g in found))
         image[0x2f8:0x304] = bytes(12)
-        self.assertEqual(discover_scanner_entries(bytes(image)), ())
+        self.assertEqual(tuple(discover_scanner_entries(bytes(image))), ())
         image[0x2d0:0x2e4] = b''.join(code.to_bytes(2, 'little') for code in range(0x120, 0x12a))
         self.assertIn(0x100, discover_scanner_entries(bytes(image)))
 

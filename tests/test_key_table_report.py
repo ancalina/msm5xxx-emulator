@@ -13,8 +13,10 @@ class KeyTableReportTests(unittest.TestCase):
         ref = {'address': 0x100, 'rows': 4, 'columns': 3, 'width': 1,
                'stride': 4, 'column_major': True, 'geometry_source': 'index'}
         rows = [
-            {'path': 'a', 'selected_matrix': True, 'profile': 'p', 'proven': True},
-            {'path': 'b', 'selected_matrix': False, 'references': [ref, dict(ref, stride=5)]},
+            {'path': 'a', 'selected_matrix': True, 'profile': 'p', 'proven': True,
+             'firmware_mapping': True},
+            {'path': 'b', 'selected_matrix': False, 'references': [ref, dict(ref, stride=5)],
+             'firmware_mapping': True},
             {'path': 'c', 'selection_error': 'vector', 'data_candidates': 3},
             {'path': 'd', 'selected_matrix': False},
         ]
@@ -32,6 +34,7 @@ class KeyTableReportTests(unittest.TestCase):
             self.assertIn('Images: 4; errors: 0. proven: 1; code-referenced: 1; data-only: 1; not-found: 1;', text)
             self.assertIn('Selected matrix with code-referenced or proven table: 1/1.', text)
             self.assertIn('No selected matrix with code-referenced or proven table: 1/2.', text)
+            self.assertIn('Finder-derived runtime mappings: 0/4 before, 1/4 after; code tiers only.', text)
             self.assertIn('0x100 (4x3', text)
             self.assertEqual(text.count('0x100 ('), 1)
             self.assertIn('Data-only matches are retained as per-image counts', text)

@@ -226,8 +226,15 @@ class TransportInput:
             return None
         if rows <= 0 or columns <= 0:
             return None
-        codes = profile.get("event_codes") if isinstance(profile.get("event_codes"), list) else []
-        cells = {(c["row"], c["column"]): c["event"] for c in profile.get("token_cells") or ()
+        table = profile.get("firmware_key_table")
+        table_codes = table.get("codes") if isinstance(table, dict) else None
+        table_valid = (isinstance(table, dict) and table.get("tier") in ("proven", "code-referenced")
+                       and table.get("rows") == rows and table.get("columns") == columns
+                       and isinstance(table_codes, list) and len(table_codes) == rows * columns
+                       and all(type(code) is int for code in table_codes))
+        codes = (table_codes if table_valid else
+                 profile.get("event_codes") if isinstance(profile.get("event_codes"), list) else [])
+        cells = {} if table_valid else {(c["row"], c["column"]): c["event"] for c in profile.get("token_cells") or ()
                  if isinstance(c, dict) and type(c.get("row")) is int and type(c.get("column")) is int}
         def code(row, column):
             value = cells.get((row, column)) if cells else (codes[column * rows + row] if column * rows + row < len(codes) else None)
