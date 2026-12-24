@@ -16,7 +16,7 @@ DEVICE_DOMAINS = DETECTION / "devices"
 DETECTION_PREFIX = "msm5xxx_emulator.detection"
 SHARED_DETECTION_MODULES = {
     "arm", "capabilities", "chip_layout", "contracts", "facts", "register_access",
-    "compact_image", "firmware_image", "image_view", "layout_facts", "stack_facts",
+    "compact_image", "firmware_image", "image_view", "layout_facts", "register_access_roots", "stack_facts",
     "signatures", "startup_entry", "startup_facts", "storage_facts",
     "value_query", "values",
 } | {path.stem for pattern in ("startup_*.py", "fact_*.py")

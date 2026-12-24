@@ -53,14 +53,8 @@ _REGISTERS = {
     **{addr: ('gpio', '660', 0x03000660) for addr in range(0x03000660, 0x03000680, 4)},
     **{addr: ('sbi', '780', 0x03000780) for addr in range(0x03000780, 0x03000790, 4)},
 }
-_AUX_ADDRESSES = (0x03000c40, 0x030007a0, 0x03000a00, 0x03000a04, 0x03000cc4, 0x03000ccc)
 _THUMB_LOAD = re.compile(b'[\\x48-\\x4f]')
-_PAUSE_SUFFIX = re.compile(b'\x80\x04')
-_BELOW_PAUSE_SUFFIX = re.compile(b'\x7f\x04')
 _UART_800_LITERAL = re.compile(b'\x10\x0f\x00\x80')
-_LITERAL_VALUES = frozenset(address - width * offset
-                            for address in (*_REGISTERS, *_AUX_ADDRESSES)
-                            for width in (1, 2, 4) for offset in range(32)) | {0x03000fb0}
 
 
 def _b0c_transmit(image, root, status_reg):
@@ -128,77 +122,6 @@ def _record_access(target, address, width, is_read, evidence):
         target['third_bank'].setdefault(address, evidence)
 
 
-def _scan(image):
-    found = {name: {} for name in _FOUND_KEYS}
-    view = memoryview(image)
-
-    def scan_sites(begin, end):
-        # shortcut: only adjacent Thumb literal loads and memory accesses;
-        # upgrade with bounded dataflow for other instruction sequences.
-        for match in _THUMB_LOAD.finditer(image, begin + 1, end + 1):
-            pc = match.start() - 1
-            if pc & 1 or pc + 4 > len(view):
-                continue
-            op, access = struct.unpack_from('<HH', view, pc)
-            literal = ((pc + 4) & ~3) + 4 * (op & 255)
-            if literal + 4 > len(view):
-                continue
-            value = struct.unpack_from('<I', view, literal)[0]
-            if value not in _LITERAL_VALUES:
-                continue
-            if value == 0x03000fb0:
-                found['revision'].setdefault(('fb0', value), Evidence(value, pc, literal))
-            if value == 0x03000b14 and _b0c_transmit(view, pc, (op >> 8) & 7):
-                found['uart'].setdefault(('b0c', 0x03000b0c), Evidence(value, pc, literal))
-            opcode = access & 0xf800
-            width = {0x6000: 4, 0x6800: 4, 0x7000: 1, 0x7800: 1,
-                     0x8000: 2, 0x8800: 2}.get(opcode)
-            if width is None or (access >> 3) & 7 != (op >> 8) & 7:
-                continue
-            address = value + ((access >> 6) & 31) * width
-            is_read = opcode in (0x6800, 0x7800, 0x8800)
-            _record_access(found, address, width, is_read, Evidence(address, pc, literal))
-
-    # Merge overlapping PC-relative reach windows before visiting load sites.
-    # No image-sized index, decoded copy, or per-literal rescanning is needed.
-    def suffix_positions(suffix, prefix_size):
-        if suffix == b'\x80\x04':
-            yield from (match.start() for match in _PAUSE_SUFFIX.finditer(image))
-            return
-        if suffix == b'\xff\x7f\x04':
-            for match in _BELOW_PAUSE_SUFFIX.finditer(image):
-                pos = match.start() - 1
-                if pos >= 0 and image[pos] == 0xff:
-                    yield pos
-            return
-        pos = 0
-        while (pos := image.find(suffix, pos)) >= 0:
-            yield pos
-            # A literal must be word-aligned, so skip suffix positions that
-            # cannot be the end of an aligned literal.
-            pos += ((prefix_size - pos) & 3) or 4
-
-    for suffix, prefix_size in ((b'\x00\x03', 2), (b'\xff\x7f\x04', 1), (b'\x80\x04', 2)):
-        begin = end = -1
-        for pos in suffix_positions(suffix, prefix_size):
-            literal = pos - prefix_size
-            if literal < 0 or literal & 3 or literal + 4 > len(view):
-                continue
-            if struct.unpack_from('<I', view, literal)[0] not in _LITERAL_VALUES:
-                continue
-            start = max(0, literal - 1024)
-            if begin < 0:
-                begin, end = start, literal
-            elif start <= end:
-                end = literal
-            else:
-                scan_sites(begin, end)
-                begin, end = start, literal
-        if begin >= 0:
-            scan_sites(begin, end)
-    return found
-
-
 def _block(variants):
     if not variants:
         return BlockLayout('unknown', None, 'unknown', (), 'no supported instruction path')
@@ -209,9 +132,7 @@ def _block(variants):
     return BlockLayout(variant, base, 'medium', evidence)
 
 
-def _thumb_literal_roots(image, value):
-    # shortcut: at most 8192 literal matches; upgrade to a compact index if
-    # dense images need evidence beyond this limit.
+def _thumb_literal_roots(image, value, *, minimum_size=10):
     def positions():
         if value == 0x80000f10:
             yield from (match.start() for match in _UART_800_LITERAL.finditer(image))
@@ -222,18 +143,32 @@ def _thumb_literal_roots(image, value):
             yield pos
             pos += 1
 
-    for count, literal in enumerate(positions()):
-        if count >= 8192:
-            break
-        if literal & 3:
-            continue
-        for match in _THUMB_LOAD.finditer(image, max(1, literal - 1023), literal):
+    def roots_in_window(begin, end):
+        for match in _THUMB_LOAD.finditer(image, begin, end):
             pc = match.start() - 1
-            if pc & 1 or pc + 10 > len(image):
+            if pc & 1 or pc + minimum_size > len(image):
                 continue
             op = struct.unpack_from('<H', image, pc)[0]
-            if ((pc + 4) & ~3) + (op & 255) * 4 == literal:
+            literal = ((pc + 4) & ~3) + (op & 255) * 4
+            if (literal + 4 <= len(image) and
+                    struct.unpack_from('<I', image, literal)[0] == value):
                 yield pc, (op >> 8) & 7, literal
+
+    begin = end = None
+    for literal in positions():
+        if literal & 3:
+            continue
+        start = max(1, literal - 1023)
+        if begin is None:
+            begin, end = start, literal
+        elif start <= end:
+            end = literal
+        else:
+            yield from roots_in_window(begin, end)
+            begin, end = start, literal
+    if begin is None:
+        return
+    yield from roots_in_window(begin, end)
 
 
 def _uart_800(image):
@@ -283,29 +218,98 @@ def _add_access_evidence(found, accesses):
     """Add unambiguous access evidence where the original path has no result."""
     candidates = {name: {} for name in _FOUND_KEYS}
     for access in accesses:
+        if access.address == 0x03000b14:
+            # This status alias is accepted only through a linked polling loop.
+            continue
         is_read = access.operation == 'read'
         evidence = Evidence(access.address, access.pc, None)
         _record_access(candidates, access.address, access.width, is_read, evidence)
         if (access.address == 0x03000fb0 and is_read and access.tested_mask & 0x100):
             found['revision'].setdefault(('fb0', access.address), evidence)
-    # Keep the second UART when other accesses already establish the primary.
-    for key, evidence in candidates['uart'].items():
-        if key[0] == 'e8c':
-            found['uart'].setdefault(key, evidence)
     for name in ('uart', 'irq', 'timer', 'gpio', 'sbi', 'watchdog',
                  'irq_c40', 'tick_timer', 'sbi_a00'):
         # Preserve established paths; isolated extra addresses can be aliases
         # or secondary devices and do not invalidate those paths.
         if not found[name]:
             found[name].update(candidates[name])
+    # Keep the second UART when other accesses already establish the primary.
+    for key, evidence in candidates['uart'].items():
+        if key[0] == 'e8c':
+            found['uart'].setdefault(key, evidence)
     for address, evidence in candidates['third_bank'].items():
         found['third_bank'].setdefault(address, evidence)
 
 
+def _b0c_status_offset_evidence(image, access):
+    """Recognize an adjacent byte read at offset four from the b0c base."""
+    if (access.isa != 'thumb' or access.address != 0x03000b14 or
+            access.width != 1 or access.operation != 'read' or access.pc < 2 or
+            access.pc & 1 or
+            access.pc + 2 > len(image)):
+        return None
+    root = access.pc - 2
+    load, read = struct.unpack_from('<HH', image, root)
+    if (load & 0xf800 != 0x4800 or read & 0xf800 != 0x7800 or
+            (read >> 3) & 7 != (load >> 8) & 7 or (read >> 6) & 31 != 4):
+        return None
+    literal = ((root + 4) & ~3) + (load & 255) * 4
+    if (literal + 4 > len(image) or
+            struct.unpack_from('<I', image, literal)[0] != 0x03000b10):
+        return None
+    return Evidence(access.address, root, literal)
+
+
 def _detect_layout(image):
     from .register_access import register_access
-    found = _scan(image)
-    _add_access_evidence(found, register_access(image))
+    found = {name: {} for name in _FOUND_KEYS}
+    accesses = register_access(image)
+    seen_b0c_roots = set()
+    if b'\x14\x0b\x00\x03' in image:
+        for pc, register, literal in _thumb_literal_roots(image, 0x03000b14):
+            root = (pc, register, literal)
+            seen_b0c_roots.add(root)
+            if _b0c_transmit(image, pc, register):
+                found['uart'].setdefault(('b0c', 0x03000b0c),
+                                         Evidence(0x03000b14, pc, literal))
+    for access in accesses:
+        if access.isa != 'thumb' or access.address != 0x03000b14 or access.operation != 'read':
+            continue
+        begin = max(0, access.pc - 0x300)
+        for match in _THUMB_LOAD.finditer(image, begin + 1, access.pc + 1):
+            pc = match.start() - 1
+            if pc & 1 or pc >= access.pc:
+                continue
+            op = struct.unpack_from('<H', image, pc)[0]
+            literal = ((pc + 4) & ~3) + (op & 255) * 4
+            if literal + 4 > len(image):
+                continue
+            if struct.unpack_from('<I', image, literal)[0] not in (0x03000b10, 0x03000b14):
+                continue
+            root = (pc, (op >> 8) & 7, literal)
+            if root in seen_b0c_roots:
+                continue
+            seen_b0c_roots.add(root)
+            if _b0c_transmit(image, root[0], root[1]):
+                found['uart'].setdefault(('b0c', 0x03000b0c),
+                                         Evidence(0x03000b14, pc, literal))
+    has_a80_irq = any(access.address == 0x03000a80 and access.operation == 'read'
+                      for access in accesses)
+    for access in accesses:
+        evidence = _b0c_status_offset_evidence(image, access)
+        if evidence is None or found['uart'] and not has_a80_irq:
+            continue
+        if ('b0c', 0x03000b0c) not in found['uart']:
+            # The exact status read is family-specific when paired with a80 IRQ evidence.
+            found['uart'] = {('b0c', 0x03000b0c): evidence}
+        break
+    # Keep linked special cases ahead of single-access evidence; this helper
+    # only fills blocks that have no established path.
+    _add_access_evidence(found, accesses)
+    if (('f0c', 0x03000f0c) in found['uart'] and
+            any(variant == 'c80' for variant, _ in found['irq'])):
+        for pc, _, literal in _thumb_literal_roots(image, 0x03000fb0, minimum_size=2):
+            found['revision'].setdefault(('fb0', 0x03000fb0),
+                                         Evidence(0x03000fb0, pc, literal))
     if not found['uart'] and not found['irq'] and not found['irq_c40']:
         uart = _uart_800(image)
         irq = _irq_800(image) if uart else None

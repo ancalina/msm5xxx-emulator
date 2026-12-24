@@ -1,7 +1,11 @@
 import struct
 import unittest
+from unittest.mock import patch
 
-from msm5xxx_emulator.detection.chip_layout import chip_layout
+from msm5xxx_emulator.detection.chip_layout import (chip_layout, _detect_layout,
+                                                    _thumb_literal_roots,
+                                                    _b0c_status_offset_evidence)
+from msm5xxx_emulator.detection.fact_register_access_discovery import RegisterAccess
 
 
 class ChipLayoutTests(unittest.TestCase):
@@ -14,7 +18,7 @@ class ChipLayoutTests(unittest.TestCase):
         image = self.image(0x03000f14)
         result = chip_layout(image)
         self.assertEqual((result.uart.variant, result.uart.base), ('f0c', 0x03000f0c))
-        self.assertEqual(result.uart.evidence[0].instruction, 0)
+        self.assertEqual(result.uart.evidence[0].instruction, 2)
         self.assertEqual(result.irq.variant, 'unknown')
         self.assertIs(result, chip_layout(image))
 
@@ -39,6 +43,34 @@ class ChipLayoutTests(unittest.TestCase):
         struct.pack_into('<H', image, 10, 0x46c0)
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'unknown')
 
+    def test_b0c_status_offset_evidence_requires_literal_base_and_offset(self):
+        access = RegisterAccess(2, 'thumb', 0x03000b14, 1, 'read')
+        image = struct.pack('<HHI', 0x4800, 0x7901, 0x03000b10)
+        evidence = _b0c_status_offset_evidence(image, access)
+        self.assertEqual((evidence.address, evidence.instruction, evidence.literal),
+                         (0x03000b14, 0, 4))
+        self.assertIsNone(_b0c_status_offset_evidence(
+            self.image(0x03000b14), access))
+        layout = chip_layout(image + self.image(0x03000a80))
+        self.assertEqual((layout.family, layout.uart.variant, layout.irq.variant),
+                         ('MSM6000-style', 'b0c', 'a80'))
+        competing = chip_layout(image + self.image(0x03000f14) +
+                                self.image(0x03000a80))
+        self.assertEqual((competing.family, competing.uart.variant),
+                         ('MSM6000-style', 'b0c'))
+
+    def test_scan_evidence_does_not_override_legacy_uart_path(self):
+        image = b'\x14\x0b\x00\x03' + bytes(124)
+        scan = (RegisterAccess(20, 'thumb', 0x03000f14, 4, 'read'),)
+        with (patch('msm5xxx_emulator.detection.register_access.register_access',
+                    return_value=scan),
+              patch('msm5xxx_emulator.detection.chip_layout._thumb_literal_roots',
+                    return_value=((8, 0, 64),)),
+              patch('msm5xxx_emulator.detection.chip_layout._b0c_transmit',
+                    return_value=True)):
+            result = _detect_layout(image)
+        self.assertEqual(result.uart.variant, 'b0c')
+
     def test_shared_later_layout_has_explicit_limit(self):
         image = self.image(0x03000f14) + self.image(0x03000c80)
         result = chip_layout(image)
@@ -59,6 +91,12 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(struct.pack('<I', 0x03000f14))
         self.assertEqual(result.uart.variant, 'unknown')
         self.assertTrue(result.uart.reason)
+
+    def test_thumb_literal_root_after_many_matches(self):
+        image = bytearray(struct.pack('<I', 0x03000b14) * 8193)
+        image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000b14) + bytes(4)
+        roots = list(_thumb_literal_roots(bytes(image), 0x03000b14))
+        self.assertIn((len(image) - 12, 0, len(image) - 8), roots)
 
     def test_conflicting_uart_evidence_is_unknown(self):
         result = chip_layout(self.image(0x030007b4) + self.image(0x03000f14))
@@ -124,6 +162,16 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(image).family, 'MSM5100-style')
         image += struct.pack('<HHI', 0x4800, 0x6001, 0x03000ccc)
         self.assertEqual(chip_layout(image).family, 'MSM5500-style')
+
+    def test_third_bank_pair_without_irq_does_not_promote_family(self):
+        image = (self.image(0x03000f14) +
+                 struct.pack('<HHI', 0x4800, 0x6001, 0x03000cc4) +
+                 struct.pack('<HHI', 0x4800, 0x6001, 0x03000ccc))
+        result = chip_layout(image)
+        self.assertEqual(result.family, 'unknown')
+        self.assertEqual({item.address for item in result.evidence} &
+                         {0x03000cc4, 0x03000ccc},
+                         {0x03000cc4, 0x03000ccc})
 
     def test_sbi_a00_read_and_write_width(self):
         self.assertEqual(chip_layout(self.image(0x03000a00)).sbi.variant, 'a00')

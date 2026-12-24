@@ -13,7 +13,8 @@ from dataclasses import replace
 import capstone as cs
 
 def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: bool = False, initial_registers= None, symbolic_registers=None,
-    stop_at_initial_return=False, follow_back_edges=True, _stop_after=frozenset(), _stop_before=frozenset(), _volatile_ranges=()) -> FunctionFacts:
+    stop_at_initial_return=False, follow_back_edges=True, _stop_after=frozenset(), _stop_before=frozenset(), _volatile_ranges=(),
+    _concrete_indices=False, _cache_decode=True, _track_cbz=False) -> FunctionFacts:
     """Analyze one bounded CFG with conservative interworking/data flow.
 
     Initial-memory constants are opt-in because writable RAM snapshots are
@@ -48,7 +49,7 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
     symbolic_mode = symbolic_requested
     entry_return = initial_registers.get(a.ARM_REG_LR)
     key = (entry, budget, initial_memory, tuple(sorted(initial_registers.items())), stop_at_initial_return, symbolic_mode, follow_back_edges, _stop_after,
-        _stop_before, _volatile_ranges)
+        _stop_before, _volatile_ranges, _concrete_indices, _cache_decode, _track_cbz)
     with self._lock:
         if key in self._functions:
             return self._functions[key]
@@ -90,7 +91,7 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
         while pending and steps < budget:
             pc = pending.popleft()
             steps += 1
-            at, ins = pc.address, self.decode(pc)
+            at, ins = pc.address, self.decode(pc, cache=_cache_decode)
             calls.pop(pc, None)
             call_sites.pop(pc, None)
             literals.pop(pc, None)
@@ -111,7 +112,14 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
                 control_edges[pc] = ()
                 continue
             before, memory_valid, pending_conditions, memory_version, before_sources = states[pc]
+            operands = ins.operands
             condition = _condition_holds(ins.cc, before)
+            if (_track_cbz and ins.id in (a.ARM_INS_CBZ, a.ARM_INS_CBNZ) and
+                    len(operands) >= 2 and operands[0].type == a.ARM_OP_REG):
+                compared = before.get(operands[0].reg)
+                if isinstance(compared, SymbolicValue) and compared.kind == 'const':
+                    compared = compared.value
+                condition = ((compared == 0) if ins.id == a.ARM_INS_CBZ else (compared != 0)) if type(compared) is int else None
             if condition is False:
                 successor = CodeAddress(at + ins.size, pc.isa, pc.phase, pc.bank)
                 control_edges[pc] = (successor,)
@@ -130,8 +138,7 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
             popped_return_register = regs.pop(_RECENT_POP_REGISTER, None)
             pending_conditions = dict(pending_conditions)
             regs[a.ARM_REG_PC] = ((at + 4) & ~3 if pc.isa == 'thumb' else at + 8)
-            operands = ins.operands
-            literal = self.literal(pc)
+            literal = self.literal(pc, instruction=ins)
             if literal is not None and any(literal.pool < hi and lo < literal.pool + 4 for lo, hi in _volatile_ranges):
                 literal = None
             (value, memory_constant, address_expression, flag_expression, source_value, source_operation, flags) = instruction_values(self, pc, operands, regs,
@@ -204,7 +211,11 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
                 operation = 'read' if memory_read else 'write'
                 address_expr = (address_expression(memory_operand) if memory_operand is not None else UNKNOWN_VALUE)
                 base = (regs.get(memory_operand.base) if memory_operand is not None else None)
-                concrete_address = ((base + memory_operand.disp) & 0xFFFFFFFF if type(base) is int and not memory_operand.index else None)
+                index = (regs.get(memory_operand.index) if memory_operand.index else 0)
+                concrete_address = (((base + memory_operand.disp +
+                                      ((index * memory_operand.scale) << memory_operand.lshift)) & 0xFFFFFFFF)
+                                    if type(base) is int and type(index) is int and
+                                    (_concrete_indices or not memory_operand.index) else None)
                 access_value = value(operands[0]) if memory_write else None
                 # Preserve the legacy concrete access surface exactly.
                 if concrete_address is not None and ins.id in loads | stores_ins:
@@ -370,7 +381,10 @@ def analyze_function(self, entry: CodeAddress, budget=1024, *, initial_memory: b
             elif ins.group(cs.CS_GRP_INT):
                 unresolved.add(pc)
             elif ins.group(cs.CS_GRP_JUMP) or a.ARM_REG_PC in written:
-                immediate = (operands[0].imm & 0xFFFFFFFF if operands and operands[0].type == a.ARM_OP_IMM else None)
+                target_operand = (operands[1] if _track_cbz and ins.id in (a.ARM_INS_CBZ, a.ARM_INS_CBNZ) and len(operands) > 1 else
+                                  operands[0] if operands else None)
+                immediate = (target_operand.imm & 0xFFFFFFFF
+                             if target_operand is not None and target_operand.type == a.ARM_OP_IMM else None)
                 target = None
                 target_isa = pc.isa
                 is_return = False
