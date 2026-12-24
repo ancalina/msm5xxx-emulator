@@ -4,8 +4,9 @@ typedef struct {
     Object parent_obj;
     MemoryRegion region;
     QEMUTimer *timer;
+    MSM5xxxPOCMachineState *machine;
     bool enabled, started, queued, busy, read_full;
-    uint16_t control, clock, bypass, queued_word, read_word;
+    uint16_t control, clock, bypass, queued_word, read_word, adc_select;
 } EarlySBI;
 
 static void early_sbi_start(EarlySBI *s)
@@ -22,10 +23,23 @@ static void early_sbi_start(EarlySBI *s)
 static void early_sbi_complete(void *opaque)
 {
     EarlySBI *s = opaque;
+    unsigned reg = s->queued_word >> 8;
+
     s->busy = false;
-    /* shortcut: no serial slave is attached; add a slave before setting
-     * receive-full or returning a device response. */
     s->queued = false;
+    /* shortcut: only the PMIC converter answers: slave 2A, input select in
+     * register 0A, result in 0B. Other slaves and registers never set
+     * receive-full; add them when a consumer proves their values. */
+    if ((s->control & 0x3f) != 0x2a) {
+        return;
+    }
+    if (reg == 0x0a) {
+        s->adc_select = s->queued_word;
+    } else if (reg == 0x8b && s->adc_select &&
+               s->machine->board_adc_value <= UINT8_MAX) {
+        s->read_word = s->machine->board_adc_value;
+        s->read_full = true;
+    }
 }
 
 static uint64_t early_sbi_read(void *opaque, hwaddr offset, unsigned size)
@@ -173,6 +187,7 @@ static void early_sbi_init(MSM5xxxPOCMachineState *machine)
     if (!s->enabled) {
         return;
     }
+    s->machine = machine;
     s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, early_sbi_complete, s);
     memory_region_init_io(&s->region, OBJECT(s), &early_sbi_ops, s,
                           "msm5xxx-poc.early-sbi-controller", 0x14);
@@ -191,7 +206,7 @@ static void early_sbi_reset(MSM5xxxPOCMachineState *machine)
      * when reset and interrupt evidence is available. */
     s->started = s->queued = s->busy = s->read_full = false;
     s->control = s->clock = s->bypass = 0;
-    s->queued_word = s->read_word = 0;
+    s->queued_word = s->read_word = s->adc_select = 0;
 }
 
 static MSM5xxxPOCBlock early_sbi_block = {

@@ -150,7 +150,8 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
               (!s->matrix_input_sideband_mask ||
                record[3] != s->matrix_input_sideband_mask) :
              (record[2] >= s->matrix_input_rows ||
-              record[3] > (((s->matrix_input_wires &&
+              record[3] > ((((s->matrix_input_wires ||
+                              s->matrix_input_gpio) &&
                               s->matrix_input_no_key == 0x1f) ||
                              s->matrix_input_external_wires ||
                              s->matrix_input_encoded) ? 0x1f : 0x0f) ||

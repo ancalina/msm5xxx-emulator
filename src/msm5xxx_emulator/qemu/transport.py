@@ -1276,7 +1276,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 input_profile=self.matrix_input_profile,
                 eeprom_window=device_domain('eeprom').eeprom_gpio_window(eeprom_profile),
                 layout_claimed=ma2_patch is not None or any(value is not None for value in (
-                    ram_reserved, primary_profile, record_profile, mapped_primary_profile,
+                    ram_reserved, record_profile, mapped_primary_profile,
                     upper_x16_profile, intel_profile if sharp_intel is None else None, amd_profile,
                     self.config.upper_flash_address, self.config.secondary_flash_address,
                     self.config.native_nand_profile, self.config.nand_image)),
@@ -1593,7 +1593,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     raise ValueError("persistent primary NOR size mismatch")
             else:
                 primary_state.write_bytes(primary_writable_seed)
-            machine += device_domain('storage.native_projection').primary_fragment(base, size, sector_size, id0, id1, primary_regions)
+            page = (primary_regions is not None and probe_profile is not None
+                    and device_domain('storage.page_primary').find_page_primary_profile(
+                        detector_image, self.config.flash_size) == probe_profile)
+            machine += device_domain('storage.native_projection').primary_fragment(
+                base, size, sector_size, id0, id1, primary_regions, page=page)
             storage_args.extend((
                 "-drive",
                 f"file={primary_state},if=pflash,format=raw,unit=0",

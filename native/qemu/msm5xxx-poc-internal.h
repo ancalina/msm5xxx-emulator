@@ -988,6 +988,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t primary_x16_nor_region_size[MSM5XXX_POC_NOR_MAX_REGIONS];
     uint16_t primary_x16_nor_id0;
     uint16_t primary_x16_nor_id1;
+    bool primary_x16_page_program;
     bool primary_x16_write_while_suspended;
     bool record_x16_nor_enabled;
     uint32_t record_x16_nor_base;
@@ -2236,6 +2237,9 @@ void msm5xxx_poc_set_matrix_external_wires(Object *obj,
                                                   const char *value,
                                                   Error **errp);
 char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
+                                             Error **errp);
 void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
                                        Error **errp);
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,

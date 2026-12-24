@@ -357,7 +357,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
-            self.config.detection_notes.append("Five-column keypad with end, folder and headset pins on its GPIO ports")
+            self.config.detection_notes.append("Five-column keypad with GPIO status contacts")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = halfword_jump_row_property(detector_image, self.config,
             status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))

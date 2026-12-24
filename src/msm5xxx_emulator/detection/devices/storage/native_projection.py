@@ -1,19 +1,20 @@
 """Native machine-property formatting for admitted storage profiles."""
 
-def primary_fragment(base, size, sector_size, id0, id1, primary_regions):
+def primary_fragment(base, size, sector_size, id0, id1, primary_regions, *, page=False):
     fragment = ""
     if base == 0:
         fragment += (f",experimental-whole-primary-x16-nor={size:x}:"
                      f"{sector_size:x}:{id0:x}:{id1:x}")
     else:
-        fragment += (f",primary-x16-nor={base:x}:{size:x}:{sector_size:x}:"
+        fragment += (f",primary-x16-nor={'cfi01-page:' if page else ''}{base:x}:{size:x}:{sector_size:x}:"
                      f"{id0:x}:{id1:x}")
     if primary_regions is not None:
         fragment += "".join(
             f":{count:x}:{length:x}"
             for count, length in primary_regions
         )
-        fragment += ",primary-x16-write-while-suspended=on"
+        if not page:
+            fragment += ",primary-x16-write-while-suspended=on"
     return fragment
 
 def record_fragment(self, base, size, sector_size):

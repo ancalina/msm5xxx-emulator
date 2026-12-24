@@ -27,6 +27,7 @@ from .padded_gray_writer import find_padded_gray_writer
 from .register_window_writer import has_register_window_writer, register_window_geometry
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
+from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 
 
@@ -82,6 +83,22 @@ def _split_window(original, loaded, cfg):
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000004),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
 
+def _page_clock(original, loaded, cfg):
+    """Admit the byte window panel and its outside panel from their initializers and writers."""
+    panel = find_page_clock_panel(original)
+    if (panel is None
+            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
+                   for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = (panel['width'], panel['height'], *panel['origin'], *panel['outside'])
+    evidence = Evidence('display-writer', ('page-clock', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('page_clock', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000003),
+                ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -261,7 +278,7 @@ def _decision(ctx):
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
-        return _split_window(original, loaded, cfg) if layout else None
+        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
         selected += (('indexed28', indexed28['width'], indexed28['height']),)
