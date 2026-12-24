@@ -16,7 +16,7 @@ from msm5xxx_emulator.qemu.gdb_remote import Remote
 
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU not selected')
 class LegacyAlignmentTests(unittest.TestCase):
-    def _execute(self, thumb=False, alignment=False, big_endian=False, cpu='ti925t'):
+    def _execute(self, thumb=False, alignment=False, big_endian=False, cpu='ti925t', reader=False):
         image = bytearray(0x400)
         def word(at, value):
             struct.pack_into('<I', image, at, value)
@@ -52,9 +52,14 @@ class LegacyAlignmentTests(unittest.TestCase):
                 emit(0xE59F0000 | reg << 12 | (pool - pc - 8))
             word(pool, value)
             pool += 4
+        machine = 'msm5xxx-poc'
         for offset in range(4):
             literal(0, 0x01000000 + offset)
-            emit(0x6801 if thumb else 0xE5901000)
+            if reader and offset == 1:
+                machine += f',ldr-unaligned-range={pc:x}:{pc + 2:x}'
+                emit(0xC802)  # Thumb LDMIA r0!, {r1}
+            else:
+                emit(0x6801 if thumb else 0xE5901000)
             literal(2, 0x01000100 + offset * 4)
             emit(0x6011 if thumb else 0xE5821000)
         for offset in range(4):
@@ -73,7 +78,7 @@ class LegacyAlignmentTests(unittest.TestCase):
             data = root / 'data.bin'
             data.write_bytes(struct.pack('<II', 0x44332211, 0x88776655) + bytes(0x3F8))
             gdb_path, qmp_path = root / 'gdb.sock', root / 'qmp.sock'
-            args = [os.environ['MSM5XXX_TEST_QEMU'], '-M', 'msm5xxx-poc',
+            args = [os.environ['MSM5XXX_TEST_QEMU'], '-M', machine,
                     '-cpu', cpu, '-m', '32M', '-S', '-display', 'none',
                     '-serial', 'none', '-monitor', 'none',
                     '-device', f'loader,file={program},addr=0,force-raw=on',
@@ -154,6 +159,12 @@ class LegacyAlignmentTests(unittest.TestCase):
                         for offset in range(4):
                             self.assertEqual(stores[offset*16:offset*16+8],
                                              bytes.fromhex('d4c3b2a100000000'))
+
+    def test_thumb_ldm_uses_byte_address_only_inside_reader(self):
+        pc, done, loads, _ = self._execute(thumb=True, reader=True)
+        self.assertEqual(pc, done)
+        self.assertEqual(struct.unpack('<4I', loads),
+                         (0x44332211, 0x55443322, 0x22114433, 0x33221144))
 
     def test_explicit_alignment_check_still_aborts(self):
         for cpu in ('ti925t', 'arm926'):
