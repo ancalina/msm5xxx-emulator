@@ -149,3 +149,48 @@ commit dumps, and never paste their contents into a pull request.
   affected images before and after (see "Before opening a pull request").
 - Native C handles timing-critical devices; Python handles detection, the
   backend protocol and the frontends, which all share one backend.
+
+### Shaping a change
+
+The emulator is organised as chip blocks (UART, interrupt controller, timers,
+GPIO and keypad matrix, SBI, DMD and sound ports, modem registers), standard
+parts (NOR and NAND flash, EEPROM, LCD controllers, sound chips, PMIC and ADC)
+and a board description that says which parts a phone has and how they are
+wired. Aim each change at one of these layers.
+
+- One model per piece of hardware. Before adding a detector or a device path,
+  look for the existing model of that part (fold and other board inputs, flash
+  geometry, battery ADC, display writers) and extend it. A second, parallel
+  reader for the same hardware is harder to keep correct than one model with
+  one more variant.
+- Split by hardware, not by phone. A pull request titled after one phone that
+  also changes several shared parts is hard to review and to land. Send the
+  shared part (for example a flash command set or a board input) as its own
+  pull request, and let the phone-specific description list which parts it
+  uses.
+- Match meaning, not bytes. Long fixed byte sequences of one compiled function
+  usually match one firmware build only. Anchor on short instruction patterns
+  and then check the data flow: which register or table is read, where the
+  value goes, which call consumes it. Accept compiler variations (register
+  allocation, instruction order, literal pool placement) that do not change
+  that flow.
+- Take sizes and windows from evidence. A size inferred from what is left
+  over in an address window, a fixed open/closed state, or an ignored command
+  is a shortcut: mark it in the code as `shortcut: <limit>, <when to upgrade>`
+  and mention it in the pull request.
+- Keep model names out of the code. Identifiers, constants, file names and
+  test names describe the hardware concept (`board_input`, `x16_nor`), never a
+  phone model. For standard parts prefer the standard name (command set,
+  interface) over a vendor name. Model names belong only in the pull request
+  text.
+- Tests prove the behaviour with synthetic code. Do not select test images by
+  file name, and do not mock away the detector being tested.
+- Native sources are split into regions listed in
+  `native/qemu/msm5xxx-poc-source-map.json`. Regenerate the map with
+  `dev-tools/split_native.py` after moving or adding code; do not edit it by
+  hand, and do not drop declarations or functions that other regions use.
+- Rebase onto the current `dev` before opening a pull request; a branch based
+  on an old `dev` usually has to be reimplemented instead of merged.
+- Never synthesise subscriber identity or bypass a lock or security check in
+  the firmware (UIM/RUIM, SPC, SIM lock). Model the card or part; if the
+  firmware stops at an "insert card" screen, that is the correct result.
