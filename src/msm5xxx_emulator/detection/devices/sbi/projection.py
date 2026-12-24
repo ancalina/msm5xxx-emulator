@@ -9,9 +9,12 @@ from .protocol import BASE, APERTURE
 
 def bootstrap_property(config, *, original=None, loaded=None):
     """Project the legacy controller only when the firmware has an SBI ADC reader."""
-    legacy = (getattr(config, 'chipset', None) == 'MSM5000' and
-              getattr(config, 'board_adc_reader_address', None) is not None)
-    if not legacy:
+    from .adc import board_adc_reader_at, board_adc_reader_read_offset_at
+    reader = getattr(config, 'board_adc_reader_address', None)
+    # The stack-checked reader predates the MSM5000 name strings; its code binds it.
+    if reader is None or (getattr(config, 'chipset', None) != 'MSM5000' and not (
+            type(reader) is int and isinstance(original, bytes) and
+            board_adc_reader_read_offset_at(original, reader) == 0x98)):
         return None, None
     bind_source = original is not None or loaded is not None
     if not bind_source:
@@ -20,7 +23,6 @@ def bootstrap_property(config, *, original=None, loaded=None):
     if (type(size) is not int or size <= 0 or
             not isinstance(original, bytes) or not isinstance(loaded, bytes)):
         return None, 'sbi-source-unavailable'
-    from .adc import board_adc_reader_at
     entry = config.board_adc_reader_address
     images = (source_prefix(original, size), source_prefix(loaded, size))
     if (type(entry) is int and entry >= 0 and not entry & 1 and

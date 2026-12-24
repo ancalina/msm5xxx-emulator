@@ -1,5 +1,5 @@
 """Instantiate display consumers selected by a machine plan."""
-from .b0_page import MonoPage, OffsetMonoPage, PairedPage
+from .b0_page import CursorMonoPage, MonoPage, OffsetMonoPage, PairedPage
 from .binary_window import BinaryWindow
 from .packed_window2 import PackedWindow2
 from .reverse565 import Reverse565
@@ -36,7 +36,7 @@ def apply_source_plan(decoder, plan):
         if capability.name == 'source-display-writer':
             choices = dict(capability.parameters)
     factories = {'paired': PairedPage, 'byte-paired': lambda: PairedPage(width=120, access_width=1),
-                 'mono': MonoPage, 'offset-mono': OffsetMonoPage, 'row565': Row565,
+                 'mono': MonoPage, 'offset-mono': OffsetMonoPage, 'cursor-mono': CursorMonoPage, 'row565': Row565,
                  'binary': BinaryWindow, 'reverse565': Reverse565, 'packed12': SourcePacked12,
                  'padded-gray': lambda: PaddedGray(*choices['padded_gray']),
                  'register-window': lambda: RegisterWindow(*choices['register_window'])}

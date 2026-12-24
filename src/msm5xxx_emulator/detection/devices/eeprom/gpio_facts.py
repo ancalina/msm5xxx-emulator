@@ -175,7 +175,7 @@ def _gpio_store_transitions(facts, function, accesses):
         if _low_bit_shift_clear(facts, function, access, source, definition, update, reads):
             transitions.append(('bics', 1))
             continue
-        if (update is None or update.mnemonic not in ('orrs', 'bics') or len(update.operands) < 2 or update.operands[0].reg != source or update.operands[1].type
+        if (update is None or update.mnemonic not in ('orrs', 'bics', 'ands') or len(update.operands) < 2 or update.operands[0].reg != source or update.operands[1].type
             != arm.ARM_OP_REG):
             transitions.append(None)
             continue
@@ -188,6 +188,9 @@ def _gpio_store_transitions(facts, function, accesses):
         if old_value is None or not any(item.operation == 'read' and item.address == access.address and item.width == access.width and item.instruction ==
             old_value for item in reads):
             transitions.append(None)
+            continue
+        if update.mnemonic == 'ands':  # an inverted mask clears the same bits as bics
+            transitions.append(('bics', ~mask.value & (1 << 8 * access.width) - 1))
             continue
         transitions.append((update.mnemonic, mask.value))
     return tuple(transitions)

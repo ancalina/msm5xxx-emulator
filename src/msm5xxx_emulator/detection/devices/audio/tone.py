@@ -7,6 +7,7 @@ from capstone import arm as a
 import struct
 import re
 from msm5xxx_emulator.detection.devices.audio.rules import find_audio_transport
+from msm5xxx_emulator.detection.devices.audio.tone_table import find_table_tone_writer
 
 # Both independently disassembled converters use this exact table. Matching all
 # four literal-pool constants plus the writer's ten ordered byte stores is the
@@ -429,7 +430,10 @@ def find_tone_generator(image: bytes) -> dict[str, object]:
     writers = _thumb_tone_writer(image)
     result: dict[str, object] = { "family": "msm5000-two-channel-tone", "grammar": "divider-table-plus-ten-strb-v1", "static_status": "rejected",
         "reject_reason": None, "converter_constants": list(_DIVIDERS), "writer_offsets": writers, }
-    if missing:
+    table = find_table_tone_writer(image) if len(missing) == len(_DIVIDERS) else None
+    if table is not None:
+        result.update(table, grammar="note-table-plus-control-strb-v1", static_status="accepted")
+    elif missing:
         result["reject_reason"] = "converter-constant-set-incomplete"
     elif len(writers) != 1:
         linked = _linked_tone_writers(image) if not writers else []

@@ -49,6 +49,13 @@ BOARD_ADC_READER_FOUR_SELECTOR_FIXED = ((0, BOARD_ADC_READER_PREFIX), (8, BOARD_
 BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED = tuple((offset, bytes.fromhex(
     "1f48802301781943017001789f2319400170402f02d1017839430ce0002f01d1017808e0202f02d10178394303e0"
     "602f02d10178394301700178071c0a20") if offset == 0x16 else expected) for offset, expected in BOARD_ADC_READER_FOUR_SELECTOR_FIXED)
+# The four-selector reader behind a software stack check.
+BOARD_ADC_READER_STACK_CHECKED_SIZE = 0xB4
+BOARD_ADC_READER_STACK_CHECKED_BL_OFFSETS = (0x06, 0x0E, 0x16, 0x1C, 0x6A, 0x6E, 0x72, 0x84, 0x88, 0x8E, 0x92, 0xA2)
+BOARD_ADC_READER_STACK_CHECKED_FIXED = ((0, bytes.fromhex("b0b5d54501da")), (0x0A, bytes.fromhex("05062d0e")), (0x12, BOARD_ADC_READER_ANCHOR),
+    (0x1A, bytes.fromhex("2a20")), (0x22, bytes.fromhex("387880231843387038789f2318403870202d02d13878387014e0402d04d138784023184338700de0"
+    "002d04d1387820231843387006e0602d04d13878602318433870ffe739780a20")), (0x76, bytes.fromhex("38788023db431840387039780a20")), (0x8C, bytes.fromhex("0b20")),
+    (0x96, bytes.fromhex("0648808907063f0e002c01d1")), (0xA6, bytes.fromhex("381cb0bd")),)
 BOARD_ADC_READER_FIXED = ((0, BOARD_ADC_READER_PREFIX), (8, BOARD_ADC_READER_ANCHOR), (0x10, bytes.fromhex("2a20")), (0x16, BOARD_ADC_READER_BODY), (0x5E,
     BOARD_ADC_READER_MID_BODY), (0x72, bytes.fromhex("0b20")), (0x7C, BOARD_ADC_READER_TAIL), (0x8C, bytes.fromhex("381c90bd")),)
 DC0_BOARD_ADC_SCALE_PREFIX = bytes.fromhex("88b569461520")
@@ -82,6 +89,9 @@ def board_adc_reader_read_offset_at(image: bytes, position: int) -> int | None:
     if (position + BOARD_ADC_READER_FOUR_SELECTOR_SIZE <= len(image) and any(all(image[position + offset:position + offset + len(expected)] == expected for
         offset, expected in fixed) for fixed in (BOARD_ADC_READER_FOUR_SELECTOR_FIXED, BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED)) and struct.unpack_from("<I", image, position + 0x98)[0] == BOARD_ADC_READER_LITERAL):
         return 0x80
+    if (position + BOARD_ADC_READER_STACK_CHECKED_SIZE <= len(image) and not any(image[position + offset:position + offset + len(expected)] != expected for
+        offset, expected in BOARD_ADC_READER_STACK_CHECKED_FIXED) and struct.unpack_from("<I", image, position + 0xB0)[0] == BOARD_ADC_READER_LITERAL):
+        return 0x98
     return None
 
 def _reader_targets_in_image(image: bytes, position: int, offsets: tuple[int, ...]) -> bool:
@@ -91,12 +101,14 @@ def board_adc_reader_at(image: bytes, position: int) -> bool:
     """Validate one shared ADC reader without matching unrelated MMIO users."""
     offset = board_adc_reader_read_offset_at(image, position)
     offsets = { 0x7E: BOARD_ADC_READER_BL_OFFSETS, 0x7C: BOARD_ADC_READER_VARIANT_BL_OFFSETS, 0x88: BOARD_ADC_READER_EXTENDED_BL_OFFSETS,
-        0x78: BOARD_ADC_READER_SELECTOR_BL_OFFSETS, 0x80: BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS, }.get(offset)
+        0x78: BOARD_ADC_READER_SELECTOR_BL_OFFSETS, 0x80: BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS,
+        0x98: BOARD_ADC_READER_STACK_CHECKED_BL_OFFSETS, }.get(offset)
     return (offsets is not None and _reader_targets_in_image(image, position, offsets))
 
 def find_board_adc_reader(image: bytes) -> int | None:
     """Return unique shared Thumb ADC reader, never loose ADC MMIO literal hits."""
-    matches = [anchor - 8 for anchor in find_all(image, BOARD_ADC_READER_ANCHOR) if anchor >= 8 and board_adc_reader_at(image, anchor - 8)]
+    matches = [anchor - before for anchor in find_all(image, BOARD_ADC_READER_ANCHOR) for before in (8, 0x12)
+               if anchor >= before and board_adc_reader_at(image, anchor - before)]
     return matches[0] if len(matches) == 1 else None
 
 def _dc0_board_adc_profile_at(image: bytes, scale: int,) -> tuple[dict[str, object] | None, str]:
