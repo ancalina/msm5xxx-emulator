@@ -10,7 +10,7 @@ from test_external_devices import _thumb_bl
 LOCK, UNLOCK, WRITER, READER, WRITE, READ, PAGE = 0x100, 0x110, 0x200, 0x300, 0x400, 0x420, 0x440
 
 
-def image(*, select=0x80, reader_select=0x80, second=9, reader_state=0x01000100, unlock=UNLOCK, page=PAGE):
+def image(*, select=0x80, reader_select=0x80, second=9, reader_state=0x01000100, unlock=UNLOCK, page=PAGE, cached=1, stored=None):
     data = bytearray(0x800)
 
     def place(at, code, *calls):
@@ -19,13 +19,15 @@ def image(*, select=0x80, reader_select=0x80, second=9, reader_state=0x01000100,
             struct.pack_into('<2H', data, at + offset, *_thumb_bl(at + offset, target))
 
     call = '00000000'
+    load, store = (struct.pack('<H', word | at << 6).hex()
+                   for word, at in ((0x7828, cached), (0x702f, cached if stored is None else stored)))
     place(LOCK, '7047')
     place(UNLOCK, '7047')
-    place(WRITER, f'f0b5 0f4d 071c 6878 0c1c {select:02x}26 3604 b842 09d1 {call} b470 0028 01d1 {call} f0bc 08bc 1847'
-          f'{call} 3770 b470 0028 01d1 {call} 6f70 f2e7',
+    place(WRITER, f'f0b5 0f4d 071c {load} 0c1c {select:02x}26 3604 b842 09d1 {call} b470 0028 01d1 {call} f0bc 08bc 1847'
+          f'{call} 3770 b470 0028 01d1 {call} {store} f2e7',
           (0x12, LOCK), (0x1c, UNLOCK), (0x26, LOCK), (0x32, unlock))
-    place(READER, f'b0b5 0f4d 071c 6878 {reader_select:02x}24 2404 b842 07d1 {call} a478 0028 0bd1 {call} 08e0'
-          f'{call} 2770 a478 0028 01d1 {call} 6f70 201c b0bc 08bc 1847',
+    place(READER, f'b0b5 0f4d 071c {load} {reader_select:02x}24 2404 b842 07d1 {call} a478 0028 0bd1 {call} 08e0'
+          f'{call} 2770 a478 0028 01d1 {call} {store} 201c b0bc 08bc 1847',
           (0x10, LOCK), (0x1a, UNLOCK), (0x20, LOCK), (0x2c, UNLOCK))
     struct.pack_into('<I', data, WRITER + 0x40, 0x01000100)
     struct.pack_into('<I', data, READER + 0x40, reader_state)
@@ -50,9 +52,13 @@ class CachedIndexMa2Tests(unittest.TestCase):
         for base in (0x700000, 0x01000000, 0x03000000):
             self.assertIsNone(qemu_audio_aperture({**audio, 'base': base}))
 
+    def test_cached_index_position_comes_from_the_driver(self):
+        audio = find_cached_index_ma2(image(cached=7))
+        self.assertEqual((audio['base'], audio['ram_dependencies']), (0x800000, [[0x01000100, 8]]))
+
     def test_other_drivers_are_rejected(self):
         for changes in ({'reader_select': 0x81}, {'second': 10}, {'reader_state': 0x01000200},
-                        {'unlock': LOCK}, {'page': WRITE}):
+                        {'unlock': LOCK}, {'page': WRITE}, {'cached': 7, 'stored': 1}):
             with self.subTest(changes):
                 self.assertIsNone(find_cached_index_ma2(image(**changes)))
         self.assertIsNone(find_cached_index_ma2(image()[:READER + 0x20]))
