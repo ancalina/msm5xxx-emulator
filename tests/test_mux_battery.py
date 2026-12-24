@@ -28,6 +28,16 @@ def image(channel=2, second_channel=2, descriptor=b'\x00\x10'):
     return bytes(data)
 
 
+def level_image(channel=2, gate=0x200):
+    data = bytearray(image()) + bytes(0x100)
+    data[0x100] = 0xbe
+    data[0x240:0x260] = bytes(0x20)  # no twice-checked channel
+    data[0x400:0x446] = bytes.fromhex('002000000000071ca07100000000002800d0004a004b012019188918c97ab94200dc') + bytes(26) + bytes.fromhex(
+        '01300006000e072800db')
+    data[0x400:0x406] = bytes((channel, 0x20)) + call(0x402, gate)
+    return bytes(data)
+
+
 class MuxBatteryTests(unittest.TestCase):
     def test_reads_the_mux_of_the_twice_checked_channel(self):
         self.assertEqual(find_mux_battery_selector(image()), 0x13)
@@ -35,6 +45,11 @@ class MuxBatteryTests(unittest.TestCase):
 
     def test_needs_both_checks_on_one_channel(self):
         self.assertIsNone(find_mux_battery_selector(image(second_channel=3)))
+
+    def test_reads_the_mux_of_the_battery_level_channel(self):
+        self.assertEqual(find_mux_battery_selector(level_image()), 0x13)
+        self.assertIsNone(find_mux_battery_selector(level_image(gate=0x210)))
+        self.assertIsNone(find_mux_battery_selector(level_image()[:0x430]))
 
 
 if __name__ == '__main__':

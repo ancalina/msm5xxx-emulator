@@ -363,7 +363,11 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
-            self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
+            if isinstance(profile, dict) and profile.get("board_pins") is not None:
+                board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"])
+                self.config.detection_notes.append("Six-row keypad with code-selected board inputs")
+            else:
+                self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
     if self.matrix_input_profile is None and direct is None and self.rex_c80_profile is not None:
         property_value, profile = three_port_row_property(detector_image, self.config,
             status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
