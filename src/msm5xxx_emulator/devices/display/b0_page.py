@@ -166,3 +166,42 @@ class OffsetMonoPage(MonoPage):
             self.qualified = True
             return True, bytes(self.rgb)
         return True, bytes(self.rgb) if self.qualified else None
+
+
+class CursorMonoPage(MonoPage):
+    """Ten pages, bottom page first and top pixel in bit 7, behind packed cursor commands."""
+    width, height = 128, 80
+
+    def __init__(self):
+        super().__init__()
+        self.ram = bytearray(10*128)
+        self.rgb = bytearray(128*80*3)
+        self.seen = bytearray(len(self.ram))
+
+    def write(self, address, size, value):
+        if address not in (0x02000000, 0x02000002):
+            return False, None
+        if size != 1 or not 0 <= value <= 255:
+            self.page = self.column = None
+            return False, None
+        if address == 0x02000000:
+            if 0xa0 <= value <= 0xb3:
+                self.page, self.high, self.column = (value & 31) >> 1, (value & 1) << 6, None
+            elif value >= 0xc0 and self.high is not None:
+                self.column = self.high | value & 63
+            return True, None
+        if self.page is None or self.column is None or self.column >= 128:
+            return True, None
+        row, column = 9-self.page, self.column
+        self.column += 1
+        at = row*128+column
+        self.ram[at] = value
+        if not self.seen[at]:
+            self.seen[at] = 1
+            self.seen_count += 1
+        for bit in range(8):
+            shade = 0 if (value << bit) & 0x80 else 255
+            off = ((row*8+bit)*128+column)*3
+            self.rgb[off:off+3] = bytes((shade, shade, shade))
+        self.qualified = self.qualified or self.seen_count == len(self.seen)
+        return True, bytes(self.rgb) if self.qualified else None
