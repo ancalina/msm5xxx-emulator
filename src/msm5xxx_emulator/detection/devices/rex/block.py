@@ -25,8 +25,34 @@ def _has_descriptor_rows(image, status, enable):
     return False
 
 
+def _has_descriptor_table(image, base):
+    """Find a table of {status, enable, mask, enable shadow} rows for both banks."""
+    row = struct.pack('<II', base, base + 8)
+    cursor = 0
+    while (site := image.find(row, cursor)) >= 0:
+        cursor = site + 1
+        if site & 3:
+            continue
+        lines, shadows = {0: set(), 4: set()}, {0: set(), 4: set()}
+        for at in range(site, len(image) - 15, 16):
+            status, enable, mask, shadow = struct.unpack_from('<4I', image, at)
+            bank = status - base
+            if (bank not in lines or not 0 < mask <= 0x8000 or mask & (mask - 1)
+                    or mask in lines[bank] or not 0x01000000 <= shadow < 0x02000000):
+                break
+            lines[bank].add(mask)
+            if enable == status + 8:
+                shadows[bank].add(shadow)
+        if (len(lines[0]) >= 8 and len(lines[4]) >= 4
+                and len(shadows[0]) == len(shadows[4]) == 1 and shadows[0] != shadows[4]):
+            return True
+    return False
+
+
 def _has_controller(image, base):
     """Find status reads, acknowledgements and masks in Thumb driver code."""
+    if base == 0x03000620 and _has_descriptor_table(image, base):
+        return True
     facts = facts_for(image)
     accesses = []
     for bias in (0, -0x10):
@@ -116,6 +142,9 @@ def _has_620_timer_arm(image):
                    for at in (site, site + 2, site + 4)):
                 continue
             move, store = struct.unpack_from('<2H', image, site + 2)
+            if site >= 2 and move & 0xf800 == 0x7000:
+                # The value may be loaded before the register address.
+                move, store = struct.unpack_from('<H', image, site - 2)[0], move
             value_register = move >> 8 & 7
             if (move & 0xf800 == 0x2000 and move & 0xff == 2 and
                     store & 0xf800 == 0x7000 and
