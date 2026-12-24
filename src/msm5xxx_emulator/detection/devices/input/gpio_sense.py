@@ -1,3 +1,4 @@
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput
 from capstone import arm
 
 from msm5xxx_emulator.detection.facts import facts_for, CodeAddress
@@ -111,5 +112,5 @@ def detect_gpio_board(image):
                         any(comparison(facts, region, site, base) == (mask, mask) and
                             mask_returns_zero(facts, region, site)
                             for site in region.instructions)):
-                    matches.add((base + 12, mask))
+                    matches.add(BoardStatusInput(base + 12, mask, mask, "pad", "pad comparison and zero return"))
     return next(iter(matches)) if len(matches) == 1 else None

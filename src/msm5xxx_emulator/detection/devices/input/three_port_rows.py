@@ -1,5 +1,6 @@
 """Interrupt-woken seven-row keypad scan whose row drives span three GPIO ports."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 import re
 import struct
@@ -243,5 +244,7 @@ def three_port_row_property(image, config, *, status_descriptor_claimed=False, i
         + ",matrix-key-irq=" + ":".join(f"{field:x}" for field in profile["key_irq"]))
     if profile["slide_open_level"] is not None:
         # shortcut: the slide stays open, make it switchable once its GPIO0 edge route is modeled.
-        value += f",board-status-input={profile['row_ports'][0]:x}:1:{profile['slide_open_level']:x}"
+        slide = BoardStatusInput(profile["row_ports"][0], 1, profile["slide_open_level"],
+                                 "fold", "three port slide", profile["slide_open_level"])
+        value += "," + board_properties([slide])[0]
     return value, profile

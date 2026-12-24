@@ -101,5 +101,5 @@ def find_fold_switch(image: bytes, event_sink: int) -> BoardStatusInput | None:
                 return None
             high, low = (_immediates(image, path) & {_OPENED, _CLOSED} for path in paths)
             if _OPENED in high and low == {_CLOSED}:
-                found.add(BoardStatusInput(port + (read >> 6 & 31), mask, mask))
+                found.add(BoardStatusInput(port + (read >> 6 & 31), mask, mask, "fold", "keypad event sink", 1))
     return found.pop() if len(found) == 1 else None

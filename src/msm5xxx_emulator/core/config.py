@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING
 
+from .board_inputs import BoardStatusInput
+
 if TYPE_CHECKING:
     from msm5xxx_emulator.detection.chip_layout import ChipLayout
 
@@ -24,14 +26,6 @@ class CopyLayout:
     source: int
     target: int
     size: int
-
-
-@dataclass(frozen=True, slots=True)
-class BoardStatusInput:
-    """One firmware-proven board-status byte with its default asserted bit."""
-    address: int
-    mask: int
-    default: int
 
 
 @dataclass(slots=True)
@@ -157,6 +151,10 @@ class FirmwareConfig:
 
     def to_dict(self) -> dict[str, object]:
         result = asdict(self)
+        if self.board_status_input is not None:
+            # Preserve the public electrical configuration schema.
+            result["board_status_input"] = {key: result["board_status_input"][key]
+                                            for key in ("address", "mask", "default")}
         if self.tone_generator is not None:
             result["tone_generator"] = self.tone_generator
         result["file_size_hex"] = f"0x{self.file_size:X}"

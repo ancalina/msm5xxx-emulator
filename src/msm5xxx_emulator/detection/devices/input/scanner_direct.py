@@ -79,6 +79,6 @@ def direct_scanner_at(image: bytes, start: int) -> tuple[BoardStatusInput | None
     if not _required_board_contact_periodic_caller(image, start):
         return None, 'periodic-callback-unproven'
     mask = 1 << bit
-    return BoardStatusInput(address, mask, mask), ''
+    return BoardStatusInput(address, mask, mask, "status", "direct scanner"), ''
 
 REQUIRES = {'_required_board_contact_periodic_caller': ('board_contact', 'periodic_caller')}

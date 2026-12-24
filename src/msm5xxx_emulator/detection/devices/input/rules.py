@@ -105,12 +105,12 @@ def find_board_status_input(image: bytes, notes: list[str] | None = None, *, gpi
     table7 = find_table7_matrix(image)
     if table7 is not None:
         fold = table7["fold_input"]
-        found.add(BoardStatusInput(fold["address"], fold["mask"], fold["default"]))
+        found.add(BoardStatusInput(fold["address"], fold["mask"], fold["default"], "fold", "table row scanner", 1))
         if notes is not None:
             notes.append("table-driven keypad fold input high")
     gpio_status = (board_gpio_status_profile(image) if gpio_status_profile is _BOARD_GPIO_STATUS_UNSET else gpio_status_profile)
     if gpio_status is not None:
-        found.add(BoardStatusInput(*gpio_status))
+        found.add(BoardStatusInput(*gpio_status, "status", "GPIO scanner"))
     # This compiler layout loads the GPIO literal before saving registers.
     for match in re.finditer(b"\xb0\xb5\x00\x78", image):
         start = match.start() - 2
@@ -146,7 +146,7 @@ def find_board_status_input(image: bytes, notes: list[str] | None = None, *, gpi
         mask = 0x04 if offset_byte else 0x08
         if offset_byte and address is not None:
             address += 8
-        candidate = (BoardStatusInput(address, mask, mask) if address is not None and 0x03000000 <= address < 0x03800000 else None)
+        candidate = (BoardStatusInput(address, mask, mask, "status", "mask branch debounce") if address is not None and 0x03000000 <= address < 0x03800000 else None)
         if (image[offset + 4:offset + 4 + len(BOARD_STATUS_INPUT_BODY)] == BOARD_STATUS_INPUT_BODY):
             if candidate is not None:
                 found.add(candidate)

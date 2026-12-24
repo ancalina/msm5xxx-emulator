@@ -1,4 +1,5 @@
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 def qemu_halfword_status_property(image: bytes, load_address: int, matrix: dict | None, level: int | None, existing_status: object = None) -> tuple[str | None,
     str | None]:
@@ -25,8 +26,8 @@ def qemu_halfword_status_property(image: bytes, load_address: int, matrix: dict 
             return None, "sparse-status-body-unverified"
         # The paired 5F/60 helper shares the numeric event queue. High keeps
         # that source-proven queue's ordinary-key filter open.
-        return (f"board-status-input=3000720:4:4,"
-                f"board-status-descriptor={status['descriptor']:x}"), None
+        pin = BoardStatusInput(0x03000720, 4, 4, "status", "sparse queue filter")
+        return board_properties([pin])[0] + f",board-status-descriptor={status['descriptor']:x}", None
     if level is None:
         if not (isinstance(matrix, dict) and matrix.get("grammar") == "indirect-halfword-loop-six-row-v1" and matrix.get("promotion") ==
             "temporary-evidence-gated"):
@@ -63,8 +64,8 @@ def qemu_halfword_status_property(image: bytes, load_address: int, matrix: dict 
         is not None or not 0 <= sink <= len(image)-4):
         return None, "unsupported-loop-status-contract"
     # Temporary GPIO class; native verifies live descriptor+4 before each read.
-    return (f"board-status-input=3000720:{mask:x}:{level:x},"
-            f"board-status-descriptor={profile['descriptor']:x}"), None
+    pin = BoardStatusInput(0x03000720, mask, level, "status", "indirect status events")
+    return board_properties([pin])[0] + f",board-status-descriptor={profile['descriptor']:x}", None
 
 def qemu_boot_keysense_property(config: object, image: bytes, *, input_claimed: bool = False):
     from . import _boot_storage_profile, find_boot_keysense_release
@@ -133,8 +134,8 @@ def qemu_row734_property(image: bytes, config: object, profile: dict | None, *, 
     from .contacts import qemu_halfword_wire_property
     matrix = qemu_halfword_wire_property(
         [expected["row_select"]], [expected["row_mask"]], five_columns=True)
-    return (f"{matrix},board-status-input={aux['address']:x}:"
-            f"{aux['mask']:x}:{aux['level']:x}"), None
+    pin = BoardStatusInput(aux["address"], aux["mask"], aux["level"], "auxiliary", "row scan")
+    return matrix + "," + board_properties([pin])[0], None
 
 def matrix_input_command(profile: dict[str, object], position: tuple[int, int, int] | None, pressed: bool) -> bytes:
     """Encode one detector-resolved physical matrix transition."""

@@ -1,5 +1,6 @@
 """Linked proof for a released active-low auxiliary matrix contact."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 import struct
 
@@ -29,7 +30,8 @@ def append_row_contact_properties(value, profile, config):
         if tuple(auxiliary.get(key) for key in ('address', 'mask', 'level')) != expected:
             profile['auxiliary_reject_reason'] = 'auxiliary-source-mismatch'
         elif status is None:
-            value += ',board-status-input=' + ':'.join(f'{field:x}' for field in expected)
+            pin = BoardStatusInput(*expected, "auxiliary", profile["grammar"], 0)
+            value += "," + board_properties([pin])[0]
             physical = True
         elif tuple(getattr(status, key, None) for key in ('address', 'mask', 'default')) == expected:
             physical = True
@@ -56,7 +58,9 @@ def append_row_contact_properties(value, profile, config):
             and tuple(switch.get(key) for key in ('mask', 'default', 'active_level', 'width')) == (4, 0, 1, 1))
         if (physical and profile.get('grammar') == 'table-row-halfword-seven-v1'
                 and (old_switch or record_switch)):
-            value += f",board-status-input-peer={switch['address']:x}:{switch['mask']:x}:{switch['default']:x}"
+            pin = BoardStatusInput(switch["address"], switch["mask"], switch["default"],
+                                   "switch", contract["grammar"], switch["active_level"])
+            value += "," + board_properties([pin], peer=True)[0]
             profile['switch_input_native'] = True
         else:
             profile['switch_input_reject_reason'] = 'switch-status-owner-unavailable'

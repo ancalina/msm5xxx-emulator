@@ -1,5 +1,6 @@
 """GUI-free QEMU MSM5xxx transport shared by desktop and Android."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import board_properties, board_settings
 
 import os
 import hashlib
@@ -1474,12 +1475,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (rex_timer is not None and boot_rules.find_boot_rex_timer_profile(
                     firmware_image, code_limit=self.config.flash_size) == rex_timer):
                 extensions.append(('boot-rex-timer', 'on'))
+            boot_pins = []
             if (power_key is not None and boot_rules.find_boot_power_key_profile(
                     firmware_image, code_limit=self.config.flash_size) == power_key):
-                extensions.append(('boot-power-key', 'on'))
+                boot_pins.append(BoardStatusInput(power_key["input"], power_key["mask"],
+                    power_key["released"], "power-key", "boot key debounce", 0))
             if (wake_input is not None and boot_rules.find_boot_wake_input_profile(
                     firmware_image, code_limit=self.config.flash_size) == wake_input):
-                extensions.append(('boot-wake-input', str(wake_input['mask'])))
+                boot_pins.append(BoardStatusInput(wake_input["input"], wake_input["mask"],
+                    wake_input["inactive"], "wake", "boot reason classifier", 0))
+            extensions.extend(board_settings(boot_pins))
         if extensions:
             # Keep older native binaries usable, with the missing model explicit.
             native_help = subprocess.run(
@@ -2392,7 +2397,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             status = getattr(self.config, "board_status_input", None)
             if (dte is not None and not (status is not None and
                     status.address == dte.address and status.mask & dte.mask)):
-                machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
+                machine += "," + board_properties([dte])[0]
             for block_property in block_machine_properties(detector_image, self.config):
                 if (block_property.startswith('boot-shadow=') and
                         'signal-memory=ffff0000:' in machine):

@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 import struct
 
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.startup_word_copy import thumb_word_copy_rows
 from .transport_projection.contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
@@ -94,9 +95,10 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     if keypad is None:
         return None, None
     levels = _FOLD | _EAR_PLUG | _EAR_BUTTON
-    value = (f"{qemu_halfword_wire_property([LINES, PORT], [0x1F, 0x4000])},{qemu_matrix_contact_property(SENSE)},"
-             # Fold open, no ear-mic plug, its button released.
-             f"board-status-input={PORT:x}:{levels:x}:{levels:x}")
+    # Fold open, no ear-mic plug, its button released.
+    pin = BoardStatusInput(PORT, levels, levels, "fold", "polled halfword scanner")
+    value = ",".join((qemu_halfword_wire_property([LINES, PORT], [0x1F, 0x4000]),
+                      qemu_matrix_contact_property(SENSE), *board_properties([pin])))
     codes = keypad["codes"]
     named = {**_DIGITS, **_HANDSET}
     # A repeated code keeps its name on the first contact; the rest stay raw.

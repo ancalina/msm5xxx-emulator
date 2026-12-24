@@ -90,7 +90,7 @@ def find_sio_dte_input(image: bytes) -> BoardStatusInput | None:
                         if _half(image, call) & 0xfe07 == 0x5e00:
                             call += 2
                         if facts.thumb_call_target(call) == wrapper:
-                            found.add(BoardStatusInput(address, mask, mask))
+                            found.add(BoardStatusInput(address, mask, mask, "dte", "SIO ioctl", 0))
                             break
                     q += 2
     if not found:
@@ -137,7 +137,7 @@ def _direct_ioctl_dte(image, facts):
         wrappers = {image.rfind(b'\xf0\xb5', max(0, site - 0x40), site) for site in wrappers}
         if any(target in wrappers and _half(image, site - 2) == 0x210a for site, target in calls):
             mask = 1 << (count - 1)
-            found.add(BoardStatusInput(address, mask, mask))
+            found.add(BoardStatusInput(address, mask, mask, "dte", "SIO ioctl", 0))
     return next(iter(found)) if len(found) == 1 else None
 
 
@@ -178,5 +178,5 @@ def find_latched_sio_dte_input(image: bytes, config) -> BoardStatusInput | None:
         port, mask = int.from_bytes(image[source:source + 4], 'little'), 1 << (count - 1)
         if port in (0x03000720, 0x03000724, 0x03000728) and mask <= 0x8000:
             address, level = (port + 1, mask >> 8) if mask > 0xFF else (port, mask)
-            found.add(BoardStatusInput(address, level, level))
+            found.add(BoardStatusInput(address, level, level, "dte", "latched SIO ioctl", 0))
     return next(iter(found)) if len(found) == 1 else None

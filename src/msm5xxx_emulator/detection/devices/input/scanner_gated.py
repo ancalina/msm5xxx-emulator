@@ -77,6 +77,6 @@ def gated_scanner_at(image: bytes, start: int) -> tuple[BoardStatusInput | None,
         return None, 'gated-event-consumer-mismatch'
     if not _required_board_contact_periodic_caller(image, start, callback_window=0x80, callback_push=0xB5F0, timer_registers=(5,)):
         return None, 'gated-periodic-callback-unproven'
-    return BoardStatusInput(address, mask, mask), ''
+    return BoardStatusInput(address, mask, mask, "status", "gated scanner"), ''
 
 REQUIRES = {'_required_board_contact_periodic_caller': ('board_contact', 'periodic_caller')}
