@@ -27,7 +27,8 @@ def read_native_source(path, **kwargs):
         if restore:
             # Linkage precedes the first code token, after any leading comments.
             prefix = re.match(r'(?:\s|/\*.*?\*/|//[^\n]*\n)*', raw, re.S).end()
-            raw = raw[:prefix] + restore + raw[prefix:]
+            if prefix < len(raw):
+                raw = raw[:prefix] + restore + raw[prefix:]
         chunks.append(raw)
     # Definitions added after the split live outside source regions; append them.
     for name in sorted({p.name for p in path.parent.glob('msm5xxx-poc*.c')} | {'msm5xxx-poc-internal.h'}):
