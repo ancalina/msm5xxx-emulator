@@ -10,8 +10,7 @@ def detect_chipset(image: bytes, model: str) -> str:
         return "MSM5100"
     if b"mclk_5000.c" in lowered or b"dec5000.c" in lowered or b"dec5000_.c" in lowered:
         return "MSM5000"
-    upper = image.upper()
-    has_5500, has_5100 = b"MSM5500" in upper, b"MSM5100" in upper
+    has_5500, has_5100 = b"msm5500" in lowered, b"msm5100" in lowered
     if has_5500 and not has_5100:
         return "MSM5500"
     if has_5100 and not has_5500:

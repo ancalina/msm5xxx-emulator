@@ -1,8 +1,8 @@
 """Firmware model identity detection."""
 from __future__ import annotations
 from pathlib import Path
-import functools
 import re
+from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
 from msm5xxx_emulator.detection.devices.identity.chipset import detect_chipset
 
@@ -108,27 +108,18 @@ _AT_PRODUCT_RE = re.compile(rb"([A-Za-z][A-Za-z .,&-]{1,63})\x00(" + MODEL_RE.pa
 _AT_SWVER_RE = re.compile(rb"([A-Za-z][A-Za-z .,&'-]{1,63})\x00(" + MODEL_RE.pattern + rb")\x00S/W VER:[^\x00]{0,24}\x00OK\x00CONNECT\x00RING\x00NO CARRIER\x00")
 _AT_SWVER_COMPANY = (b"ELECTRONICS", b"CORPORATION", b"INCORPORATED", b"CO. LTD", b"CO.,LTD")
 
-@functools.lru_cache(maxsize=1)
-def _upper(image: bytes) -> bytes:
-    return image.upper()
-
-def _anchored_matches(pattern: re.Pattern, image: bytes, word: bytes, back: int = 0, span: int = 0):
-    """Case-insensitive matches of pattern, tried only around occurrences of a word every match contains."""
-    upper = _upper(image)
-    seen = set()
+def _anchored_matches(pattern: re.Pattern, image: bytes, upper: bytes, word: bytes):
+    """Find anchors in the caller's uppercase scan, then match the original bytes."""
     at = upper.find(word)
     while at >= 0:
-        matches = pattern.finditer(image, max(0, at - back), at + len(word) + span) if back else (pattern.match(image, at),)
-        for match in matches:
-            if match is not None and match.start() not in seen:
-                seen.add(match.start())
-                yield match
+        match = pattern.match(image, at)
+        if match is not None:
+            yield match
         at = upper.find(word, at + 1)
 
-@functools.lru_cache(maxsize=1)
-def _model_field_records(image: bytes) -> dict[str, tuple[int, ...]]:
+def _model_field_records(image: bytes, upper: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
-    for match in (match for word in (b"MODEL", b"PRODUCT", b"DEVICE") for match in _anchored_matches(_MODEL_FIELD_RE, image, word)):
+    for match in (match for word in (b"MODEL", b"PRODUCT", b"DEVICE") for match in _anchored_matches(_MODEL_FIELD_RE, image, upper, word)):
         value = match.group(1)
         if sum(48 <= byte <= 57 for byte in value) < 2:
             continue
@@ -137,7 +128,6 @@ def _model_field_records(image: bytes) -> dict[str, tuple[int, ...]]:
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
 # shortcut: accept these typed text records only; add a parser when IDA finds another referenced field layout.
-@functools.lru_cache(maxsize=1)
 def _usb_descriptor_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
     position = image.find(b"\x03", 1)
@@ -156,10 +146,9 @@ def _usb_descriptor_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
             records.setdefault(model, set()).update((start, start + 2 + 2 * match.start()))
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
-@functools.lru_cache(maxsize=1)
-def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
+def _brew_device_model_records(image: bytes, upper: bytes) -> dict[str, tuple[int, ...]]:
     records: dict[str, set[int]] = {}
-    for match in _anchored_matches(_BREW_DEVICE_RECORD_RE, image, b"DEVICEID"):
+    for match in _anchored_matches(_BREW_DEVICE_RECORD_RE, image, upper, b"DEVICEID"):
         value = match.group(2)
         if sum(48 <= byte <= 57 for byte in value) < 2:
             continue
@@ -167,9 +156,18 @@ def _brew_device_model_records(image: bytes) -> dict[str, tuple[int, ...]]:
         records.setdefault(model, set()).update((match.start(), match.start(2)))
     return {model: tuple(sorted(offsets)) for model, offsets in records.items()}
 
+def _model_records(image: bytes, upper: bytes):
+    # Keep only parsed offsets between scans, never the uppercase image.
+    return facts_for(image).memo("identity-records", (), lambda: (
+        _model_field_records(image, upper), _usb_descriptor_model_records(image),
+        _brew_device_model_records(image, upper)))
+
 # shortcut: Thumb PC-relative references and literal pointers only; add indexed-table tracing if IDA finds a table-only identity.
 def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
     """Find names reached by Thumb PC-relative code references or literal pointers."""
+    return facts_for(image).memo("identity-code-references", (), lambda: _scan_model_references(image))
+
+def _scan_model_references(image: bytes) -> dict[str, tuple[int, ...]]:
     candidates: dict[str, set[int]] = {}
 
     def add(value: bytes, offset: int) -> None:
@@ -184,9 +182,10 @@ def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
             add(match.group(1), match.start(1))
     for match in MOBILE_TYPE_RE.finditer(image):
         add(match.group(1) + b"-" + match.group(2), match.start(1))
-    for model, offsets in _model_field_records(image).items():
+    fields, usb, brew = _model_records(image, upper)
+    for model, offsets in fields.items():
         candidates.setdefault(model, set()).update(offsets)
-    for parsed in (_usb_descriptor_model_records(image), _brew_device_model_records(image)):
+    for parsed in (usb, brew):
         for model, offsets in parsed.items():
             candidates.setdefault(model, set()).update(offsets)
     for match in (_CDM_RECORD_RE.finditer(upper) if b"UTSTARCOM INCORPORATED\x00" in upper else ()):
@@ -459,11 +458,12 @@ def _model_evidence(image: bytes, scores: dict[str, int], chipset: str | None,
         # Context-bound repeated literals are useful, but inherited strings are common.
         if score >= 5:
             observations.append((model, "embedded", score, tuple(offsets.get(model, ()))))
-    for model, field_offsets in _model_field_records(image).items():
+    fields, usb, brew = _model_records(image, upper)
+    for model, field_offsets in fields.items():
         observations.append((model, "model-field", 5, field_offsets))
-    for model, field_offsets in _brew_device_model_records(image).items():
+    for model, field_offsets in brew.items():
         observations.append((model, "brew-device-name", 5, field_offsets))
-    for model, field_offsets in _usb_descriptor_model_records(image).items():
+    for model, field_offsets in usb.items():
         observations.append((model, "usb-descriptor", 5, field_offsets))
     for match in (_USER_AGENT_MODEL_RE.finditer(upper) if b"CELLPHONE)" in upper else ()):
         value = match.group(1)

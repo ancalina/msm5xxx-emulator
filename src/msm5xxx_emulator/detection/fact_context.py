@@ -9,18 +9,22 @@ from .function_analysis import analyze_function
 from .image_view import ImageView
 from .values import CodeAddress
 from capstone import arm as a
+from collections import OrderedDict
 from threading import RLock
 import capstone as cs
 
 class FirmwareFacts(FactIndexes, FactQueries, FactReferences):
     'One analysis context per immutable image and address view.\n\nDecode is lazy and cached by phase, address and ISA. Unknown instructions,\nopaque calls and conflicting incoming values cannot establish constants.'
 
+    # Capstone detail objects are large. Keep recent code across nearby probes.
+    _DECODE_LIMIT = 8192
+
     def __init__(self, image: bytes, base: int = 0, view: ImageView | None = None):
         self.image = bytes(image)
         self.base = base
         self.view = view if view is not None else ImageView.raw(self.image, base=base)
         self._engines = {}
-        self._decoded = {}
+        self._decoded = OrderedDict()
         self._functions = {}
         self._function_ids = set()
         self._queries = {}
@@ -63,7 +67,11 @@ class FirmwareFacts(FactIndexes, FactQueries, FactReferences):
                     decoded = next(self._engines[pc.isa].disasm(raw, pc.address, count=1), None)
                 if cache:
                     self._decoded[pc] = decoded
+                    if len(self._decoded) > self._DECODE_LIMIT:
+                        self._decoded.popitem(last=False)
                 return decoded
+            if cache:
+                self._decoded.move_to_end(pc)
             return self._decoded[pc]
 
     def literal(self, pc: CodeAddress) -> Literal | None:
