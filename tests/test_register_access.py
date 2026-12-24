@@ -167,6 +167,14 @@ class RegisterAccessTests(unittest.TestCase):
         access, = register_access(image)
         self.assertEqual((access.pc, access.isa, access.address), (4, 'arm', 0x03000004))
 
+    def test_thumb_in_place_pointer_adjustment(self):
+        for op, offset in ((0x3160, 0x68), (0x3960, -0x58)):
+            with self.subTest(op=op):
+                image = struct.pack('<4HI', 0x4901, op, 0x7208, 0x4770, 0x03000100)
+                access, = register_access(image)
+                self.assertEqual((access.pc, access.address, access.width, access.operation),
+                                 (4, 0x03000100 + offset, 1, 'write'))
+
     def test_arm_add_chain(self):
         image = struct.pack('<4I', 0xe3a00403, 0xe2800c01, 0xe5d01014, 0xe12fff1e)
         access, = register_access(image)
@@ -388,6 +396,22 @@ class RegisterAccessTests(unittest.TestCase):
         struct.pack_into('<I', image, 128, 0x03000004)
         access, = register_access(bytes(image))
         self.assertEqual((access.pc, access.address, access.operation), (88, 0x03000004, 'write'))
+
+    def test_live_copy_reaches_distant_access_before_dead_suffix(self):
+        image = bytearray(0x2000)
+        struct.pack_into('<4H', image, 0, 0x4840, 0x6001, 0x4602, 0x2000)
+        struct.pack_into('<80H', image, 8, *([0x46c0] * 80))
+        struct.pack_into('<4H', image, 0xa8, 0x6853, 0x2b00, 0x2200, 0x2300)
+        struct.pack_into('<I', image, 0x104, 0x03000660)
+        report = register_access_report(bytes(image))
+        self.assertFalse(report.truncated)
+        self.assertEqual([(item.address, item.tested_mask) for item in report.accesses],
+                         [(0x03000660, 0), (0x03000664, 0xffffffff)])
+
+    def test_clobbered_branch_still_participates_in_join(self):
+        image = struct.pack('<8HI', 0x4803, 0x6001, 0xd002, 0x2000,
+                            0x46c0, 0x46c0, 0x6841, 0x4770, 0x03000660)
+        self.assertEqual([item.pc for item in register_access(image)], [2])
 
     def test_pre_seed_branch_selects_symbolic_root_budget(self):
         image = bytearray(28)
@@ -655,6 +679,25 @@ class RegisterAccessTests(unittest.TestCase):
     def test_report_is_memoized(self):
         image = struct.pack('<HHI', 0x4800, 0x7801, 0x03000000)
         self.assertIs(register_access_report(image), register_access_report(image))
+
+    def test_overlapping_pool_windows_share_discovery_budget(self):
+        image = struct.pack('<4H3I', 0x4803, 0x6801, 0x4770, 0x46c0,
+                            0x03000000, 0x03000004, 0x03000008)
+        with patch('msm5xxx_emulator.detection.fact_register_access_discovery._MAX_POOL_MATCHES', 2):
+            report = register_access_report(image)
+        self.assertFalse(report.truncated)
+        self.assertEqual([item.address for item in report.accesses], [0x03000008])
+
+    def test_indirect_chip_target_is_not_executable_image_data(self):
+        image = bytearray(0x80)
+        struct.pack_into('<3I', image, 0, 0xe59fc000, 0xe12fff1c, 0x40)
+        struct.pack_into('<2I', image, 0x40, 0xe5dc1004, 0xe12fff1e)
+        module = 'msm5xxx_emulator.detection.register_access.'
+        discovery = 'msm5xxx_emulator.detection.fact_register_access_discovery.'
+        with patch(module + '_RANGES', ((0x40, 0x50),)), patch(discovery + '_RANGES', ((0x40, 0x50),)), \
+             patch(module + '_near_range', lambda value: 0x40 <= value < 0x50), \
+             patch(discovery + '_near_range', lambda value: 0x40 <= value < 0x50):
+            self.assertEqual(register_access(bytes(image)), ())
 
     def test_discovery_limit_is_reported(self):
         image = struct.pack('<2I', 0x03000000, 0x03000000)

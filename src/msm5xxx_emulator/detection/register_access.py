@@ -5,14 +5,15 @@ from dataclasses import dataclass, replace
 from capstone import arm as a
 
 from .facts import CodeAddress, SymbolicValue, facts_for
+from .fact_register_access_flow import LOOKBEHIND, register_flow
 from .register_access_roots import (complete_probe_accesses, direct_needs_cfg,
                                     root_analysis_mode,
                                     standalone_probe_read_masks)
 from .value_query import register_value
 
 from .fact_register_access_discovery import (
-    RegisterAccess, _MAX_ANALYSIS_ROOTS, _RANGES, _SYMBOLIC_ROOT_BUDGET, _THUMB_MOV,
-    _VECTOR_ROOT_BUDGET, _LITERAL_ROOT_BUDGET, _in_range, _irq_vector_root,
+    RegisterAccess, _MAX_ANALYSIS_ROOTS, _RANGES, _THUMB_MOV,
+    _VECTOR_ROOT_BUDGET, _in_range, _irq_vector_root,
     _near_range, _reset_vector_root, _seeds,
 )
 
@@ -100,18 +101,43 @@ def _select_roots(ordered, priority):
     return tuple(picked[:_MAX_ANALYSIS_ROOTS])
 
 
+def _covered_literals(facts, function):
+    """Prove a use along a single-successor path before a call or clobber."""
+    uses = {item.instruction for item in function.accesses
+            if _in_range(item.address, item.width)}
+    if not uses:
+        return
+    successors = {}
+    for source, target in function.control_edges:
+        successors[source] = target if source not in successors else None
+    for site, _ in function.calls:
+        successors.pop(site, None)
+    for literal in function.literals:
+        if not _near_range(literal.value):
+            continue
+        pc = literal.instruction
+        while (target := successors.get(pc)) is not None and target.address > pc.address:
+            pc = target
+            ins = facts.decode(pc)
+            if ins is None:
+                break
+            if pc in uses and any(op.type == a.ARM_OP_MEM and op.mem.base == literal.register
+                                  for op in ins.operands):
+                yield literal.instruction
+                break
+            if literal.register in ins.regs_access()[1]:
+                break
+
+
 def _scan(facts):
     result = {}
-    # shortcut: concrete literal-root CFGs stop at 40 nodes; raise only if corpus
-    # evidence shows missed accesses and the measured runtime/RSS budget holds.
-    # shortcut: symbolic and vector roots stop at 128 nodes; raise only with
-    # evidence of missed accesses and measured headroom.
     # shortcut: only scalar loads/stores are recorded; upgrade the shared
     # value engine to cover multiple-register transfers.
     # shortcut: literal roots use 8/16-byte lookbehind; widen only if corpus
     # evidence shows setup before that context is required.
     candidates, priority, direct, discovery_truncated = _seeds(facts.image)
     seeds = set(candidates)
+    analyze = register_flow(facts, seeds, _RANGES, _near_range)
     ordered = sorted(seeds, key=lambda pc: (pc.address, pc.isa))
     selected = _select_roots(ordered, priority)
     vector_roots = set(priority.get('reset_vec', ())) | set(priority.get('irq_vec', ()))
@@ -197,10 +223,7 @@ def _scan(facts):
         if seed in covered:
             continue
         if seed in vector_roots:
-            lookbehind = 8 if seed.isa == 'thumb' else 16
-            start = CodeAddress(max(0, seed.address - lookbehind), seed.isa,
-                                seed.phase, seed.bank)
-            function = facts.function(seed, budget=_VECTOR_ROOT_BUDGET, symbolic_registers={},
+            function = facts.function(seed, budget=_VECTOR_ROOT_BUDGET,
                                       follow_back_edges=False, _volatile_ranges=_RANGES,
                                       _concrete_indices=True, _cache_decode=False,
                                       _track_cbz=True)
@@ -259,7 +282,7 @@ def _scan(facts):
                                               item.operation, item.value,
                                               item.tested_mask))
                 continue
-            lookbehind = 8 if seed.isa == 'thumb' else 16
+            lookbehind = LOOKBEHIND[seed.isa]
             context_start_pc = CodeAddress(max(0, seed.address - lookbehind),
                                            seed.isa, seed.phase, seed.bank)
             start = context_start_pc if adjacent else seed
@@ -379,28 +402,13 @@ def _scan(facts):
                 decoded_addresses.update(pc.address for pc in probed_instructions)
                 add_probe_accesses(probed_accesses, probe_masks)
                 continue
-            symbolic_registers = ({} if mode == 'symbolic' and
-                                  (not probe_reason or probe_reason[0] in {
-                                      'unknown-index', 'pointer-index', 'pointer-op',
-                                      'pointer-shift', 'unknown', 'preseed-control'
-                                  }) else None)
-            budget = _SYMBOLIC_ROOT_BUDGET if mode == 'symbolic' else _LITERAL_ROOT_BUDGET
             pre_seed_access = any(item[0].address < seed.address for item in probed_accesses)
             root_entry = (seed if seed in probed_instructions and state_complete == [True] and
                           not pre_seed_access else start)
-            coverage_before = set(covered)
-            function = facts.function(root_entry, budget=budget,
-                                      initial_registers=initial_registers if root_entry == seed else None,
-                                      symbolic_registers=symbolic_registers,
-                                      follow_back_edges=False, _volatile_ranges=_RANGES,
-                                      _concrete_indices=True,
-                                      _track_cbz=True)
+            initial = tuple(sorted(initial_registers.items())) if root_entry == seed else ()
+            function = analyze(root_entry, initial)
             if root_entry != seed and seed not in function.instructions:
-                function = facts.function(seed, budget=budget,
-                                          symbolic_registers=symbolic_registers,
-                                              follow_back_edges=False, _volatile_ranges=_RANGES,
-                                              _concrete_indices=True,
-                                              _track_cbz=True)
+                function = analyze(seed, ())
         scanned_roots += 1
         decoded_instructions.update(function.instructions)
         decoded_addresses.update(pc.address for pc in function.instructions)
@@ -422,34 +430,9 @@ def _scan(facts):
         budget_truncated = bool(function.truncated)
         incomplete_roots += incomplete
         budget_truncated_roots += budget_truncated
-        if function.complete:
-            covered.update(function.instructions)
-        else:
-            for literal in function.literals:
-                if not _near_range(literal.value):
-                    continue
-                for access in function.accesses:
-                    if (access.instruction.address < literal.instruction.address or
-                            not _in_range(access.address, access.width)):
-                        continue
-                    instruction = facts.decode(access.instruction)
-                    memory = (next((operand.mem for operand in instruction.operands
-                                    if operand.type == a.ARM_OP_MEM), None)
-                              if instruction is not None else None)
-                    if memory is None or memory.base != literal.register:
-                        continue
-                    path = function.linear_path(literal.instruction, access.instruction)
-                    if path is None:
-                        continue
-                    clobbered = False
-                    for pc in path[1:-1]:
-                        current = facts.decode(pc)
-                        if current is None or literal.register in current.regs_access()[1]:
-                            clobbered = True
-                            break
-                    if not clobbered:
-                        covered.add(literal.instruction)
-                        break
+        coverage = (function.instructions if function.complete and not function.scope_before
+                    else tuple(_covered_literals(facts, function)))
+        covered.update(coverage)
         masks = _tests(facts, function) if any(item[3] == 'read' for item in relevant) else {}
         records = []
         for instruction, address, width, operation, raw_value in relevant:
@@ -473,7 +456,7 @@ def _scan(facts):
             if local_instructions and local_literals:
                 analysis_cache[signature] = (
                     seed.address, tuple(records), tuple(function.instructions),
-                    tuple(excluded_pools), tuple(covered - coverage_before),
+                    tuple(excluded_pools), coverage,
                     incomplete, budget_truncated, True)
     for item in direct:
         if (item.pc, item.isa, item.address, item.width, item.operation) not in valid_direct:

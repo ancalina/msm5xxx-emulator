@@ -112,7 +112,7 @@ def root_read_needs_cfg(facts, pc, address, limit=32):
     next_pc = pc.address + (4 if pc.isa == 'arm' else 2)
     for _ in range(limit):
         instruction_pc = CodeAddress(next_pc, pc.isa, pc.phase, pc.bank)
-        instruction = facts.decode(instruction_pc, cache=False)
+        instruction = facts.decode(instruction_pc)
         if instruction is None:
             return True
         if (instruction.id == a.ARM_INS_BX and instruction.operands and
@@ -145,7 +145,7 @@ def _linear_read_test_mask(facts, pc, width, limit=32):
     next_pc = pc.address + read.size
     for _ in range(limit):
         instruction_pc = CodeAddress(next_pc, pc.isa, pc.phase, pc.bank)
-        instruction = facts.decode(instruction_pc, cache=False)
+        instruction = facts.decode(instruction_pc)
         if instruction is None:
             return None
         if instruction.cc not in (a.ARM_CC_AL, a.ARM_CC_INVALID):
@@ -300,7 +300,7 @@ def root_analysis_mode(facts, seed, near_range, limit=16, *, access_out=None,
                 state_out.update(pointers)
                 if state_complete_out is not None:
                     state_complete_out[:] = [state_complete]
-            instruction = facts.decode(pc, cache=False)
+            instruction = facts.decode(pc)
             if instruction is None:
                 needs_symbolic |= bool(pointers or constants)
                 if needs_symbolic:
@@ -528,8 +528,10 @@ def root_analysis_mode(facts, seed, near_range, limit=16, *, access_out=None,
                 elif destination.type == a.ARM_OP_REG:
                     pointers.pop(destination.reg, None)
                     constants.pop(destination.reg, None)
-            elif instruction.id in (a.ARM_INS_ADD, a.ARM_INS_SUB, a.ARM_INS_ORR) and len(instruction.operands) >= 3:
-                destination, source, amount = instruction.operands[:3]
+            elif instruction.id in (a.ARM_INS_ADD, a.ARM_INS_SUB, a.ARM_INS_ORR) and len(instruction.operands) in (2, 3):
+                # Thumb immediate ADD/SUB can use the destination as its input.
+                destination = instruction.operands[0]
+                source, amount = instruction.operands[-2:]
                 if destination.type == a.ARM_OP_REG and source.type == a.ARM_OP_REG and amount.type == a.ARM_OP_IMM:
                     if source.reg in pointers:
                         if instruction.id == a.ARM_INS_ADD:

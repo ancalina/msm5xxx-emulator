@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import re
 import struct
 
-from .arm import _thumb_function_start
 from .facts import CodeAddress
 
 _RANGES = ((0x03000000, 0x03002000), (0x04800000, 0x04800100))
@@ -17,7 +16,7 @@ _THUMB = re.compile(rb'[\x48-\x4f]')
 _THUMB_BL = re.compile(rb'[\x00-\xff][\xf0-\xf7][\x00-\xff][\xf8-\xff]', re.S)
 _THUMB_INDIRECT = re.compile(rb'[\x00-\xff]\x47')
 _THUMB_ADR = re.compile(rb'[\xa0-\xa7]')
-_THUMB_MOV = re.compile(rb'(?=[\x00-\xff][\x20-\x27][\x00-\xff][\x00-\x07])')
+_THUMB_PUSH = re.compile(rb'[\xb4\xb5]')
 _ARM_LITERAL = re.compile(rb'[\x1f\x9f][\x05\x15\x25\x35\x45\x55\x65\x75\x85\x95\xa5\xb5\xc5\xd5\xe5]')
 _ARM_ADR = re.compile(rb'[\x4f\x8f]\xe2')
 _PAUSE_SUFFIX = re.compile(b'\x80\x04')
@@ -25,9 +24,7 @@ _BELOW_PAUSE_SUFFIX = re.compile(b'\x7f\x04')
 _MAX_POOL_MATCHES = 8192
 _MAX_OPCODE_PROBES = 32768
 _MAX_ANALYSIS_ROOTS = 8192
-_VECTOR_ROOT_BUDGET = 128
-_LITERAL_ROOT_BUDGET = 40
-_SYMBOLIC_ROOT_BUDGET = 64
+_VECTOR_ROOT_BUDGET = 2048
 # shortcut: search Thumb call transfers within 0x1000 bytes; widen when references are farther.
 _CALL_REFERENCE_RADIUS = 0x1000
 # shortcut: associate indirect transfers within 0x400 bytes; widen when dispatchers are farther.
@@ -58,11 +55,28 @@ def _near_range(value):
             0x047ff000 <= value < 0x04801100)
 
 
+# Filter MOVS immediates in the regex, keeping overlapping shift candidates.
+_MOV_IMMEDIATES = bytes(imm for imm in range(256)
+                        if any(_near_range(imm << shift) for shift in range(32)))
+_THUMB_MOV = re.compile(rb'[' + re.escape(_MOV_IMMEDIATES) +
+                        rb'](?=[\x20-\x27][\x00-\xff][\x00-\x07])')
+
+
 def _priority_bucket(value):
     for base in _PRIORITY_BASES:
         if base - 0x40 <= value <= base + 0x40:
             return base
     return None
+
+
+def _merged_windows(windows):
+    merged = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def _code_evidenced_roots(image, roots):
@@ -71,26 +85,16 @@ def _code_evidenced_roots(image, roots):
     evidenced = {root for root in roots if root.isa == 'arm'}
     unanchored = []
     for address, root in thumb_roots.items():
-        prologue = _thumb_function_start(image, address)
-        if prologue != address or struct.unpack_from('<H', image, address)[0] & 0xfe00 == 0xb400:
+        # A Thumb PUSH has an odd high-byte position in aligned code.
+        if any(match.start() & 1 for match in _THUMB_PUSH.finditer(
+                image, max(0, address - 0x400 + 3), address + 0x20)):
             evidenced.add(root)
-            continue
-        for pc in range(address + 2, min(address + 0x20, len(image) - 1), 2):
-            if struct.unpack_from('<H', image, pc)[0] & 0xfe00 == 0xb400:
-                evidenced.add(root)
-                break
         else:
             unanchored.append(address)
-    windows = sorted((max(0, address - _CALL_REFERENCE_RADIUS),
-                      min(len(image), address + _CALL_REFERENCE_RADIUS))
-                     for address in unanchored)
-    merged = []
-    for start, end in windows:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
     unanchored.sort()
+    merged = _merged_windows((max(0, address - _CALL_REFERENCE_RADIUS),
+                              min(len(image), address + _CALL_REFERENCE_RADIUS))
+                             for address in unanchored)
     for start, end in merged:
         for match in _THUMB_BL.finditer(image, start, end):
             pc = match.start()
@@ -160,10 +164,9 @@ def _irq_vector_root(image):
 def _seeds(image):
     # shortcut: probe only Thumb MOVS/LSL pairs; add other immediate forms when
     # code evidence shows they are needed.
-    # shortcut: cap pool matches and opcode probes on dense images;
-    # upgrade to a compact native index to inspect all dense images.
-    windows = []
-    thumb_windows = []
+    # shortcut: cap disjoint pool runs and opcode probes on dense images;
+    # use a streaming opcode index if sparse runs exhaust the budget.
+    runs = []
     scan_end = len(image)
     truncated = False
     for suffix in (b'\xff\x02', b'\x00\x03', b'\x7f\x04', b'\x80\x04'):
@@ -178,34 +181,25 @@ def _seeds(image):
                 yield pos
                 pos += 1
 
-        pool_matches = 0
+        first = len(runs)
         for pos in positions():
             pool = pos - 2
             if pool < 0 or pool & 3 or pool + 4 > len(image):
                 continue
             if not _near_range(struct.unpack_from('<I', image, pool)[0]):
                 continue
-            if pool_matches >= _MAX_POOL_MATCHES:
+            if len(runs) - first >= _MAX_POOL_MATCHES:
                 truncated = True
                 break
-            pool_matches += 1
-            windows.append((max(0, pool - 4104), min(scan_end, pool + 4104)))
-            # Thumb literal loads and ADR reach at most 1020 bytes forward.
-            thumb_windows.append((max(0, pool - 1024), min(scan_end, pool)))
-    windows.sort()
-    merged = []
-    for start, end in windows:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
-        else:
-            merged.append((start, end))
-    thumb_windows.sort()
-    merged_thumb = []
-    for start, end in thumb_windows:
-        if merged_thumb and start <= merged_thumb[-1][1]:
-            merged_thumb[-1] = (merged_thumb[-1][0], max(end, merged_thumb[-1][1]))
-        else:
-            merged_thumb.append((start, end))
+            # Pools arrive in order within a suffix. Fold a run only when
+            # even the narrower Thumb search intervals touch or overlap.
+            if len(runs) > first and pool - runs[-1][1] <= 1024:
+                runs[-1] = (runs[-1][0], pool)
+            else:
+                runs.append((pool, pool))
+    merged = _merged_windows((max(0, start - 4104), min(scan_end, end + 4104))
+                             for start, end in runs)
+    merged_thumb = _merged_windows((max(0, start - 1024), end) for start, end in runs)
     result = set()
     priority = {}
     adjacent = {}
@@ -214,11 +208,14 @@ def _seeds(image):
         if root is not None:
             result.add(root)
             priority.setdefault(name, set()).add(root)
+    # Vector slots are not independent literal roots. Keep explicit vector
+    # targets even when a short branch lands inside the table.
+    code_start = 0x20 if result and all(root.address >= 0x20 for root in result) else 0
     thumb_probes = arm_probes = thumb_adr_probes = arm_adr_probes = 0
     for start, end in merged:
         for match in _ARM_LITERAL.finditer(image, start, end):
             pc = match.start() - 2
-            if pc < 0 or pc & 3 or pc + 4 > len(image):
+            if pc < code_start or pc & 3 or pc + 4 > len(image):
                 continue
             op = struct.unpack_from('<I', image, pc)[0]
             if op & 0x0f7f0000 != 0x051f0000:
@@ -253,7 +250,7 @@ def _seeds(image):
                             adjacent[(access.pc, access.isa, address, width, operation)] = access
         for match in _ARM_ADR.finditer(image, start, end):
             pc = match.start() - 2
-            if pc < 0 or pc & 3:
+            if pc < code_start or pc & 3:
                 continue
             op = struct.unpack_from('<I', image, pc)[0]
             rotation = (op >> 8 & 15) * 2
@@ -275,7 +272,7 @@ def _seeds(image):
     for start, end in merged_thumb:
         for match in _THUMB.finditer(image, start, end):
             pc = match.start() - 1
-            if pc < 0 or pc & 1 or pc + 2 > len(image):
+            if pc < code_start or pc & 1 or pc + 2 > len(image):
                 continue
             op = struct.unpack_from('<H', image, pc)[0]
             pool = ((pc + 4) & ~3) + (op & 255) * 4
@@ -304,7 +301,7 @@ def _seeds(image):
                             adjacent[(access.pc, access.isa, address, width, operation)] = access
         for match in _THUMB_ADR.finditer(image, start, end):
             pc = match.start() - 1
-            if pc < 0 or pc & 1:
+            if pc < code_start or pc & 1:
                 continue
             op = struct.unpack_from('<H', image, pc)[0]
             pool = ((pc + 4) & ~3) + (op & 255) * 4
@@ -324,7 +321,7 @@ def _seeds(image):
     while (pos := image.find(b'\xa0\xe3', pos, scan_end)) >= 0:
         pc = pos - 2
         pos += 2
-        if pc < 0 or pc & 3 or pc + 4 > len(image):
+        if pc < code_start or pc & 3 or pc + 4 > len(image):
             continue
         op = struct.unpack_from('<I', image, pc)[0]
         if op & 0x0fff0000 != 0x03a00000:
@@ -342,7 +339,7 @@ def _seeds(image):
     for start, end in merged:
         for match in _THUMB_MOV.finditer(image, start, end):
             pc = match.start()
-            if pc & 1 or pc + 4 > end:
+            if pc < code_start or pc & 1 or pc + 4 > end:
                 continue
             mov, shift = struct.unpack_from('<HH', image, pc)
             register = mov >> 8 & 7
