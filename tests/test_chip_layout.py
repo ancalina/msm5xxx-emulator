@@ -2,7 +2,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from msm5xxx_emulator.detection.chip_layout import (chip_layout, _detect_layout,
+from msm5xxx_emulator.detection.chip_layout import (chip_layout, display_family, _detect_layout,
                                                     _thumb_literal_roots,
                                                     _b0c_status_offset_evidence)
 from msm5xxx_emulator.detection.fact_register_access_discovery import RegisterAccess
@@ -31,6 +31,7 @@ class ChipLayoutTests(unittest.TestCase):
     def test_family_comes_from_both_blocks(self):
         image = self.image(0x030007b4) + self.image(0x03000620)
         self.assertEqual(chip_layout(image).family, 'MSM5000-style')
+        self.assertEqual(display_family(chip_layout(image), image)[0], 'MSM5000')
         self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
 
     def test_external_uart_linked_transmit_loop(self):
@@ -76,8 +77,10 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(image)
         self.assertEqual(result.family, 'MSM5100-style')
         self.assertIn('indistinguishable', result.reason)
+        self.assertEqual(display_family(result, image)[0], 'MSM5100')
         image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000fb0)
         self.assertEqual(chip_layout(image).family, 'MSM5500-style')
+        self.assertEqual(display_family(chip_layout(image), image)[0], 'MSM5500')
 
     def test_access_can_cross_literal_high_halfword(self):
         image = struct.pack('<HHI', 0x4800, 0x6a41, 0x047ffffc)

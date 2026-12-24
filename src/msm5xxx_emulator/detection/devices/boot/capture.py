@@ -32,6 +32,7 @@ def capture_revision(layout, drivers):
     return revision_profile
 
 from msm5xxx_emulator.detection.arm import arm_vector_score
+from .executable import startup_evidence
 DCC_LOADER_MARKERS = (b"DumpNow DCC Loader.", b"Compile flags:")
 
 def classify_image(image, image_offset, requested_image_offset, detection_notes):
@@ -41,7 +42,11 @@ def classify_image(image, image_offset, requested_image_offset, detection_notes)
         image_kind = "auxiliary/debug-loader"
         detection_notes.append("paired DumpNow DCC loader markers")
     elif image_kind != "firmware":
-        detection_notes.append("no valid ARM exception vector table")
+        if evidence := startup_evidence(image):
+            detection_notes.append(evidence)
+            image_kind = "firmware"
+        else:
+            detection_notes.append("no valid ARM exception vector table or recognized startup")
     elif image_offset and requested_image_offset is None:
         detection_notes.append(
             f"skipped 0x{image_offset:X}-byte dump header before ARM vectors"

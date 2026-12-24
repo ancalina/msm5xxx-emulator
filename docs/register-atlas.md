@@ -13,3 +13,19 @@ The sample prioritizes the IRQ vector and literal loads near known peripheral bl
 The `MSM6xxx-style` layout additionally requires a Thumb transmit loop at `0x80000f10` and a two-bank dispatcher at `0x80000c80`. The dispatcher recognizer uses a bounded lexical window; other dispatch grammars and RAM-only vector targets remain unresolved.
 
 `chip_layout` also uses these accesses as fallback block evidence. Computed evidence has the access instruction offset in `instruction` and `literal=None`; the corresponding access record supplies the ISA and width. Conflicting variants remain unknown.
+
+## Displayed chip family
+
+Detection and condition reports expose `chip_family`, `chip_family_confidence` and
+`chip_family_evidence`. The display groups the 5105 layout with MSM5100 and the
+6000 and 6xxx layouts under MSM6xxx-class. Shared UART and interrupt layouts
+can leave the exact generation ambiguous. A CP15 control update paired with
+a recognized register access can also identify MSM6xxx-class. The result
+does not set the emulated chipset or change chip-layout machine properties.
+
+When leading vectors are inconclusive, the boot classifier also checks for
+banked stack initialization with a literal-backed ARM BLX, startup loops
+that copy vectors to zero, or embedded vectors branching to reset code.
+The detection notes give offsets in the normalized image. Firmware status
+indicates executable startup code. It does not verify NAND unpacking, the
+load address, peripheral support or successful boot.

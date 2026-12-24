@@ -58,6 +58,19 @@ def arm_b_word_target(word: int, address: int) -> int | None:
         displacement -= 1 << 26
     return address + 8 + displacement
 
+def arm_literal_value(image: bytes, pc: int, register: int) -> int | None:
+    """Resolve an aligned, unconditional LDR Rd, [PC, #imm]."""
+    if pc < 0 or pc % 4 or pc + 4 > len(image):
+        return None
+    op, = struct.unpack_from('<I', image, pc)
+    if op >> 12 != (0xe59f0 | register):
+        return None
+    pool = pc + 8 + (op & 4095)
+    if pool % 4 or pool + 4 > len(image):
+        return None
+    return struct.unpack_from('<I', image, pool)[0]
+
+
 def thumb_literal_value(image: bytes, position: int, register: int) -> int | None:
     if not 0 <= position <= len(image) - 2:
         return None

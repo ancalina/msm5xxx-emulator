@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import re
 import struct
 
+from .arm import arm_literal_value
+
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
@@ -374,3 +376,46 @@ def _build_layout(found):
               if family == 'MSM5100-style' else '')
     return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown',
                       evidence + extra, reason, secondary_block)
+
+
+_DISPLAY_FAMILIES = {
+    'MSM5000-style': 'MSM5000',
+    'MSM5100-style': 'MSM5100',
+    'MSM5105-style': 'MSM5100',
+    'MSM5500-style': 'MSM5500',
+    'MSM6000-style': 'MSM6xxx-class',
+    'MSM6xxx-style': 'MSM6xxx-class',
+}
+
+
+def display_family(layout: ChipLayout, image: bytes) -> tuple[str, str, str]:
+    """Describe the hardware evidence without selecting a machine or chipset."""
+    if family := _DISPLAY_FAMILIES.get(layout.family):
+        reason = f'{layout.family} UART {layout.uart.variant}, IRQ {layout.irq.variant}'
+        if layout.reason:
+            reason += f'; {layout.reason}'
+        return family, layout.confidence, reason
+
+    # CP15 alone only identifies a CPU feature. Require a corresponding
+    # register access sequence, including its PC-relative address producer.
+    for mask in (0xe3800d40, 0xe3800a01):
+        control = struct.pack('<3I', 0xee110f10, mask, 0xee010f10)
+        cp = next((m.start() for m in re.finditer(re.escape(control), image)
+                   if not m.start() % 4), None)
+        if cp is None:
+            continue
+        for reg, sequence, addresses in (
+            # Write one repeatedly, or combine adjacent status fields.
+            (0, (0xe3a01001, 0xe5801000, 0xeafffffb), (0x8003400c, 0x8001800c, 0xb800010c)),
+            (0, (0xe5902518, 0xe590051c, 0xe1a02222, 0xe1820e00), (0x80005000,)),
+            # Three bank writes using the same data register.
+            (4, (0xe5845000, 0xe59f4030, 0xe5845000, 0xe59f402c, 0xe5845000), (0x80001120,)),
+        ):
+            pattern = struct.pack(f'<{len(sequence)}I', *sequence)
+            for match in re.finditer(re.escape(pattern), image):
+                pc = match.start() - 4
+                address = arm_literal_value(image, pc, reg)
+                if address in addresses:
+                    return ('MSM6xxx-class', 'medium',
+                            f'CP15 control update at {cp:#x}, register {address:#x} via LDR at {pc:#x}')
+    return 'unknown', 'unknown', layout.reason or 'no distinctive register combination'
