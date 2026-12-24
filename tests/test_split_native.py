@@ -162,6 +162,21 @@ static int msm5xxx_poc_lcd_read(void) { return msm5xxx_poc_uart_read(); }
             self.assertEqual(read_native_source(root / 'msm5xxx-poc.c'),
                              'static int read(void) { return 7; }')
 
+    def test_source_reader_places_late_header_types_before_their_use(self):
+        import tempfile
+        import json
+        from native_source import read_native_source
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'msm5xxx-poc.c').write_text('')
+            (root / 'msm5xxx-poc-internal.h').write_text(
+                'typedef enum Kind {\n KIND_A,\n KIND_B,\n} Kind;\n')
+            (root / 'msm5xxx-poc-source-map.json').write_text(json.dumps([
+                'typedef struct State {\n Kind kind;\n} State;\n']))
+            source = read_native_source(root / 'msm5xxx-poc.c')
+            self.assertLess(source.index('typedef enum Kind'),
+                            source.index('typedef struct State'))
+
 
 if __name__ == '__main__':
     unittest.main()

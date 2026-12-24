@@ -809,8 +809,17 @@ typedef enum MSM5xxxPOCRexGateStatus {
     MSM5XXX_POC_REX_GATE_ACCEPTED,
 } MSM5xxxPOCRexGateStatus;
 /* split-source-end: 8f4c1fdcd3b20f69 */
-/* split-source: 80801f280853d29e */
+/* split-source: b30e2f695e8bdcc0 */
 
+
+
+typedef enum MSM5xxxPOCNORBootLayout {
+    MSM5XXX_POC_NOR_BOOT_UNIFORM,
+    MSM5XXX_POC_NOR_BOOT_BOTTOM,
+    MSM5XXX_POC_NOR_BOOT_DUAL,
+} MSM5xxxPOCNORBootLayout;
+/* split-source-end: b30e2f695e8bdcc0 */
+/* split-source: c62eff38438b2902 */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1645,7 +1654,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 80801f280853d29e */
+/* split-source-end: c62eff38438b2902 */
 /* split-source: f59cb72b52c07ddf */
 
 
@@ -1735,15 +1744,6 @@ typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
 
 typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
 /* split-source-end: 430132db9a3ba4d6 */
-/* split-source: 80535b806cbb5354 */
-
-
-typedef enum MSM5xxxPOCNORBootLayout {
-    MSM5XXX_POC_NOR_BOOT_UNIFORM,
-    MSM5XXX_POC_NOR_BOOT_BOTTOM,
-    MSM5XXX_POC_NOR_BOOT_DUAL,
-} MSM5xxxPOCNORBootLayout;
-/* split-source-end: 80535b806cbb5354 */
 
 
 /* Shared declarations. */

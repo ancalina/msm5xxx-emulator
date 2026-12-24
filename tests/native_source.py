@@ -29,15 +29,56 @@ def read_native_source(path, **kwargs):
             if not re.match(r'static\b', raw[prefix:]):
                 raw = raw[:prefix] + restore + raw[prefix:]
         chunks.append(raw)
-    # Definitions added after the split live outside source regions; append them.
+    source = ''.join(chunks)
+    types, definitions = [], []
+    # Definitions added after the split live outside source regions.
     for name in sorted({p.name for p in path.parent.glob('msm5xxx-poc*.c')} | {'msm5xxx-poc-internal.h'}):
         content = files.get(name) or path.with_name(name).read_text(**kwargs)
         outside = _REGION.sub('', content)
-        chunks.extend('\n' + match.group(0) + '\n' for match in _DEFINITION.finditer(outside))
-    return ''.join(chunks)
+        for match in _DEFINITION.finditer(outside):
+            raw = match.group(0)
+            if raw in source:
+                continue
+            type_name = _type_name(raw)
+            (types if type_name else definitions).append((type_name, raw))
+    insertions = {}
+    for order, (name, raw) in enumerate(types):
+        if name is None:
+            definitions.append((None, raw))
+            continue
+        reference = re.search(r'\b' + re.escape(name) + r'\b', source)
+        if reference is None:
+            definitions.append((None, raw))
+        else:
+            container = next((match for match in _DEFINITION.finditer(source)
+                              if match.start() <= reference.start() < match.end()), None)
+            position = reference.start() if container is None else container.start()
+            insertions.setdefault(position, []).append((order, raw))
+    if insertions:
+        pieces, cursor = [], 0
+        for position, entries in sorted(insertions.items()):
+            pieces.append(source[cursor:position])
+            pieces.extend('\n' + raw + '\n' for _, raw in sorted(entries))
+            cursor = position
+        pieces.append(source[cursor:])
+        source = ''.join(pieces)
+    return source + ''.join('\n' + raw + '\n' for _, raw in definitions)
 
 
 _REGION = re.compile(r'/\* split-source: (\w+) \*/\n.*?\n/\* split-source-end: \1 \*/\n', re.S)
+
+
+def _type_name(raw):
+    match = re.match(r'^(?:typedef\s+)?(?:struct|enum|union)\s+(\w+)\b', raw)
+    if match:
+        return match.group(1)
+    if raw.startswith('typedef '):
+        match = re.search(r'}\s*(\w+)\s*;', raw)
+        if match:
+            return match.group(1)
+    return None
+
+
 # A function or initializer body, or a struct/enum/union type, starting in column 0.
 _DEFINITION = re.compile(
     r'^[A-Za-z_][^\n;{}]*?(?:\)|=)\s*\{.*?^\};?[ \t]*$'

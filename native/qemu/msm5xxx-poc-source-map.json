@@ -906,7 +906,12 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "80801f280853d29e",
+    "b30e2f695e8bdcc0",
+    ""
+  ],
+  [
+    "msm5xxx-poc-internal.h",
+    "c62eff38438b2902",
     ""
   ],
   [
@@ -5727,11 +5732,6 @@
   [
     "msm5xxx-poc-radio-dsp.c",
     "4f97c808cceae362",
-    ""
-  ],
-  [
-    "msm5xxx-poc-internal.h",
-    "80535b806cbb5354",
     ""
   ],
   [
