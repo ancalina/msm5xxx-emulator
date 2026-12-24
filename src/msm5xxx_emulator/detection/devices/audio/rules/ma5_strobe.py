@@ -138,7 +138,7 @@ def find_ma5_strobe_transport(image, check, reader):
         return None
     leaves = (index, status, writer, read)
     stride = writer['address'] - index['address']
-    if (stride not in (4, 128) or read['address'] != writer['address']
+    if (stride not in (4, 8, 128) or read['address'] != writer['address']
             or len({(leaf['direction'], leaf['dummy']) for leaf in leaves}) != 1):
         return None
     empty_region = facts.function(CodeAddress(empty), budget=64, stop_at_initial_return=True)

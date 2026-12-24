@@ -42,6 +42,9 @@ _DISPLAY_INIT = bytes.fromhex("004840680088c007c00f1b220049920151180028004f09d04
                       "00f83a1c002109e000204872082000f000f8ff2000f000f83a1c0121002000f000f8")
 
 _DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716fd')
+# The same choice with the open state kept: bit 0 high stores 1 and posts 6, low stores 0 and posts 8.
+_DESCRIPTOR_STATE_INIT = bytes.fromhex(
+    '16484068008838406721164d49014919' '0028134c09d04f73062000f041faff2000f03efa' '221c002109e000204873082000f036faff2000f033fa')
 
 
 def _unique(image, pattern, anchor, size, calls, literals):
@@ -119,6 +122,9 @@ def find_descriptor_flip(image, config=None, *, display_task=False):
                            ((0, 0), (0x0c, 1), (0x14, 7)))
         else:
             init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
+            if init is None:
+                init = _unique(image, _DESCRIPTOR_STATE_INIT, 2, 8, (0x1a, 0x20, 0x30, 0x36),
+                               ((0, 0), (0x0a, 5), (0x12, 4)))
         if init is None or len({target for offset, target in init[1].items() if offset != 0x42}) != 1:
             return None
         row = _descriptor_mmio_provenance(image, init[2][0])

@@ -30,7 +30,7 @@ def _program(stride):
 
 class MA5StrobeTests(unittest.TestCase):
     def test_byte_ports_and_block_writer_keep_forwarding_and_memory_guards(self):
-        for stride in (4, 128):
+        for stride in (4, 8, 128):
             with self.subTest(stride=stride):
                 image = _program(stride)
                 index = _accessor(bytes(image), 0x100)

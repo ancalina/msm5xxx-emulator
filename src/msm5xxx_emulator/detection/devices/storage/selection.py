@@ -2,10 +2,19 @@
 from __future__ import annotations
 
 import struct
+from .banked_nor import find_banked_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
 from .page_primary import find_page_primary_profile
+
+def yield_to_banked_nor(profile, image):
+    """Drop a primary NV profile whose range is one part of the banked chips."""
+    chips = find_banked_nor(image) if profile is not None else None
+    if chips is not None and (chips[0]["data"], chips[0]["id0"], chips[0]["id1"]) == (profile[0], *profile[3:]):
+        return None
+    return profile
+
 
 def select_primary(self, detector_image):
     primary_profile = find_primary_fsd_amd_x16_nor(detector_image[:self.config.flash_size], self.config.flash_id_address, self.config.flash_size,)
@@ -60,6 +69,8 @@ def select_primary(self, detector_image):
                 "native fallback retained"
             )
     primary_profile, primary_regions, profile_reject = (select_primary_x16_nor_profile(primary_profile, probe_profile))
+    if primary_profile is not None and yield_to_banked_nor(primary_profile, detector_image) is None:
+        primary_profile = primary_regions = probe_profile = None
     return (amd_profile, amd_reject, direct_protocol_conflict, find_sharp_intel_profile, intel_profile, intel_reject, mapped_primary_profile,
         mapped_primary_reject, primary_profile, primary_regions, probe_profile, probe_reject, profile_reject, sharp_intel,)
 

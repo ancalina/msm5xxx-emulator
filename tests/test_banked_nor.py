@@ -5,10 +5,12 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from msm5xxx_emulator.detection.devices.memory.capture import capture_layout
+from msm5xxx_emulator.detection.registry import device_domain
+from msm5xxx_emulator.detection.devices.storage import banked_nor, selection
 from msm5xxx_emulator.detection.devices.storage.banked_nor import find_banked_nor, prepare
 from msm5xxx_emulator.detection.devices.storage.upper_nor import _UPPER_X16_ERASE_COMMAND
 
+capture_layout = device_domain('memory.capture').capture_layout
 MAPPER, ERASER, DESCRIPTOR = 0x1000, 0x2000, 0x3000
 BANKS = ((1, 25), (9, 21), (1, 24), (7, 21), (1, 23), (1, 21))
 
@@ -45,6 +47,17 @@ def firmware(*, literal=True, store=(0x13, 21, 1, 21), banks=BANKS, ident=0x0084
     return bytes(image)
 
 
+def split_firmware(*, ident=0x00840098, words=0x700000, check=0x1002, erase=True):
+    """Lay out the filesystem range check, the NV eraser and the NV descriptor."""
+    image = bytearray(b"\xff" * 0x4000)
+    image[check:check + len(banked_nor._RANGE_CHECK)] = banked_nor._RANGE_CHECK
+    image[ERASER:ERASER + len(banked_nor._NV_RANGE)] = banked_nor._NV_RANGE
+    if erase:
+        image[ERASER + 0x26:ERASER + 0x26 + len(banked_nor._NV_ERASE)] = banked_nor._NV_ERASE
+    image[DESCRIPTOR:DESCRIPTOR + 20] = struct.pack("<5I", ident, 0, 1, words, 0x200000)
+    return bytes(image)
+
+
 def config(**changes):
     return SimpleNamespace(**{**dict(load_address=0, flash_size=0x800000, ram_base=0x1800000, nand_image=None,
                                      secondary_flash_address=None, upper_flash_address=None, detection_notes=[]),
@@ -70,6 +83,25 @@ class BankedNorTests(unittest.TestCase):
         self.assertIsNone(find_banked_nor(firmware(store=(5, 23, 1, 23))))
         self.assertIsNone(find_banked_nor(firmware(ident=0xFFFF0098)))
         self.assertIsNone(find_banked_nor(image + image))
+
+    def test_split_drivers_identify_the_first_chip(self):
+        chips = find_banked_nor(split_firmware())
+        self.assertEqual([tuple(chip.values()) for chip in chips],
+                         [(0, 0x1000000, 0xE00000, 0x98, 0x84), (0x1000000, 0x800000, 0, 0, 0),
+                          (0x2000000, 0x800000, 0, 0, 0)])
+        image = split_firmware()
+        for rejected in (image[:ERASER + 0x30], image[:DESCRIPTOR + 8], image + image, split_firmware(erase=False),
+                         split_firmware(check=0x1000), split_firmware(ident=0xFFFF0098),
+                         split_firmware(words=0x600000)):
+            self.assertIsNone(find_banked_nor(rejected))
+
+    def test_primary_profile_yields_only_to_the_same_chip(self):
+        for profile, kept in (((0xE00000, 0x400000, (), 0x98, 0x84), False), ((0xC00000, 0x400000, (), 0x98, 0x84), True),
+                              ((0xE00000, 0x400000, (), 0x01, 0x84), True)):
+            with self.subTest(profile):
+                self.assertEqual(selection.yield_to_banked_nor(profile, split_firmware()) is not None, kept)
+        self.assertIsNotNone(selection.yield_to_banked_nor((0xE00000, 0x400000, (), 0x98, 0x84), b""))
+        self.assertIsNone(selection.yield_to_banked_nor(None, split_firmware()))
 
     def test_ram_starts_where_the_mapped_nor_ends(self):
         notes = []

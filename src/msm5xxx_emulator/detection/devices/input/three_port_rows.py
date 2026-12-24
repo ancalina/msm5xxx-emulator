@@ -210,24 +210,36 @@ def find_three_port_scanners(image, config):
     return found
 
 
-def three_port_row_property(image, config, *, status_descriptor_claimed=False):
-    if status_descriptor_claimed or config.load_address != 0:
+def three_port_row_property(image, config, *, status_descriptor_claimed=False, irq=True):
+    from .ordered_seven_rows import find_ordered_rows
+
+    if config.load_address != 0:
         return None, None
-    profiles = find_three_port_scanners(image, config)
-    if len(profiles) != 1 or config.board_status_input is not None:
+    profiles = find_three_port_scanners(image, config) if irq and not status_descriptor_claimed else []
+    if not profiles:
+        profiles = find_ordered_rows(image)
+    if len(profiles) != 1:
         return None, None
     profile = profiles[0]
     if any(not 0 <= at <= min(len(image), config.flash_size) - size for at, size in profile["dependencies"]):
         return None, None
     wires = [value for port in zip(profile["row_ports"], profile["row_masks"]) for value in port]
+    status = config.board_status_input
+    polled = "key_irq" not in profile
+    if status is not None and (not polled or any(
+            status.address == port and status.mask & mask
+            for port, mask in zip(profile["row_ports"], profile["row_masks"]))):
+        return None, None
+    value = (qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"], five_columns=polled)
+             + ",matrix-halfword-third-port=" + ":".join(f"{field:x}" for field in wires[4:]))
+    if polled:
+        return value, profile
     contact = qemu_matrix_contact_property(_SENSE,
         profile['released_contact'].get('active_low_mask', 0x10),
         profile['released_contact'].get('inactive_level', 0x10))
     if contact is None:
         return None, None
-    value = (qemu_halfword_wire_property(profile["row_ports"], profile["row_masks"])
-        + ",matrix-halfword-third-port=" + ":".join(f"{field:x}" for field in wires[4:])
-        + "," + contact
+    value += ("," + contact
         + ",matrix-key-irq=" + ":".join(f"{field:x}" for field in profile["key_irq"]))
     if profile["slide_open_level"] is not None:
         # shortcut: the slide stays open, make it switchable once its GPIO0 edge route is modeled.

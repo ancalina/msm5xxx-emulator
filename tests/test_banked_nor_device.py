@@ -111,11 +111,20 @@ class BankedNorDeviceTests(unittest.TestCase):
             self.assertEqual(remote.command("m2a00080,1"), "5a")
         self.launch(f"banked-nor={CHIPS},sub-lcd=2a00000", check)
 
+    def test_two_lcd_ports_keep_separate_halfwords(self):
+        def check(remote):
+            store(remote, 0x2B00014, 0x1234)
+            store(remote, 0x2D00014, 0x5678)
+            self.assertEqual(remote.command("m2b00014,2"), "3412")
+            self.assertEqual(remote.command("m2d00014,2"), "7856")
+        self.launch(f"banked-nor={CHIPS},sub-lcd=2b00000+2d00000", check)
+
     def test_invalid_options_are_refused(self):
         cases = (("banked-nor=0:1000000:7b0000:0", "BASE:SIZE:DATA"), ("banked-nor=0:900000:0:0:0", "BASE:SIZE:DATA"),
                  ("banked-nor=0:1000000:7b0100:0:0", "BASE:SIZE:DATA"),
                  ("banked-nor=1000000:800000:0:0:0+0:1000000:0:0:0", "ascending"),
-                 ("sub-lcd=2a00010", "4 KiB aligned"), ("sub-lcd=1000000", "4 KiB aligned"))
+                 ("sub-lcd=2a00010", "4 KiB aligned"), ("sub-lcd=1000000", "4 KiB aligned"),
+                 ("sub-lcd=2b00000+2b00000", "overlaps"), ("sub-lcd=2b00000+2c00000+2d00000", "one or two ports"))
         for options, message in cases:
             with self.subTest(options=options):
                 status, output = self.launch(options)

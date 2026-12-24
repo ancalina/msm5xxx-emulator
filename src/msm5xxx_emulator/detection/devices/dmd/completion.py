@@ -29,10 +29,12 @@ def is_dmd_download_5500_moved(image: bytes, entry: int) -> bool:
     return (all(image[entry + offset:entry + offset + len(value)] == value for offset, value in fixed.items())
             and all(facts_for(image).thumb_call_target(entry + offset) is not None for offset in (4, 0x26, 0x38, 0x44)))
 
-def is_dmd_download_5500(image: bytes, entry: int = 0) -> bool:
-    """Match complete MSM5500 DMD start/wait/ack grammar at one entry."""
-    fixed = { 0: bytes.fromhex("b0b50020"), 8: bytes.fromhex("002803d10c480088"), 17: bytes.fromhex("2803d00020b0bc08bc1847094800248480"), 38: bytes.fromhex("084f084d02e0381c"),
-        50: bytes.fromhex("e889064b9842f8d1ec810120eae7"), 64: DMD_DOWNLOAD_5500_LITERALS, }
+def is_dmd_download_5500(image: bytes, entry: int = 0, *, moved: bool = False) -> bool:
+    """Match complete MSM5500 DMD start/wait/ack grammar at one entry, optionally with the moved words."""
+    start, wait, ack, literals = (("4483", "e88b", "ec83", DMD_DOWNLOAD_5500_MOVED_LITERALS) if moved else
+                                  ("8480", "e889", "ec81", DMD_DOWNLOAD_5500_LITERALS))
+    fixed = { 0: bytes.fromhex("b0b50020"), 8: bytes.fromhex("002803d10c480088"), 17: bytes.fromhex("2803d00020b0bc08bc184709480024" + start), 38: bytes.fromhex("084f084d02e0381c"),
+        50: bytes.fromhex(wait + "064b9842f8d1" + ack + "0120eae7"), 64: literals, }
     if (not 0 <= entry <= len(image) - DMD_DOWNLOAD_5500_SIZE or not facts_for(image).view.covers(entry, DMD_DOWNLOAD_5500_SIZE)):
         return False
     if not all(image[entry + offset:entry + offset + len(value)] == value for offset, value in fixed.items()):
@@ -67,7 +69,9 @@ def is_dmd_download_5500_diagnostic(image: bytes, entry: int) -> bool:
 def detect_dmd_download_5500(image: bytes) -> int | None:
     """Find one source-backed MSM5500 DMD download completion routine."""
     entries = [entry for literal in find_all(image, DMD_DOWNLOAD_5500_LITERALS) for entry, matcher in ((literal - 64, is_dmd_download_5500), (literal - 0x70, is_dmd_download_5500_diagnostic)) if matcher(image, entry)]
-    entries += [literal - 0x5c for literal in find_all(image, DMD_DOWNLOAD_5500_MOVED_LITERALS) if is_dmd_download_5500_moved(image, literal - 0x5c)]
+    for literal in find_all(image, DMD_DOWNLOAD_5500_MOVED_LITERALS):
+        entries += [literal - 0x5c] if is_dmd_download_5500_moved(image, literal - 0x5c) else []
+        entries += [literal - 64] if is_dmd_download_5500(image, literal - 64, moved=True) else []
     return entries[0] if len(entries) == 1 else None
 
 def qemu_5500_property(image: bytes, config: object = None,

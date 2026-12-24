@@ -22,6 +22,9 @@ _LEVEL = re.compile(rb'(.)\x20.{4}\x07\x1c\xa0\x71.{4}\x00\x28.\xd0.\x4a.\x4b\x0
 _SCALE = re.compile(rb'(.)\x20(.{4})\xb8\x71\x79\x88\x88\x42\x03\xdc\x00\x20.{6}\x40\x1a\x01\x02\x09\x1a\xb8\x88', re.S)
 
 
+# or three reads of one channel, the last one scaled: r3 = r0 << 8; ldr r1; r0 = r3 - r0; r1 += r0
+_SCALED_CHECK = re.compile(rb'(?=(.)\x20.{4}\1\x20.{4}\1\x20.{4}\x07\x1c\x03\x02.\x49\x18\x1a\x41\x18)', re.S)
+
 def adc_gates(image: bytes, reader_pattern: re.Pattern) -> tuple[int, set[int]] | None:
     """Channel table address and the gates in front of the only matching reader."""
     readers = [match for match in reader_pattern.finditer(image) if not match.start() & 1]
@@ -36,17 +39,17 @@ def adc_gates(image: bytes, reader_pattern: re.Pattern) -> tuple[int, set[int]] 
              if facts.thumb_call_target(match.end()) == reader})
 
 
-def channel_mux(image: bytes, table: int, channel: int) -> int | None:
+def channel_mux(image: bytes, table: int, channel: int, *, triple_read=False) -> int | None:
     """Mux byte of a channel, from the flash copy of the channel table."""
     # The table is initialised data: rows of {0, descriptor pointer} two bytes apart,
     # stored after the descriptors in the same load block.
     # Longer tables also match from their third row on, so the earliest start wins.
-    for gap in (0x10, 0xc):
-        if table < gap:
+    for count, gap in ((4, 0x10), (4, 0xc), (3, 8)):
+        if table < gap or (count == 3 and not triple_read):
             continue
-        rows = b''.join(struct.pack('<II', 0, table - gap + 2 * index) for index in range(4))
+        rows = b''.join(struct.pack('<II', 0, table - gap + 2 * index) for index in range(count))
         copy = image.find(rows)
-        if channel < 4 and copy >= gap and image.find(rows, copy + 1) < 0:
+        if channel < count and copy >= gap and image.find(rows, copy + 1) < 0:
             descriptor = copy - gap + 2 * channel
             return image[descriptor] | image[descriptor + 1] | 3
     return None
@@ -75,6 +78,10 @@ def find_mux_battery_selector(image: bytes) -> int | None:
     if not checks:
         channels = {match[1][0] for match in _SCALE.finditer(image)
                     if not match.start() & 1 and facts.thumb_call_target(match.start(2)) in gates}
+    triple = {match[1][0] for match in _SCALED_CHECK.finditer(image)
+                 if not match.start() & 1
+                 and all(facts.thumb_call_target(match.start() + offset) in gates for offset in (2, 8, 14))}
+    channels |= triple
     if len(channels) != 1:
         return None
-    return channel_mux(image, table, channels.pop())
+    return channel_mux(image, table, channels.pop(), triple_read=bool(triple))

@@ -77,7 +77,30 @@ def fixture(shift=0, config_state=1, mode_code=5, control=(0x03020000, 0x58000),
     return bytes(data)
 
 
+def later_fixture(stop_code=7, mode_state=3, start_target=0x4E0, leave_target=0x5A0):
+    """The later vocstate: its own polls, codec start and codec stop."""
+    data = bytearray(fixture())
+    data[0x420:0x4E0] = bytes(0xC0)
+    for at, mask in ((0x420, qdsp._LATER_POLL_RESET), (0x460, qdsp._LATER_POLL_CONFIG), (0x4A0, qdsp._LATER_POLL_MODE),
+                     (0x4E0, qdsp._START), (0x520, qdsp._ENTER), (0x550, qdsp._LEAVE), (0x5A0, qdsp._STOP)):
+        place(data, at, mask)
+    data[0x46C], data[0x4AE] = 1, mode_state
+    struct.pack_into('<2H', data, 0x690, 2, stop_code)
+    literal(data, 0x5A0, 0x690, 0x5B8)
+    for site, target in ((0x422, 0x1C0), (0x462, 0x1C0), (0x4A2, 0x1C0), (0x4E0 + 0x14, 0x240), (0x530, start_target),
+                         (0x552, 0x1C0), (0x550 + 0x1C, leave_target), (0x5AA, 0x240)):
+        bl(data, site, target)
+    return bytes(data)
+
+
 class QdspDetectorTests(unittest.TestCase):
+    def test_later_layout_uses_its_start_and_stop_commands(self):
+        self.assertEqual(qdsp.qdsp_vocoder_property(later_fixture()),
+                         'qdsp-vocoder=3078000:1a1f50c:2d2:32a:ffff:301=1;100=3;2=ffff;7=1')
+        for image in (later_fixture(stop_code=2), later_fixture(mode_state=1), later_fixture(start_target=0x240),
+                      later_fixture(leave_target=0x3C0), later_fixture()[:0x5B0]):
+            self.assertIsNone(qdsp.find_qdsp_vocoder(image))
+
     def test_contract_closes_and_relocates(self):
         for shift in (0, 0x44):
             self.assertEqual(qdsp.qdsp_vocoder_property(fixture(shift)),

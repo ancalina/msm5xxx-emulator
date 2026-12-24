@@ -29,6 +29,15 @@ _IDLE = "??4808b50068??4900900020887148 71ca1d0e21115401300006000e0828f9db6846??
 _POLL_RESET = "90b5??????????4ce71d2937431c07d0"
 _POLL_CONFIG = "f8b5??????????4def1d2937??2807d0"
 _POLL_MODE = "90b5??????????49??24cf1d2937??2807d0"
+# A later vocstate counts its polls in the state block, and starts the codec
+# (command 0x100) and stops it with commands of their own.
+_LATER_POLL_RESET = "90b5????????0e4ce71d3937431c0bd0"
+_LATER_POLL_CONFIG = "f8b5????????274def1d3937??2808d0"
+_LATER_POLL_MODE = "90b5????????13490d24cf1d3937??2808d0"
+_START = "8cb5071c032000ab1880ff20013058809f806846????????002808d1"
+_ENTER = "00b5042803d0082809d1422000e04120????????002807d0022008bc1847"
+_LEAVE = "00b5????????032801d005280cd10020????????????????002805d1????????002801d108bc1847"
+_STOP = "??4808b5006800906846????????01b008bc1847"
 _MSM = (0x03000000, 0x04000000)
 
 
@@ -60,6 +69,16 @@ def _unique(image: bytes, mask: str) -> int | None:
     return found[0] if len(found) == 1 else None
 
 
+def _later_layout(image: bytes) -> dict[str, int | None]:
+    """Sites of the later vocstate; the stop command is the one its leave step calls."""
+    sites = {name: _unique(image, mask) for name, mask in (
+        ("poll_reset", _LATER_POLL_RESET), ("poll_config", _LATER_POLL_CONFIG), ("poll_mode", _LATER_POLL_MODE),
+        ("start", _START), ("enter", _ENTER), ("leave", _LEAVE))}
+    stop = None if sites["leave"] is None else facts_for(image).thumb_call_target(sites["leave"] + 0x1C)
+    sites["stop"] = stop if stop in _find(image, _STOP) else None
+    return sites
+
+
 def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     """Return the mailbox contract, or None unless every link closes."""
     if not isinstance(image, bytes):
@@ -67,6 +86,9 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     sites = {name: _unique(image, mask) for name, mask in (
         ("state", _STATE), ("reset", _RESET), ("send", _SEND), ("config", _CONFIG), ("mode", _MODE), ("idle", _IDLE),
         ("poll_reset", _POLL_RESET), ("poll_config", _POLL_CONFIG), ("poll_mode", _POLL_MODE))}
+    later = sites["poll_reset"] is None
+    if later:
+        sites.update(_later_layout(image))
     if any(site is None for site in sites.values()):
         return None
     facts = facts_for(image)
@@ -81,6 +103,8 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     links = (("state", 4, "read"), ("send", 0x38, "read"), ("send", 0x5E, "write"), ("send", 0x62, "irq"),
              ("config", 0xE, "write"), ("config", 0x38, "send"), ("mode", 0x10, "send"), ("idle", 0x22, "send"),
              ("poll_reset", 2, "state"), ("poll_config", 2, "state"), ("poll_mode", 2, "state"))
+    if later:
+        links += (("start", 0x14, "send"), ("enter", 0x10, "start"), ("leave", 2, "state"), ("stop", 0xA, "send"))
     if any(call(sites[left] + offset) != sites[right] for left, offset, right in links):
         return None
     descriptor = literal(sites["irq"], 2)
@@ -112,14 +136,19 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
         return None
     config_code = config_literal - image[sites["config"] + 0x1A]
     mode_code = image[sites["mode"] + 8]
-    idle_words = literal(sites["idle"], 0)
-    if idle_words is None or not words.covers(idle_words, 4):
-        return None
-    idle_code = int.from_bytes(image[idle_words + 2:idle_words + 4], "little")
+    constants = {}
+    for name in ("idle", "stop") if later else ("idle",):
+        at = literal(sites[name], 0)
+        if at is None or not words.covers(at, 4):
+            return None
+        constants[name] = int.from_bytes(image[at + 2:at + 4], "little")
     config_state = image[sites["poll_config"] + 0xC]
     mode_state = image[sites["poll_mode"] + 0xE]
-    codes = (config_code, mode_code, idle_code)
-    if len(set(codes)) != 3 or not all(0 < code < 0x10000 for code in codes) or config_state == mode_state:
+    commands = [(config_code, config_state), (0x100 if later else mode_code, mode_state), (constants["idle"], 0xFFFF)]
+    if later:
+        commands.append((constants["stop"], config_state))
+    codes = [code for code, _ in commands]
+    if len(set(codes)) != len(codes) or not all(0 < code < 0x10000 for code in codes) or config_state == mode_state:
         return None
     # shortcut: pairs follow the vocstate order (config -> poll 1, mode -> poll 3,
     # idle -> reset wait); derive them from the dispatcher for another layout.
@@ -130,7 +159,7 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
         "state_index": state_index,
         "flag_index": flag_index,
         "reset_state": 0xFFFF,
-        "commands": ((config_code, config_state), (mode_code, mode_state), (idle_code, 0xFFFF)),
+        "commands": tuple(commands),
     }
 
 

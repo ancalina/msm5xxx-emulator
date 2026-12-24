@@ -1081,9 +1081,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         ma5_property = None
         ma5_auto_profile = False
         ma5_auto_irq = False
+        # A dump may continue into a RAM copy, whose addresses are not constants.
+        ma5_image = source_prefix(detector_image, self.config.flash_size)
         if experimental_ma5_byte_ns is not None:
             ma5_property, ma5_reason = qemu_ma5_readback_property(
-                detector_image, self.config, experimental_ma5_byte_ns,
+                ma5_image, self.config, experimental_ma5_byte_ns,
                 upper_nor_present=upper_nor_present,
                 clki_hz=experimental_ma5_clki_hz,
                 target_rate_hz=experimental_ma5_target_rate_hz)
@@ -1107,11 +1109,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"QEMU experimental MA5 rejected: {ma5_reason}; native fallback retained")
         elif experimental_ma5_clki_hz is None:
             ma5_property, ma5_reason = qemu_ma5_temporary_auto_property(
-                detector_image, self.config, audio_pcm=audio_pcm,
+                ma5_image, self.config, audio_pcm=audio_pcm,
                 upper_nor_present=upper_nor_present)
             ma5_auto_profile = ma5_property is not None
             if ma5_property is not None:
-                ma5_auto_irq = device_domain('audio.selection').automatic_irq(detector_image)
+                ma5_auto_irq = device_domain('audio.selection').automatic_irq(ma5_image)
                 self.config.detection_notes.append(
                     "QEMU temporary MA5 class: matched static readback producer; "
                     "1000 ns byte period and 48 kHz target are provisional; CLKI is "
@@ -1144,7 +1146,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     )
                     machine += ",audiodev=msm5xxx"
             if experimental_ma5_irq or ma5_auto_irq:
-                irq_property, irq_reject = qemu_ma5_gpio_irq_property(detector_image, self.config)
+                irq_property, irq_reject = qemu_ma5_gpio_irq_property(ma5_image, self.config)
                 if irq_property is not None:
                     machine += "," + irq_property
                     if ma5_auto_irq:
@@ -2377,7 +2379,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',experimental-lcd029=1'
             # 0xc2 is the untouched default; a configured ADC input applies to every mux.
             if 'dc0-board-adc-value=194' in machine and self.config.board_adc_value == 0xc2:
-                battery_mux = find_mux_battery_selector(detector_image)
+                battery_mux = find_mux_battery_selector(source_prefix(detector_image, self.config.flash_size))
                 if battery_mux is not None:
                     machine += f',dc0-battery-mux={battery_mux}'
                     self.config.detection_notes.append(
