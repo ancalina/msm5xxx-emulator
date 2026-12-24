@@ -34,7 +34,9 @@ def qemu_split_port_matrix_property(image: bytes, config: object, profile: dict[
     from . import find_split_port_low5_matrix_scanner
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
     source = find_split_port_low5_matrix_scanner(image, config)
-    if (source is None or profile != source or getattr(config, 'board_status_input', None) is not None):
+    status = getattr(config, 'board_status_input', None)
+    if (source is None or profile != source
+            or status is not None and status.address in (0x0300072c, *source['row_ports'])):
         return None
     matrix = qemu_halfword_wire_property(
         source['row_ports'], source['row_masks'], five_columns=True,

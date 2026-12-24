@@ -460,6 +460,14 @@ class DeviceStateMixin:
                     if (label == "board status input"
                             and other_label == "stable MSM MMIO"
                             and start == other_start == 0x03000720
+                            and config.board_status_input.mask == 1):
+                        from msm5xxx_emulator.detection.registry import device_domain
+                        if (device_domain('input.flip_contacts').find_flip_status(available)
+                                == config.board_status_input):
+                            continue
+                    if (label == "board status input"
+                            and other_label == "stable MSM MMIO"
+                            and start == other_start == 0x03000720
                             and end == start + 1
                             and getattr(config, "sd810_gpio_profile", None) == (0x03000720, 1, 1)
                             and config.chipset == "MSM5100"
@@ -858,6 +866,12 @@ class DeviceStateMixin:
             if profile is not None:
                 self._lcd_secondary_panel = ArmPagePanel(profile["command_port"], profile)
                 self._lcd_secondary_reason = reason
+        if self._lcd_secondary_panel is None:
+            sub565_port = device_domain('display.indexed_sub565').find_indexed_sub565_port(self.image)
+            if sub565_port is not None:
+                from ..devices.display.indexed_sub565 import IndexedSub565
+                self._lcd_secondary_panel = IndexedSub565(sub565_port)
+                self._lcd_secondary_reason = "indexed-sub565-awaiting-frame"
         indexed_cursor = find_indexed_byte_panel(self.image)
         self._lcd_indexed_byte_panel = (
             IndexedBytePanel(indexed_cursor) if indexed_cursor is not None else None)
