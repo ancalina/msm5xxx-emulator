@@ -86,10 +86,9 @@ class MA5DelayTableTests(unittest.TestCase):
             ram_size=0x01000000, audio_transport=find_ma5_readback_candidate(image))
         value, reason = qemu_ma5_temporary_auto_property(image, config, audio_pcm=True)
         self.assertIsNone(reason)
-        self.assertIn('audio-aperture=2a00000:2:ma5,', value)
-        for key, sites_ in sites.items():
-            for pc in sites_:
-                self.assertIn(f'{key[0]}{key[-1]}/{pc:x}', value)
+        self.assertEqual(value,
+            'audio-aperture=2a00000:2:ma5,experimental-ma5-byte-ns=1000,'
+            'experimental-ma5-target-rate-hz=48000')
         config.ram_size = 0x1000  # The delay state is outside RAM.
         self.assertEqual(qemu_ma5_temporary_auto_property(image, config, audio_pcm=True),
             (None, 'consumer-state-unmapped'))

@@ -7,6 +7,7 @@ import unittest
 from msm5xxx_emulator.detection.devices.input.machine import (
     project_five_column_fallback,
 )
+from msm5xxx_emulator.detection.devices.input import row_fallback_projection
 
 
 class FiveColumnFallbackTests(unittest.TestCase):
@@ -23,7 +24,7 @@ class FiveColumnFallbackTests(unittest.TestCase):
             config=SimpleNamespace(detection_notes=[]))
 
     def project(self, **options):
-        with patch("msm5xxx_emulator.detection.devices.input.machine.five_column_row_property",
+        with patch("msm5xxx_emulator.detection.devices.input.row_fallback_projection.five_column_row_property",
                    return_value=("matrix-halfword-five-wires=synthetic", self.profile)):
             return project_five_column_fallback(self.owner, "machine", b"",
                                                 **options)
@@ -32,7 +33,7 @@ class FiveColumnFallbackTests(unittest.TestCase):
         from msm5xxx_emulator.detection.devices.input.machine import select_inputs,project_external_input
         self.owner.config.flash_size=4
         self.owner.config.load_address=0
-        with patch('msm5xxx_emulator.detection.devices.input.machine.five_column_row_property',
+        with patch('msm5xxx_emulator.detection.devices.input.row_fallback_projection.five_column_row_property',
                    return_value=('matrix-halfword-five-wires=synthetic',self.profile)) as finder:
             project_five_column_fallback(self.owner,'machine',b'goodRAM tail')
             self.assertEqual(finder.call_args.args[0],b'good')
@@ -43,7 +44,7 @@ class FiveColumnFallbackTests(unittest.TestCase):
                 select_inputs(self.owner,b'goodRAM tail',None,'machine',False,False,False,False,None,None)
             finder.assert_called_once_with(b'good',0)
         self.owner.decoder.direct_input_profile=None
-        with patch('msm5xxx_emulator.detection.devices.input.machine.external_row_property',
+        with patch('msm5xxx_emulator.detection.devices.input.row_fallback_projection.external_row_property',
                    return_value=(None,None)) as finder:
             project_external_input(self.owner,'machine,external-cs09=on',b'goodRAM tail')
             self.assertEqual(finder.call_args.args[0],b'good')
@@ -56,9 +57,9 @@ class FiveColumnFallbackTests(unittest.TestCase):
     def test_electrical_fallback_does_not_require_event_labels(self):
         physical = dict(self.profile, admission='electrical-wiring-only', event_codes=[])
         physical.pop('event_table')
-        with patch('msm5xxx_emulator.detection.devices.input.machine.five_column_row_property',
+        with patch('msm5xxx_emulator.detection.devices.input.row_fallback_projection.five_column_row_property',
                    return_value=(None, None)), patch(
-                   'msm5xxx_emulator.detection.devices.input.machine.five_column_wiring_property',
+                   'msm5xxx_emulator.detection.devices.input.row_fallback_projection.five_column_wiring_property',
                    return_value=('matrix-halfword-five-wires=synthetic', physical)):
             self.assertEqual(project_five_column_fallback(self.owner, 'machine', b''),
                              'machine,matrix-halfword-five-wires=synthetic')
@@ -87,20 +88,20 @@ class FiveColumnFallbackTests(unittest.TestCase):
 
     def test_clock_needs_matching_loaded_proof_and_no_existing_owner(self):
         timer = {"route_source": "reset-owned-two-bank-group-v1"}
-        with patch("msm5xxx_emulator.detection.devices.input.machine.row_timer_profile",
+        with patch("msm5xxx_emulator.detection.devices.input.row_fallback_projection.row_timer_profile",
                    return_value=("source-clock", timer)):
             machine = self.project(loaded_image=b"synthetic loaded bytes")
         self.assertIn(",rex-static-c80=source-clock", machine)
         self.assertEqual(self.owner.matrix_input_profile["scanner_timer"], timer)
 
     def test_changed_loaded_route_or_claimed_irq_does_not_enable_clock(self):
-        with patch("msm5xxx_emulator.detection.devices.input.machine.row_timer_profile",
+        with patch("msm5xxx_emulator.detection.devices.input.row_fallback_projection.row_timer_profile",
                    side_effect=[("source-clock", {}), (None, None)]):
             self.assertNotIn("rex-static-c80", self.project(loaded_image=b"changed"))
         self.assertFalse(hasattr(self.owner, "rex_c80_profile"))
         self.owner.matrix_input_profile = None
         self.owner.rex_w1c_profile = "existing-owner"
-        with patch("msm5xxx_emulator.detection.devices.input.machine.row_timer_profile",
+        with patch("msm5xxx_emulator.detection.devices.input.row_fallback_projection.row_timer_profile",
                    side_effect=AssertionError("existing IRQ keeps its owner")):
             self.assertNotIn("rex-static-c80", self.project(loaded_image=b"loaded"))
         self.assertEqual(self.owner.rex_w1c_profile, "existing-owner")

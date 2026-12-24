@@ -141,7 +141,7 @@ class DescendingRowsTests(unittest.TestCase):
         direct = dict(profile, descriptor_pointer=DESCRIPTOR, register=0x0300072c)
         owner = SimpleNamespace(matrix_input_profile=None, decoder=SimpleNamespace(direct_input_profile=direct),
                                 config=SimpleNamespace(detection_notes=[]))
-        with patch("msm5xxx_emulator.detection.devices.input.machine.five_column_row_property",
+        with patch("msm5xxx_emulator.detection.devices.input.row_fallback_projection.five_column_row_property",
                    return_value=(value, profile)):
             self.assertEqual(project_five_column_fallback(owner, "machine", b""), "machine," + value)
         self.assertEqual(owner.matrix_input_profile["event_codes"][29], 0x51)

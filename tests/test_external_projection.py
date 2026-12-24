@@ -8,6 +8,7 @@ from msm5xxx_emulator.detection.devices.input.event_projection import _matrix_in
 from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import matrix_input_command
 from msm5xxx_emulator.detection.registry import device_domain
 from msm5xxx_emulator.detection.devices.input import machine as input_machine
+from msm5xxx_emulator.detection.devices.input import row_fallback_projection
 
 
 HOST_INPUT = device_domain("input.transport_projection").HOST_INPUT
@@ -51,13 +52,13 @@ class ExternalProjectionTests(unittest.TestCase):
             decoder=SimpleNamespace(direct_input_profile=None),
             config=SimpleNamespace(detection_notes=[]), row734_source_profile=None)
         prop = "matrix-external-wires=9000070:1f:1:9000000:8850:9000004:3"
-        with patch.object(input_machine, "external_row_property",
+        with patch.object(row_fallback_projection, "external_row_property",
                           return_value=(prop, self.profile)) as source:
             early = "msm5xxx-poc,input-chardev=input"
             self.assertEqual(input_machine.project_external_input(owner, early, b""), early)
             source.assert_not_called()
             late = early + ",external-cs09=on"
-            with patch.object(input_machine, "qemu_row734_property",
+            with patch.object(row_fallback_projection, "qemu_row734_property",
                               return_value=(None, None)):
                 projected = input_machine.project_row734(
                     owner, late, b"", None, None, False, False, None, None)
