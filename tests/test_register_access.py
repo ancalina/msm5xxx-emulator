@@ -676,6 +676,28 @@ class RegisterAccessTests(unittest.TestCase):
         access, = register_access(image)
         self.assertEqual((access.address, access.width), (0x04800020, 4))
 
+    def test_launch_and_atlas_cache_separate_reports_in_either_order(self):
+        from msm5xxx_emulator.detection.chip_layout import chip_layout
+
+        for launch_first in (True, False):
+            image = bytearray(0x108)
+            struct.pack_into('<2H', image, 0, 0x4840, 0x6001)
+            struct.pack_into('<80H', image, 4, *([0x46c0] * 80))
+            struct.pack_into('<2H', image, 164, 0x6841, 0x4770)
+            struct.pack_into('<I', image, 0x104, 0x03000660 + 4 * launch_first)
+            image = bytes(image)
+            if not launch_first:
+                register_access_report(image)
+            with patch('msm5xxx_emulator.detection.register_access.register_flow',
+                       side_effect=AssertionError('atlas started during launch')):
+                chip_layout(image)
+                launch = register_access_report(image, launch=True)
+            atlas = register_access_report(image)
+            self.assertTrue(launch.truncated)
+            self.assertFalse(atlas.truncated)
+            self.assertEqual([item.pc for item in launch.accesses], [2])
+            self.assertEqual([item.pc for item in atlas.accesses], [2, 164])
+
     def test_report_is_memoized(self):
         image = struct.pack('<HHI', 0x4800, 0x7801, 0x03000000)
         self.assertIs(register_access_report(image), register_access_report(image))

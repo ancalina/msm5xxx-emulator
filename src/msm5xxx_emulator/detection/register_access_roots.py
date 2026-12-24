@@ -251,7 +251,7 @@ def standalone_probe_read(facts, accesses, state_at, instructions=()):
 
 def root_analysis_mode(facts, seed, near_range, limit=16, *, access_out=None,
                        instructions_out=None, state_at=None, state_out=None,
-                       state_complete_out=None, reason_out=None):
+                       state_complete_out=None, reason_out=None, launch=False):
     """Return whether a root needs a concrete or symbolic bounded CFG."""
     # shortcut: visit 16 distinct instructions and at most 64 branch states;
     # widen when verified accesses remain outside this bounded probe.
@@ -528,7 +528,8 @@ def root_analysis_mode(facts, seed, near_range, limit=16, *, access_out=None,
                 elif destination.type == a.ARM_OP_REG:
                     pointers.pop(destination.reg, None)
                     constants.pop(destination.reg, None)
-            elif instruction.id in (a.ARM_INS_ADD, a.ARM_INS_SUB, a.ARM_INS_ORR) and len(instruction.operands) in (2, 3):
+            elif (instruction.id in (a.ARM_INS_ADD, a.ARM_INS_SUB, a.ARM_INS_ORR) and
+                  (len(instruction.operands) == 3 or not launch and len(instruction.operands) == 2)):
                 # Thumb immediate ADD/SUB can use the destination as its input.
                 destination = instruction.operands[0]
                 source, amount = instruction.operands[-2:]

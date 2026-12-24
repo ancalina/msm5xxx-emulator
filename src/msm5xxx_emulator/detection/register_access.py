@@ -73,17 +73,17 @@ def _tests(facts, function):
     return masks
 
 
-def register_access(image: bytes) -> tuple[RegisterAccess, ...]:
+def register_access(image: bytes, *, launch=False) -> tuple[RegisterAccess, ...]:
     """Return bounded lexical evidence; it does not establish reachability."""
-    return register_access_report(image).accesses
+    return register_access_report(image, launch=launch).accesses
 
 
-def register_access_report(image: bytes) -> RegisterAccessReport:
-    """Return accesses and whether the instruction-root budget was reached."""
+def register_access_report(image: bytes, *, launch=False) -> RegisterAccessReport:
+    """Use the full atlas by default and the original bounded scan at launch."""
     if type(image) is not bytes:
         raise TypeError('image must be bytes')
     facts = facts_for(image)
-    return facts.memo('register-access', (), lambda: _scan(facts))
+    return facts.memo('register-access', (launch,), lambda: _scan(facts, launch))
 
 
 def _select_roots(ordered, priority):
@@ -129,15 +129,15 @@ def _covered_literals(facts, function):
                 break
 
 
-def _scan(facts):
+def _scan(facts, launch=False):
     result = {}
     # shortcut: only scalar loads/stores are recorded; upgrade the shared
     # value engine to cover multiple-register transfers.
     # shortcut: literal roots use 8/16-byte lookbehind; widen only if corpus
     # evidence shows setup before that context is required.
-    candidates, priority, direct, discovery_truncated = _seeds(facts.image)
+    candidates, priority, direct, discovery_truncated = _seeds(facts.image, launch=launch)
     seeds = set(candidates)
-    analyze = register_flow(facts, seeds, _RANGES, _near_range)
+    analyze = None if launch else register_flow(facts, seeds, _RANGES, _near_range)
     ordered = sorted(seeds, key=lambda pc: (pc.address, pc.isa))
     selected = _select_roots(ordered, priority)
     vector_roots = set(priority.get('reset_vec', ())) | set(priority.get('irq_vec', ()))
@@ -223,7 +223,8 @@ def _scan(facts):
         if seed in covered:
             continue
         if seed in vector_roots:
-            function = facts.function(seed, budget=_VECTOR_ROOT_BUDGET,
+            function = facts.function(seed, budget=128 if launch else _VECTOR_ROOT_BUDGET,
+                                      symbolic_registers={} if launch else None,
                                       follow_back_edges=False, _volatile_ranges=_RANGES,
                                       _concrete_indices=True, _cache_decode=False,
                                       _track_cbz=True)
@@ -296,11 +297,11 @@ def _scan(facts):
                     facts, start, _near_range, access_out=probed_accesses,
                     instructions_out=probed_instructions, state_at=seed,
                     state_out=initial_registers,
-                    state_complete_out=state_complete, reason_out=probe_reason)
+                    state_complete_out=state_complete, reason_out=probe_reason, launch=launch)
             else:
                 mode = root_analysis_mode(
                     facts, start, _near_range, access_out=probed_accesses,
-                    instructions_out=probed_instructions, reason_out=probe_reason)
+                    instructions_out=probed_instructions, reason_out=probe_reason, launch=launch)
                 if mode == 'symbolic' and probe_reason[:1] in (
                         ['unknown-index'], ['pointer-index']):
                     probed_accesses.clear()
@@ -313,7 +314,7 @@ def _scan(facts):
                         facts, start, _near_range, access_out=probed_accesses,
                         instructions_out=probed_instructions, state_at=seed,
                         state_out=initial_registers,
-                        state_complete_out=state_complete, reason_out=probe_reason)
+                        state_complete_out=state_complete, reason_out=probe_reason, launch=launch)
             if mode is None and adjacent:
                 if state_complete == [True]:
                     probed_accesses.clear()
@@ -326,7 +327,7 @@ def _scan(facts):
                                               instructions_out=probed_instructions,
                                               state_at=seed, state_out=initial_registers,
                                               state_complete_out=state_complete,
-                                              reason_out=probe_reason)
+                                              reason_out=probe_reason, launch=launch)
                 else:
                     mode = 'symbolic'
                     probe_reason[:] = ['preseed-control']
@@ -406,9 +407,24 @@ def _scan(facts):
             root_entry = (seed if seed in probed_instructions and state_complete == [True] and
                           not pre_seed_access else start)
             initial = tuple(sorted(initial_registers.items())) if root_entry == seed else ()
-            function = analyze(root_entry, initial)
-            if root_entry != seed and seed not in function.instructions:
-                function = analyze(seed, ())
+            if launch:
+                # Preserve the launch detector's concrete and symbolic entry
+                # classes. The atlas instead resolves lineage on demand.
+                symbolic = mode == 'symbolic' and (
+                    not probe_reason or probe_reason[0] in {
+                        'unknown-index', 'pointer-index', 'pointer-op',
+                        'pointer-shift', 'unknown', 'preseed-control'})
+                options = dict(budget=64 if mode == 'symbolic' else 40,
+                               symbolic_registers={} if symbolic else None,
+                               follow_back_edges=False, _volatile_ranges=_RANGES,
+                               _concrete_indices=True, _track_cbz=True)
+                function = facts.function(root_entry, initial_registers=dict(initial), **options)
+                if root_entry != seed and seed not in function.instructions:
+                    function = facts.function(seed, **options)
+            else:
+                function = analyze(root_entry, initial)
+                if root_entry != seed and seed not in function.instructions:
+                    function = analyze(seed, ())
         scanned_roots += 1
         decoded_instructions.update(function.instructions)
         decoded_addresses.update(pc.address for pc in function.instructions)

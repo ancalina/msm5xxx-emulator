@@ -262,7 +262,7 @@ def _b0c_status_offset_evidence(image, access):
 def _detect_layout(image):
     from .register_access import register_access
     found = {name: {} for name in _FOUND_KEYS}
-    accesses = register_access(image)
+    accesses = register_access(image, launch=True)
     seen_b0c_roots = set()
     if b'\x14\x0b\x00\x03' in image:
         for pc, register, literal in _thumb_literal_roots(image, 0x03000b14):

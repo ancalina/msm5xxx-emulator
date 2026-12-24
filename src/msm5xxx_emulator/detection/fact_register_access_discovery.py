@@ -161,7 +161,7 @@ def _irq_vector_root(image):
     return _vector_root(image, 0x18)
 
 
-def _seeds(image):
+def _seeds(image, *, launch=False):
     # shortcut: probe only Thumb MOVS/LSL pairs; add other immediate forms when
     # code evidence shows they are needed.
     # shortcut: cap disjoint pool runs and opcode probes on dense images;
@@ -182,15 +182,17 @@ def _seeds(image):
                 pos += 1
 
         first = len(runs)
+        matches = 0
         for pos in positions():
             pool = pos - 2
             if pool < 0 or pool & 3 or pool + 4 > len(image):
                 continue
             if not _near_range(struct.unpack_from('<I', image, pool)[0]):
                 continue
-            if len(runs) - first >= _MAX_POOL_MATCHES:
+            if (matches if launch else len(runs) - first) >= _MAX_POOL_MATCHES:
                 truncated = True
                 break
+            matches += 1
             # Pools arrive in order within a suffix. Fold a run only when
             # even the narrower Thumb search intervals touch or overlap.
             if len(runs) > first and pool - runs[-1][1] <= 1024:
