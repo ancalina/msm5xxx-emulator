@@ -3413,7 +3413,7 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->ma5_byte_ns) {
         if (!s->audio_enabled || !s->audio_ma5 ||
-            s->audio_data_offset != 2 || s->experimental_audio_readback) {
+            !s->audio_data_offset || s->experimental_audio_readback) {
             error_report("experimental-ma5-byte-ns requires the MA5 byte index/data protocol and exclusive readback");
             exit(EXIT_FAILURE);
         }

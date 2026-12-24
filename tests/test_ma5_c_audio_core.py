@@ -32,6 +32,14 @@ class TestMA5CAudioCore(unittest.TestCase):
         self.assertIn("s->audio_base != 0x02840000", machine)
         self.assertIn("experimental-ma5-byte-ns requires the MA5 byte index/data protocol",
                       machine)
+        ma5_error = machine.index(
+            'error_report("experimental-ma5-byte-ns requires')
+        ma5_timing_start = machine.rfind("if (s->ma5_byte_ns) {", 0,
+                                         ma5_error)
+        ma5_timing_end = ma5_error
+        ma5_timing = machine[ma5_timing_start:ma5_timing_end]
+        self.assertNotIn("s->audio_data_offset != 2", ma5_timing)
+        self.assertIn("!s->audio_data_offset", ma5_timing)
         self.assertIn("msm5xxx_ma5_device_read", machine)
         self.assertIn("data_offset == 2", projection)
 
