@@ -3089,7 +3089,7 @@ void msm5xxx_poc_set_upper_x16_nor(Object *obj, bool value,
     MSM5XXX_POC_MACHINE(obj)->upper_x16_nor_enabled = value;
 }
 /* split-source-end: d911b4c8d1545ce4 */
-/* split-source: d422f1103bdc3283 */
+/* split-source: 1a657dceac37ff3a */
 
 
 char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp)
@@ -3113,7 +3113,7 @@ char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp)
                            s->secondary_nor_base, s->secondary_nor_size,
                            s->secondary_nor_id0, s->secondary_nor_id1);
 }
-/* split-source-end: d422f1103bdc3283 */
+/* split-source-end: 1a657dceac37ff3a */
 /* split-source: 915a2a8a72205d64 */
 
 
@@ -3213,7 +3213,7 @@ char *msm5xxx_poc_get_mapped_primary_x16_nor(Object *obj,
                            s->mapped_primary_x16_nor_sector_size);
 }
 /* split-source-end: 8189e61229174c7a */
-/* split-source: 7affe92792add102 */
+/* split-source: b36da2eb44cc5d59 */
 
 
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
@@ -3262,7 +3262,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
     s->secondary_nor_boot_layout = boot_layout;
     s->fujitsu_x16_nor_enabled = true;
 }
-/* split-source-end: 7affe92792add102 */
+/* split-source-end: b36da2eb44cc5d59 */
 /* split-source: a1cd51028c81bdc5 */
 
 
@@ -3546,7 +3546,7 @@ void msm5xxx_poc_set_amd_adjacent_nv(Object *obj, bool value, Error **errp)
     MSM5XXX_POC_MACHINE(obj)->amd_adjacent_nv = value;
 }
 /* split-source-end: b4163985d72fed56 */
-/* split-source: 2e437b4122c39bb9 */
+/* split-source: 0a0b02e72f6fb861 */
 
 
 void msm5xxx_poc_set_amd_x16_nor(Object *obj, const char *value,
@@ -3574,7 +3574,7 @@ void msm5xxx_poc_set_amd_x16_nor(Object *obj, const char *value,
     s->amd_x16_nor_options = options;
     s->amd_x16_nor_enabled = true;
 }
-/* split-source-end: 2e437b4122c39bb9 */
+/* split-source-end: 0a0b02e72f6fb861 */
 /* split-source: 16c5fe5b26f843bf */
 
 

@@ -23,6 +23,8 @@ static int msm5xxx_poc_lcd_read(void)
 '''
         files = split(text)
         self.assertEqual(files, split(text))
+        self.assertTrue(all(content.endswith('\n') and not content.endswith('\n\n')
+                            for name, content in files.items() if name.endswith('.c')))
         inserted = text.replace('static int msm5xxx_poc_uart_read(void);',
                                 'static int msm5xxx_poc_uart_extra(void) { return 8; }\n'
                                 'static int msm5xxx_poc_uart_read(void);')

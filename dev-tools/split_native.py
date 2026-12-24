@@ -240,6 +240,9 @@ def split(text):
                                 content[start:start + length] +
                                 f'\n/* split-source-end: {number} */\n' + content[start + length:])
     result['msm5xxx-poc-source-map.json'] = json.dumps(mapping, indent=2) + '\n'
+    for filename in result:
+        if filename.endswith('.c'):
+            result[filename] = result[filename].rstrip('\n') + '\n'
     return result
 
 

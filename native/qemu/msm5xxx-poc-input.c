@@ -2642,6 +2642,53 @@ void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
     s->sbi_battery_input_enabled = true;
 }
 /* split-source-end: 41949bd37e557683 */
+/* split-source: 304d0c656839a602 */
+
+
+char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp)
+{
+    return g_strdup(MSM5XXX_POC_MACHINE(obj)->searcher_register_inputs_description);
+}
+/* split-source-end: 304d0c656839a602 */
+/* split-source: 96ebba729698b3a4 */
+
+
+void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
+                                               Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
+    uint64_t values[5];
+
+    if (s->search2_timer || s->searcher_register_inputs_description ||
+        g_strv_length(fields) != G_N_ELEMENTS(values)) {
+        error_setg(errp, "searcher-register-inputs needs delay:phase:energy:mask-I:mask-Q before init");
+        return;
+    }
+    for (unsigned i = 0; i < G_N_ELEMENTS(values); i++) {
+        const char *end;
+
+        if (!fields[i][0] || fields[i][0] == '-' || fields[i][0] == '+' ||
+            qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
+            values[i] > UINT32_MAX) {
+            error_setg(errp, "invalid searcher-register-inputs field");
+            return;
+        }
+    }
+    if (!values[0] || values[0] > NANOSECONDS_PER_SECOND ||
+        values[1] > 0x3ffff || values[2] > UINT16_MAX) {
+        error_setg(errp, "searcher-register-inputs requires bounded delay, 18-bit phase and 16-bit energy");
+        return;
+    }
+    s->search2_delay_ns = values[0];
+    s->search2_pilot_phase = values[1];
+    s->search2_peak_energy = values[2];
+    s->finger_masks_i = values[3];
+    s->finger_masks_q = values[4];
+    s->search2_virtual = s->search1_enabled = s->finger_enabled = true;
+    s->searcher_register_inputs_description = g_strdup(value);
+}
+/* split-source-end: 96ebba729698b3a4 */
 /* split-source: 355f119df1ec95a1 */
 
 

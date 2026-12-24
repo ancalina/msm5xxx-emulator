@@ -906,7 +906,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "2e9f525206dc81c6",
+    "80801f280853d29e",
     ""
   ],
   [
@@ -971,7 +971,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "b5fee35f70644776",
+    "29cec4c302d84066",
     "static "
   ],
   [
@@ -1892,8 +1892,13 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "2be4583649958cce",
-    "static "
+    "e08a37e84f931db3",
+    ""
+  ],
+  [
+    "msm5xxx-poc-gpio-eeprom.c",
+    "f69c1746f9b65888",
+    ""
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
@@ -2261,7 +2266,17 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "b26554de824ff3cf",
+    "f8a1d366d3da8866",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "0541bc555b639449",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "6dbf93624f996a3f",
     ""
   ],
   [
@@ -2316,13 +2331,38 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "ebb51fa7e93fbf38",
+    "11bef9fed6ebf78b",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "4b13e6de2ca821f0",
     "static "
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "c229d531a61d499b",
-    "static "
+    "65139298a6b0b124",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "69a418515fb03b58",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "33a2e2d1208aed6e",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "eb3b328be054f8a4",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "abd425788cbfcea6",
+    ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
@@ -4391,7 +4431,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "a6d911966482122e",
+    "1e183a9b9ece0883",
     "static "
   ],
   [
@@ -4671,7 +4711,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "d422f1103bdc3283",
+    "1a657dceac37ff3a",
     "static "
   ],
   [
@@ -4901,7 +4941,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "7affe92792add102",
+    "b36da2eb44cc5d59",
     "static "
   ],
   [
@@ -4981,7 +5021,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "2e437b4122c39bb9",
+    "0a0b02e72f6fb861",
     "static "
   ],
   [
@@ -5145,12 +5185,12 @@
     "static "
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
+    "msm5xxx-poc-input.c",
     "304d0c656839a602",
     "static "
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
+    "msm5xxx-poc-input.c",
     "96ebba729698b3a4",
     "static "
   ],
@@ -5375,8 +5415,13 @@
     ""
   ],
   [
+    "msm5xxx-poc-radio-dsp.c",
+    "71e3782741f77ba7",
+    ""
+  ],
+  [
     "msm5xxx-poc-properties.c",
-    "b59f6af5cfa0ab92",
+    "fd0bbaaebe651800",
     ""
   ],
   [
@@ -5682,6 +5727,16 @@
   [
     "msm5xxx-poc-radio-dsp.c",
     "4f97c808cceae362",
+    ""
+  ],
+  [
+    "msm5xxx-poc-internal.h",
+    "80535b806cbb5354",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "45c0464b184c1ccf",
     ""
   ],
   "\n"

@@ -9,7 +9,7 @@ const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS] = {
     0x02000000, 0x02800000, 0x02c00000, 0x02200000,
 };
 /* split-source-end: 0d2ecc01b0c3107b */
-/* split-source: b5fee35f70644776 */
+/* split-source: 29cec4c302d84066 */
 
 
 bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
@@ -40,7 +40,7 @@ bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
     g_byte_array_append(s->lcd_trace_buffer, record, sizeof(record));
     return true;
 }
-/* split-source-end: b5fee35f70644776 */
+/* split-source-end: 29cec4c302d84066 */
 /* split-source: 7f14d00518eb6b72 */
 
 

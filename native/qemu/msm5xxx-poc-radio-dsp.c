@@ -1975,7 +1975,7 @@ static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate)
         s->decoder_sync_words);
 }
 /* split-source-end: 2802e195c07bd798 */
-/* split-source: b26554de824ff3cf */
+/* split-source: f8a1d366d3da8866 */
 
 
 static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
@@ -2007,6 +2007,9 @@ static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
                msm5xxx_combiner_deadline(1)));
     msm5xxx_poc_rex_irq_update(s);
 }
+/* split-source-end: f8a1d366d3da8866 */
+/* split-source: 0541bc555b639449 */
+
 
 
 static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
@@ -2092,6 +2095,9 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
+/* split-source-end: 0541bc555b639449 */
+/* split-source: 6dbf93624f996a3f */
+
 
 
 static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
@@ -2275,7 +2281,7 @@ static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
-/* split-source-end: b26554de824ff3cf */
+/* split-source-end: 6dbf93624f996a3f */
 /* split-source: ee60663e046bfc14 */
 
 
@@ -2346,18 +2352,18 @@ static void msm5xxx_poc_decoder_output_write(void *opaque, hwaddr offset,
     }
 }
 /* split-source-end: c330df5deab052b6 */
-/* split-source: ebb51fa7e93fbf38 */
+/* split-source: 11bef9fed6ebf78b */
 
 
-const MemoryRegionOps msm5xxx_poc_decoder_output_ops = {
+static const MemoryRegionOps msm5xxx_poc_decoder_output_ops = {
     .read = msm5xxx_poc_decoder_output_read,
     .write = msm5xxx_poc_decoder_output_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid.min_access_size = 1, .valid.max_access_size = 4,
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
-/* split-source-end: ebb51fa7e93fbf38 */
-/* split-source: c229d531a61d499b */
+/* split-source-end: 11bef9fed6ebf78b */
+/* split-source: 4b13e6de2ca821f0 */
 
 
 void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
@@ -2388,6 +2394,9 @@ void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
         access->reads[size - 1]++;
     }
 }
+/* split-source-end: 4b13e6de2ca821f0 */
+/* split-source: 65139298a6b0b124 */
+
 
 static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
 {
@@ -2404,6 +2413,9 @@ static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
+/* split-source-end: 65139298a6b0b124 */
+/* split-source: 69a418515fb03b58 */
+
 
 static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
                                                    unsigned size)
@@ -2436,6 +2448,9 @@ static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(msm, 0xa00 + offset, size);
 }
+/* split-source-end: 69a418515fb03b58 */
+/* split-source: 33a2e2d1208aed6e */
+
 
 static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
                                                 uint64_t value, unsigned size)
@@ -2517,6 +2532,9 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
         s->decoder_sync_cursor = value < words ? value : words;
     }
 }
+/* split-source-end: 33a2e2d1208aed6e */
+/* split-source: eb3b328be054f8a4 */
+
 
 const MemoryRegionOps msm5xxx_poc_decoder_register_ops = {
     .read = msm5xxx_poc_decoder_register_read,
@@ -2525,6 +2543,9 @@ const MemoryRegionOps msm5xxx_poc_decoder_register_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
+/* split-source-end: eb3b328be054f8a4 */
+/* split-source: abd425788cbfcea6 */
+
 
 
 void msm5xxx_poc_decoder_init_complete(void *opaque)
@@ -2552,7 +2573,7 @@ void msm5xxx_poc_decoder_init_complete(void *opaque)
     s->rex_irq_pending[0] |= mask;
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: c229d531a61d499b */
+/* split-source-end: abd425788cbfcea6 */
 /* split-source: e22804fc96ca5376 */
 
 
@@ -3485,69 +3506,6 @@ void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
     s->mdsp_irq_mask = fields[2];
 }
 /* split-source-end: 5eb78c584c8b35ee */
-/* split-source: 304d0c656839a602 */
-
-
-char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp)
-{
-    return g_strdup(MSM5XXX_POC_MACHINE(obj)->searcher_register_inputs_description);
-}
-/* split-source-end: 304d0c656839a602 */
-/* split-source: 96ebba729698b3a4 */
-
-
-void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
-                                               Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = g_strsplit(value, ":", -1);
-    uint64_t values[5];
-
-    if (s->search2_timer || s->searcher_register_inputs_description ||
-        g_strv_length(fields) != G_N_ELEMENTS(values)) {
-        error_setg(errp, "searcher-register-inputs needs delay:phase:energy:mask-I:mask-Q before init");
-        return;
-    }
-    for (unsigned i = 0; i < G_N_ELEMENTS(values); i++) {
-        const char *end;
-
-        if (!fields[i][0] || fields[i][0] == '-' || fields[i][0] == '+' ||
-            qemu_strtou64(fields[i], &end, 16, &values[i]) || *end ||
-            values[i] > UINT32_MAX) {
-            error_setg(errp, "invalid searcher-register-inputs field");
-            return;
-        }
-    }
-    if (!values[0] || values[0] > NANOSECONDS_PER_SECOND ||
-        values[1] > 0x3ffff || values[2] > UINT16_MAX) {
-        error_setg(errp, "searcher-register-inputs requires bounded delay, 18-bit phase and 16-bit energy");
-        return;
-    }
-    s->search2_delay_ns = values[0];
-    s->search2_pilot_phase = values[1];
-    s->search2_peak_energy = values[2];
-    s->finger_masks_i = values[3];
-    s->finger_masks_q = values[4];
-    s->search2_virtual = s->search1_enabled = s->finger_enabled = true;
-    s->searcher_register_inputs_description = g_strdup(value);
-}
-/* split-source-end: 96ebba729698b3a4 */
-bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
-{
-    return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
-}
-
-void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
-                                            Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (s->msm.name) {
-        error_setg(errp, "decoder-register-model must be set before init");
-        return;
-    }
-    s->decoder_register_model = value;
-}
 /* split-source: 9988c28c53cc5541 */
 
 
@@ -4273,6 +4231,60 @@ char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
     return g_string_free(out, FALSE);
 }
 /* split-source-end: 9ce0de97be6016ff */
+/* split-source: 71e3782741f77ba7 */
+
+
+char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
+                                                      Error **errp)
+{
+    static const unsigned positions[] = {
+        0x030000f4, 0x030000f8, 0x030000fc
+    };
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    GString *out = g_string_new("[");
+    unsigned index, width;
+    bool first = true;
+
+    for (index = 0; index < G_N_ELEMENTS(s->decoder_register_access); index++) {
+        MSM5xxxPOCRegisterAccess *access = &s->decoder_register_access[index];
+        unsigned address = index < 0x80 ? 0x03000a00 + index :
+                           positions[index - 0x80];
+        bool used = false;
+
+        for (width = 0; width < 4; width++) {
+            used |= access->reads[width] || access->writes[width];
+        }
+        if (!used) {
+            continue;
+        }
+        if (!first) {
+            g_string_append_c(out, ',');
+        }
+        first = false;
+        g_string_append_printf(out,
+                               "{\"address\":\"0x%08x\",\"reads\":[",
+                               address);
+        for (width = 0; width < 4; width++) {
+            if (width) {
+                g_string_append_c(out, ',');
+            }
+            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                   access->reads[width]);
+        }
+        g_string_append(out, "],\"writes\":[");
+        for (width = 0; width < 4; width++) {
+            if (width) {
+                g_string_append_c(out, ',');
+            }
+            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
+                                   access->writes[width]);
+        }
+        g_string_append(out, "]}");
+    }
+    g_string_append_c(out, ']');
+    return g_string_free(out, FALSE);
+}
+/* split-source-end: 71e3782741f77ba7 */
 /* split-source: da2fd91c9e16c6aa */
 
 
@@ -4296,3 +4308,11 @@ void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
     s->searcher_register_model = value;
 }
 /* split-source-end: 4f97c808cceae362 */
+/* split-source: 45c0464b184c1ccf */
+
+
+bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
+}
+/* split-source-end: 45c0464b184c1ccf */

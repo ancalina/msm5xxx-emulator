@@ -743,12 +743,6 @@ typedef enum MSM5xxxPOCRawNandMode {
     MSM5XXX_POC_RAW_NAND_ERASE,
 } MSM5xxxPOCRawNandMode;
 /* split-source-end: aaed058e915cb675 */
-
-typedef enum MSM5xxxPOCNORBootLayout {
-    MSM5XXX_POC_NOR_BOOT_UNIFORM,
-    MSM5XXX_POC_NOR_BOOT_BOTTOM,
-    MSM5XXX_POC_NOR_BOOT_DUAL,
-} MSM5xxxPOCNORBootLayout;
 /* split-source: 90cce0ff97b5a6fb */
 
 
@@ -815,7 +809,7 @@ typedef enum MSM5xxxPOCRexGateStatus {
     MSM5XXX_POC_REX_GATE_ACCEPTED,
 } MSM5xxxPOCRexGateStatus;
 /* split-source-end: 8f4c1fdcd3b20f69 */
-/* split-source: 2e9f525206dc81c6 */
+/* split-source: 80801f280853d29e */
 
 
 struct MSM5xxxPOCMachineState {
@@ -1651,7 +1645,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 2e9f525206dc81c6 */
+/* split-source-end: 80801f280853d29e */
 /* split-source: f59cb72b52c07ddf */
 
 
@@ -1741,6 +1735,15 @@ typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
 
 typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
 /* split-source-end: 430132db9a3ba4d6 */
+/* split-source: 80535b806cbb5354 */
+
+
+typedef enum MSM5xxxPOCNORBootLayout {
+    MSM5XXX_POC_NOR_BOOT_UNIFORM,
+    MSM5XXX_POC_NOR_BOOT_BOTTOM,
+    MSM5XXX_POC_NOR_BOOT_DUAL,
+} MSM5xxxPOCNORBootLayout;
+/* split-source-end: 80535b806cbb5354 */
 
 
 /* Shared declarations. */
@@ -1897,7 +1900,10 @@ void msm5xxx_poc_tx_init_fire(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_tone_ops;
 void msm5xxx_poc_tone_tick(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_combiner_position_ops;
-extern const MemoryRegionOps msm5xxx_poc_decoder_output_ops;
+void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
+                                                hwaddr address, unsigned size,
+                                                bool write);
+extern const MemoryRegionOps msm5xxx_poc_decoder_register_ops;
 void msm5xxx_poc_decoder_init_complete(void *opaque);
 extern const MemoryRegionOps msm5xxx_poc_decoder_init_ops;
 bool msm5xxx_poc_legacy_low24_gate(MSM5xxxPOCMachineState *s,
@@ -2294,16 +2300,7 @@ void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
                                          Error **errp);
 char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp);
 void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
-                                              Error **errp);
-bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
-void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
-                                            Error **errp);
-char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
-                                                      Error **errp);
-void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
-                                                hwaddr address, unsigned size,
-                                                bool write);
-extern const MemoryRegionOps msm5xxx_poc_decoder_register_ops;
+                                               Error **errp);
 bool msm5xxx_poc_get_access_response_probe(Object *obj, Error **errp);
 void msm5xxx_poc_set_access_response_probe(Object *obj, bool value,
                                                  Error **errp);
@@ -2315,7 +2312,7 @@ void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
                                         Error **errp);
 char *msm5xxx_poc_get_decoder_init_probe(Object *obj, Error **errp);
 void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
-                                              Error **errp);
+                                        Error **errp);
 char *msm5xxx_poc_get_decoder_sync_source(Object *obj, Error **errp);
 void msm5xxx_poc_set_decoder_sync_source(Object *obj, const char *value,
                                                Error **errp);
@@ -2355,6 +2352,8 @@ void set_verification_pause(Object *obj, const char *value, Error **errp);
 char *get_verification_lcd_pending(Object *obj, Error **errp);
 char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
                                                        Error **errp);
+char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
+                                                      Error **errp);
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data);
 bool msm5xxx_poc_ma3_ram_overlap_profile_valid(
     const MSM5xxxPOCMachineState *s, uint64_t ram_size);
@@ -2384,14 +2383,6 @@ void msm5xxx_poc_set_matrix_halfword_wire_sites(Object *obj, const char *value, 
 bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
                                              Error **errp);
-
-uint64_t msm5xxx_poc_gpio_pad_merge(MSM5xxxPOCMachineState *s, hwaddr address,
-                                    uint64_t value, unsigned size);
-void msm5xxx_poc_gpio_pad_attach_pin(MSM5xxxPOCMachineState *s,
-                                     uint32_t address, uint32_t mask,
-                                     bool active_high,
-                                     MSM5xxxPadPinSyncFn sync_fn,
-                                     MSM5xxxPadPinReadFn read_fn,
-                                     void *opaque, Error **errp);
+bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
 
 #endif

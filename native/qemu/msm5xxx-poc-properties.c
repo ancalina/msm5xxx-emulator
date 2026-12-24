@@ -724,59 +724,8 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: b59f6af5cfa0ab92 */
+/* split-source: fd0bbaaebe651800 */
 
-
-char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
-                                                      Error **errp)
-{
-    static const unsigned positions[] = {
-        0x030000f4, 0x030000f8, 0x030000fc
-    };
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *out = g_string_new("[");
-    unsigned index, width;
-    bool first = true;
-
-    for (index = 0; index < G_N_ELEMENTS(s->decoder_register_access); index++) {
-        MSM5xxxPOCRegisterAccess *access = &s->decoder_register_access[index];
-        unsigned address = index < 0x80 ? 0x03000a00 + index :
-                           positions[index - 0x80];
-        bool used = false;
-
-        for (width = 0; width < 4; width++) {
-            used |= access->reads[width] || access->writes[width];
-        }
-        if (!used) {
-            continue;
-        }
-        if (!first) {
-            g_string_append_c(out, ',');
-        }
-        first = false;
-        g_string_append_printf(out,
-                               "{\"address\":\"0x%08x\",\"reads\":[",
-                               address);
-        for (width = 0; width < 4; width++) {
-            if (width) {
-                g_string_append_c(out, ',');
-            }
-            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
-                                   access->reads[width]);
-        }
-        g_string_append(out, "],\"writes\":[");
-        for (width = 0; width < 4; width++) {
-            if (width) {
-                g_string_append_c(out, ',');
-            }
-            g_string_append_printf(out, "%" G_GUINT64_FORMAT,
-                                   access->writes[width]);
-        }
-        g_string_append(out, "]}");
-    }
-    g_string_append_c(out, ']');
-    return g_string_free(out, FALSE);
-}
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
 {
@@ -1570,4 +1519,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: b59f6af5cfa0ab92 */
+/* split-source-end: fd0bbaaebe651800 */
