@@ -10,7 +10,7 @@ from msm5xxx_emulator.devices.display.secondary_gpio_raster import SecondaryGpio
 
 class SecondaryGpioRasterTest(unittest.TestCase):
     def test_detects_closed_copied_writer_and_rejects_mutation(self):
-        path = FIRMWARE_ROOT / 'LG-SD810-General.bin'
+        path = FIRMWARE_ROOT / 'SXS1V306_memory.bin'
         if not path.is_file():
             self.skipTest('firmware corpus unavailable')
         image = path.read_bytes()

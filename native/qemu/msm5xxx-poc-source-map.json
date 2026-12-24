@@ -5868,7 +5868,7 @@
   "\n\nvoid msm5xxx_poc_set_legacy_search(Object *obj, const char *value,\n                                          Error **errp);",
   "\n\nvoid msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,\n                                           Error **errp);",
   "\n\nvoid msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,\n                                            Error **errp);",
-  "\n\nvoid msm5xxx_poc_set_sd810_fold_irq(Object *obj, const char *value,\n                                           Error **errp);",
+  "\n\nvoid msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,\n                                           Error **errp);",
   "\n\nchar *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,\n                                                       Error **errp);",
   "\n\nhwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,\n                                             unsigned index);",
   "\n\nvoid msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,\n                                             Error **errp);",

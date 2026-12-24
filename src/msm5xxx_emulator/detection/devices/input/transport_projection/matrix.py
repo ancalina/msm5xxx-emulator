@@ -60,35 +60,55 @@ def qemu_legacy_c80_matrix_irq_compatible(c80: str | None, w1c: object, stack_w1
     return (not vector & 3 and not wrapper & 3 and not handler_slot & 3
             and not handler & 1 and not callback_slot & 3 and not callback & 1)
 
-def qemu_sd810_sxs_menu_selection(image: bytes, config: object, profile: dict[str, object]) -> dict[str, object] | None:
-    """Use the SXS menu-selection contact verified through the guest UI."""
-    from . import sd810_gpio_board_status_profile
+def qemu_descriptor_menu_highlight_contact(image: bytes, config: object, profile: dict[str, object]) -> dict[str, object] | None:
+    """Use the unique event-table contact verified as menu highlight."""
+    # shortcut: the unique 0x8c contact, generalize when another source-closed
+    # firmware proves the same highlight role.
+    from . import (board_gpio_status_descriptor, board_gpio_status_event_source,
+                   board_gpio_status_profile)
     events = profile.get("event_codes")
-    table = 0x25d957
-    if (getattr(config, 'load_address', None) != 0 or getattr(config, 'flash_size', 0) < table + 30 or (not fields_match(profile, (('function', 493436), ('descriptor_pointer',
-        25257496), ('raw_enqueue', 492708)))) or (profile.get('event_table') != table) or (not isinstance(events, (list, tuple))) or (len(events) != 30) or any((type(event)
-        is not int or not 0 <= event <= 255 for event in events)) or (bytes(events) != image[table:table + 30]) or (events.count(140) != 1) or (sd810_gpio_board_status_profile(image)
-        != (50333472, 1, 1))):
+    table = profile.get("event_table")
+    load_address = getattr(config, 'load_address', None)
+    table_offset = table - load_address if type(table) is int and type(load_address) is int else -1
+    raw_enqueue = profile.get("raw_enqueue")
+    source_closed = (type(raw_enqueue) is int and type(load_address) is int
+                     and board_gpio_status_event_source(
+                         image, raw_enqueue - load_address))
+    if (profile.get("grammar") != "lg-descriptor-low5-6x5-raw-v1" or
+            profile.get("descriptor_pointer") != board_gpio_status_descriptor(image) or
+            not source_closed or
+            not fields_match(profile, (('rows', 6), ('columns', 5), ('sense_bits', 5),
+                                       ('event_sink_validation', 'validated-raw-enqueue-callsites'))) or
+            table_offset < 0 or table_offset + 30 > len(image) or
+            getattr(config, 'flash_size', 0) < table_offset + 30 or
+            not isinstance(events, (list, tuple)) or len(events) != 30 or
+            any(type(event) is not int or not 0 <= event <= 255 for event in events) or
+            bytes(events) != image[table_offset:table_offset + 30] or events.count(140) != 1 or
+            board_gpio_status_profile(image) != (0x03000720, 1, 1)):
         return None
     mappings = profile.get("provisional_mappings")
     if not isinstance(mappings, dict) or not mappings:
+        return None
+    # A unique table entry alone cannot supersede observed key semantics.
+    if any(isinstance(mappings.get(bit), dict) and mappings[bit].get("semantic_grammar_fingerprint")
+           for bit in (5, 8)):
         return None
     mappings = dict(mappings)
     # This contact selects the highlighted menu item; its previous volume
     # label was provisional and would send the same contact for two keys.
     mappings.pop(8, None)
-    mappings[5] = {"event": 0x8c, "rule": "sxs-guest-menu-selection"}
+    mappings[5] = {"event": 0x8c, "rule": "descriptor-menu-highlight"}
     return {**profile, "provisional_mappings": mappings}
 
 def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Serialize the code-proved GPIO row and active-low column wiring."""
-    from . import facts_for, matrix_senses, qemu_descriptor_low5_contact_sites, qemu_descriptor_status_source, qemu_rotated_low5_contact_sites, sd810_gpio_board_status_profile, struct
+    from . import facts_for, matrix_senses, qemu_descriptor_low5_contact_sites, qemu_descriptor_status_source, qemu_rotated_low5_contact_sites, board_gpio_status_descriptor, board_gpio_status_profile, struct
     from .contacts import qemu_halfword_wire_property, qemu_matrix_contact_property
     if profile is None or profile.get("grammar") != "lg-descriptor-low5-6x5-raw-v1":
         return None, None
     status = getattr(config, "board_status_input", None)
     if status is not None and not ((getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) == (0x03000720, 1, 1) and
-        ((sd810_gpio_board_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == 0x01816618) or qemu_descriptor_status_source(image,
+        ((board_gpio_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == board_gpio_status_descriptor(image)) or qemu_descriptor_status_source(image,
         config, profile))):
         return None, "conflicting-status-profile"
     if (not fields_match(profile, (('rows', 6), ('columns', 5), ('sense_bits', 5), ('register', 50333484), ('event_sink_validation',

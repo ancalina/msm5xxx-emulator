@@ -29,7 +29,7 @@ class LegacyC80NativeTests(unittest.TestCase):
 #include "msm5xxx-irq.h"
 typedef uint64_t hwaddr;
 typedef struct { bool rex_irq_c80, rex_irq_route_active;
- bool ma5_irq_configured, ma3_gpio_irq_configured, sd810_fold_irq_enabled; unsigned rex_irq_controller_size;
+ bool ma5_irq_configured, ma3_gpio_irq_configured, gpio_input_edge_irq_enabled; unsigned rex_irq_controller_size;
  unsigned rex_irq_bank_count; uint16_t rex_irq_pending[3], rex_irq_mask;
  uint8_t rex_irq_backing[128]; unsigned rex_irq_acks;
 } MSM5xxxPOCMachineState;

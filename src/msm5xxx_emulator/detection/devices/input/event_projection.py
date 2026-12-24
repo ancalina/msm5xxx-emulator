@@ -257,7 +257,7 @@ def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[st
                 ("three-port-halfword-seven-row-v1", "halfword-offset-six-row-v1") and "sideband_input" in self.matrix_input_profile):
             contact = self.matrix_input_profile["sideband_input"]
             return contact if bit == 7 and event_code in (None, contact["event"]) else None
-        if (self.matrix_input_profile is not None and self.matrix_input_profile.get("sd810_end_contact") is True and bit == 7 and event_code in (None, 0x51)):
+        if (self.matrix_input_profile is not None and self.matrix_input_profile.get("descriptor_end_contact") is True and bit == 7 and event_code in (None, 0x51)):
             return {"register_width": 1, "polarity": "active-low", "mask": 0x10}
         if (self.matrix_input_profile is not None and self.matrix_input_profile.get("grammar") == "distributed-seven-byte-v1"):
             contact = self.matrix_input_sideband_producer

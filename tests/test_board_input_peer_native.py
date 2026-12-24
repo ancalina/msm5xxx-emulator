@@ -52,7 +52,7 @@ static void msm5xxx_poc_input_stream_flush(void *p, int events, MSM5xxxPOCMachin
 { (void)p; (void)events; memcpy(last,s->matrix_input_ack,16); s->matrix_input_ack_length=0; }
 static void msm5xxx_poc_input_stream_write(MSM5xxxPOCMachineState *s)
 { (void)s; input_acks++; }
-static void msm5xxx_poc_sd810_fold_edge(MSM5xxxPOCMachineState *s, unsigned before, unsigned after)
+static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s, unsigned before, unsigned after)
 { (void)s; (void)before; (void)after; fold_edges++; }
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s) { (void)s; }
 ''' + code + r'''

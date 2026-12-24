@@ -1,4 +1,4 @@
-"""Source-structure matcher for the SD810 GPIO720 bit reader.
+"""Source-structure matcher for a board GPIO status input.
 
 Checks use Thumb instruction fields and the address-valued source expression.
 """
@@ -7,7 +7,6 @@ from msm5xxx_emulator.detection.contracts import fields_match
 from msm5xxx_emulator.detection.facts import facts_for
 import struct
 
-GPIO_PORT_POINTER_GLOBAL = 0x01816618
 GPIO_PORT_ADDRESS = 0x03000720
 
 def _u16(image: bytes, address: int) -> int | None:
@@ -28,14 +27,15 @@ def _ldr_literal_target(image: bytes, pc: int, register: int) -> int | None:
     pool = ((pc + 4) & ~3) + ((insn & 0xFF) << 2)
     return _u32(image, pool)
 
-def sd810_gpio_reader_sites(image: bytes) -> list[int]:
+def board_gpio_status_reader_sites(image: bytes) -> list[int]:
     """Find exact verified GPIO720 bit-0 reader/control-flow sites.
 
     The caller must require exactly one site before creating a profile. The
-    pointer global and control-flow shape were verified against all three
-    supplied SD810 images; the extended state-byte/branch/call checks make
-    this narrower than the common halfword/bit-test idiom.
+    control-flow shape closes the state-byte and event path beyond the common
+    halfword/bit-test idiom. The global pointer comes from the literal.
     """
+    # shortcut: one verified Thumb reader shape, add another when its GPIO
+    # port and status semantics are source-closed too.
     # `ldr r0,[r0,#4]; ldrh r0,[r0]; lsls r1,r0,#31; lsrs r1,r1,#31;
     # movs r2,#0x7f` is the start of the source expression. Construct the
     # search needle from semantic instruction words rather than a firmware
@@ -48,7 +48,8 @@ def sd810_gpio_reader_sites(image: bytes) -> list[int]:
         start = hit - 2  # preceding LDR-literal R0
         if start < 0 or start & 1:
             continue
-        if _ldr_literal_target(image, start, 0) != GPIO_PORT_POINTER_GLOBAL:
+        pointer = _ldr_literal_target(image, start, 0)
+        if pointer is None or not 0x01000000 <= pointer < 0x02000000:
             continue
         # Continue with the state-byte computation and bit-dependent path.
         base = hit + 10
@@ -72,17 +73,24 @@ def sd810_gpio_reader_sites(image: bytes) -> list[int]:
         sites.append(start)
     return sites
 
-def sd810_gpio_board_status_profile(image: bytes) -> tuple[int, int, int] | None:
+def board_gpio_status_profile(image: bytes) -> tuple[int, int, int] | None:
     """Return address/mask/asserted-default only for one proven reader site."""
-    return ((GPIO_PORT_ADDRESS, 1, 1) if len(sd810_gpio_reader_sites(image)) == 1 else None)
+    return ((GPIO_PORT_ADDRESS, 1, 1) if len(board_gpio_status_reader_sites(image)) == 1 else None)
 
-def sd810_fold_event_source(image: bytes, raw_enqueue: int) -> bool:
+def board_gpio_status_descriptor(image: bytes) -> int | None:
+    """Return the unique RAM global loaded by the qualified GPIO reader."""
+    sites = board_gpio_status_reader_sites(image)
+    if len(sites) != 1:
+        return None
+    return _ldr_literal_target(image, sites[0], 0)
+
+def board_gpio_status_event_source(image: bytes, raw_enqueue: int) -> bool:
     """Close both GPIO status branches over the scanner's raw event sink.
 
     This establishes the firmware's open/closed event convention; it does not
     identify the physical component connected to the input.
     """
-    sites = sd810_gpio_reader_sites(image)
+    sites = board_gpio_status_reader_sites(image)
     if len(sites) != 1 or type(raw_enqueue) is not int:
         return False
     base = sites[0]
@@ -97,13 +105,13 @@ def sd810_fold_event_source(image: bytes, raw_enqueue: int) -> bool:
         return False
     return all(facts_for(image).thumb_call_target(base + offset) == raw_enqueue for offset in (28, 34, 100, 106))
 
-def sd810_fold_irq_source(image: bytes, raw_enqueue: int, route: dict[str, object],) -> tuple[int, int, int, int, int] | None:
+def board_gpio_status_irq_source(image: bytes, raw_enqueue: int, route: dict[str, object],) -> tuple[int, int, int, int, int] | None:
     """Close GPIO0's edge callback and parent IRQ over the same image."""
-    if not sd810_fold_event_source(image, raw_enqueue):
+    if not board_gpio_status_event_source(image, raw_enqueue):
         return None
     if (not fields_match(route, (('controller_class', 'legacy-c80-two-bank-group10-v1'), ('status', 50334848), ('enable', 50334868)))):
         return None
-    base = sd810_gpio_reader_sites(image)[0]
+    base = board_gpio_status_reader_sites(image)[0]
     if base + 120 > len(image) or tuple(_u16(image, base + offset) for offset in (0x54, 0x56, 0x6e, 0x70, 0x72)) != (0x1c22, 0x2101, 0x1c22, 0x2100, 0x2000):
         return None
     callback = facts_for(image).thumb_literal_value(base + 0x14, 4)

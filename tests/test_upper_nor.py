@@ -68,7 +68,7 @@ class UpperNorTests(unittest.TestCase):
     @staticmethod
     def _fixtures() -> tuple[Path, ...]:
         root = FIRMWARE_ROOT
-        paths = tuple(path for name in ("LG-SD810-General.bin",)
+        paths = tuple(path for name in ("SXS1V306_memory.bin",)
                       if (path := root / name).is_file())
         if not paths:
             raise unittest.SkipTest("upper-NOR fixtures absent")

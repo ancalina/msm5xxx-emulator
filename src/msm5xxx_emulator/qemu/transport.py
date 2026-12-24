@@ -60,8 +60,8 @@ _descriptor_mmio_provenance = device_domain('input.descriptor')._descriptor_mmio
 find_legacy_descriptor_low5_matrix_scanner = device_domain('input.legacy_descriptor_low5').find_legacy_descriptor_low5_matrix_scanner
 find_split_port_low5_matrix_scanner = device_domain('input.split_port_low5').find_split_port_low5_matrix_scanner
 sv130_keypad_source = device_domain('input.sv130').sv130_keypad_source
-sd810_fold_irq_source = device_domain('input.sd810').sd810_fold_irq_source
-sd810_gpio_board_status_profile = device_domain('input.sd810').sd810_gpio_board_status_profile
+board_gpio_status_irq_source = device_domain('input.board_gpio_status').board_gpio_status_irq_source
+board_gpio_status_profile = device_domain('input.board_gpio_status').board_gpio_status_profile
 ASCII_KEY_EVENTS = device_domain('input.matrix').ASCII_KEY_EVENTS
 _samsung_sideband_51_family_metadata = device_domain('input.matrix')._samsung_sideband_51_family_metadata
 resolve_distributed_matrix_input = device_domain('input.matrix').resolve_distributed_matrix_input
@@ -228,7 +228,7 @@ qemu_split_port_matrix_property = device_domain('input.transport_projection').qe
 qemu_legacy_c80_matrix_irq_compatible = device_domain('input.transport_projection').qemu_legacy_c80_matrix_irq_compatible
 
 
-qemu_sd810_sxs_menu_selection = device_domain('input.transport_projection').qemu_sd810_sxs_menu_selection
+qemu_descriptor_menu_highlight_contact = device_domain('input.transport_projection').qemu_descriptor_menu_highlight_contact
 
 
 qemu_low5_matrix_property = device_domain('input.transport_projection').qemu_low5_matrix_property

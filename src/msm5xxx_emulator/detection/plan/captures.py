@@ -68,7 +68,7 @@ class DriverCapture:
     runtime_position: object
     runtime_signature: object
     pmic_control_profile: object
-    sd810_profile: object
+    board_gpio_status_profile: object
     spi_nv_profile: object
     uart_console: object
     uis_idle_body_address: object
