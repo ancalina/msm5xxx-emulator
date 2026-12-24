@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import struct
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
+from .fs_bypass_nor import find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
 
 def select_primary(self, detector_image):
@@ -29,6 +30,8 @@ def select_primary(self, detector_image):
         candidate = find_fs_device_nor_profile(detector_image, self.config.flash_id_address)
         if candidate is not None and candidate[0] + candidate[1] == self.config.flash_size:
             probe_profile = candidate
+        else:
+            probe_profile = find_fs_bypass_nor_profile(detector_image, self.config.flash_size)
     if (self.config.load_address == 0 and self.config.flash_size == 0x200000 and
             all(profile is None for profile in
                 (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):

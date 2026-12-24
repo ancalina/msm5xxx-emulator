@@ -8,6 +8,7 @@ def configuration_fields(layout, drivers, storage):
 
 from .selector_lcd import find_selector_lcd_profile
 from .window_fifo import find_window_fifo_geometry
+from .aperture_clear import find_aperture_clear_geometry
 from .selector_window import find_selector_window_geometry
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
 from .padded_gray_writer import find_padded_gray_writer
@@ -29,6 +30,11 @@ def bind_geometry(config, image):
             if geometry is not None:
                 config.width, config.height = geometry
                 config.display_geometry_source = "source-window-fifo-clear"
+        if config.display_geometry_source == "auto-default":
+            geometry = find_aperture_clear_geometry(image)
+            if geometry is not None:
+                config.width, config.height = geometry
+                config.display_geometry_source = "source-aperture-clear"
         if config.display_geometry_source == "auto-default":
             geometry = find_selector_window_geometry(image)
             if geometry is not None:

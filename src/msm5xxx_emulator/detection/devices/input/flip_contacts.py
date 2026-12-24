@@ -29,6 +29,9 @@ _FOLD = (
     (0xfa, bytes.fromhex('e87901300006000ee871022840db0120e871a97168712170254932486027'), ((0x18, 1), (0x1a, 0))),
 )
 _FOLD_POST = bytes.fromhex('381cfff7d1fe381cf0bc08bc1847')
+# level = (*ports[1] & 0x10) != 0, or a software override; post 6 when it became set, 8 when clear.
+_DESCRIPTOR_POLL = bytes.fromhex('4b49012049680988490900d20020ea7b454910430006000e06904979884236d0414906984871'
+                                 'e5f1deff0004000c061c06990620002900d108200006000e0190')
 
 
 def _unique(image, pattern, anchor, size, calls, literals):
@@ -92,6 +95,18 @@ def find_fold_poll(image):
         if 0x03000000 <= port < 0x03001000:
             found.add(BoardStatusInput(port, 8, 8))
     return next(iter(found)) if len(found) == 1 else None
+def find_descriptor_flip(image, config):
+    """Return the flip contact read through an initialised port table, open by default."""
+    linker = getattr(config, 'linker', None)
+    poll = _unique(image, _DESCRIPTOR_POLL, 2, 14, (0x26,), ((0, 1), (0x10, 1), (0x20, 1)))
+    if poll is None or linker is None or poll[2][0x10] != poll[2][0x20]:
+        return None
+    offset = poll[2][0] + 4 - linker.data_target
+    if not 0 <= offset <= linker.data_size - 4:
+        return None
+    source = linker.data_source + offset
+    port = int.from_bytes(image[source:source + 4], 'little')
+    return BoardStatusInput(port, 0x10, 0x10) if 0x03000000 <= port < 0x03001000 else None
 
 
 def end_key_contact(image, profile):
