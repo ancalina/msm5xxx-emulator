@@ -240,6 +240,25 @@ def _add_access_evidence(found, accesses):
         found['third_bank'].setdefault(address, evidence)
 
 
+def _b0c_status_offset_evidence(image, access):
+    """Recognize an adjacent byte read at offset four from the b0c base."""
+    if (access.isa != 'thumb' or access.address != 0x03000b14 or
+            access.width != 1 or access.operation != 'read' or access.pc < 2 or
+            access.pc & 1 or
+            access.pc + 2 > len(image)):
+        return None
+    root = access.pc - 2
+    load, read = struct.unpack_from('<HH', image, root)
+    if (load & 0xf800 != 0x4800 or read & 0xf800 != 0x7800 or
+            (read >> 3) & 7 != (load >> 8) & 7 or (read >> 6) & 31 != 4):
+        return None
+    literal = ((root + 4) & ~3) + (load & 255) * 4
+    if (literal + 4 > len(image) or
+            struct.unpack_from('<I', image, literal)[0] != 0x03000b10):
+        return None
+    return Evidence(access.address, root, literal)
+
+
 def _detect_layout(image):
     from .register_access import register_access
     found = {name: {} for name in _FOUND_KEYS}
@@ -273,6 +292,16 @@ def _detect_layout(image):
             if _b0c_transmit(image, root[0], root[1]):
                 found['uart'].setdefault(('b0c', 0x03000b0c),
                                          Evidence(0x03000b14, pc, literal))
+    has_a80_irq = any(access.address == 0x03000a80 and access.operation == 'read'
+                      for access in accesses)
+    for access in accesses:
+        evidence = _b0c_status_offset_evidence(image, access)
+        if evidence is None or found['uart'] and not has_a80_irq:
+            continue
+        if ('b0c', 0x03000b0c) not in found['uart']:
+            # The exact status read is family-specific when paired with a80 IRQ evidence.
+            found['uart'] = {('b0c', 0x03000b0c): evidence}
+        break
     # Keep linked special cases ahead of single-access evidence; this helper
     # only fills blocks that have no established path.
     _add_access_evidence(found, accesses)

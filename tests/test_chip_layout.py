@@ -3,7 +3,8 @@ import unittest
 from unittest.mock import patch
 
 from msm5xxx_emulator.detection.chip_layout import (chip_layout, _detect_layout,
-                                                    _thumb_literal_roots)
+                                                    _thumb_literal_roots,
+                                                    _b0c_status_offset_evidence)
 from msm5xxx_emulator.detection.fact_register_access_discovery import RegisterAccess
 
 
@@ -41,6 +42,22 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'b0c')
         struct.pack_into('<H', image, 10, 0x46c0)
         self.assertEqual(chip_layout(bytes(image)).uart.variant, 'unknown')
+
+    def test_b0c_status_offset_evidence_requires_literal_base_and_offset(self):
+        access = RegisterAccess(2, 'thumb', 0x03000b14, 1, 'read')
+        image = struct.pack('<HHI', 0x4800, 0x7901, 0x03000b10)
+        evidence = _b0c_status_offset_evidence(image, access)
+        self.assertEqual((evidence.address, evidence.instruction, evidence.literal),
+                         (0x03000b14, 0, 4))
+        self.assertIsNone(_b0c_status_offset_evidence(
+            self.image(0x03000b14), access))
+        layout = chip_layout(image + self.image(0x03000a80))
+        self.assertEqual((layout.family, layout.uart.variant, layout.irq.variant),
+                         ('MSM6000-style', 'b0c', 'a80'))
+        competing = chip_layout(image + self.image(0x03000f14) +
+                                self.image(0x03000a80))
+        self.assertEqual((competing.family, competing.uart.variant),
+                         ('MSM6000-style', 'b0c'))
 
     def test_scan_evidence_does_not_override_legacy_uart_path(self):
         image = b'\x14\x0b\x00\x03' + bytes(124)
