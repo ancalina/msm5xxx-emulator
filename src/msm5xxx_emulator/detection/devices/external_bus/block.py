@@ -1,10 +1,11 @@
-"""Source-linked reset input and controller properties."""
+"""Source-linked reset input, controller and companion properties."""
 from .boot_config import boot_config_inputs, config_boot_features
+from .companion import companion_property
 
 REQUIRES = {'has_boot_shadow_reset': ('memory.boot_shadow', 'has_boot_shadow_reset')}
 
 
-def machine_properties(image, config):
+def _boot_properties(image):
     inputs = boot_config_inputs(image)
     if not inputs:
         return []
@@ -21,4 +22,14 @@ def machine_properties(image, config):
     properties = [f'boot-inputs={mode:x}']
     if shadow and not has_boot_shadow_reset(image):
         properties.append('boot-shadow=ram')
+    return properties
+
+
+def machine_properties(image, config):
+    properties = _boot_properties(image)
+    companion = companion_property(image[:getattr(config, "flash_size", None)])
+    if companion is not None:
+        properties.append(companion)
+        if config is not None:
+            config.detection_notes.append("companion processor mailbox answered by the device; companion program not executed")
     return properties

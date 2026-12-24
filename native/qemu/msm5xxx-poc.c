@@ -2230,7 +2230,7 @@ void msm5xxx_poc_init(MachineState *machine)
         qdev_prop_set_string(dev, "name", "msm5xxx-poc.upper-nor");
         sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
         sysbus_mmio_map(SYS_BUS_DEVICE(dev), 0,
-                        MSM5XXX_POC_UPPER_NOR_BASE);
+                        msm5xxx_poc_upper_nor_base(s));
     }
     if (s->ram_reserved_size) {
         uint64_t low_size = s->ram_reserved_base - s->ram_base;
@@ -3126,7 +3126,9 @@ void msm5xxx_poc_init(MachineState *machine)
     );
     for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
         if ((upper_nor_enabled &&
-             msm5xxx_poc_lcd_bases[i] >= MSM5XXX_POC_UPPER_NOR_BASE) ||
+             msm5xxx_poc_lcd_bases[i] >= msm5xxx_poc_upper_nor_base(s) &&
+             msm5xxx_poc_lcd_bases[i] < msm5xxx_poc_upper_nor_base(s) +
+                 MSM5XXX_POC_UPPER_NOR_SIZE) ||
             (direct_x16_nor_enabled &&
              msm5xxx_poc_lcd_bases[i] >= s->intel_x16_nor_base &&
              msm5xxx_poc_lcd_bases[i] <
@@ -3572,10 +3574,10 @@ void msm5xxx_poc_init(MachineState *machine)
         }
         if (!s->audio_ma2 && !s->audio_shared_lcd) {
             if (upper_nor_enabled &&
-                s->audio_base < MSM5XXX_POC_UPPER_NOR_BASE +
+                s->audio_base < msm5xxx_poc_upper_nor_base(s) +
                                 MSM5XXX_POC_UPPER_NOR_SIZE &&
                 (uint64_t)s->audio_base + s->audio_data_offset + 1 >
-                    MSM5XXX_POC_UPPER_NOR_BASE) {
+                    msm5xxx_poc_upper_nor_base(s)) {
                 error_report("opaque audio-aperture overlaps upper NOR");
                 exit(EXIT_FAILURE);
             }

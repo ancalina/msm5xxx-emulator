@@ -30,10 +30,19 @@ def _read_760_shape(image, entry):
             return shape
     return None
 
+# Compiler variants: the odd-lane reset may use halfword accesses, and the
+# diagnostic string may be an ADR to the string placed right after the pools.
+_HALFWORD_RESET = bytes.fromhex("90811089")
+_ADR_REPORT_STRING = 0xA1
+
 def _driver_matches(image: bytes, entry: int) -> bool:
     if entry & 1 or entry < 0 or entry + _DRIVER_SIZE > len(image):
         return False
-    actual = image[entry:entry + _DRIVER_SIZE]
+    actual = bytearray(image[entry:entry + _DRIVER_SIZE])
+    if actual[0x8E:0x92] == _HALFWORD_RESET:
+        actual[0x8E:0x92] = _DRIVER[0x8E:0x92]
+    if actual[0xD5] == _ADR_REPORT_STRING:
+        actual[0xD5] = _DRIVER[0xD5]
     if any((actual[i] ^ _DRIVER[i]) & _MASK[i] for i in range(_DRIVER_SIZE)):
         return False
     # Keep the MOVS opcode and destination fixed; only the report code varies.
@@ -76,15 +85,16 @@ def _profile_at(image: bytes, entry: int) -> tuple[dict | None, str]:
         return None, "dmd5100-relocated-call-shape-unclosed"
     completion = facts_for(image).thumb_literal_value(entry + 0x08, 1)
     descriptor = facts_for(image).thumb_literal_value(entry + 0x1C, 3)
-    filename = facts_for(image).thumb_literal_value(entry + 0xD4, 1)
+    adr_report_string = legacy and image[entry + 0xD5] == _ADR_REPORT_STRING
+    report_string = (((entry + 0xD8) & ~3) + image[entry + 0xD4] * 4 if adr_report_string else facts_for(image).thumb_literal_value(entry + 0xD4, 1))
     literal_checks = ((entry + 0x16, 1, 0x03000050), (entry + 0x1E, 1, 0x03000050), (entry + 0x2A, 0, 0x03000050), (entry + 0xC4, 1, 0x03000050), (entry + 0x5A,
         6, read_base), (entry + 0x74, 6, read_base), (entry + 0x8A, 2, read_base), (entry + 0xBE, 1, completion), (entry + 0x2C, 3, descriptor), (entry + 0x32,
         3, descriptor), (entry + 0x46, 3, descriptor), (entry + 0x66, 7, descriptor),)
-    if (completion is None or not 0x01000000 <= completion < 0x02000000 or descriptor is None or filename is None or any(facts_for(image).thumb_literal_value(at,
+    if (completion is None or not 0x01000000 <= completion < 0x02000000 or descriptor is None or report_string is None or any(facts_for(image).thumb_literal_value(at,
         reg) != value for at, reg, value in literal_checks)):
         return None, "dmd5100-linked-literals-unclosed"
-    if not 0 <= filename < len(image):
-        return None, "dmd5100-filename-reference-outside-image"
+    if not 0 <= report_string < len(image):
+        return None, "dmd5100-report-string-reference-outside-image"
     if descriptor & 3 or descriptor + 8 > len(image):
         return None, "dmd5100-descriptor-outside-image"
     payload, mode, halfwords = struct.unpack_from("<IHH", image, descriptor)
@@ -97,18 +107,25 @@ def _profile_at(image: bytes, entry: int) -> tuple[dict | None, str]:
     payload_end = payload + payload_size
     if (payload & 1 or payload < 0 or payload_end != descriptor or payload_end > len(image)):
         return None, "dmd5100-payload-range-unclosed"
-    filename_limit = min(descriptor + 0x40, len(image))
-    if not descriptor + 8 <= filename < filename_limit:
-        return None, "dmd5100-readonly-reference-unlinked"
-    terminator = image.find(b"\0", filename, filename_limit)
-    if terminator <= filename:
+    driver_end = entry + _DRIVER_SIZE
+    if adr_report_string:
+        # The string replaces the final literal slot and ends the driver.
+        driver_end, report_string_limit = entry + 0xF0, min(entry + 0x130, len(image))
+        if report_string != driver_end:
+            return None, "dmd5100-readonly-reference-unlinked"
+    else:
+        report_string_limit = min(descriptor + 0x40, len(image))
+        if not descriptor + 8 <= report_string < report_string_limit:
+            return None, "dmd5100-readonly-reference-unlinked"
+    terminator = image.find(b"\0", report_string, report_string_limit)
+    if terminator <= report_string:
         return None, "dmd5100-readonly-string-unclosed"
-    filename_span = (filename, terminator + 1)
+    report_string_span = (report_string, terminator + 1)
     callers = _callers(image, entry)
     if len(callers) != 1:
         return None, "dmd5100-caller-missing-or-ambiguous"
     caller = callers[0]
-    intervals = ((entry, entry + _DRIVER_SIZE), (payload, payload_end), (descriptor, descriptor + 8), filename_span, (caller, caller + 4))
+    intervals = ((entry, driver_end), (payload, payload_end), (descriptor, descriptor + 8), report_string_span, (caller, caller + 4))
     for index, (start, end) in enumerate(intervals):
         if not 0 <= start < end <= len(image):
             return None, "dmd5100-loaded-interval-outside-image"
@@ -119,7 +136,7 @@ def _profile_at(image: bytes, entry: int) -> tuple[dict | None, str]:
         return None, reason
     all_intervals = intervals + callee_intervals
     profile = { "signature": _PROFILE_SIGNATURE, "admission": "temporary-evidence-gated", "entry_file_offset": entry, "caller_file_offset": caller,
-        "callee_entries": tuple(sorted(set(calls))), "descriptor_file_offset": descriptor, "filename_file_interval": filename_span, "payload_file_offset":
+        "callee_entries": tuple(sorted(set(calls))), "descriptor_file_offset": descriptor, "report_string_interval": report_string_span, "payload_file_offset":
         payload, "mode": mode, "halfword_count": halfwords, "pair_count": halfwords // 2, "payload_bytes": payload_size, "completion_byte_address": completion,
         "failure_report_code": struct.unpack_from("<H", image, entry + 0xD6)[0] & 0xFF, "source_intervals": tuple(sorted(set(all_intervals))), }
     if not legacy:

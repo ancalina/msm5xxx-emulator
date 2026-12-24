@@ -56,6 +56,7 @@ typedef unsigned MemTxAttrs;
 #define MSM5XXX_POC_LCD_PORTS 4
 #define MSM5XXX_POC_LCD_SIZE 0x1000
 #define MSM5XXX_POC_UPPER_NOR_BASE 0x02800000
+#define MSM5XXX_POC_UPPER_NOR_SIZE 0x00800000
 static const hwaddr msm5xxx_poc_lcd_bases[4]={0x02000000,0x02800000,0x02c00000,0x02200000};
 typedef struct CPUState { bool running; struct { bool can_do_io; } neg; } CPUState;
 static CPUState cpu;
@@ -130,6 +131,7 @@ static void memory_region_init_io(MemoryRegion*r,void*m,const MemoryRegionOps*op
  (void)m;(void)n;(void)size; MSM5xxxPOCLCDPort*port=p;r->id=port->index;registered[port->index]=ops;initialized++;
 }
 static void memory_region_add_subregion(void*m,hwaddr b,MemoryRegion*r) {(void)m;(void)b;(void)r;}
+static hwaddr msm5xxx_poc_upper_nor_base(const MSM5xxxPOCMachineState*s) { (void)s; return MSM5XXX_POC_UPPER_NOR_BASE; }
 static void register_ports(MSM5xxxPOCMachineState*s,bool upper_nor_enabled,bool direct_x16_nor_enabled) {
  void *machine=NULL;unsigned i;
 '''+registration+r'''

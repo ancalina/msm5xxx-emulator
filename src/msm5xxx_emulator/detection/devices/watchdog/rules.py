@@ -130,9 +130,13 @@ def find_watchdog_profile(image: bytes) -> tuple[dict[str, object] | None, str]:
         return profile, reason
     from msm5xxx_emulator.detection.devices.watchdog.leaf import find_leaf_watchdog_profile
     profile = find_leaf_watchdog_profile(image)
+    if profile is not None:
+        return profile, "watchdog-byte-pulse-periodic-and-rebuild-reset-owner-closed"
+    from msm5xxx_emulator.detection.devices.watchdog.halt import find_halt_watchdog_profile
+    profile = find_halt_watchdog_profile(image)
     if profile is None:
         return None, reason
-    return profile, "watchdog-byte-pulse-periodic-and-rebuild-reset-owner-closed"
+    return profile, "watchdog-byte-pulse-periodic-and-halt-owner-closed"
 
 def watchdog_pulse_claim(address: int, owner: str = 'watchdog-pulse') -> ResourceClaim:
     """Claim the native byte port used by the watchdog.
