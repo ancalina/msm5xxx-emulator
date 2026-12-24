@@ -1,7 +1,7 @@
 """Source-linked display block properties."""
-from .indexed_sub565 import find_indexed_sub565_port
+from .indexed_sub565 import find_indexed_sub565
 
 
 def machine_properties(image, config):
-    port = find_indexed_sub565_port(image)
-    return [] if port is None else [f"sub-lcd={port:x}"]
+    panel = find_indexed_sub565(image)
+    return [] if panel is None else [f"sub-lcd={panel['port']:x}"]
