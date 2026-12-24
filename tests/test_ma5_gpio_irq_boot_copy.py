@@ -23,9 +23,9 @@ from corpus import FIRMWARE_ROOT
 ROOT = FIRMWARE_ROOT
 FIRMWARE = ROOT / 'KTFT_X3500_verX3p56.73.0_riffdump_clean.bin'
 
-class SD810ConditionalInstall(unittest.TestCase):
+class GPIOConditionalInstallTests(unittest.TestCase):
     def test_general_store_offset_and_route(self):
-        firmware = ROOT / 'LG-SD810-General.bin'
+        firmware = ROOT / 'SXS1V306_memory.bin'
         if not firmware.is_file():
             self.skipTest('firmware corpus unavailable')
         image = firmware.read_bytes()

@@ -1,4 +1,4 @@
-"""Exercise the source-qualified SD810 GPIO edge latch."""
+"""Exercise the source-qualified GPIO status edge latch."""
 from native_source import read_native_source
 import subprocess
 import tempfile
@@ -6,11 +6,11 @@ import unittest
 from pathlib import Path
 
 
-class SD810FoldIRQNativeTests(unittest.TestCase):
+class GPIOStatusEdgeIRQNativeTests(unittest.TestCase):
     def test_live_route_edge_polarity_and_ack(self):
         source = read_native_source(Path(__file__).resolve().parents[1] /
                   'native/qemu/msm5xxx-poc.c')
-        start = source.index('static void msm5xxx_poc_sd810_fold_edge(',
+        start = source.index('static void msm5xxx_poc_gpio_status_edge_irq(',
                              source.index('static uint32_t msm5xxx_poc_guest_u32(hwaddr address)\n{'))
         end = source.index('\nstatic ', start + 1)
         ack_start = source.index('static uint16_t msm5xxx_poc_fold_gpio_ack(')
@@ -21,10 +21,10 @@ class SD810FoldIRQNativeTests(unittest.TestCase):
 #include <stdbool.h>
 #include <stdint.h>
 typedef struct {
-    bool sd810_fold_irq_enabled, rex_irq_c80, rex_irq_route_active;
+    bool gpio_input_edge_irq_enabled, rex_irq_c80, rex_irq_route_active;
     bool ma5_irq_configured;
-    uint32_t sd810_fold_group, sd810_fold_vector, sd810_fold_callback;
-    uint32_t sd810_fold_parent_slot, sd810_fold_parent_handler;
+    uint32_t gpio_input_edge_group, gpio_input_edge_vector, gpio_input_edge_callback;
+    uint32_t gpio_input_edge_parent_slot, gpio_input_edge_parent_handler;
     uint8_t msm[0x1000], rex_irq_backing[0x60];
     uint16_t rex_irq_pending[3];
 } MSM5xxxPOCMachineState;
@@ -50,34 +50,34 @@ static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; upd
 ''' + source[start:end] + '\n' + source[ack_start:ack_end] + r'''
 int main(void) {
     MSM5xxxPOCMachineState s = {
-        .sd810_fold_irq_enabled=true, .rex_irq_c80=true, .rex_irq_route_active=true,
-        .sd810_fold_group=0x1000100, .sd810_fold_vector=0x1000200,
-        .sd810_fold_callback=0x101, .sd810_fold_parent_slot=0x10000ac,
-        .sd810_fold_parent_handler=0x201,
+        .gpio_input_edge_irq_enabled=true, .rex_irq_c80=true, .rex_irq_route_active=true,
+        .gpio_input_edge_group=0x1000100, .gpio_input_edge_vector=0x1000200,
+        .gpio_input_edge_callback=0x101, .gpio_input_edge_parent_slot=0x10000ac,
+        .gpio_input_edge_parent_handler=0x201,
     };
     s.msm[0xca4]=1; /* Enabled, falling edge selected. */
-    msm5xxx_poc_sd810_fold_edge(&s, 1, 0);
+    msm5xxx_poc_gpio_status_edge_irq(&s, 1, 0);
     assert(s.rex_irq_backing[8] == 1 && s.rex_irq_pending[1] == 0x2000 && updates == 1);
     assert(msm5xxx_poc_fold_gpio_ack(1, 0) == 1);
     assert(msm5xxx_poc_fold_gpio_ack(1, 1) == 0);
     assert(msm5xxx_poc_fold_gpio_ack(1, 0x8001) == 0x8000);
     s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1); /* Wrong polarity. */
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Wrong polarity. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1] && updates == 1);
     s.msm[0xcb0]=1;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1);
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1);
     assert(s.rex_irq_backing[8] == 1 && s.rex_irq_pending[1] == 0x2000 && updates == 2);
     s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0; valid=false;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1); /* Live descriptor no longer matches. */
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Live descriptor no longer matches. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1] && updates == 2);
     valid=true; s.msm[0xca4]=0;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1); /* GPIO disabled. */
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* GPIO disabled. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1]);
     s.msm[0xca4]=1; s.ma5_irq_configured=true;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1); /* Separate IRQ owner. */
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Separate IRQ owner. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1]);
     s.ma5_irq_configured=false; callback_valid=false;
-    msm5xxx_poc_sd810_fold_edge(&s, 0, 1); /* Callback not installed. */
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Callback not installed. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1]);
     return 0;
 }

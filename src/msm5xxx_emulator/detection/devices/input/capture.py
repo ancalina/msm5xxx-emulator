@@ -4,7 +4,7 @@ from __future__ import annotations
 from msm5xxx_emulator.detection.devices.input.boot_keysense import find_boot_keysense_release
 from msm5xxx_emulator.detection.devices.input.boot_rules import detect_guest_owned_status_72c
 from msm5xxx_emulator.detection.devices.input.rules import find_board_status_input
-from msm5xxx_emulator.detection.devices.input.sd810 import sd810_gpio_board_status_profile
+from msm5xxx_emulator.detection.devices.input.board_gpio_status import board_gpio_status_profile
 
 def capture_boot_key(layout) -> tuple[dict | None, str | None]:
     """Capture reset-linked boot-key evidence when the firmware loads at zero."""
@@ -31,9 +31,9 @@ def capture_status(layout):
     guest_owned_status_72c, status_72c_note = detect_guest_owned_status_72c(layout.primary_image)
     if status_72c_note is not None:
         layout.detection_notes.append(status_72c_note)
-    sd810_profile = sd810_gpio_board_status_profile(layout.primary_image)
+    gpio_status_profile = board_gpio_status_profile(layout.primary_image)
     source_info: dict = {}
-    board_status_input = find_board_status_input(layout.primary_image, layout.detection_notes, sd810_profile=sd810_profile, source_info=source_info,)
+    board_status_input = find_board_status_input(layout.primary_image, layout.detection_notes, gpio_status_profile=gpio_status_profile, source_info=source_info,)
     if board_status_input is not None and not source_info.get("native_default", False):
         layout.detection_notes.append("Thumb byte-status mask/branch/debounce shape detected board-status input")
         if board_status_input.mask == 0x04:
@@ -42,8 +42,4 @@ def capture_status(layout):
     from .sio_dte import find_sio_dte_input
     if find_sio_dte_input(layout.primary_image) is not None:
         layout.detection_notes.append("SIO ioctl DTE-ready GPIO: disconnected idle")
-    return guest_owned_status_72c, sd810_profile, board_status_input
-
-from .boot_rules import detect_guest_owned_status_72c
-from .rules import find_board_status_input
-from .sd810 import sd810_gpio_board_status_profile
+    return guest_owned_status_72c, gpio_status_profile, board_status_input

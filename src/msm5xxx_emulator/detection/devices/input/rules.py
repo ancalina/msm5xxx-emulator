@@ -8,7 +8,7 @@ from msm5xxx_emulator.detection.devices.input.table7 import find_table7_matrix
 from msm5xxx_emulator.detection.devices.input.scanner import scanner_at
 from msm5xxx_emulator.detection.devices.input.scanner_arm_clock import arm_clock_scanner_at
 from msm5xxx_emulator.detection.devices.input.scanner_direct import direct_scanner_at
-from msm5xxx_emulator.detection.devices.input.sd810 import sd810_gpio_board_status_profile
+from msm5xxx_emulator.detection.devices.input.board_gpio_status import board_gpio_status_profile
 from msm5xxx_emulator.detection.devices.input.seven_row import find_seven_row_board_status
 from msm5xxx_emulator.detection.devices.input.scanner_gated import gated_scanner_at
 from msm5xxx_emulator.detection.devices.input.flip_contacts import find_flip_status, find_fold_poll
@@ -75,9 +75,9 @@ def _board_status_and_flags(image: bytes, start: int) -> bool:
     return (clear < join < end - 4 and image[join:join + 2] == b"\x28\x1c" and (target := facts_for(image).thumb_call_target(join + 2)) is not None and 0 <=
         target < len(image) and any(image[pos:pos + 2] == b"\x5f\x25" for pos in range(clear + 10, join, 2)))
 
-_SD810_UNSET = object()
+_BOARD_GPIO_STATUS_UNSET = object()
 
-def find_board_status_input(image: bytes, notes: list[str] | None = None, *, sd810_profile: tuple[int, int, int] | None | object = _SD810_UNSET, source_info:
+def find_board_status_input(image: bytes, notes: list[str] | None = None, *, gpio_status_profile: tuple[int, int, int] | None | object = _BOARD_GPIO_STATUS_UNSET, source_info:
     dict | None = None) -> BoardStatusInput | None:
     """Accept one unique source-closed board contact and its default level."""
     boot_inputs = find_boot_download_inputs(image)
@@ -108,9 +108,9 @@ def find_board_status_input(image: bytes, notes: list[str] | None = None, *, sd8
         found.add(BoardStatusInput(fold["address"], fold["mask"], fold["default"]))
         if notes is not None:
             notes.append("table-driven keypad fold input high")
-    sd810 = (sd810_gpio_board_status_profile(image) if sd810_profile is _SD810_UNSET else sd810_profile)
-    if sd810 is not None:
-        found.add(BoardStatusInput(*sd810))
+    gpio_status = (board_gpio_status_profile(image) if gpio_status_profile is _BOARD_GPIO_STATUS_UNSET else gpio_status_profile)
+    if gpio_status is not None:
+        found.add(BoardStatusInput(*gpio_status))
     # This compiler layout loads the GPIO literal before saving registers.
     for match in re.finditer(b"\xb0\xb5\x00\x78", image):
         start = match.start() - 2

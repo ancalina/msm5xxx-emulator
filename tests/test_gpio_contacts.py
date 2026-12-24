@@ -14,9 +14,9 @@ class GPIOContactTests(unittest.TestCase):
         transport = Transport.__new__(Transport)
         transport.config = SimpleNamespace(
             board_status_input=BoardStatusInput(0x03000720, 1, 1),
-            sd810_gpio_profile=(0x03000720, 1, 1))
+            board_gpio_status_profile=(0x03000720, 1, 1))
         transport.board_status_snapshot = {"level": 1}
-        transport._sd810_fold_source_closed = False
+        transport._board_gpio_status_irq_source_closed = False
         transport.input_socket = Mock()
         transport.decoder = SimpleNamespace(input_error="")
         session = Session(Path("qemu"), Path("image.bin"))
@@ -24,7 +24,7 @@ class GPIOContactTests(unittest.TestCase):
         self.assertFalse(session.set_contact_level(0, False))
         session.transport = transport
         self.assertEqual(session.list_contacts(), [])
-        transport._sd810_fold_source_closed = True
+        transport._board_gpio_status_irq_source_closed = True
         self.assertEqual(session.list_contacts(), [{"pin": 0, "role": None, "level": True}])
         for pin, level in [(True, False), (1, False), (0, 0), (0, "low")]:
             self.assertFalse(session.set_contact_level(pin, level))

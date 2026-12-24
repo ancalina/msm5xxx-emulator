@@ -702,8 +702,8 @@ class StaticControllerCandidateTests(unittest.TestCase):
     def test_c80_group10_relocated_vector_three_peer_topology(self) -> None:
         root = firmware_path()
         expected = {
-            "LG-SD810-General.bin": (0x00A41C18, 0x3694),
-            "LG-SD810-AfterSKTVer.bin": (0x00A2A48C, 0x3520),
+            "SXS1V306_memory.bin": (0x00A41C18, 0x3694),
+            "SXS2V309_memory.bin": (0x00A2A48C, 0x3520),
         }
         for name, (source, wrapper) in expected.items():
             image = (root / name).read_bytes()
@@ -724,7 +724,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
             self.assertEqual(candidate["pending_ack_semantics"],
                              "write-one-to-clear")
 
-        image = bytearray((root / "LG-SD810-General.bin").read_bytes())
+        image = bytearray((root / "SXS1V306_memory.bin").read_bytes())
         record = image.find(struct.pack(
             "<4I", 0x00A41C18, 0x01800000, 0x140, 0x01800140,
         ), 0, 0x20000)
@@ -740,7 +740,7 @@ class StaticControllerCandidateTests(unittest.TestCase):
                          "copied-vector-route-not-closed")
 
         changed = bytearray(
-            (root / "LG-SD810-General.bin").read_bytes()
+            (root / "SXS1V306_memory.bin").read_bytes()
         )
         changed[0x000C1870 + 0x104] ^= 1
         rejected = find_rex_static_controller_callback_candidate(
@@ -792,8 +792,8 @@ class StaticControllerCandidateTests(unittest.TestCase):
         root = firmware_path()
         cases = (
             ("KTFT_X3500_verX3p56.73.0_riffdump_clean.bin", RAM_5000, 0x188),
-            ("LG-SD810-General.bin", RAM_5100, 0x1B6),
-            ("LG-SD810-AfterSKTVer.bin", RAM_5100, 0x1B6),
+            ("SXS1V306_memory.bin", RAM_5100, 0x1B6),
+            ("SXS2V309_memory.bin", RAM_5100, 0x1B6),
             ("incoming-20260814/LG-KP8500.bin", RAM_5100, 0x1B6),
         )
         for name, ram, size in cases:

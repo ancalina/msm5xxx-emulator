@@ -1724,25 +1724,26 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("matrix-key-irq requires row wires, their contact and the C80 route");
         exit(EXIT_FAILURE);
     }
-    if (s->sd810_fold_irq_enabled) {
+    if (s->gpio_input_edge_irq_enabled) {
         uint64_t ram_end = (uint64_t)s->ram_base + machine->ram_size;
         if (!s->board_status_input_enabled ||
             s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720 ||
             s->board_status_input_mask != 1 ||
-            s->board_status_input_descriptor != 0x01816618 ||
+            s->board_status_input_descriptor < s->ram_base ||
+            (uint64_t)s->board_status_input_descriptor + 0x18 > ram_end ||
             !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
             s->rex_irq_bank_count != 2 ||
-            s->sd810_fold_group < s->ram_base ||
-            (uint64_t)s->sd810_fold_group + 0x14 > ram_end ||
-            s->sd810_fold_vector < s->ram_base ||
-            (uint64_t)s->sd810_fold_vector + 4 > ram_end ||
-            s->sd810_fold_parent_slot < s->ram_base ||
-            (uint64_t)s->sd810_fold_parent_slot + 4 > ram_end ||
-            (s->sd810_fold_callback & ~1u) >= s->primary_nor_size ||
-            (s->sd810_fold_parent_handler & ~1u) >= s->primary_nor_size) {
-            error_report("sd810-fold-irq requires the matching GPIO and two-bank IRQ route");
+            s->gpio_input_edge_group < s->ram_base ||
+            (uint64_t)s->gpio_input_edge_group + 0x14 > ram_end ||
+            s->gpio_input_edge_vector < s->ram_base ||
+            (uint64_t)s->gpio_input_edge_vector + 4 > ram_end ||
+            s->gpio_input_edge_parent_slot < s->ram_base ||
+            (uint64_t)s->gpio_input_edge_parent_slot + 4 > ram_end ||
+            (s->gpio_input_edge_callback & ~1u) >= s->primary_nor_size ||
+            (s->gpio_input_edge_parent_handler & ~1u) >= s->primary_nor_size) {
+            error_report("gpio-input-edge-irq requires the matching GPIO and two-bank IRQ route");
             exit(EXIT_FAILURE);
         }
     }
@@ -3323,14 +3324,16 @@ void msm5xxx_poc_init(MachineState *machine)
     }
     if (s->board_status_input_enabled &&
         (!s->matrix_input_enabled || s->matrix_input_wires) &&
-        s->board_status_input_descriptor == 0x01816618 &&
+        s->board_status_input_descriptor >= s->ram_base &&
+        (uint64_t)s->board_status_input_descriptor + 0x18 <=
+            (uint64_t)s->ram_base + machine->ram_size &&
         s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x720 &&
         s->board_status_input_mask == 1) {
-        memory_region_init_io(&s->sd810_accessory_input, OBJECT(machine),
-                              &msm5xxx_poc_sd810_accessory_ops, s,
-                              "msm5xxx-poc.sd810-accessory-input", 2);
+        memory_region_init_io(&s->gpio_accessory_input, OBJECT(machine),
+                              &msm5xxx_poc_gpio_accessory_ops, s,
+                              "msm5xxx-poc.gpio-accessory-input", 2);
         memory_region_add_subregion_overlap(get_system_memory(),
-            MSM5XXX_POC_MSM_BASE + 0x724, &s->sd810_accessory_input, 2);
+            MSM5XXX_POC_MSM_BASE + 0x724, &s->gpio_accessory_input, 2);
     }
     if (s->matrix_input_external_wires) {
         uint32_t addresses[] = { s->matrix_input_address,

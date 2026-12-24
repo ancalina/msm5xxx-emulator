@@ -31,7 +31,7 @@ class SV130KeypadTest(unittest.TestCase):
         decoder = QemuDecoder(config)
         profile = decoder.direct_input_profile
         self.assertTrue(sv130_keypad_source(image, config, profile))
-        self.assertFalse(sv130_keypad_source(image, SimpleNamespace(model='LG-SD810'), profile))
+        self.assertFalse(sv130_keypad_source(image, SimpleNamespace(model=None), profile))
         changed_config = copy.copy(config)
         changed_config.overlays = []
         self.assertFalse(sv130_keypad_source(image, changed_config, profile))

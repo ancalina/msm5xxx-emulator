@@ -263,7 +263,7 @@ def legacy_owner(layout: str, addr: int) -> str | None:
     if 0x030006E8 <= addr < 0x03000724:
         return "legacy:gpio-bank"
     if layout != "MSM5105-style" and addr == 0x03000724:
-        return "legacy:sd810-accessory"
+        return "legacy:gpio-accessory"
     if layout in ("MSM5100-style", "MSM5500-style") and addr == 0x03000728:
         return "legacy:gpio728-raster"
     if 0x0300074C <= addr < 0x03000758:

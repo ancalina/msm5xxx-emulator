@@ -1242,7 +1242,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t board_status_peer_address;
     uint8_t board_status_peer_mask, board_status_peer_level;
     uint32_t board_status_peer_events, board_status_peer_rejections;
-    MemoryRegion sd810_accessory_input;
+    MemoryRegion gpio_accessory_input;
     MemoryRegion matrix_input;
     MemoryRegion matrix_input_encoded_row;
     MemoryRegion mmio;
@@ -1355,9 +1355,9 @@ struct MSM5xxxPOCMachineState {
     uint8_t board_status_input_level;
     uint32_t board_status_input_events;
     uint32_t board_status_input_rejections;
-    bool sd810_fold_irq_enabled;
-    uint32_t sd810_fold_group, sd810_fold_vector, sd810_fold_callback;
-    uint32_t sd810_fold_parent_slot, sd810_fold_parent_handler;
+    bool gpio_input_edge_irq_enabled;
+    uint32_t gpio_input_edge_group, gpio_input_edge_vector, gpio_input_edge_callback;
+    uint32_t gpio_input_edge_parent_slot, gpio_input_edge_parent_handler;
     bool matrix_input_gpio;
     uint32_t matrix_input_gpio_port[3];
     uint8_t matrix_input_gpio_mask[3];
@@ -1828,7 +1828,7 @@ uint64_t msm5xxx_poc_ma5_irq_read(MSM5xxxPOCMachineState *s,
 void msm5xxx_poc_ma5_irq_write(MSM5xxxPOCMachineState *s,
                                      hwaddr offset, uint64_t value, unsigned size);
 extern const MemoryRegionOps msm5xxx_poc_ma5_trigger_ops;
-extern const MemoryRegionOps msm5xxx_poc_sd810_accessory_ops;
+extern const MemoryRegionOps msm5xxx_poc_gpio_accessory_ops;
 extern const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops;
 uint64_t msm5xxx_poc_halfword_backing_read(MSM5xxxPOCMachineState *s,
                                                  hwaddr offset, unsigned size);
@@ -2371,8 +2371,8 @@ void msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,
 char *msm5xxx_poc_get_legacy_decoder(Object *obj, Error **errp);
 void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_sd810_fold_irq(Object *obj, Error **errp);
-void msm5xxx_poc_set_sd810_fold_irq(Object *obj, const char *value,
+char *msm5xxx_poc_get_gpio_input_edge_irq(Object *obj, Error **errp);
+void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
                                            Error **errp);
 char *get_verification_pause(Object *obj, Error **errp);
 void set_verification_pause(Object *obj, const char *value, Error **errp);

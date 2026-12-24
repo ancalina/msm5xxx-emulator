@@ -84,8 +84,9 @@ def owner(name):
     accessor = bool(re.match(r'(get|set)_', name))
     name = re.sub(r'^(get|set)_', '', name)
     groups = (
+        ('input', r'^gpio_(accessory|status_edge_irq|input_edge_irq)'),
         ('gpio-eeprom', r'24lcxx|eeprom|gpio|board_status|board_revision'),
-        ('input', r'matrix|input|encoded|sd810_(accessory|fold)|contact|keysense|halfword|low5|row734|loop_|kp_'),
+        ('input', r'matrix|input|encoded|contact|keysense|halfword|low5|row734|loop_|kp_'),
         ('uart', r'uart'),
         ('display', r'lcd|display|dmd|dc0|rgb|pixel|framebuffer|indexed_18'),
         ('flash', r'nor|nand|flash|boot_storage|boot_control|ram_reserved|memory_profile|spi_nv|protected|whole_primary|intel_adjacent|sharp_primary|amd_'),

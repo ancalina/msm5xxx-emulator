@@ -76,7 +76,7 @@ void msm5xxx_poc_block_register(MSM5xxxPOCBlock *block);
  *        | (board-rev, eeprom, rex-irq,                 |
  *        | matrix, boot-contact, companion, raw-nand). |
  *        | Off-chip: pause-timer (0x04800020+4).       | Off-chip; disjoint.
- *     2  | tone (+0x6b8), sd810-acc (+0x724),          | Legacy MMIO; overlap
+ *     2  | tone (+0x6b8), board_gpio-acc (+0x724),          | Legacy MMIO; overlap
  *        | sleep-counter (+0x740), a80-clock (+0x7a0), | rejected at init.
  *        | a80-irq (+0xa80),                          |
  *        | uart-console (dyn, 0x24/0x38),              |

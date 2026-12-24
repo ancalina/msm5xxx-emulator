@@ -1204,11 +1204,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "board-status-descriptor",
         "Experimental live descriptor guard for halfword status GPIO");
-    object_class_property_add_str(oc, "sd810-fold-irq",
-                                  msm5xxx_poc_get_sd810_fold_irq,
-                                  msm5xxx_poc_set_sd810_fold_irq);
+    object_class_property_add_str(oc, "gpio-input-edge-irq",
+                                  msm5xxx_poc_get_gpio_input_edge_irq,
+                                  msm5xxx_poc_set_gpio_input_edge_irq);
     object_class_property_set_description(
-        oc, "sd810-fold-irq", "Source-qualified GPIO0 edge route");
+        oc, "gpio-input-edge-irq", "Source-qualified GPIO0 edge route");
     object_class_property_add_str(oc, "matrix-input",
                                   msm5xxx_poc_get_matrix_input,
                                   msm5xxx_poc_set_matrix_input);

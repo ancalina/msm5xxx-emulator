@@ -135,11 +135,11 @@ class TransportInput:
                 or getattr(self, "_descriptor_scan_status_source_closed", False)):
             # The default is source-proven; its edge IRQ is not modeled yet.
             return False
-        if (getattr(self.config, "sd810_gpio_profile", None) == (0x03000720, 1, 1) and profile is not None
+        if (getattr(self.config, "board_gpio_status_profile", None) == (0x03000720, 1, 1) and profile is not None
                 and (profile.address, profile.mask) == (0x03000720, 1)):
             # The UI name is inferred: the source proves the logical status
             # produces open/closed events and gates keys, not the sensor type.
-            if not getattr(self, "_sd810_fold_source_closed", False):
+            if not getattr(self, "_board_gpio_status_irq_source_closed", False):
                 return False
         mask = _fold_mask(matrix, profile) if profile is not None else 0
         return (mask > 0 and mask & (mask - 1) == 0
@@ -148,7 +148,7 @@ class TransportInput:
     def list_contacts(self) -> list[dict]:
         """Source-proven physical pins with levels from native readback."""
         profile = self.config.board_status_input
-        if (not getattr(self, "_sd810_fold_source_closed", False)
+        if (not getattr(self, "_board_gpio_status_irq_source_closed", False)
                 or not self.can_set_fold() or profile is None
                 or (profile.address, profile.mask) != (0x03000720, 1)):
             return []

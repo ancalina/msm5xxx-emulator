@@ -75,31 +75,35 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         board_status = BoardStatusInput(0x03000720, 1, 1)
         self.config.board_status_input = board_status
     seven_row_status = find_seven_row_board_status(detector_image)
-    sd810_status = (board_status is not None and getattr(self.config, "sd810_gpio_profile", None) == (0x03000720, 1, 1) and self.config.chipset == "MSM5100" and
+    gpio_status_descriptor = (board_gpio_status_descriptor(detector_image)
+        if getattr(self.config, "board_gpio_status_profile", None) == (0x03000720, 1, 1)
+        else None)
+    board_gpio_status = (board_status is not None and gpio_status_descriptor is not None and
+        getattr(self.config, "board_gpio_status_profile", None) == (0x03000720, 1, 1) and self.config.chipset == "MSM5100" and
         (board_status.address, board_status.mask, board_status.default) == (0x03000720, 1, 1))
     if board_status is not None:
         machine += ',' + _required_board_contact_property_value(board_status)
-        if sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed:
+        if board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed:
             # The firmware keeps the port pointer in descriptor + 4.
             # Native code verifies it before overlaying this input bit.
-            descriptor = 0x01816618 if sd810_status else int(direct['descriptor_pointer'])
+            descriptor = gpio_status_descriptor if board_gpio_status else int(direct['descriptor_pointer'])
             machine += f",board-status-descriptor={descriptor:x}"
     fold_irq = None
-    if (sd810_status and direct is not None and not experimental_ma5_irq and type(direct.get("raw_enqueue")) is int):
+    if (board_gpio_status and direct is not None and not experimental_ma5_irq and type(direct.get("raw_enqueue")) is int):
         bridge = direct.get("timer_bridge")
         route = bridge.get("irq_route") if isinstance(bridge, dict) else None
         if isinstance(route, dict):
-            fold_irq = sd810_fold_irq_source(detector_image, int(direct["raw_enqueue"]) - self.config.load_address, route,)
-    self._sd810_fold_source_closed = fold_irq is not None
+            fold_irq = board_gpio_status_irq_source(detector_image, int(direct["raw_enqueue"]) - self.config.load_address, route,)
+    self._board_gpio_status_irq_source_closed = fold_irq is not None
     if fold_irq is not None:
         group, vector, callback, slot, handler = fold_irq
         callback = ((callback & ~1) + self.config.load_address) | 1
         handler = ((handler & ~1) + self.config.load_address) | 1
-        machine += (f",sd810-fold-irq={group:x}:{vector:x}:{callback:x}:"
+        machine += (f",gpio-input-edge-irq={group:x}:{vector:x}:{callback:x}:"
                     f"{slot:x}:{handler:x}")
     if (direct is not None and direct is not legacy_keypad and direct.get("grammar") == "direct-low-nibble-6-row-v1" and int(direct.get("sense_bits", 0)) == 4):
         wiring = direct_row_wiring_from_profile(detector_image, self.config, direct,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         gpio_property = wiring.pop("row_gpio_property") if wiring is not None else None
         if wiring is not None:
             direct.update(wiring)
@@ -190,21 +194,21 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             machine += "," + _required_board_contact_property_value(fold)
             self._fold_level_only = True
             self.config.detection_notes.append("fold GPIO input: open/high default; its edge interrupt is not modelled")
-    if experimental_low5 or sd810_status or descriptor_contact_source_closed or rotated_contact_source_closed:
+    if experimental_low5 or board_gpio_status or descriptor_contact_source_closed or rotated_contact_source_closed:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
         if low5_property is not None:
             if "matrix-halfword-five-wires=" not in machine:
                 machine += f",{low5_property}"
-            if sd810_status:
-                verified = qemu_sd810_sxs_menu_selection(detector_image, self.config, direct)
+            if board_gpio_status:
+                verified = qemu_descriptor_menu_highlight_contact(detector_image, self.config, direct)
                 if verified is not None:
                     direct = verified
                     self.decoder.direct_input_profile = direct
                     self.decoder.direct_input_positions = (self.decoder._direct_matrix_positions(direct))
             self.matrix_input_profile = direct
-            if sd810_status:
+            if board_gpio_status:
                 # The pre-scan active-low contact emits the KEYEMUL E event.
-                direct["sd810_end_contact"] = True
+                direct["descriptor_end_contact"] = True
             self.config.detection_notes.append("QEMU five-column matrix temporary: descriptor/selector-gated electrical input")
             if (self.rex_c80_profile is None and self.rex_w1c_profile is None and self.rex_stack_w1c_profile is None):
                 input_rex_property, input_rex_reject = (qemu_low5_rex_c80_property(self.config, direct))
@@ -289,14 +293,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                     "active-low scan contact; numeric semantics from same-image table")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = table_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Table-driven seven-row keypad: numeric contacts from the column/event loop and copied row table")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = sparse_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -306,14 +310,14 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append(note)
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = encoded_ports_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Encoded keypad: numeric inputs from the linked two-port event lookup")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = byte_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             if profile.get("shared_released_column") is not None:
                 column_property = "," + _required_board_contact_property_value(board_status)
@@ -333,27 +337,27 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Byte GPIO keypad: physical row pins and numeric contacts from the linked scan loop")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = dispatch_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Descriptor keypad: counter bounds, row dispatch and numeric contacts source-closed")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = pair_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Seven-row keypad: copied GPIO descriptor, row wiring and event-pair consumers source-closed")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = mapped_seven_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             self.config.detection_notes.append("Seven-row keypad: reset-owned selector map and numeric lookup source-closed")
     if self.matrix_input_profile is None and direct is None:
-        status_claimed = sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed
+        status_claimed = board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed
         property_value, profile = five_column_row_property(detector_image, self.config,
             status_descriptor_claimed=status_claimed)
         if property_value is None and not status_claimed:
@@ -379,7 +383,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Five-column keypad with GPIO status contacts")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = halfword_jump_row_property(detector_image, self.config,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -391,7 +395,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = three_port_row_property(detector_image, self.config,
             irq=self.rex_c80_profile is not None,
-            status_descriptor_claimed=(sd810_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
+            status_descriptor_claimed=(board_gpio_status or self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed))
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -524,13 +528,14 @@ REQUIRES = {'project_external_input': ('input.row_fallback_projection', 'project
     'qemu_split_port_matrix_property'), 'qemu_legacy_descriptor_low5_matrix_property': ('input.transport_projection', 'qemu_legacy_descriptor_low5_matrix_property'), 'qemu_legacy_keypad_status_available': ('input.transport_projection',
     'qemu_legacy_keypad_status_available'), 'qemu_lg_matrix_irq_property': ('input.transport_projection', 'qemu_lg_matrix_irq_property'),
     'qemu_low5_matrix_property': ('input.transport_projection', 'qemu_low5_matrix_property'), 'qemu_low5_rex_c80_property': ('input.transport_projection',
-    'qemu_low5_rex_c80_property'), 'qemu_matching_c80_irq': ('input.transport_projection', 'qemu_matching_c80_irq'), 'qemu_sd810_sxs_menu_selection': ('input.transport_projection',
-    'qemu_sd810_sxs_menu_selection'), 'qemu_descriptor_low5_contact_sites': ('input.transport_projection', 'qemu_descriptor_low5_contact_sites'), 'qemu_numeric_matrix_profile': ('input.transport_projection',
+    'qemu_low5_rex_c80_property'), 'qemu_matching_c80_irq': ('input.transport_projection', 'qemu_matching_c80_irq'), 'qemu_descriptor_menu_highlight_contact': ('input.transport_projection',
+    'qemu_descriptor_menu_highlight_contact'), 'qemu_descriptor_low5_contact_sites': ('input.transport_projection', 'qemu_descriptor_low5_contact_sites'), 'qemu_numeric_matrix_profile': ('input.transport_projection',
     'qemu_numeric_matrix_profile'), 'qemu_descriptor_status_source': ('input.transport_projection', 'qemu_descriptor_status_source'), 'qemu_rotated_low5_contact_sites': ('input.transport_projection',
     'qemu_rotated_low5_contact_sites'), 'qemu_seven_row_matrix_property': ('input.transport_projection', 'qemu_seven_row_matrix_property'),
     'qemu_sv130_initial_ram_seed': ('input.transport_projection', 'qemu_sv130_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
-    'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'sd810_fold_irq_source': ('input.sd810',
-    'sd810_fold_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'),
+    'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'board_gpio_status_descriptor': ('input.board_gpio_status',
+    'board_gpio_status_descriptor'), 'board_gpio_status_irq_source': ('input.board_gpio_status',
+    'board_gpio_status_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'),
     'find_descriptor_flip': ('input.flip_contacts', 'find_descriptor_flip'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
     '_required_board_contact_property_value': ('board_contact', 'property_value'), '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata',
     'legacy_irq_route_metadata_valid'), 'qemu_boot_keysense_property': ('input.transport_projection', 'qemu_boot_keysense_property'),

@@ -9,14 +9,15 @@ from msm5xxx_emulator.detection.devices.input.descriptor import _descriptor_mmio
 from msm5xxx_emulator.detection.devices.input.legacy_descriptor_low5 import find_legacy_descriptor_low5_matrix_scanner
 from msm5xxx_emulator.detection.devices.input.split_port_low5 import find_split_port_low5_matrix_scanner
 from msm5xxx_emulator.detection.devices.input.sv130 import sv130_keypad_source
-from msm5xxx_emulator.detection.devices.input.sd810 import sd810_gpio_board_status_profile
+from msm5xxx_emulator.detection.devices.input.board_gpio_status import (board_gpio_status_descriptor, board_gpio_status_event_source,
+                                                                         board_gpio_status_profile)
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS, _samsung_sideband_51_family_metadata
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.arm import _thumb_path_preserves_register, thumb_bl_target, thumb_literal_value
 from msm5xxx_emulator.detection.contracts import boot_storage_profile as _boot_storage_profile
 from msm5xxx_emulator.detection.contracts import source_class_limit as _source_class_limit
 from .matrix import (HOST_INPUT, qemu_legacy_keypad_status_available, qemu_legacy_keypad_source_matches, matrix_senses, qemu_split_port_matrix_property,
-    qemu_legacy_c80_matrix_irq_compatible, qemu_sd810_sxs_menu_selection, qemu_low5_matrix_property, qemu_descriptor_low5_contact_sites, qemu_rotated_low5_contact_sites,
+    qemu_legacy_c80_matrix_irq_compatible, qemu_descriptor_menu_highlight_contact, qemu_low5_matrix_property, qemu_descriptor_low5_contact_sites, qemu_rotated_low5_contact_sites,
     qemu_numeric_matrix_profile, qemu_legacy_descriptor_low5_matrix_property, qemu_descriptor_global_sense_matrix_property, qemu_descriptor_scan_status_source, qemu_lg_matrix_irq_property, qemu_matching_c80_irq)
 from .contacts import (qemu_descriptor_status_source, qemu_low5_rex_c80_property, qemu_sv130_initial_ram_seed, qemu_mapped_scan_gate_property,
     qemu_halfword_matrix_property, qemu_distributed_sideband_producer, qemu_distributed_matrix_property, qemu_seven_row_matrix_property)

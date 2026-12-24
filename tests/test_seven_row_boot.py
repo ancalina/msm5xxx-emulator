@@ -86,7 +86,7 @@ class SevenRowBootTests(unittest.TestCase):
             self.assertFalse(match(image, _COLUMN16_BOOT))
 
     def test_other_firmware_does_not_match_new_profiles(self):
-        for name in ('LG-KP6200.bin', 'LG-SV130.bin', 'LG-SD810-General.bin'):
+        for name in ('LG-KP6200.bin', 'LG-SV130.bin', 'SXS1V306_memory.bin'):
             with self.subTest(name=name):
                 image = firmware_path(name).read_bytes()
                 self.assertIsNone(find_boot_format_nor(image, 0x1000000, 0x800000))
