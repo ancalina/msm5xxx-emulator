@@ -30,6 +30,7 @@ from .split_window import SplitWindow
 from .page_clock import PageClock
 from .linear_gram import LinearGram
 from .index_window import IndexWindow
+from .indexed_gray import IndexedGray
 
 
 
@@ -96,3 +97,6 @@ def apply_source_plan(decoder, plan):
 
     elif choices.get('index_window'):
         decoder._lcd_b0_source_page = IndexWindow(*choices['index_window'])
+
+    elif choices.get('indexed_gray'):
+        decoder._lcd_b0_source_page = IndexedGray(*choices['indexed_gray'])

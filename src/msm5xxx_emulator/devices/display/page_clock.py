@@ -1,6 +1,8 @@
 """Byte RGB332 window panel with a paged monochrome panel mounted a quarter turn away."""
 from __future__ import annotations
 
+from .outside_page import OutsidePage
+
 # Commands followed by operand bytes; the 80-93 grey table is two bytes per level.
 _OPERANDS = {**dict.fromkeys((0x44, 0x48, 0x4c, 0xa3, 0xb6, 0xb7, 0xbc, 0xbd, 0xbe, 0xbf,
                               0xc0, 0xc1, 0xc3, 0xc8, 0xc9, 0xcb, 0xcc, 0xcd, 0xce, 0xcf), 1),
@@ -16,10 +18,8 @@ class PageClock:
 
     def __init__(self, width, height, x_origin, y_origin, columns, pages, column_origin):
         if (any(type(value) is not int or not 1 < value <= 256 for value in (width, height))
-                or any(type(value) is not int or value < 0 for value in (x_origin, y_origin, column_origin))
-                or x_origin + width > 256 or y_origin + height > 256
-                or type(columns) is not int or type(pages) is not int
-                or not (0 < pages <= 8 and 0 < columns <= 132 - column_origin)):
+                or any(type(value) is not int or value < 0 for value in (x_origin, y_origin))
+                or x_origin + width > 256 or y_origin + height > 256):
             raise ValueError('invalid page clock panel dimensions')
         self.width, self.height = width, height
         self.origin = x_origin, y_origin
@@ -28,11 +28,7 @@ class PageClock:
         self.window = {0xbd: x_origin, 0xbf: x_origin + width - 1, 0xbc: y_origin, 0xbe: y_origin + height - 1}
         self.x, self.y = x_origin, y_origin
         self.dirty = False
-        self.columns, self.pages, self.column_origin = columns, pages, column_origin
-        self.memory = bytearray(columns * pages)
-        self.page = self.column = 0
-        self.secondary_dirty = False
-        self.secondary_sequence = 0
+        self.outside = OutsidePage(self.secondary_port, columns, pages, column_origin)
 
     def _publish(self):
         frame = bytes(self.rgb) if self.dirty else None
@@ -65,20 +61,6 @@ class PageClock:
         self.y = self.window[0xbc] if self.y == self.window[0xbe] else self.y + 1 & 255
         return self._publish()
 
-    def _outside(self, command, value):
-        if not command:
-            column = self.column - self.column_origin
-            if self.page < self.pages and 0 <= column < self.columns:
-                self.memory[self.page * self.columns + column] = value
-                self.secondary_dirty = True
-            self.column = min(self.column + 1, 131)
-        elif value & 0xf0 == 0xb0:
-            self.page = value & 15
-        elif value & 0xf0 == 0x10:
-            self.column = self.column & 15 | (value & 15) << 4
-        elif value & 0xf0 == 0:
-            self.column = self.column & 0xf0 | value
-
     def write(self, address, size, value):
         if address not in (self.port, self.port + 2, self.secondary_port, self.secondary_port + 2):
             return False, None
@@ -88,19 +70,10 @@ class PageClock:
             return True, self._command(value)
         if address == self.port + 2:
             return True, self._pixel(value)
-        self._outside(address == self.secondary_port, value)
+        self.outside.write(address, value)
         return True, None
 
     def secondary_snapshot(self):
-        if self.secondary_dirty:
-            self.secondary_dirty = False
-            self.secondary_sequence += 1
         # The firmware draws its clock on its side: page 0 is the right edge of the upright picture.
-        width, height = 8 * self.pages, self.columns
-        frame = b''.join(
-            b'\0\0\0' if self.memory[(self.pages - 1 - x // 8) * height + y] >> (7 - x % 8) & 1 else b'\xff\xff\xff'
-            for y in range(height) for x in range(width))
-        return {'width': width, 'height': height, 'frame': frame,
-                'qualified': bool(self.secondary_sequence), 'enabled': None, 'column_offset': None,
-                'rejection': None, 'port': self.secondary_port, 'sequence': self.secondary_sequence,
-                'detection': 'page-clock-writers'}
+        width, height = 8 * self.outside.pages, self.outside.columns
+        return self.outside.snapshot(width, height, lambda x, y: (y, width - 1 - x), 'page-clock-writers')
