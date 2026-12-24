@@ -1852,13 +1852,21 @@ void msm5xxx_poc_init(MachineState *machine)
         bool intel_c3 = s->whole_primary_x16_enabled &&
                         s->primary_x16_nor_id0 == 0x89 &&
                         s->primary_x16_nor_id1 == 0x88c3;
-        DeviceState *dev = qdev_new(intel_c3 ? TYPE_PFLASH_CFI01 : TYPE_PFLASH_CFI02);
+        /* Mitsubishi parts take command set 1 and a 128-word page program. */
+        bool top_boot_page = !s->whole_primary_x16_enabled &&
+                             s->primary_x16_nor_id0 == 0x1c &&
+                             s->primary_x16_nor_region_count == 2 &&
+                             s->primary_x16_nor_region_size[0] == 0x10000 &&
+                             s->primary_x16_nor_block_count[1] == 8 &&
+                             s->primary_x16_nor_region_size[1] == 0x2000;
+        bool cfi01 = intel_c3 || top_boot_page;
+        DeviceState *dev = qdev_new(cfi01 ? TYPE_PFLASH_CFI01 : TYPE_PFLASH_CFI02);
         unsigned region;
 
         /* The descriptor-selected Toshiba 0x84 device uses DQ7 to detect
          * completion of erase suspend.  Keep other primary NOR profiles on
          * their existing status behavior. */
-        if (!intel_c3 && (s->whole_primary_x16_enabled ||
+        if (!cfi01 && (s->whole_primary_x16_enabled ||
             (s->primary_x16_write_while_suspended &&
              s->primary_x16_nor_id0 == 0x98 &&
              s->primary_x16_nor_id1 == 0x84 &&
@@ -1883,7 +1891,13 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
         qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
-        if (s->primary_x16_nor_region_count && !intel_c3) {
+        if (top_boot_page) {
+            qdev_prop_set_uint32(dev, "num-blocks",
+                                 s->primary_x16_nor_size / 0x2000);
+            qdev_prop_set_uint64(dev, "sector-length", 0x2000);
+            qdev_prop_set_bit(dev, "top-boot", true);
+            qdev_prop_set_bit(dev, "page-program", true);
+        } else if (s->primary_x16_nor_region_count && !intel_c3) {
             for (region = 0; region < s->primary_x16_nor_region_count;
                  region++) {
                 g_autofree char *blocks =
@@ -1910,11 +1924,11 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
         qdev_prop_set_uint8(dev, "width", 2);
-        if (intel_c3) {
+        if (cfi01) {
             qdev_prop_set_uint8(dev, "device-width", 2);
             qdev_prop_set_uint8(dev, "max-device-width", 2);
             qdev_prop_set_bit(dev, "big-endian", false);
-            qdev_prop_set_bit(dev, "sharp-locks", true);
+            qdev_prop_set_bit(dev, "sharp-locks", intel_c3);
             qdev_prop_set_bit(dev, "defer-erase-confirm", true);
         } else {
             qdev_prop_set_uint8(dev, "mappings", 1);
@@ -1926,7 +1940,7 @@ void msm5xxx_poc_init(MachineState *machine)
         qdev_prop_set_uint16(dev, "id1", s->primary_x16_nor_id1);
         qdev_prop_set_uint16(dev, "id2", 0);
         qdev_prop_set_uint16(dev, "id3", 0);
-        if (s->primary_x16_write_while_suspended && !intel_c3) {
+        if (s->primary_x16_write_while_suspended && !cfi01) {
             qdev_prop_set_bit(dev, "write-while-suspended", true);
         }
         qdev_prop_set_string(dev, "name", "msm5xxx-poc.primary-nor");
@@ -3542,8 +3556,9 @@ void msm5xxx_poc_init(MachineState *machine)
             }
         }
         if (s->audio_ma2 && !s->audio_shared_lcd &&
-            s->audio_base >= MSM5XXX_POC_LCD_APERTURE_BASE +
-                             MSM5XXX_POC_LCD_APERTURE_SIZE) {
+            (s->audio_base < MSM5XXX_POC_LCD_APERTURE_BASE ||
+             s->audio_base >= MSM5XXX_POC_LCD_APERTURE_BASE +
+                              MSM5XXX_POC_LCD_APERTURE_SIZE)) {
             MemoryRegionSection section = memory_region_find(
                 get_system_memory(), s->audio_base, s->audio_data_offset + 1);
             bool conflict = section.mr != NULL;

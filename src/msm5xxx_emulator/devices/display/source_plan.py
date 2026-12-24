@@ -20,6 +20,7 @@ from .gram_window import GramWindow
 from .byte_register import ByteRegisterPanel
 from .cursor_raster import CursorRaster
 from .packed_pair import PackedPair
+from .page_clock import PageClock
 
 
 def apply_source_plan(decoder, plan):
@@ -66,3 +67,5 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = CursorRaster(*choices['cursor_raster'])
     elif choices.get('packed_pair'):
         decoder._lcd_b0_source_page = PackedPair(*choices['packed_pair'])
+    elif choices.get('page_clock'):
+        decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])

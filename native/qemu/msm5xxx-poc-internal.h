@@ -2236,6 +2236,9 @@ void msm5xxx_poc_set_matrix_external_wires(Object *obj,
                                                   const char *value,
                                                   Error **errp);
 char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
+                                             Error **errp);
 void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
                                        Error **errp);
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
