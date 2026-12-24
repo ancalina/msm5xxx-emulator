@@ -104,6 +104,13 @@ def _single_bit_line_masks(facts, functions, address: int, width: int, *, descri
     return {mask for mask, seen in operations.items() if found and seen == {'orrs', 'bics'}}
 
 def _direct_byte_gpio_profiles(facts, entries, capacity: int):
+    """Find the wires inside one aligned 32-byte window, else inside any 32 bytes."""
+    return (_windowed_byte_gpio_profiles(facts, entries, capacity, aligned=True) or
+            _windowed_byte_gpio_profiles(facts, entries, capacity, aligned=False))
+
+def _windowed_byte_gpio_profiles(facts, entries, capacity: int, *, aligned: bool):
+    def together(address, other):
+        return address & ~0x1F == other & ~0x1F if aligned else abs(address - other) < 0x20
     functions = _entry_function_tree(facts, entries)
     if functions is None:
         return set()
@@ -114,12 +121,11 @@ def _direct_byte_gpio_profiles(facts, entries, capacity: int):
         0x03000000 <= access.address < 0x10000000 and access.width == 1}
     profiles = set()
     data_ports = reads_by_port & writes_by_port
-    windows = {address & ~0x1F for address, _width in data_ports}
-    candidate_ports = {port for port in writes_by_port if port[0] & ~0x1F in windows}
+    candidate_ports = {port for port in writes_by_port if any(together(port[0], data[0]) for data in data_ports)}
     masks = {port: _single_bit_line_masks(facts, functions, *port) for port in candidate_ports}
     for data_port in data_ports:
         for data_mask in masks.get(data_port, ()):
-            window_ports = {port for port in candidate_ports if port[0] & ~0x1F == data_port[0] & ~0x1F}
+            window_ports = {port for port in candidate_ports if together(port[0], data_port[0])}
             for direction_port in window_ports - {data_port}:
                 if data_mask not in masks.get(direction_port, ()):
                     continue
@@ -131,7 +137,7 @@ def _direct_byte_gpio_profiles(facts, entries, capacity: int):
                             'write' and (access.address, access.width) == clock_port for access in function.accesses)))
                         if not any(_byte_ack_sample(facts, function, data_port[0], direction_port[0], clock_port[0], data_mask, clock_mask) for function in ack_functions):
                             continue
-                        base = min(data_port[0], direction_port[0], clock_port[0]) & ~0x1F
+                        base = min(data_port[0], direction_port[0], clock_port[0]) & (~0x1F if aligned else ~0)
                         if all(base <= address < base + 0x20 for address in (data_port[0], direction_port[0], clock_port[0])):
                             profiles.add((base, data_port[0] - base, data_mask, clock_port[0] - base, clock_mask, direction_port[0] - base, capacity))
     return profiles

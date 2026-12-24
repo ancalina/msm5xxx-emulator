@@ -171,7 +171,7 @@ class DeviceStateMixin:
             config, "eeprom_static_capacity", None
         )
         if eeprom_static_capacity is not None:
-            if eeprom_static_capacity != 0x2000:
+            if eeprom_static_capacity not in (0x2000, 0x8000):
                 raise ValueError("unsupported static EEPROM capacity")
             if config.eeprom_geometry_address is not None:
                 raise ValueError(
@@ -202,7 +202,7 @@ class DeviceStateMixin:
             (config.eeprom_geometry_address is not None
              and (config.eeprom_read_address is not None
                   or config.eeprom_write_address is not None))
-            or (static_capacity == 0x2000
+            or (static_capacity in (0x2000, 0x8000)
                 and config.eeprom_geometry_address is None
                 and config.eeprom_read_address is not None
                 and config.eeprom_write_address is not None)
