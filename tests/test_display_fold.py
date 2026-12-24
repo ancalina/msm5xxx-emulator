@@ -31,19 +31,22 @@ def fixture(shift=0, *, events=(0x600,) * 4, roles=True, shift_bit=0x07C0, copie
     return bytes(image)
 
 
-class Sv130FoldTests(unittest.TestCase):
+class DisplayFoldTests(unittest.TestCase):
     def test_level_is_open_by_default(self):
         for shift in (0, 0x40):
-            self.assertEqual(flip_contacts.find_descriptor_flip(fixture(shift)), BoardStatusInput(0x03000720, 1, 1))
+            self.assertEqual(flip_contacts.find_descriptor_flip(fixture(shift), display_task=True), BoardStatusInput(0x03000720, 1, 1))
+
+    def test_display_task_does_not_claim_the_pin_before_keypad_admission(self):
+        self.assertIsNone(flip_contacts.find_flip_status(fixture()))
 
     def test_other_code_rejects(self):
         for changes in ({'events': (0x600, 0x600, 0x600, 0x640)}, {'roles': False}, {'shift_bit': 0x0780}, {'copies': 2},
                         {'copies': 0}):
             with self.subTest(changes):
-                self.assertIsNone(flip_contacts.find_descriptor_flip(fixture(**changes)))
+                self.assertIsNone(flip_contacts.find_descriptor_flip(fixture(**changes), display_task=True))
 
     def test_level_without_its_interrupt_is_not_a_control(self):
-        state = dict(config=SimpleNamespace(board_status_input=BoardStatusInput(0x03000720, 1, 1)),
+        state = dict(_fold_peer=lambda: None, config=SimpleNamespace(board_status_input=BoardStatusInput(0x03000720, 1, 1)),
                      board_status_snapshot={'address': 0x03000720, 'mask': 1, 'level': 1},
                      _auxiliary_input_profile=lambda: None)
         self.assertTrue(TransportInput.can_set_fold(SimpleNamespace(**state)))

@@ -156,7 +156,7 @@ def _thumb_bank_args(raw: bytes, start: int, end: int) -> tuple[int, int] | None
     return (regs[0], regs[1]) if len(regs) == 2 else None
 
 
-def _bank_map_upper_amd_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
+def _bank_map_upper_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
     """Return the single external bank a closed EFS bank-map board file registers."""
     helpers = {}
     for name in ("init", "translate", "material", "lookup"):
@@ -213,7 +213,7 @@ def find_upper_amd_x16_nor(raw: bytes) -> tuple[int, int, int] | None:
     """Admit one closed compiler grammar, rejecting conflicting ownership."""
     legacy = _legacy_upper_amd_x16_nor(raw)
     mapped = _mapped_upper_amd_x16_at(raw)
-    bank_map = _bank_map_upper_amd_x16_nor(raw)
+    bank_map = _bank_map_upper_x16_nor(raw)
     if sum(value is not None and value is not False for value in (legacy, mapped, bank_map)) > 1:
         return None
     if legacy is not None:

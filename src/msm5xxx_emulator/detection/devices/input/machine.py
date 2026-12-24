@@ -179,7 +179,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             machine += "," + rex_property
         self.matrix_input_profile = direct
         # shortcut: expose the open level until the edge interrupt is wired.
-        fold = find_descriptor_flip(detector_image)
+        fold = find_descriptor_flip(detector_image, display_task=True)
         if fold is not None:
             board_status = self.config.board_status_input = fold
             machine += "," + _required_board_contact_property_value(fold)

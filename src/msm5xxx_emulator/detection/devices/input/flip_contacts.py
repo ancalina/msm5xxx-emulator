@@ -110,17 +110,19 @@ def find_fold_poll(image):
         if 0x03000000 <= port < 0x03001000:
             found.add(BoardStatusInput(port, 8, 8))
     return next(iter(found)) if len(found) == 1 else None
-def find_descriptor_flip(image, config=None):
+def find_descriptor_flip(image, config=None, *, display_task=False):
     """Return the flip contact read through an initialised port table, open by default."""
     if config is None:
-        init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
-        if init is None:
+        # The display task only owns the pin after its keypad has claimed the row wires.
+        if display_task:
             init = _unique(image, _DISPLAY_INIT, 2, 10, (0x1c, 0x22, 0x32, 0x38, 0x42),
                            ((0, 0), (0x0c, 1), (0x14, 7)))
+        else:
+            init = _unique(image, _DESCRIPTOR_INIT, 2, 12, (0x0e, 0x14), ((0, 0),))
         if init is None or len({target for offset, target in init[1].items() if offset != 0x42}) != 1:
             return None
         row = _descriptor_mmio_provenance(image, init[2][0])
-        if row is None or row['kind'] != 'validated-scatter':
+        if row is None or (not display_task and row['kind'] != 'validated-scatter'):
             return None
         port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
         return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None

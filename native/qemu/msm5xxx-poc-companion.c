@@ -5,6 +5,7 @@
  * gate port and the two display ports on the same chip select. The uploaded
  * program is stored but not executed; the device gives the replies the ARM
  * driver waits for.
+ * shortcut: implement the uploaded program when more commands need replies.
  */
 #define COMPANION_WINDOW 0x40000
 #define COMPANION_READY 0x1111

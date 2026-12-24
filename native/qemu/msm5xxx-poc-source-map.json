@@ -4545,6 +4545,11 @@
     "static "
   ],
   [
+    "msm5xxx-poc-flash.c",
+    "b94b6d1b7edd5a6d",
+    "static "
+  ],
+  [
     "msm5xxx-poc-properties.c",
     "7c9f93f6db8e654a",
     ""
@@ -4757,6 +4762,16 @@
   [
     "msm5xxx-poc-flash.c",
     "14c14def672a66cd",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-flash.c",
+    "dfa40e3327dee757",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-flash.c",
+    "c8983004f2a20550",
     "static "
   ],
   [
