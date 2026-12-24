@@ -1,6 +1,8 @@
 """Project detector input evidence into host key events."""
 from __future__ import annotations
 
+from functools import partial
+
 REQUIRES = {
     "SAMSUNG_RING32_KEY_EVENTS": ("input.selection", "SAMSUNG_RING32_KEY_EVENTS"),
     "evidenced_key_events": ("input.selection", "evidenced_key_events"),
@@ -310,7 +312,7 @@ def _sideband_input_producer(self, bit: int, event_code: int | None,) -> dict[st
 
 
 def extra_key_events(self) -> dict[int, int]:
-    """Unused, uniquely addressable table contacts; no inferred function names."""
+    """Extra keys the keypad rule names, then unused, uniquely addressable table contacts without a name."""
     from .transport_projection import matrix_input_command
     profile = self.matrix_input_profile
     if not isinstance(profile, dict):
@@ -326,8 +328,11 @@ def extra_key_events(self) -> dict[int, int]:
     candidates = set(event for event in events if type(event) is int)
     candidates.update(cell["event"] for cell in cells
                       if isinstance(cell, dict) and type(cell.get("event")) is int)
-    result = {}
+    result = {bit: event for bit, event in (profile.get("handset_key_events") or {}).items() if 23 <= bit <= 28}
+    used.update(position[1:] for position in map(partial(_manual_event_position, profile), result.values()) if position)
     for event in sorted(candidates):
+        if len(result) == 6:
+            break
         if not 0 < event < 255 or event == profile.get("no_key"):
             continue
         position = _manual_event_position(profile, event)
@@ -338,8 +343,6 @@ def extra_key_events(self) -> dict[int, int]:
         except (ValueError, KeyError, TypeError, IndexError):
             continue
         # Slot names describe GUI positions, not inferred firmware functions.
-        result[23 + len(result)] = event
+        result[next(bit for bit in range(23, 29) if bit not in result)] = event
         used.add(position[1:])
-        if len(result) == 6:
-            break
     return result
