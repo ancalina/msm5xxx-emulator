@@ -41,9 +41,13 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.config.detection_notes.append("source-closed seven-row scanner: default open lid contact")
     board_status = self.config.board_status_input
     if qemu_legacy_keypad_status_available(legacy_keypad, board_status):
-        board_status = BoardStatusInput(0x03000664, 0x10, 0x10)
-        machine += ",board-status-input-peer=300066c:20:20"
         direct = legacy_keypad
+        if direct.get("released_contacts") is None:
+            board_status = BoardStatusInput(0x03000664, 0x10, 0x10)
+            machine += ",board-status-input-peer=300066c:20:20"
+        else:
+            board_status = BoardStatusInput(*direct["released_contacts"])
+            self.matrix_input_sideband_producer = direct["sideband_input"]
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         machine += ",matrix-gpio=3000694:3000660:3f:0:0:0:0:10"
