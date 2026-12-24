@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from ...capabilities import Capability, CapabilityPredicate, CapabilityRegistry, Evidence, ResourceClaim
 from .b0_page_writer import (has_paired_page_writer, has_byte_paired_page_writer,
     has_separate_mono_page_writer, has_offset_mono_page_writer)
+from .mono_cursor_writer import has_mono_cursor_writer
 from .binary_window_writer import has_binary_window_writer
 from .packed_window2_writer import has_packed_window2_writer
 from .reverse565_writer import find_reverse565_writer
@@ -99,7 +100,8 @@ def _decision(ctx):
     if layout and len(original) >= 0x80000 and len(loaded) >= 0x80000 and original[:0x80000] == loaded[:0x80000]:
         for name, finder in (('paired', has_paired_page_writer), ('byte-paired', has_byte_paired_page_writer),
                              ('mono', has_separate_mono_page_writer), ('offset-mono', has_offset_mono_page_writer),
-                             ('row565', has_row565_writer), ('binary', has_binary_window_writer),
+                             ('cursor-mono', has_mono_cursor_writer), ('row565', has_row565_writer),
+                             ('binary', has_binary_window_writer),
                              ('register-window', has_register_window_writer)):
             if finder(original):
                 if name == 'register-window':
@@ -132,7 +134,7 @@ def _decision(ctx):
                         padded_dimensions = padded[-2:]
                         evidence_end = end
         dimensions = {'paired': (128, 128), 'byte-paired': (120, 128), 'mono': (128, 64),
-                      'offset-mono': (128, 64), 'row565': (128, 160), 'binary': (120, 143),
+                      'offset-mono': (128, 64), 'cursor-mono': (128, 80), 'row565': (128, 160), 'binary': (120, 143),
                       'reverse565': (120, 133), 'packed12': (128, 128),
                       'padded-gray': padded_dimensions, 'register-window': register_geometry}
         if page and getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default' and (cfg.width, cfg.height) != dimensions[page]:
@@ -251,6 +253,7 @@ def _decision(ctx):
         'byte-paired': ((0x02000000, 1), (0x02000002, 1)),
         'mono': ((0x02000000, 1), (0x02200002, 1)),
         'offset-mono': ((0x02000000, 1), (0x02000002, 1)),
+        'cursor-mono': ((0x02000000, 1), (0x02000002, 1)),
         'row565': ((0x02000000, 1), (0x02000002, 1)),
         'binary': ((0x02000004, 1), (0x02000006, 1)),
         'reverse565': ((0x02000000, 1), (0x02000004, 1)),
