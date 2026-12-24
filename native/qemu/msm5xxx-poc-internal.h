@@ -1745,13 +1745,6 @@ typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
 typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
 /* split-source-end: 430132db9a3ba4d6 */
 
-/* split-source: 2c90840de5722a3d */
-
-
-void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
-                                            Error **errp);
-/* split-source-end: 2c90840de5722a3d */
-
 /* split-source: 8d4476d64a4de786 */
 
 
@@ -2409,5 +2402,7 @@ bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
                                              Error **errp);
 bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp);
 
 #endif

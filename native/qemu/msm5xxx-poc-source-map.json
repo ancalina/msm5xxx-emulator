@@ -5843,11 +5843,7 @@
   "\n\nvoid msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,\n                                         Error **errp);",
   "\n\nvoid msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,\n                                              Error **errp);",
   "\n\nbool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);",
-  [
-    "msm5xxx-poc-internal.h",
-    "2c90840de5722a3d",
-    ""
-  ],
+  "\n\nvoid msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,\n                                            Error **errp);",
   "\n\nchar *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,\n                                                      Error **errp);",
   "\n\nvoid msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,\n                                                hwaddr address, unsigned size,\n                                                bool write);",
   "\n\nvoid msm5xxx_poc_set_access_response_probe(Object *obj, bool value,\n                                                 Error **errp);",
@@ -5881,5 +5877,12 @@
     "45c0464b184c1ccf",
     ""
   ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "627e55319daed45a",
+    ""
+  ],
+  "\n\nvoid msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,\n                                               Error **errp);",
+  "\n\nvoid msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,\n                                        Error **errp);",
   "\n"
 ]

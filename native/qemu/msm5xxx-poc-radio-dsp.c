@@ -4316,3 +4316,18 @@ bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
     return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
 }
 /* split-source-end: 45c0464b184c1ccf */
+/* split-source: 627e55319daed45a */
+
+
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->msm.name) {
+        error_setg(errp, "decoder-register-model must be set before init");
+        return;
+    }
+    s->decoder_register_model = value;
+}
+/* split-source-end: 627e55319daed45a */
