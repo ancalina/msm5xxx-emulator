@@ -14,15 +14,20 @@
       * default map are Normal, so don't need aligment enforcing.
 --- a/target/arm/tcg/translate.c
 +++ b/target/arm/tcg/translate.c
-@@ -969,13 +969,40 @@
+@@ -969,13 +969,45 @@
  void gen_aa32_ld_i32(DisasContext *s, TCGv_i32 val, TCGv_i32 a32,
                       int index, MemOp opc)
  {
 -    gen_aa32_ld_internal_i32(s, val, a32, index, finalize_memop(s, opc));
-+    if (!ENABLE_ARCH_6 && !s->align_mem &&
-+        !(s->unaligned_ldr_start < s->unaligned_ldr_end &&
-+          s->pc_curr >= s->unaligned_ldr_start &&
-+          s->pc_curr < s->unaligned_ldr_end) &&
++    bool unaligned_reader = s->unaligned_ldr_start < s->unaligned_ldr_end &&
++        s->pc_curr >= s->unaligned_ldr_start &&
++        s->pc_curr < s->unaligned_ldr_end;
++
++    if (unaligned_reader && (opc & MO_SIZE) == MO_32) {
++        /* Multiple loads of the reader use the same byte address. */
++        opc &= ~MO_AMASK;
++    }
++    if (!ENABLE_ARCH_6 && !s->align_mem && !unaligned_reader &&
 +        (opc & MO_SIZE) == MO_32 && !(opc & MO_AMASK)) {
 +        TCGv_i32 addr = tcg_temp_new_i32();
 +        TCGv_i32 shift = tcg_temp_new_i32();
@@ -57,7 +62,7 @@
  }
  
  void gen_aa32_ld_i64(DisasContext *s, TCGv_i64 val, TCGv_i32 a32,
-@@ -6285,6 +6312,8 @@
+@@ -6285,6 +6317,8 @@
      uint32_t condexec, core_mmu_idx;
  
      dc->isar = &cpu->isar;

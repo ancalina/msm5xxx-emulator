@@ -1,0 +1,112 @@
+"""Synthetic polled 4x6 keypad scan, its host profile and the shared fold pin."""
+import struct
+from types import SimpleNamespace
+import unittest
+
+from msm5xxx_emulator.core.config import BoardStatusInput
+from msm5xxx_emulator.detection.devices.input import event_projection, polled_halfword_rows
+from msm5xxx_emulator.detection.devices.input.transport_projection import matrix_input_command, sideband_input_command
+from msm5xxx_emulator.qemu.transport import TransportInput
+from test_startup_word_copy import LOOP, PLAIN
+
+DESCRIPTOR = 0x01000100
+TABLE, INITIALISER, HELPER, SCAN = 0x3000, 0x4000, 0x1800, 0x2000
+# firmware code order: four sense rows of six drive lines
+CODES = (0x13F, 0x142, 0x12F, 0x130, 0x131, 0x141, 0x13C, 0x13E, 0x134, 0x133, 0x132, 0x13D,
+         0x140, 0x13A, 0x137, 0x136, 0x135, 0x158, 0x15C, 0x13D, 0x139, 0x12E, 0x138, 0x162)
+
+
+def bl(image, at, target):
+    offset = target - at - 4 >> 1
+    struct.pack_into('<2H', image, at, 0xF000 | offset >> 11 & 0x7FF, 0xF800 | offset & 0x7FF)
+
+
+def fixture(codes=CODES, rows=(0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4), sense=polled_halfword_rows.SENSE):
+    image = bytearray(0x8000)
+    pieces = bytes.fromhex
+    fold = pieces('004cff2761692e37098801200909 00d20020'.replace(' ', ''))
+    prescan = pieces('606b0088400901d2ff273c3760690088800905d2004eb07a002801d0004f00e0') + bytes(4) + pieces('606b251c00880007000f0f28')
+    line = (pieces('00241f26052c20da') + bytes(4) + pieces('a98d490949010122a2401206120ed24332401143a985a98d2a6a1180002801d1') + bytes(8)
+            + pieces('a98b012292031143a983a98b2a69118000281ad117e0') + bytes(4) + pieces('a98d3143a985a98d2a6a1180002801d1') + bytes(8)
+            + pieces('a98b01239b039943a983a98b2a691180002801d1') + bytes(4))
+    lookup = pieces('686b00880007000f0f2808d000490c230856303958434018 6100475a04e0013424062416062caedb'.replace(' ', ''))
+    code = fold + bytes(4) + prescan + bytes(2) + line + lookup
+    image[SCAN:SCAN + len(code)] = code
+    def literal(at, value, pool):
+        image[at] = (pool - (at + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+    literal(SCAN, DESCRIPTOR, SCAN + 0x200)
+    literal(SCAN + len(code) - len(lookup) + lookup.index(b'\x00\x49'), TABLE + 0x30, SCAN + 0x204)
+    bl(image, SCAN + len(fold) + 4 + prescan.index(bytes(4)), HELPER)
+    helper = pieces('80b5004fb98d49094901b985b98d3a6a1180b98b01239b039943b983b98b3a691180')
+    image[HELPER:HELPER + len(helper)] = helper
+    literal(HELPER + 2, DESCRIPTOR, HELPER + 0x60)
+    struct.pack_into('<24H', image, TABLE, *codes)
+    struct.pack_into('<16b', image, TABLE + 0x30, *rows)
+    for offset, value in ((8, sense), (0x10, polled_halfword_rows.PORT), (0x14, polled_halfword_rows.PORT), (0x20, polled_halfword_rows.LINES), (0x34, polled_halfword_rows.SENSE)):
+        struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
+    struct.pack_into('<3I', image, 0x5000, INITIALISER, 0x01000000, 0x200)
+    image[0x1000:0x1000 + len(LOOP + PLAIN)] = LOOP + PLAIN
+    for slot, (offset, value) in enumerate(((0, 0x5004), (4, 0x5008), (12, 0x5000), (18, 0x5004))):
+        literal(0x1000 + offset, value, 0x1060 + slot * 4)
+    return bytes(image)
+
+
+def config(**changes):
+    return SimpleNamespace(**{'load_address': 0, 'board_status_input': None, **changes})
+
+
+class PolledHalfwordKeypadTests(unittest.TestCase):
+    def test_property_and_key_positions(self):
+        value, profile = polled_halfword_rows.polled_row_property(fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000728:1f:3000724:4000,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000724:2c:2c')
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            position = event_projection._matrix_input_position(host, bit, None)
+            return tuple(matrix_input_command(profile, position, True)[1:]) if position else None
+        self.assertEqual(packet(11), (1, 2, 14))            # '1': line 2, row 0
+        self.assertEqual(packet(21), (1, 3, 7))             # '0': line 3, row 3
+        self.assertEqual(packet(3), (1, 5, 11))             # send: line 5, row 2
+        self.assertEqual([packet(bit) for bit in (1, 9, 5, 2)], [(1, 0, 14), (1, 0, 11), (1, 0, 13), (1, 1, 11)])
+        self.assertEqual(packet(0), packet(4))
+        self.assertIsNone(packet(8))
+        end = event_projection._sideband_input_producer(host, 7, None)
+        self.assertEqual(tuple(sideband_input_command(end, True)[1:]), (1, 0xFF, 0x10))
+
+    def test_rejects_open_evidence(self):
+        self.assertEqual(polled_halfword_rows.polled_row_property(fixture(), config(load_address=0x1000)), (None, None))
+        self.assertEqual(polled_halfword_rows.polled_row_property(fixture(), config(board_status_input=object())), (None, None))
+        twice = (0x12F,) + CODES[1:]
+        bad_rows = (0,) * 16
+        for image in (fixture(codes=twice), fixture(rows=bad_rows), fixture(sense=0x03000734), fixture()[:SCAN + 0x80],
+                      fixture()[:0x4F00], b''):
+            self.assertIsNone(polled_halfword_rows.find_polled_keypad(image))
+        broken = bytearray(fixture())
+        broken[HELPER + 8] ^= 1
+        self.assertIsNone(polled_halfword_rows.find_polled_keypad(bytes(broken)))
+
+    def test_unknown_codes_stay_unlabelled(self):
+        codes = tuple(0x170 if code == 0x13C else code for code in CODES)
+        _, profile = polled_halfword_rows.polled_row_property(fixture(codes=codes), config())
+        self.assertEqual(profile['handset_key_events'], {})
+
+    def test_fold_moves_only_its_own_pin(self):
+        levels = []
+        pins = BoardStatusInput(polled_halfword_rows.PORT, 0x2C, 0x2C)
+        class Host(TransportInput):
+            config = SimpleNamespace(board_status_input=pins)
+            matrix_input_profile = {'grammar': polled_halfword_rows.GRAMMAR, 'fold_mask': 8}
+            board_status_snapshot = {'level': 0x2C}
+            def _set_board_input_level(self, level, endpoint=0):
+                levels.append(level)
+                return True
+        host = Host()
+        self.assertTrue(host.can_set_fold() and host.set_fold(False) and host.set_fold(True))
+        self.assertEqual(levels, [0x24, 0x2C])
+        host.matrix_input_profile = {'grammar': polled_halfword_rows.GRAMMAR}
+        self.assertFalse(host.can_set_fold())
+
+
+if __name__ == '__main__':
+    unittest.main()
