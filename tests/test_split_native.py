@@ -146,6 +146,22 @@ static int msm5xxx_poc_lcd_read(void) { return msm5xxx_poc_uart_read(); }
             uart.write_text(uart.read_text().replace('return 7;', 'return 12345;'))
             self.assertEqual(read_native_source(root / 'msm5xxx-poc.c'), text.replace('return 7;', 'return 12345;'))
 
+    def test_source_reader_does_not_restore_static_twice(self):
+        import tempfile
+        import json
+        from native_source import read_native_source
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'msm5xxx-poc.c').write_text('')
+            (root / 'msm5xxx-poc-internal.h').write_text('')
+            (root / 'msm5xxx-poc-uart.c').write_text(
+                '/* split-source: abc */\nstatic int read(void) { return 7; }\n'
+                '/* split-source-end: abc */\n')
+            (root / 'msm5xxx-poc-source-map.json').write_text(json.dumps(
+                [['msm5xxx-poc-uart.c', 'abc', 'static ']]))
+            self.assertEqual(read_native_source(root / 'msm5xxx-poc.c'),
+                             'static int read(void) { return 7; }')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -892,10 +892,10 @@ void msm5xxx_poc_eeprom_gpio_update(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 641f6119e752ede2 */
-/* split-source: e08a37e84f931db3 */
+/* split-source: b98818143d68cd2c */
 /* A wide access reaches only the region of its first byte, so a board input
  * on a later byte of the same register is merged here. */
-static static uint64_t msm5xxx_poc_eeprom_gpio_board_bits(MSM5xxxPOCMachineState *s, uint64_t value, hwaddr offset, unsigned size)
+static uint64_t msm5xxx_poc_eeprom_gpio_board_bits(MSM5xxxPOCMachineState *s, uint64_t value, hwaddr offset, unsigned size)
 {
     uint64_t start = (uint64_t)s->eeprom_gpio_base + offset;
     uint32_t addresses[] = {
@@ -920,7 +920,7 @@ static static uint64_t msm5xxx_poc_eeprom_gpio_board_bits(MSM5xxxPOCMachineState
     }
     return value;
 }
-/* split-source-end: e08a37e84f931db3 */
+/* split-source-end: b98818143d68cd2c */
 /* split-source: f69c1746f9b65888 */
 
 

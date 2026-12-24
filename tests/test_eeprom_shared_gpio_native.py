@@ -16,7 +16,7 @@ class SharedEEPROMGPIOTests(unittest.TestCase):
             # The GPIO handlers also have forward declarations.
             while source.find(';', start) < source.find('{', start):
                 start = source.index(name + '(', start + len(name))
-            start = source.rfind('static ', 0, start)
+            start = source.rfind('\n', 0, start) + 1
             brace = source.index('{', start)
             end, depth = brace + 1, 1
             while depth:
