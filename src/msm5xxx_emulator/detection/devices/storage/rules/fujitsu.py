@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
 
 _PER_WORD_WRITER_PREFIX = bytes.fromhex(
@@ -203,7 +204,6 @@ def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
         layouts.add((physical, layout))
     return layouts.pop() if len(layouts) == 1 else None
 
-import re
 _BOOT_BLOCK_STEP = re.compile(rb'.\x48\x28\x18\x01\x23\x1b\x04\x98\x42.\xd2\xad\x19', re.S)
 
 def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:

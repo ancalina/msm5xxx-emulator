@@ -257,10 +257,16 @@ def adjacent_amd_x16_flash_ids(config: object, image: bytes) -> tuple[int, int] 
     size = getattr(config, "secondary_flash_size", None)
     ram_base = getattr(config, "ram_base", None)
     identity = getattr(config, "flash_id_value", None)
+    if (load == 0 and type(primary_size) is int and type(identity) is int
+            and base == size == primary_size and ram_base == base + size):
+        from .rules import find_inline_x16_nor
+        inline = find_inline_x16_nor(image[:primary_size])
+        if inline and inline[:4] == (base, size, identity & 0xffff, identity >> 16):
+            return inline[2:4]
     if (any(type(value) is not int for value in (load, primary_size, base, size, ram_base, identity,)) or size != 0x800000 or base != load + primary_size or
-        base + size != ram_base):
+        base + size != ram_base or identity != flash_id_for_size(size)):
         return None
-    native = (identity == flash_id_for_size(size) and getattr(config, "chipset", None) == "MSM5500" and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
+    native = (getattr(config, "chipset", None) == "MSM5500" and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
     exact = (getattr(config, "chipset", None) == "MSM5100" and find_adjacent_amd_x16_nor(image[:primary_size], primary_size,) == (base, size, identity & 0xFFFF,
         identity >> 16))
     if not native and not exact:
