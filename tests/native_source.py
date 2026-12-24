@@ -22,11 +22,12 @@ def read_native_source(path, **kwargs):
         begin = f'/* split-source: {number} */\n'
         end = f'\n/* split-source-end: {number} */\n'
         start = content.index(begin) + len(begin)
-        raw = content[start:content.index(end, start)]
+        # Nested regions have their own entries in the source map.
+        raw = _REGION.sub("", content[start:content.index(end, start)])
         if restore:
             # Linkage precedes the first code token, after any leading comments.
             prefix = re.match(r'(?:\s|/\*.*?\*/|//[^\n]*\n)*', raw, re.S).end()
-            if not re.match(r'static\b', raw[prefix:]):
+            if prefix < len(raw) and not re.match(r'static\b', raw[prefix:]):
                 raw = raw[:prefix] + restore + raw[prefix:]
         chunks.append(raw)
     source = ''.join(chunks)

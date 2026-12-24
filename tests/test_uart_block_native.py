@@ -10,6 +10,7 @@ class UARTBlockNativeTest(unittest.TestCase):
     def test_chip_layout_wiring_and_register_behavior(self):
         root = Path(__file__).resolve().parents[1] / 'native/qemu'
         source = (root / 'msm5xxx-poc-uart.c').read_text()
+        self.assertRegex(source, r'(?m)^MSM5XXX_POC_BLOCK\(poc_uart_block\)$')
         start = source.index('/* shortcut: current chip-layout UART variants only;')
         end = source.index('static void poc_uart_update_irq', start)
         definitions = source[start:end]
