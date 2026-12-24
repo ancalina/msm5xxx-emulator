@@ -3453,7 +3453,7 @@ char *msm5xxx_poc_get_audio_aperture(Object *obj, Error **errp)
         g_strdup("");
 }
 /* split-source-end: a7709f6df8bfcb7f */
-/* split-source: 46132452afeadc97 */
+/* split-source: e81901a1674da86b */
 
 
 void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
@@ -3499,7 +3499,7 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     s->audio_enabled = true;
     s->audio_sites_enabled = true;
 }
-/* split-source-end: 46132452afeadc97 */
+/* split-source-end: e81901a1674da86b */
 /* split-source: dbdefbf06ff7cda7 */
 
 

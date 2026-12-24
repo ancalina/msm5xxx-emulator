@@ -21,14 +21,16 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
 static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
                                                  uint64_t value, unsigned size,
                                                  MemTxAttrs attrs);
-/* split-source: 6d324af0a7fa7c8d */
+/* split-source: 5710e13bad1d71d0 */
 
 
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
                                                unsigned size);
 static void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,
                                             uint64_t value, unsigned size);
-/* split-source: f119c596c03bbbf6 */
+
+/* split-source-end: 5710e13bad1d71d0 */
+/* split-source: 1eafeec9a10ec7a3 */
 
 
 /* Provisional isolated console: synchronous null TX sink, no physical baud,
@@ -52,8 +54,8 @@ void msm5xxx_poc_uart_console_reset(void *opaque)
         memory_region_set_enabled(&s->uart_console_region, true);
     }
 }
-/* split-source-end: f119c596c03bbbf6 */
-/* split-source: 759758ed660af8e2 */
+/* split-source-end: 1eafeec9a10ec7a3 */
+/* split-source: 0a6cd08bc17baead */
 
 
 static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
@@ -64,7 +66,7 @@ static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
     /* Disable only this overlay before replaying the original bus access. */
     memory_region_set_enabled(&s->uart_console_region, false);
 }
-/* split-source-end: 759758ed660af8e2 */
+/* split-source-end: 0a6cd08bc17baead */
 /* split-source: 6df49b633eca69cd */
 
 
@@ -93,7 +95,7 @@ static MemTxResult msm5xxx_poc_uart_console_forward(
     return result;
 }
 /* split-source-end: 6df49b633eca69cd */
-/* split-source: c665d2f653fdb108 */
+/* split-source: 8d54f790b3628ba3 */
 
 
 static MemTxResult msm5xxx_poc_uart_console_mirror(
@@ -124,7 +126,7 @@ static MemTxResult msm5xxx_poc_uart_console_mirror(
     memory_region_set_enabled(&s->uart_console_region, true);
     return MEMTX_OK;
 }
-/* split-source-end: c665d2f653fdb108 */
+/* split-source-end: 8d54f790b3628ba3 */
 /* split-source: e0760e643fac6c4e */
 
 
@@ -136,20 +138,14 @@ static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s)
            pending <= s->uart_console_tfwr ? 1 : 0;
 }
 /* split-source-end: e0760e643fac6c4e */
-/* split-source: 8312cde253da2bd3 */
+/* split-source: 62751892d6f23d09 */
 
 
 /* The register-file dialect owns occupancy and baud-clock transitions. */
-/* split-source-end: 8312cde253da2bd3 */
-/* split-source: ef273f2e324cd0af */
+/* split-source-end: 62751892d6f23d09 */
 
 
-/* split-source-end: ef273f2e324cd0af */
-/* split-source: 52750ffa69a32956 */
-
-
-/* split-source-end: 52750ffa69a32956 */
-/* split-source: a5c3abb0775c3198 */
+/* split-source: 4a2e69fbe0828dfd */
 
 
 static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offset,
@@ -185,8 +181,8 @@ static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offs
     }
     return MEMTX_OK;
 }
-/* split-source-end: a5c3abb0775c3198 */
-/* split-source: 3f30078f6d7cae65 */
+/* split-source-end: 4a2e69fbe0828dfd */
+/* split-source: dc66e7ecbd2b9f02 */
 
 
 static MemTxResult msm5xxx_poc_uart_console_write_fixed(void *opaque, hwaddr offset,
@@ -283,42 +279,18 @@ reject:
     msm5xxx_poc_uart_console_reject(s, reason);
     return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
 }
-/* split-source-end: 3f30078f6d7cae65 */
-/* split-source: a5e6ecddb3b815d2 */
+/* split-source-end: dc66e7ecbd2b9f02 */
 
 
 
 
-/* split-source-end: a5e6ecddb3b815d2 */
-/* split-source: 352f91c6733a29c1 */
 
 
-/* split-source-end: 352f91c6733a29c1 */
-/* split-source: b5bbe96aba1bf6d5 */
 
 
-/* split-source-end: b5bbe96aba1bf6d5 */
-/* split-source: 26eb1c990dd9b311 */
 
 
-/* split-source-end: 26eb1c990dd9b311 */
-/* split-source: 364f4525df7469dd */
-
-
-/* split-source-end: 364f4525df7469dd */
-/* split-source: 12fcfa37e8dcf539 */
-
-
-/* split-source-end: 12fcfa37e8dcf539 */
-/* split-source: 4076c486834fea80 */
-
-
-/* split-source-end: 4076c486834fea80 */
-/* split-source: 869586ad312a7274 */
-
-
-/* split-source-end: 869586ad312a7274 */
-/* split-source: 96992797d459a620 */
+/* split-source: 66e16cd21149b53c */
 
 
 static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
@@ -327,8 +299,8 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
 {
     return msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
 }
-/* split-source-end: 96992797d459a620 */
-/* split-source: 5d24f0173b0b2788 */
+/* split-source-end: 66e16cd21149b53c */
+/* split-source: 24f6a9b1fa233f99 */
 
 
 static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
@@ -337,7 +309,7 @@ static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
 {
     return msm5xxx_poc_uart_console_write_fixed(opaque, offset, value, size, attrs);
 }
-/* split-source-end: 5d24f0173b0b2788 */
+/* split-source-end: 24f6a9b1fa233f99 */
 /* split-source: 1de2712a72037304 */
 
 
@@ -440,49 +412,22 @@ malformed:
                      "aligned in MSM with class 2:99, 2:dd or 1:ff");
 }
 /* split-source-end: b447ad5eebd2c4c1 */
-/* split-source: 94f17b36b999f3c3 */
 
 
-/* split-source-end: 94f17b36b999f3c3 */
-/* split-source: 39005b1c9a988306 */
-
-
-/* split-source-end: 39005b1c9a988306 */
-/* split-source: 6cb882d17ccb5023 */
+/* split-source: 0ca2576cec9e1e7e */
 
 
 /* The source-qualified ready bridge already identifies these classic UART
  * aliases. Existing UART owners keep their admission and status semantics. */
-/* split-source-end: 6cb882d17ccb5023 */
-/* split-source: 09db89a721c20e87 */
+/* split-source-end: 0ca2576cec9e1e7e */
 
 
-/* split-source-end: 09db89a721c20e87 */
-/* split-source: 7ec922fa09e65912 */
 
 
-/* split-source-end: 7ec922fa09e65912 */
-/* split-source: deb7845964b7d223 */
 
 
-/* split-source-end: deb7845964b7d223 */
-/* split-source: db180919ef82e38b */
 
-
-/* split-source-end: db180919ef82e38b */
-/* split-source: 6c47343d3037aaed */
-
-
-/* split-source-end: 6c47343d3037aaed */
-/* split-source: dddeaee099c81a6d */
-
-
-/* split-source-end: dddeaee099c81a6d */
-/* split-source: f62d9b5ecab3f828 */
-
-
-/* split-source-end: f62d9b5ecab3f828 */
-/* split-source: b08c62c3e70b9aac */
+/* split-source: 8b52c554f9ded250 */
 
 
 char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
@@ -506,7 +451,8 @@ char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
         s->uart_console_empty ? "true" : "false", s->uart_console_accepted,
         s->uart_console_last_byte, s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
 }
-/* split-source-end: b08c62c3e70b9aac */
+/* split-source-end: 8b52c554f9ded250 */
+/* split-source: 6d324af0a7fa7c8d */
 
 
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,

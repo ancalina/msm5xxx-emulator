@@ -3255,7 +3255,7 @@ char *msm5xxx_poc_get_mapped_primary_x16_nor(Object *obj,
                            s->mapped_primary_x16_nor_sector_size);
 }
 /* split-source-end: 8189e61229174c7a */
-/* split-source: b36da2eb44cc5d59 */
+/* split-source: 428f6fda6d033388 */
 
 
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
@@ -3317,7 +3317,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
     s->secondary_nor_boot_layout = boot_layout;
     s->fujitsu_x16_nor_enabled = true;
 }
-/* split-source-end: b36da2eb44cc5d59 */
+/* split-source-end: 428f6fda6d033388 */
 /* split-source: abedf33fd1e6d497 */
 
 

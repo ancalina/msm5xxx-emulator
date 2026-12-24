@@ -724,7 +724,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: ce46a7f70df89e5f */
+/* split-source: f265e75d5def49d5 */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -1530,4 +1530,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: ce46a7f70df89e5f */
+/* split-source-end: f265e75d5def49d5 */
