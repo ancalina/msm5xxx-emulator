@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
 
 _PER_WORD_WRITER_PREFIX = bytes.fromhex(
@@ -203,6 +204,8 @@ def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
         layouts.add((physical, layout))
     return layouts.pop() if len(layouts) == 1 else None
 
+_BOOT_BLOCK_STEP = re.compile(rb'.\x48\x28\x18\x01\x23\x1b\x04\x98\x42.\xd2\xad\x19', re.S)
+
 def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:
     """Return an x16 NOR described by a driver record and sector-map code.
 
@@ -211,6 +214,12 @@ def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:
     and the address map supplies physical size and boot-sector layout.
     """
     from . import find_all, struct
+    steps = [m.start() for m in _BOOT_BLOCK_STEP.finditer(image) if not m.start() & 1]
+    second = None
+    if len(steps) == 1:
+        pool = ((steps[0] + 4) & ~3) + image[steps[0]] * 4
+        if pool + 4 <= len(image):
+            second = -struct.unpack_from("<i", image, pool)[0]
     profiles = set()
     for count in range(1, 129):
         sectors = struct.pack(f"<{count + 1}I", count, *(0x10000,) * count)
@@ -226,6 +235,14 @@ def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:
             if info + 0x30 > len(image):
                 continue
             id0, id1, reserved, banks, usable, size, *functions = struct.unpack_from("<2H11I", image, info)
+            # The erase loop subtracts the second chip base before stepping
+            # through its low boot sectors. This record uses halfword units.
+            if (second in (0x400000, 0x800000) and not reserved and banks == 1
+                    and size * 2 == count * 0x10000 and usable * 2 > second
+                    and usable + size == second and id0 not in (0, 0xffff) and id1 not in (0, 0xffff)
+                    and all(pointer & 1 and pointer < len(image) for pointer in functions)):
+                profiles.add((second, second, id0, id1, "bottom"))
+                continue
             if (reserved != 0 or banks != 1 or not size or size % 0x10000 or size > count * 0x10000
                     or any(not pointer & 1 or pointer >= len(image) for pointer in functions)):
                 continue

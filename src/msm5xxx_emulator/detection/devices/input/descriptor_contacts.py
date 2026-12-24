@@ -38,7 +38,9 @@ def _pin_reads(image, scanner, descriptor, offset):
         word, load = _word(image, pc), _word(image, pc + 2)
         pointer = word & 7
         if (word & 0xffc0 == 0x6800 | offset << 4 and load & 0xfff8 == 0x8800 | pointer << 3
-                and facts.thumb_literal_value(pc - 2, word >> 3 & 7) == descriptor):
+                and (facts.thumb_literal_value(pc - 2, word >> 3 & 7) == descriptor
+                     or _word(image, pc - 2) & 0xf800 == 0x2000 and _word(image, pc - 2) >> 8 & 7 != word >> 3 & 7
+                     and facts.thumb_literal_value(pc - 4, word >> 3 & 7) == descriptor)):
             yield load & 7, pc + 4
 
 
@@ -59,6 +61,8 @@ def _fold_reads(image, scanner, descriptor, sink):
             continue
         test = next((at for at in range(pc + 2, pc + 0x20, 2)
                      if _word(image, at) == 0x2800 | level << 8), None)
+        if test is not None and _word(image, test + 2) & 0xf800 == 0x4800:
+            test += 2  # a literal load keeps the flags
         low = _branch(image, test + 2, 0xd0) if test is not None else None
         if low is None or not test + 4 < low <= min(test + 0x30, len(image) - 0x10):
             continue
@@ -101,11 +105,33 @@ def _accessory_reads(image, scanner, descriptor, sink):
                 yield shift - 1
 
 
+def _inverted_accessory_reads(image, scanner, descriptor, sink):
+    """The scanner clears a preset 1 on a high pin and sends 0x70 or 0x71."""
+    facts = facts_for(image)
+    for value, pc in _pin_reads(image, scanner, descriptor, 0x14):
+        shift, cleared = _word(image, pc) >> 6 & 31, _word(image, pc + 4) >> 8 & 7
+        extended = _word(image, pc + 6)
+        if (_word(image, pc) & 0xf83f != 0x0800 | value * 9 or not 1 <= shift <= 16
+                or _branch(image, pc + 2, 0xd3) != pc + 6
+                or _word(image, pc + 4) != 0x2000 | cleared << 8
+                or not any(_word(image, at) == 0x2001 | cleared << 8 for at in range(pc - 8, pc, 2))
+                or extended & 0xfff8 != 0x0600 | cleared << 3):
+            continue
+        for at in range(pc + 8, min(pc + 0x40, len(image) - 0x28), 2):
+            if (_word(image, at) == 0x2070
+                    and _word(image, at + 2) == 0x2800 | (extended & 7) << 8
+                    and _branch(image, at + 4, 0xd1) == at + 8
+                    and _word(image, at + 6) == 0x2071
+                    and any(facts.thumb_call_target(call) == sink
+                            for call in range(at + 8, at + 0x28, 2))):
+                yield shift - 1
+
+
 def released_inputs(image, scanner, descriptor, descriptor_source, sink):
     """Return (byte address, mask, level) for an open fold and no accessory."""
     found = []
-    for offset, reads in ((4, _fold_reads), (0x14, _accessory_reads)):
-        pins = list(reads(image, scanner, descriptor, sink))
+    for offset, rules in ((4, (_fold_reads,)), (0x14, (_accessory_reads, _inverted_accessory_reads))):
+        pins = [pin for reads in rules for pin in reads(image, scanner, descriptor, sink)]
         port = struct.unpack_from("<I", image, descriptor_source + offset)[0]
         if len(pins) == 1 and port in _PORTS:
             mask = 1 << pins[0] % 8
@@ -128,8 +154,15 @@ def end_contact(image, read, row_register, event_register):
     value = _word(image, read) & 7
     row, event = row_register - a.ARM_REG_R0, event_register - a.ARM_REG_R0
     if (_word(image, read + 2) != 0x0800 | 5 << 6 | value * 9
-            or _word(image, read + 6) != 0x2805 | row << 8
-            or _word(image, read + 10) != 0x2000 | event << 8 | _END):
+            or _word(image, read + 6) != 0x2805 | row << 8):
+        return None
+    end = _branch(image, read + 8, 0xd0)
+    if end is not None:
+        # The same test with its arms swapped: branch to END on the last row.
+        table = _branch(image, read + 4, 0xd2)
+        return (5, 4) if (table is not None and read + 10 <= table < end
+                          and _word(image, end) == 0x2000 | event << 8 | _END) else None
+    if _word(image, read + 10) != 0x2000 | event << 8 | _END:
         return None
     table = _branch(image, read + 4, 0xd2)
     if table is None or table <= read + 10 or _branch(image, read + 8, 0xd1) != table:
@@ -159,6 +192,7 @@ def line_end_contact(image, first_read, descriptor, ports, order, events):
     return low[0], 4
 
 
+
 def name_end_contact(profile):
     """Put END in the events: code, not the event table, names this contact."""
     if profile.get("end_contact") is None:
@@ -167,5 +201,3 @@ def name_end_contact(profile):
     events = list(profile["event_codes"])
     events[column * profile["rows"] + row] = 0x51
     return dict(profile, event_codes=events)
-
-

@@ -228,6 +228,7 @@ def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, fla
         profiles.append((base, size, sector_size, manufacturer, device))
     return profiles[0] if len(profiles) == 1 else None
 
+# ldr r0, =-base; adds r0, r5, r0; movs r3, #1; lsls r3, r3, #16; cmp r0, r3; bhs; adds r5, r5, r6
 def _adjacent_amd_x16_writer_at(image: bytes, position: int) -> bool:
     from . import ADJACENT_AMD_X16_WRITER_CALLS, ADJACENT_AMD_X16_WRITER_HASH, ADJACENT_AMD_X16_WRITER_PREFIX, ADJACENT_AMD_X16_WRITER_SIZE, facts_for, hashlib
     if (position < 0 or position + ADJACENT_AMD_X16_WRITER_SIZE > len(image) or image[position:position + len(ADJACENT_AMD_X16_WRITER_PREFIX)] !=
@@ -237,6 +238,10 @@ def _adjacent_amd_x16_writer_at(image: bytes, position: int) -> bool:
 
 def find_adjacent_amd_x16_nor(image: bytes, flash_size: int,) -> tuple[int, int, int, int] | None:
     """Return one temporary exact adjacent AMD x16 NOR profile."""
+    from . import find_inline_x16_nor
+    inline = find_inline_x16_nor(image)
+    if inline and inline[:2] == (flash_size, flash_size):
+        return inline[:4]
     from . import ADJACENT_AMD_X16_RECORD_LOG, ADJACENT_AMD_X16_RECORD_MARKER, ADJACENT_AMD_X16_RECORD_PREFIX, ADJACENT_AMD_X16_WRITER_PREFIX, _adjacent_amd_x16_writer_at, find_all, flash_id_for_size
     marker = b"fsd_toshiba.c\0"
     if (flash_size != 0x800000 or len(image) < flash_size or image[:flash_size].count(marker) != 1):

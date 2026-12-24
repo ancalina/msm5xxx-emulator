@@ -54,7 +54,8 @@ EQ, NE, HS, PL, GE = 0, 1, 2, 5, 10
 
 def _fixture(*, first_row=5, step=0x3e01, zero_test=0x2e00, end_event=0x2551,
              scatter=True, role=0x03000734, fold=(6, 8), accessory=(0x71, 0x72),
-             release=(0x4770,), presence_gap=0x2200, keys=KEYS):
+             release=(0x4770,), presence_gap=0x2200, keys=KEYS,
+             end_arm=None, fold_gap=(), accessory_code=None):
     image = bytearray(0x5000)
     if scatter:
         struct.pack_into("<5I", image, SCATTER, 0x1000, 0x01000000, 0x400, 0x01000400, 0x100)
@@ -79,16 +80,18 @@ def _fixture(*, first_row=5, step=0x3e01, zero_test=0x2e00, end_event=0x2551,
         0x8b91, 0x2301, 0x039b, 0x4399, 0x8391, 0x6914, 0x8021,
         "sense", ("ldr", 0, DESCRIPTOR), 0x6b40, 0x8800, 0x06c0, 0x0ec0, 0x281f, (EQ, "next"),
         ("ldr", 1, COLUMNS), 0x5c08, ("ldr", 1, DESCRIPTOR), 0x6b49, 0x8809, 0x0949,
-        (HS, "table"), 0x2e05, (NE, "table"), end_event, ("b", "out"),
+        (HS, "table"), 0x2e05,
+        *(((NE, "table"), end_event, ("b", "out")) if end_arm is None else ((EQ, "end"),)),
         "table", 0x2306, 0x4358, ("ldr", 1, EVENTS), 0x1840, 0x5d85, ("b", "out"),
+        *(() if end_arm is None else ("end", end_arm, ("b", "out"))),
         "next", zero_test, (EQ, "out"), step, 0x0636, 0x0e36, (PL, "loop"),
         "out", ("bl", 0x500), 0x1c28, ("bl", SINK), 0xbcf0, 0xbc08, 0x4718))
     _assemble(image, 0x900, (
-        0xb510, ("ldr", 3, DESCRIPTOR), 0x685b, 0x881b, 0x07d9, 0x2400, 0x0fc9, 0x2900, (EQ, "low"),
+        0xb510, ("ldr", 3, DESCRIPTOR), 0x685b, 0x881b, 0x07d9, 0x2400, 0x0fc9, 0x2900, *fold_gap, (EQ, "low"),
         0x2000 | fold[0], ("bl", SINK), ("b", "done"),
         "low", 0x2000 | fold[1], ("bl", SINK),
         "done", 0xbc10, 0xbc08, 0x4718))
-    _assemble(image, 0xa00, (
+    _assemble(image, 0xa00, accessory_code or (
         0xb570, ("ldr", 4, DESCRIPTOR), 0x6960, 0x8800, 0x0b00, (HS, "off"), 0x2001, ("b", "poll"),
         "off", 0x2000, "poll", 0x0605, 0x0e2d, 0x2000 | accessory[0], 0x2d00, (NE, "send"),
         0x2000 | accessory[1], "send", ("bl", SINK), 0xbc70, 0xbc08, 0x4718))
@@ -129,6 +132,21 @@ class DescendingRowsTests(unittest.TestCase):
                 self.assertEqual(self.property(**options)[1]["released_inputs"], expected)
         self.assertIsNone(self.property(end_event=0x2552)[1]["end_contact"])
 
+    def test_swapped_end_arms_and_inverted_accessory(self):
+        def accessory(clear=0x2000, events=(0x2070, 0x2071)):
+            return (0xb570, ("ldr", 4, DESCRIPTOR), 0x2001, 0x6961, 0x8809, 0x09c9, (3, "keep"), clear,
+                    "keep", 0x0605, 0x0e2d, events[0], 0x2d00, (NE, "send"), events[1],
+                    "send", ("bl", SINK), 0xbc70, 0xbc08, 0x4718)
+        options = {"end_arm": 0x2551, "fold_gap": (("ldr", 5, SOURCE),), "accessory_code": accessory()}
+        profile = self.property(**options)[1]
+        self.assertEqual(profile["end_contact"], (5, 4))
+        self.assertEqual(profile["released_inputs"], [(0x03000720, 1, 1), (0x03000724, 0x40, 0x40)])
+        self.assertIsNone(self.property(**{**options, "end_arm": 0x2552})[1]["end_contact"])
+        for changes in ({"clear": 0x2002}, {"events": (0x2071, 0x2070)}):
+            with self.subTest(changes):
+                rejected = {**options, "accessory_code": accessory(**changes)}
+                self.assertEqual(self.property(**rejected)[1]["released_inputs"], [(0x03000720, 1, 1)])
+
     def test_truncated_images_do_not_raise(self):
         image = bytes(_fixture())
         for size in (0, 0x602, 0x640, 0x6a0, 0x904, 0xa08, SOURCE + 8, EVENTS + 4):
@@ -155,6 +173,12 @@ class DescendingRowsTests(unittest.TestCase):
         profile = self.property(keys=keys)[1]
         self.assertEqual(profile["event_codes"], list(keys))
         self.assertEqual(profile["navigation_events"], {})
+
+    def test_second_event_set_names_its_navigation_keys(self):
+        keys = bytes((0x84, 0x85, 0x86, 0x8c, 0x83, 0x50, *b"369#", 0x52, 0x0a, *b"2580", 0x88, 0x8b,
+                      *b"147*", 0x87, 0x09, 0x89, 0, 0, 0, 0x8a, 0))
+        self.assertEqual(self.property(keys=keys)[1]["navigation_events"],
+                         {0: 0x09, 1: 0x83, 4: 0x85, 5: 0x8b, 6: 0x86, 8: 0x8a, 9: 0x84, 10: 0x89})
 
 
 if __name__ == "__main__":

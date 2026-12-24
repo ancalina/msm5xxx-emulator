@@ -372,7 +372,7 @@ def _scan(image, config, *, wiring_only=False):
                                  (backedge_site, 2), (initializer, 2)))
             dependencies.update((max(function_start, site - 4), 6) for site in all_reads)
             contacts = {}
-            if first_row:
+            if facts.thumb_call_target(sink + 2) is not None:
                 # shortcut: the fold stays open, make it switchable once its GPIO0 edge route is modeled.
                 contacts["released_inputs"] = released_inputs(image, function_start, descriptor,
                     descriptor_source, facts.thumb_call_target(sink + 2))
