@@ -55,6 +55,69 @@ def fixture():
 
 
 class GenericKeyTableTests(unittest.TestCase):
+    def test_relocated_view_and_column_order(self):
+        from msm5xxx_emulator.detection.devices.input.key_table_finder import select_scanner_key_table
+        from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
+        from msm5xxx_emulator.detection.image_view import ImageView
+
+        image, profile, config, _ = fixture()
+        config.load_address = 0x8000000
+        image = bytearray(image)
+        struct.pack_into('<I', image, 0x200, config.load_address + 0x308)
+        image[0x308 + 14], image[0x308 + 13] = 1, 0
+        image = bytes(image)
+        for site in (profile['sense_site'], profile['sense_site'] + config.load_address):
+            profile['sense_site'] = site
+            result = extract_key_table(image, profile, config)
+            self.assertEqual(result.address, config.load_address + 0x300)
+            self.assertEqual(select_scanner_key_table(image, profile, config)['codes'][:4],
+                             [0x12, 0x13, 0x10, 0x11])
+        for hole in (0x302, 0x30f):
+            with fact_scope():
+                bind_facts(image, ImageView.sparse(((0, image[:hole]), (hole + 1, image[hole + 1:]))))
+                self.assertIsNone(extract_key_table(image, profile, config))
+
+    def test_halfword_event_and_signed_index_ring(self):
+        image, profile, config, labels = fixture()
+        image = bytearray(image)
+        a = _ThumbImage(size=len(image))
+        a.image[:] = image
+        a.at(0x10e)
+        a.bcond(0, 'increment')
+        a.at(0x112)
+        a.words(0x2304, 0x5c08, 0x3910, 0x4358, 0x1840, 0x0061, 0x5a47)
+        a.b('deliver')
+        a.label('increment')
+        a.words(0x3401, 0x2c02)
+        a.labels['row'] = profile['sense_site']
+        a.bcond(11, 'row')
+        a.label('deliver')
+        a.words(0x1c38)
+        a.bl('queue')
+        a.words(0xbdb0)
+        a.at(labels['queue'])
+        a.label('queue')
+        a.words(0xb530, 0x1c04)
+        a.ldr(2, 'ram')
+        a.words(0x2301, 0x56d0, 0x1c41, 0x06c9, 0x0ec9, 0x2300, 0x56d5, 0x42a9)
+        a.bcond(0, 'done')
+        scale = a.position
+        a.words(0x0040, 0x1880, 0x8044, 0x7850, 0x3001, 0x06c0, 0x0ec0, 0x7050)
+        a.label('done')
+        a.words(0xbd30)
+        a.at(0x204)
+        a.pool('ram', config.ram_base + 0x80)
+        a.image[0x2f8:0x308] = struct.pack('<8H', *range(0x100, 0x108))
+        image = a.finish()
+        result = extract_key_table(image, profile, config)
+        self.assertEqual(result.codes, tuple(range(0x100, 0x108)))
+        for pc in (scale, labels['queue'] + 2, a.labels['deliver']):
+            broken = bytearray(image)
+            struct.pack_into('<H', broken, pc, 0x46c0)
+            self.assertIsNone(extract_key_table(bytes(broken), profile, config))
+        config.ram_size = 0x80 + 2 + 63
+        self.assertIsNone(extract_key_table(image, profile, config))
+
     def test_source_chain_and_rejections(self):
         image, profile, config, labels = fixture()
         result = extract_key_table(image, profile, config)

@@ -21,6 +21,79 @@ from thumb_fixture import _ThumbImage
 
 
 class KeyTableGridTests(unittest.TestCase):
+    def test_large_matrix_across_conditional_index_and_long_cfg(self):
+        a = _ThumbImage(size=0x3000)
+        a.at(0x100)
+        a.words(0xb5b0)
+        a.ldr(5, 'port')
+        a.words(0x2400)
+        a.label('row')
+        a.words(0x7828, 0x2809)
+        a.bcond(2, 'next')
+        a.words(0x2321)
+        a.ldr(1, 'table')
+        a.words(0x4358, 0x1840, 0x5d07)
+        a.label('next')
+        a.words(0x3401, 0x2c21)
+        a.bcond(11, 'row')
+        a.b('tail')
+        a.at(0x200)
+        a.pool('port', 0x03000100)
+        a.pool('table', 0x2000)
+        a.label('tail')
+        a.words(*([0x46c0] * 2050))
+        a.ldr(1, 'later')
+        a.words(0x2304, 0x435a, 0x1852)
+        late_load = a.position
+        a.words(0x5d17, 0xbdb0)
+        a.at((a.position + 3) & ~3)
+        a.pool('later', 0x2200)
+        a.image[0x2000:0x200a] = b'0123456789'
+        a.image[0x2021] = ord("9")
+        image = a.finish()
+        self.assertIn(late_load, {site for site, *_ in indexed_table_references(image, 0x100)})
+        profile = dict(rows=33, columns=9, sense_site=a.labels['row'], senses=list(range(9)))
+        candidates = scanner_grid_candidates(image, profile)
+        self.assertEqual([(g.column_major, g.geometry_source) for _, g in candidates],
+                         [(True, 'flow')])
+        profile['senses'][1] = 2
+        self.assertIsNone(select_scanner_key_table(image, profile, None))
+
+    def test_stack_search_uses_copied_senses_and_row_bound(self):
+        a = _ThumbImage(size=0x500)
+        a.at(0x100)
+        a.words(0xb5fc)
+        a.ldr(1, 'columns')
+        a.words(0x4668, 0xc90c, 0xc00c)
+        a.ldr(5, 'port')
+        a.words(0x2400)
+        a.label('row')
+        a.words(0x7828, 0x2100)
+        a.label('search')
+        a.words(0x466a, 0x5c52, 0x4282)
+        a.bcond(0, 'found')
+        a.words(0x3101, 0x0609, 0x0e09, 0x2904)
+        a.bcond(11, 'search')
+        a.label('found')
+        a.words(0x0088)
+        a.ldr(1, 'table')
+        a.words(0x1840, 0x5d07, 0x3401, 0x2c04)
+        a.bcond(11, 'row')
+        a.words(0xbdfc)
+        a.at(0x200)
+        a.pool('port', 0x03000100)
+        a.pool('table', 0x300)
+        a.pool('columns', 0x320)
+        a.image[0x300:0x310] = b'0123456789*#ABCD'
+        a.image[0x320:0x324] = bytes((7, 11, 13, 14))
+        image = a.finish()
+        profile = dict(entry=0x100, rows=4, columns=4, sense_site=a.labels['row'],
+                       senses=[7, 11, 13, 14], dependencies=[(0x320, 8)])
+        result = select_scanner_key_table(image, profile, None)
+        self.assertEqual(result['codes'], list(image[0x300:0x310]))
+        profile['dependencies'] = []
+        self.assertIsNone(select_scanner_key_table(image, profile, None))
+
     def test_arm_indexed_reference(self):
         image = bytearray(0x500)
         code = bytes.fromhex('10402de9 311ea0e3 0430a0e3 0000d1e7 101041e2 '
