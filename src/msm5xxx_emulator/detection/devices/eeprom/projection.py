@@ -11,6 +11,8 @@ def _eeprom_evidence(image: bytes, config: object, profile: tuple[int, int, int,
     read = getattr(config, "eeprom_read_address", None)
     write = getattr(config, "eeprom_write_address", None)
     geometry = getattr(config, "eeprom_geometry_address", None)
+    if geometry is None:
+        geometry = getattr(config, "eeprom_static_capacity", None)
     if not all(type(value) is int for value in (load, read, write, geometry)):
         return ()
     code_sites = tuple(sorted({read, write}))
