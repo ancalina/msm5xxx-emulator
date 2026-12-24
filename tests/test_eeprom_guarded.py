@@ -34,7 +34,7 @@ def fixture():
     image = bytearray(0x400)
     place(image, WRITE, guarded._WRITE, 0x190, (MARKER, 0x01000900, 0xFFFF, 0x340, 0x37F))
     place(image, READ, guarded._READ, 0x290, (MARKER, 0xFFFF, 0x01000900, 0x340, 0x48F))
-    image[MARKER:MARKER + 11] = b'nv24lcxx.c\0'
+    image[MARKER:MARKER + 11] = b'diagnostic\0'
     return image
 
 
@@ -48,7 +48,7 @@ class GuardedDriverTests(unittest.TestCase):
     def test_missing_links_and_truncation(self):
         for at in (WRITE, WRITE + 0x16, READ, READ + 0x16, 0x190, 0x198, 0x290, 0x294, MARKER):
             image = fixture()
-            image[at] ^= 1
+            image[at] ^= 0x80 if at == MARKER else 1
             with self.subTest(at=hex(at)):
                 self.assertIsNone(guarded.find_24lcxx_guarded_driver(image))
         self.assertIsNone(guarded.find_24lcxx_guarded_driver(fixture() + fixture()))

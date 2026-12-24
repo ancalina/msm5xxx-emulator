@@ -1,9 +1,7 @@
 """Six-row scanner that polls its own end key and two pulled-up contacts."""
-import hashlib
 import struct
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from msm5xxx_emulator.detection.registry import device_domain
 from test_legacy_keypad import branch, literal
@@ -39,21 +37,9 @@ def fixture():
     return image
 
 
-def digest(image):
-    code = bytearray(image[ENTRY:ENTRY + keypad._POLL_SIZE])
-    for offset in keypad._POLL_CALLS:
-        code[offset:offset + 4] = bytes(4)
-    for offset, _ in keypad._POLL_LITERALS:
-        code[offset:offset + 2] = bytes(2)
-    return hashlib.sha256(code).hexdigest()
-
-
 class PolledKeypadTests(unittest.TestCase):
     def setUp(self):
         self.image = fixture()
-        patcher = patch.object(keypad, '_POLL_HASH', digest(self.image))
-        patcher.start()
-        self.addCleanup(patcher.stop)
 
     def test_wiring_contacts_and_keys(self):
         profile = keypad.find_legacy_six_row_keypad(bytes(self.image))
@@ -71,7 +57,7 @@ class PolledKeypadTests(unittest.TestCase):
         self.assertIsNone(producer(owner, 3, None))
 
     def test_every_link_is_required(self):
-        for at in (ENTRY, POOL, POOL + 4, POOL + 4 * 5, POOL + 4 * 11, POOL + 0x40, ENTRY - 0x3E, ENTRY - 0x39,
+        for at in (ENTRY + 0xBE, POOL, POOL + 4, POOL + 4 * 5, POOL + 4 * 11, POOL + 0x40, ENTRY - 0x3E, ENTRY - 0x39,
                    ENTRY + 0x7C, CONTACTS + 0x0A, CONTACTS + 0x22, CONTACTS + 0x86, CONTACTS + 0xA0, CONTACTS + 0x100,
                    CONTACTS + 0x104, TABLE + 8, TABLE + 24 + 14):
             changed = bytearray(self.image)

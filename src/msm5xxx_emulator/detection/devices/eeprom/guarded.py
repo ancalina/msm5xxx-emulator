@@ -25,15 +25,17 @@ _SHAPES = _compiled(_WRITE), _compiled(_READ)
 def find_24lcxx_guarded_driver(image: bytes) -> tuple[int, int, int] | None:
     """Return the unique (read, write, capacity) entries of the bit-15 guarded driver."""
     image = bytes(image)
-    if image.lower().count(b'nv24lcxx.c\0') != 1:
-        return None
     found = [[match.start() for match in shape.finditer(image) if not match.start() & 1] for shape in _SHAPES]
     if any(len(entries) != 1 for entries in found):
         return None
     write, read = found[0][0], found[1][0]
     facts = facts_for(image)
-    marker = image.lower().index(b'nv24lcxx.c\0')
-    if (facts.thumb_literal_value(write + 0x1C, 1) != marker or facts.thumb_literal_value(read + 0x1A, 6) != marker
+    marker = facts.thumb_literal_value(write + 0x1C, 1)
+    # Both error paths reference the same terminated diagnostic string.
+    if marker is None or not 0 < marker < len(image):
+        return None
+    end = image.find(b"\0", marker, marker + 128)
+    if (end <= marker or not image[marker:end].isascii() or facts.thumb_literal_value(read + 0x1A, 6) != marker
             or facts.thumb_literal_value(write + 0x30, 3) != 0xFFFF or facts.thumb_literal_value(read + 0x2A, 3) != 0xFFFF):
         return None
     return read, write, CAPACITY

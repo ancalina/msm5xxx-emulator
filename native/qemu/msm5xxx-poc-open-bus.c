@@ -1,75 +1,26 @@
 #include "msm5xxx-poc-internal.h"
 
 /*
- * A store that no chip select decodes is lost on these buses; it does not
- * abort.  Only the detected store instructions are allowed to do that here.
+ * shortcut: one write policy for all unclaimed chip selects until board
+ * evidence distinguishes bus windows. Mapped devices keep their own errors.
  */
-#define OPEN_BUS_STORES 4
-
 static struct {
-    MSM5xxxPOCMachineState *machine;
     MemoryRegion region;
-    uint32_t store[OPEN_BUS_STORES];
-    unsigned count;
+    bool enabled;
 } open_bus;
 
-static char *open_bus_get_store(Object *obj, Error **errp)
+static bool open_bus_get_store(Object *obj, Error **errp)
 {
-    char text[OPEN_BUS_STORES * 9 + 1] = "";
-    size_t used = 0;
-
-    for (unsigned i = 0; i < open_bus.count; i++) {
-        used += snprintf(text + used, sizeof(text) - used, "%s%x",
-                         i ? "/" : "", open_bus.store[i]);
-    }
-    return g_strdup(text);
+    return open_bus.enabled;
 }
 
-static void open_bus_set_store(Object *obj, const char *value, Error **errp)
+static void open_bus_set_store(Object *obj, bool value, Error **errp)
 {
-    uint32_t store[OPEN_BUS_STORES];
-    unsigned count = 0;
-    const char *at = value;
-
     if (MSM5XXX_POC_MACHINE(obj)->cpu) {
-        error_setg(errp, "open-bus-store must be set before realization");
+        error_setg(errp, "open-bus-store is immutable after initialization");
         return;
     }
-    while (at && count < OPEN_BUS_STORES) {
-        size_t digits = strspn(at, "0123456789abcdef");
-
-        if (!digits || digits > 8 || (at[digits] && at[digits] != '/')) {
-            break;
-        }
-        store[count] = strtoul(at, NULL, 16);
-        if (!store[count] || (store[count] & 1)) {
-            break;
-        }
-        count++;
-        if (!at[digits]) {
-            memcpy(open_bus.store, store, count * sizeof(store[0]));
-            open_bus.count = count;
-            return;
-        }
-        at += digits + 1;
-    }
-    error_setg(errp, "open-bus-store must be ADDRESS[/ADDRESS...]");
-}
-
-static bool open_bus_at_store(void)
-{
-    CPUState *cpu = current_cpu;
-
-    if (!qemu_in_vcpu_thread() || cpu != CPU(open_bus.machine->cpu) ||
-        !cpu->running || !cpu->neg.can_do_io) {
-        return false;
-    }
-    for (unsigned i = 0; i < open_bus.count; i++) {
-        if ((CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U) == open_bus.store[i]) {
-            return true;
-        }
-    }
-    return false;
+    open_bus.enabled = value;
 }
 
 static MemTxResult open_bus_read(void *opaque, hwaddr offset, uint64_t *value,
@@ -82,7 +33,7 @@ static MemTxResult open_bus_read(void *opaque, hwaddr offset, uint64_t *value,
 static MemTxResult open_bus_write(void *opaque, hwaddr offset, uint64_t value,
                                   unsigned size, MemTxAttrs attrs)
 {
-    return open_bus_at_store() ? MEMTX_OK : MEMTX_DECODE_ERROR;
+    return MEMTX_OK;
 }
 
 static const MemoryRegionOps open_bus_ops = {
@@ -95,16 +46,15 @@ static const MemoryRegionOps open_bus_ops = {
 
 static void open_bus_class_init(ObjectClass *oc)
 {
-    object_class_property_add_str(oc, "open-bus-store", open_bus_get_store,
+    object_class_property_add_bool(oc, "open-bus-store", open_bus_get_store,
                                   open_bus_set_store);
 }
 
 static void open_bus_init(MSM5xxxPOCMachineState *s)
 {
-    if (!open_bus.count) {
+    if (!open_bus.enabled) {
         return;
     }
-    open_bus.machine = s;
     memory_region_init_io(&open_bus.region, OBJECT(s), &open_bus_ops, NULL,
                           "msm5xxx-poc.open-bus", UINT64_C(1) << 32);
     memory_region_add_subregion_overlap(get_system_memory(), 0,

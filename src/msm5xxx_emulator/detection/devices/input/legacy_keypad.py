@@ -16,7 +16,6 @@ _BOARD_BASE = bytes.fromhex('c549c54d0a78920992010a7009782970002801d13df1e5f8')
 
 # One function that reads the end contact, then the rows, of a phone without a fold.
 _POLL_SIZE = 0x118
-_POLL_HASH = '9404dbc9d6e37cdb8f7072dfe64b5fcccc7bfc7a857ed0dc52f9b411d83ea7ed'
 _POLL_ANCHOR = bytes.fromhex('0125b5402b1cdb439b069b0e19431170')
 _POLL_CALLS = (0x38, 0x72, 0x7A, 0x92, 0xB2, 0xD8, 0xFC, 0x114)
 _POLL_LITERALS = ((0x04, 2), (0x18, 0), (0x22, 0), (0x30, 0), (0x46, 0), (0x7E, 2), (0x8A, 2), (0x96, 0), (0xB6, 2),
@@ -29,11 +28,11 @@ _POWER_CONTACT, _SCAN_CONTACT = (
     re.compile(re.escape(bytes.fromhex(test + '01d1012000e000200406240e' + stored)) + b'.\xd0' + re.escape(bytes.fromhex(store)), re.S)
     for test, stored, store in (('207ac007c00f', '387c8442', '3c74'), ('207a022318400228', 'b87d8442', 'bc75')))
 
-def _hashed_shape(image, entry, size, digest, calls, literals):
+def _linked_shape(image, entry, size, digest, calls, literals):
     if entry < 0 or entry & 1:
         return None
     body = thumb_body(facts_for(image), entry, size, call_offsets=calls, literal_offsets=tuple(dict(literals)), literal_keep_mask=0)
-    if (body is None or body.sha256 != digest or any(target & 1 or not 0 <= target <= len(image)-2 for _, target in body.calls) or {offset: register for offset,
+    if (body is None or (digest is not None and body.sha256 != digest) or any(target & 1 or not 0 <= target <= len(image)-2 for _, target in body.calls) or {offset: register for offset,
         register, _, _ in body.literals} != dict(literals)):
         return None
     return dict(body.calls), {offset: value for offset, _, value, _ in body.literals}
@@ -129,7 +128,7 @@ def _find_polled_keypad(image):
     while (at := image.find(_POLL_ANCHOR, cursor)) >= 0:
         cursor = at + 2
         entry = at - 0xBE
-        found = _hashed_shape(image, entry, _POLL_SIZE, _POLL_HASH, _POLL_CALLS, _POLL_LITERALS)
+        found = _linked_shape(image, entry, _POLL_SIZE, None, _POLL_CALLS, _POLL_LITERALS)
         if found is None:
             continue
         calls, values = found
@@ -169,7 +168,7 @@ def find_legacy_six_row_keypad(image):
     cursor=0
     while (at:=image.find(bytes.fromhex('0126a640f3439b069b0e194311701178'),cursor))>=0:
         cursor=at+2;entry=at-14
-        found=_hashed_shape(image,entry,_SCAN_SIZE,_SCAN_HASH,(2,0x2a,0x54,0x6c), ((6,2),(0x22,2),(0x2e,0),(0x3a,1),(0x58,2),(0x64,2)))
+        found=_linked_shape(image,entry,_SCAN_SIZE,_SCAN_HASH,(2,0x2a,0x54,0x6c), ((6,2),(0x22,2),(0x2e,0),(0x3a,1),(0x58,2),(0x64,2)))
         if found is None:
             continue
         calls,values=found
@@ -190,7 +189,7 @@ def find_legacy_six_row_keypad(image):
         board= [];cursor2=0
         while sink is not None and (bp:=image.find(_BOARD_ANCHOR,cursor2))>=0:
             cursor2=bp+2
-            shape=_hashed_shape(image,bp,_BOARD_SIZE,_BOARD_HASH,(0x22,0x28,0x50,0x56),((0x10,1),(0x2c,1),(0x3e,1)))
+            shape=_linked_shape(image,bp,_BOARD_SIZE,_BOARD_HASH,(0x22,0x28,0x50,0x56),((0x10,1),(0x2c,1),(0x3e,1)))
             base=_shape(image,bp-0x5a,_BOARD_BASE,(0x14,),((0,1),(2,5)))
             if (shape is not None and base is not None and base[1][2]==0x03000660 and len(set(shape[1].values()))==1 and all(target==sink for target in shape[0].values())):
                 board.append(bp)

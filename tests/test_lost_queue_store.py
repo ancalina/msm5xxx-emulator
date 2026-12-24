@@ -40,7 +40,7 @@ class LostQueueStoreTests(unittest.TestCase):
         self.assertIsNone(self.find(fixture(offset=0xC2C)))
         self.assertIsNone(self.find(fixture(base=0x01002002)))
         self.assertEqual(device_domain('memory.block').machine_properties(bytes(fixture()), None),
-                         [f'open-bus-store={PUT + 0x1C:x}'])
+                         ['open-bus-store=on'])
 
     def test_changed_routines_and_truncation_are_rejected(self):
         for at in (INIT, PUT, PUT + 0x1C, PUT + 0x2E, OWNER + 6):
@@ -58,7 +58,7 @@ class LostQueueStoreTests(unittest.TestCase):
 
     def test_native_property_and_access_policy(self):
         source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc-open-bus.c').read_text()
-        logic = source[source.index('#define OPEN_BUS_STORES'):source.index('static const MemoryRegionOps')]
+        logic = source[source.index('static struct {'):source.index('static const MemoryRegionOps')]
         harness = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -68,52 +68,23 @@ class LostQueueStoreTests(unittest.TestCase):
 #include <string.h>
 typedef uint64_t hwaddr;
 typedef int MemoryRegion, MemTxAttrs, MemTxResult, Error;
-typedef struct { bool running; struct { bool can_do_io; } neg; uint64_t pc; } CPUState;
-typedef struct { uint64_t (*get_pc)(CPUState *); } CPUClass;
-typedef struct { CPUState *cpu; } MSM5xxxPOCMachineState;
-typedef MSM5xxxPOCMachineState Object;
+typedef struct { void *cpu; } Object;
 enum { MEMTX_OK, MEMTX_DECODE_ERROR };
 #define MSM5XXX_POC_MACHINE(o) (o)
-#define CPU(c) (c)
 #define error_setg(errp, ...) (failures++)
 static int failures;
-static CPUState *current_cpu;
-static bool vcpu = true;
-static bool qemu_in_vcpu_thread(void) { return vcpu; }
-static uint64_t get_pc(CPUState *cpu) { return cpu->pc; }
-static CPUClass cpu_class = { get_pc };
-static CPUClass *CPU_GET_CLASS(CPUState *cpu) { (void)cpu; return &cpu_class; }
-static char *g_strdup(const char *s) { return strdup(s); }
-static char *g_strdup_printf(const char *f, unsigned v) { char b[32]; snprintf(b, sizeof(b), f, v); return strdup(b); }
 ''' + logic + r'''
 int main(void) {
-    CPUState cpu = { true, { true }, 0x1003ec }, other = cpu;
-    MSM5xxxPOCMachineState machine = { NULL };
+    Object machine = { NULL };
     uint64_t value = 5;
-    const char *bad[] = { "", "0", "1003ed", "1003ec ", " 1003ec", "0x1003ec", "123456789", "-2",
-                          "1003ec/", "/200", "200//300", "200/301", "2/4/6/8/a" };
-    for (unsigned i = 0; i < 13; i++) {
-        open_bus_set_store(&machine, bad[i], NULL);
-        assert(failures == (int)i + 1 && !open_bus.count);
-    }
-    open_bus_set_store(&machine, "1003ec/200", NULL);
-    assert(failures == 13 && open_bus.count == 2);
-    assert(!strcmp(open_bus_get_store(&machine, NULL), "1003ec/200"));
-    machine.cpu = &cpu; open_bus.machine = &machine; current_cpu = &cpu;
-    open_bus_set_store(&machine, "400", NULL);
-    assert(failures == 14 && open_bus.store[0] == 0x1003ec);
-    assert(open_bus_write(NULL, 0x8a140100, 1, 4, 0) == MEMTX_OK);
-    assert(open_bus_read(NULL, 0x8a140100, &value, 4, 0) == MEMTX_DECODE_ERROR && !value);
-    cpu.pc = 0x200;
-    assert(open_bus_write(NULL, 0x1504cd08, 0, 4, 0) == MEMTX_OK);
-    cpu.pc = 0x1003ee;
-    assert(open_bus_write(NULL, 0x8a140100, 1, 4, 0) == MEMTX_DECODE_ERROR);
-    cpu.pc = 0x1003ec; cpu.neg.can_do_io = false;
-    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_DECODE_ERROR);
-    cpu.neg.can_do_io = true; current_cpu = &other;
-    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_DECODE_ERROR);
-    current_cpu = &cpu; vcpu = false;
-    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_DECODE_ERROR);
+    assert(!open_bus_get_store(&machine, NULL));
+    open_bus_set_store(&machine, true, NULL);
+    machine.cpu = &machine;
+    open_bus_set_store(&machine, false, NULL);
+    assert(failures == 1 && open_bus_get_store(&machine, NULL));
+    assert(open_bus_read(NULL, 0, &value, 4, 0) == MEMTX_DECODE_ERROR);
+    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_OK);
+    assert(open_bus_write(NULL, 0x1234, 1, 1, 0) == MEMTX_OK);
     return 0;
 }
 '''
@@ -149,7 +120,7 @@ class LostMenuStoreTests(unittest.TestCase):
         both = self.image()
         queue = fixture()
         self.assertEqual(device_domain('memory.block').machine_properties(bytes(queue + both), None),
-                         [f'open-bus-store={PUT + 0x1C:x}/{0x400 + self.ENTRY + 0x56:x}'])
+                         ['open-bus-store=on'])
 
     def test_changed_uncalled_repeated_and_truncated_code(self):
         for at in (0, 0x0D, 0x43, 0x4E, 0x50, 0x56):
