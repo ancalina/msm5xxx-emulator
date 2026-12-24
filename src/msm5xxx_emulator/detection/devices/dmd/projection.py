@@ -18,8 +18,6 @@ def qemu_property(original: bytes, loaded: bytes, config: object, *, profile: di
         return None, None if reason == "dmd5100-typed-driver-not-found" else reason
     read_760 = profile.get("signature") == "dmd5100-paired-program-readback-760-v1"
     indexed = profile.get("signature") == "dmd5100-paired-program-readback-indexed-v1"
-    if read_760 and getattr(config, "chipset", None) not in ("MSM5100", "MSM5105"):
-        return None, "dmd5100-760-chipset-scope-unclosed"
     if read_760 and not allow_read_760:
         return None, "dmd5100-760-runtime-validation-pending"
     fields = ("load_address", "image_offset", "entry", "flash_size", "ram_base", "ram_size")

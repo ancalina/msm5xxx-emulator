@@ -6,6 +6,7 @@
  * HPIC, HPID with address increment, HPIA, HPID. The host reaches the DSP
  * memory through it; the uploaded DSP program is stored but not executed,
  * so a command mailbox in that memory is never answered.
+ * shortcut: add DSP execution when commands require a response.
  */
 #define HPI_WINDOW 0x10
 #define HPI_PAGES 128

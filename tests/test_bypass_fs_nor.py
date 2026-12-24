@@ -2,7 +2,7 @@
 import struct
 import unittest
 
-from msm5xxx_emulator.detection.devices.storage import bypass_fs_nor as m
+from msm5xxx_emulator.detection.devices.storage import fs_bypass_nor as m
 
 ENTRY, STRING = 0x4000, 0x3000
 RAM, RAM_SIZE = 0x01000000, 0x00800000
@@ -10,8 +10,8 @@ RAM, RAM_SIZE = 0x01000000, 0x00800000
 
 def fixture(count=4, base=0x40000, identity=0x00840098, copy=RAM + 0x1ACC, sector=0x10000):
     image = bytearray(0x100000)
-    image[STRING:STRING + 40] = (m._MARKER + b'SAMPLE NOR x16\0').ljust(40, b'\0')
-    struct.pack_into('<2I', image, ENTRY, STRING + len(m._MARKER), count)
+    image[STRING:STRING + 40] = (b'SAMPLE NOR x16\0').ljust(40, b'\0')
+    struct.pack_into('<2I', image, ENTRY, STRING, count)
     struct.pack_into(f'<{count}I', image, ENTRY + 8, *[sector] * count)
     start, reader, status, eraser, writer, suspend, resume = 0x1000, 0x1100, 0x1208, 0x1300, 0x1400, 0x1600, 0x1700
     struct.pack_into('<12I', image, ENTRY + m._RECORD, identity, 0, 1, base // 2, count * sector // 2,
@@ -38,7 +38,7 @@ class BypassFileSystemNorTests(unittest.TestCase):
                         dict(sector=0x8000)):
             with self.subTest(options=options):
                 self.assertIsNone(find(fixture(**options)))
-        for at in (0x1400, 0x1300, 0x1600, 0x1700, 0x1200, STRING, ENTRY + 4):
+        for at in (0x1400, 0x1300, 0x1600, 0x1700, 0x1200, STRING + 2, ENTRY + 4):
             image = fixture()
             image[at] ^= 0x40
             with self.subTest(at=hex(at)):

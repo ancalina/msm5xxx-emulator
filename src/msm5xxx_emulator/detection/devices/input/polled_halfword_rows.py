@@ -44,7 +44,7 @@ def _drives_low(image: bytes, entry: int, facts) -> bool:
             and any(facts.thumb_literal_value(at, 7) is not None for at in range(entry, entry + 12, 2)))
 
 
-def find_sky_keypad(image: bytes) -> dict | None:
+def find_polled_keypad(image: bytes) -> dict | None:
     """Return the keypad profile, or None unless the whole scan is closed."""
     if not isinstance(image, bytes):
         return None
@@ -86,11 +86,11 @@ def find_sky_keypad(image: bytes) -> dict | None:
     return found[0] if len(found) == 1 else None
 
 
-def sky_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
+def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     """Machine options and host profile of the keypad, or (None, None)."""
     if getattr(config, "load_address", None) != 0 or getattr(config, "board_status_input", None) is not None:
         return None, None
-    keypad = find_sky_keypad(image)
+    keypad = find_polled_keypad(image)
     if keypad is None:
         return None, None
     levels = _FOLD | _EAR_PLUG | _EAR_BUTTON

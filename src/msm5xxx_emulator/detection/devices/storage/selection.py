@@ -2,9 +2,8 @@
 from __future__ import annotations
 
 import struct
-from .bypass_fs_nor import find_bypass_fs_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
-from .fs_bypass_nor import find_fs_bypass_nor_profile
+from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
 from .page_primary import find_page_primary_profile
 

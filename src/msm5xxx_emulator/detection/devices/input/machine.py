@@ -15,7 +15,7 @@ from .external_rows import external_row_property
 from .mapped_seven_rows import mapped_seven_row_property
 from .five_column_rows import five_column_row_property, five_column_wiring_property
 from .drive_select_rows import drive_select_property
-from .sky_rows import sky_row_property
+from .polled_halfword_rows import polled_row_property
 from .status_port_rows import status_port_row_property
 from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property, append_row_contact_properties
@@ -361,7 +361,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.matrix_input_profile = name_end_contact(profile)
             self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor and electrical row loop source-closed")
     if self.matrix_input_profile is None and direct is None and board_status is None:
-        property_value, profile = sky_row_property(detector_image, self.config)
+        property_value, profile = polled_row_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile

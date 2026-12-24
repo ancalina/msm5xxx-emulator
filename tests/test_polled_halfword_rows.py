@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import unittest
 
 from msm5xxx_emulator.core.config import BoardStatusInput
-from msm5xxx_emulator.detection.devices.input import event_projection, sky_rows
+from msm5xxx_emulator.detection.devices.input import event_projection, polled_halfword_rows
 from msm5xxx_emulator.detection.devices.input.transport_projection import matrix_input_command, sideband_input_command
 from msm5xxx_emulator.qemu.transport import TransportInput
 from test_startup_word_copy import LOOP, PLAIN
@@ -21,7 +21,7 @@ def bl(image, at, target):
     struct.pack_into('<2H', image, at, 0xF000 | offset >> 11 & 0x7FF, 0xF800 | offset & 0x7FF)
 
 
-def fixture(codes=CODES, rows=(0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4), sense=sky_rows.SENSE):
+def fixture(codes=CODES, rows=(0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4), sense=polled_halfword_rows.SENSE):
     image = bytearray(0x8000)
     pieces = bytes.fromhex
     fold = pieces('004cff2761692e37098801200909 00d20020'.replace(' ', ''))
@@ -43,7 +43,7 @@ def fixture(codes=CODES, rows=(0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4), 
     literal(HELPER + 2, DESCRIPTOR, HELPER + 0x60)
     struct.pack_into('<24H', image, TABLE, *codes)
     struct.pack_into('<16b', image, TABLE + 0x30, *rows)
-    for offset, value in ((8, sense), (0x10, sky_rows.PORT), (0x14, sky_rows.PORT), (0x20, sky_rows.LINES), (0x34, sky_rows.SENSE)):
+    for offset, value in ((8, sense), (0x10, polled_halfword_rows.PORT), (0x14, polled_halfword_rows.PORT), (0x20, polled_halfword_rows.LINES), (0x34, polled_halfword_rows.SENSE)):
         struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
     struct.pack_into('<3I', image, 0x5000, INITIALISER, 0x01000000, 0x200)
     image[0x1000:0x1000 + len(LOOP + PLAIN)] = LOOP + PLAIN
@@ -56,9 +56,9 @@ def config(**changes):
     return SimpleNamespace(**{'load_address': 0, 'board_status_input': None, **changes})
 
 
-class SkyKeypadTests(unittest.TestCase):
+class PolledHalfwordKeypadTests(unittest.TestCase):
     def test_property_and_key_positions(self):
-        value, profile = sky_rows.sky_row_property(fixture(), config())
+        value, profile = polled_halfword_rows.polled_row_property(fixture(), config())
         self.assertEqual(value, 'matrix-halfword-wires=3000728:1f:3000724:4000,matrix-contact-input=300072c:10:10,'
                                 'board-status-input=3000724:2c:2c')
         host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
@@ -75,28 +75,28 @@ class SkyKeypadTests(unittest.TestCase):
         self.assertEqual(tuple(sideband_input_command(end, True)[1:]), (1, 0xFF, 0x10))
 
     def test_rejects_open_evidence(self):
-        self.assertEqual(sky_rows.sky_row_property(fixture(), config(load_address=0x1000)), (None, None))
-        self.assertEqual(sky_rows.sky_row_property(fixture(), config(board_status_input=object())), (None, None))
+        self.assertEqual(polled_halfword_rows.polled_row_property(fixture(), config(load_address=0x1000)), (None, None))
+        self.assertEqual(polled_halfword_rows.polled_row_property(fixture(), config(board_status_input=object())), (None, None))
         twice = (0x12F,) + CODES[1:]
         bad_rows = (0,) * 16
         for image in (fixture(codes=twice), fixture(rows=bad_rows), fixture(sense=0x03000734), fixture()[:SCAN + 0x80],
                       fixture()[:0x4F00], b''):
-            self.assertIsNone(sky_rows.find_sky_keypad(image))
+            self.assertIsNone(polled_halfword_rows.find_polled_keypad(image))
         broken = bytearray(fixture())
         broken[HELPER + 8] ^= 1
-        self.assertIsNone(sky_rows.find_sky_keypad(bytes(broken)))
+        self.assertIsNone(polled_halfword_rows.find_polled_keypad(bytes(broken)))
 
     def test_unknown_codes_stay_unlabelled(self):
         codes = tuple(0x170 if code == 0x13C else code for code in CODES)
-        _, profile = sky_rows.sky_row_property(fixture(codes=codes), config())
+        _, profile = polled_halfword_rows.polled_row_property(fixture(codes=codes), config())
         self.assertEqual(profile['handset_key_events'], {})
 
     def test_fold_moves_only_its_own_pin(self):
         levels = []
-        pins = BoardStatusInput(sky_rows.PORT, 0x2C, 0x2C)
+        pins = BoardStatusInput(polled_halfword_rows.PORT, 0x2C, 0x2C)
         class Host(TransportInput):
             config = SimpleNamespace(board_status_input=pins)
-            matrix_input_profile = {'grammar': sky_rows.GRAMMAR, 'fold_mask': 8}
+            matrix_input_profile = {'grammar': polled_halfword_rows.GRAMMAR, 'fold_mask': 8}
             board_status_snapshot = {'level': 0x2C}
             def _set_board_input_level(self, level, endpoint=0):
                 levels.append(level)
@@ -104,7 +104,7 @@ class SkyKeypadTests(unittest.TestCase):
         host = Host()
         self.assertTrue(host.can_set_fold() and host.set_fold(False) and host.set_fold(True))
         self.assertEqual(levels, [0x24, 0x2C])
-        host.matrix_input_profile = {'grammar': sky_rows.GRAMMAR}
+        host.matrix_input_profile = {'grammar': polled_halfword_rows.GRAMMAR}
         self.assertFalse(host.can_set_fold())
 
 
