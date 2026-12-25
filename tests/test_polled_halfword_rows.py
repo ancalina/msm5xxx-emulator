@@ -108,5 +108,104 @@ class PolledHalfwordKeypadTests(unittest.TestCase):
         self.assertFalse(host.can_set_fold())
 
 
+OUTPUT_CODES = (0x5A, 0x31, 0x32, 0x33, 0x54, 0x52, 0x8A, 0x34, 0x35, 0x36, 0x55, 0x50,
+                0x8B, 0x37, 0x38, 0x39, 0x88, 0x53, 0x8C, 0x2A, 0x30, 0x23, 0x89, 0)
+
+
+def output_fixture(codes=OUTPUT_CODES, rows=(0, 1, 2, 3), output=polled_halfword_rows.OUTPUT):
+    """The scan that pulls one pin of port[0] low per line."""
+    image = bytearray(0x8000)
+    gap = bytes(4)
+    code = b''.join((
+        bytes.fromhex('004d0027686b008810231840 0126002801d1 0027 00e0'), gap, bytes.fromhex('686b00880407240f0f2c'), bytes(34),
+        bytes.fromhex('002400 2c0dd1'), gap, bytes.fromhex('a989004b19403e221143a981a9892a681180002800d100e0'),
+        gap, bytes.fromhex('a989004b1940321ca2401206120edb43d2431a401143a981a9892a681180002801d1'),
+        gap, bytes.fromhex('686b00880007000f0f2800d0004906 23085c1839584340 18075d00e001342406240e062c')))
+    image[SCAN:SCAN + len(code)] = code
+    def literal(at, value, pool):
+        image[at] = (pool - (at + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+    literal(SCAN, DESCRIPTOR, SCAN + 0x200)
+    for index, offset in enumerate((82, 110)):
+        literal(SCAN + offset, 0xFFFFEFC1, SCAN + 0x204 + index * 4)
+    literal(SCAN + 158, TABLE + 0x18, SCAN + 0x20C)
+    for at, pin in ((0x2800, '004901204969 0988090b00d30020'), (0x2900, '616a01200988890800d30020'),
+                    (0x2A00, '00490120496a0988090900d20020')):
+        image[at:at + len(bytes.fromhex(pin))] = bytes.fromhex(pin)
+        if at != 0x2900:
+            literal(at, DESCRIPTOR, at + 0x40)
+    image[TABLE:TABLE + 24] = bytes(codes)
+    for row, sense in enumerate((14, 13, 11, 7)):
+        image[TABLE + 0x18 + sense] = rows[row]
+    for offset, value in ((0, output), (8, 0x0300072C), (0x10, 0x03000724), (0x14, 0x03000724), (0x18, 0x03000730),
+                          (0x20, 0x03000728), (0x24, 0x03000728), (0x28, 0x03000734), (0x34, 0x0300072C)):
+        struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
+    struct.pack_into('<5I', image, 0x5000, INITIALISER, 0x01000000, 0x200, 0x01000200, 0x1000)
+    return bytes(image)
+
+
+class OutputLineKeypadTests(unittest.TestCase):
+    def test_property_and_key_positions(self):
+        value, profile = polled_halfword_rows.polled_row_property(output_fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000720:103e:0:0:54321,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000728:a:a,board-status-input-peer=3000725:8:8')
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            return tuple(matrix_input_command(profile, event_projection._matrix_input_position(host, bit, None), True)[1:])
+        self.assertEqual([packet(bit) for bit in (11, 21, 0, 23, 3)],
+                         [(1, 1, 14), (1, 2, 7), (1, 0, 14), (1, 0, 7), (1, 5, 13)])  # 1, 0, menu, spare key, send
+
+    def test_rejects_open_evidence(self):
+        good = output_fixture()
+        for image in (output_fixture(codes=(0x31,) + OUTPUT_CODES[1:]), output_fixture(rows=(0, 1, 2, 2)),
+                      output_fixture(output=0x03000724), good[:0x2800], good + good[SCAN:SCAN + 0x200]):
+            self.assertEqual(polled_halfword_rows.polled_row_property(image, config()), (None, None))
+
+
+def mixed_fixture(codes=(0x88, 0x50, 0x31, 0x34, 0x37, 0x2A, 0x89, 0x8D, 0x32, 0x35, 0x38, 0x30, 0x8F, 0x91, 0x33, 0x36, 0x39, 0x23,
+                         0x92, 0x90, 0x5B, 0x54, 0x55, 0x52), rows=(0, 1, 2, 3), output=polled_halfword_rows.OUTPUT):
+    """The scan whose first line is on port[0] and the other five on port[0x20]."""
+    image = bytearray(output_fixture(codes=codes, rows=rows, output=output))
+    image[SCAN:0x2B00] = bytes(0xB00)
+    # low byte of a literal load, branch or call filled with zeros
+    call, calls = bytes(4), bytes(8)
+    code = b''.join((
+        bytes.fromhex('004d0027686b008810231840012600 2801d1 5127 00e0 004ca079002805d0 68690088c00b01d2 8627 00e0'), call,
+        bytes.fromhex('686b00880007000f0f28'), bytes(18), bytes.fromhex('0024002c00dd'), call,
+        bytes.fromhex('a98d49094901621e331c93401a06120e1f23d2431a401143a985a98d2a6a1180002801d1'), calls,
+        bytes.fromhex('a9893143a981a9892a681180002800d100e0'), call,
+        bytes.fromhex('a98d1f231943a985a98d2a6a1180002801d1'), calls, bytes.fromhex('a98949084900a981a9892a681180002801d1'), call,
+        bytes.fromhex('686b00880007000f0f2800d0')))
+    lookup = SCAN + len(code)
+    code += bytes.fromhex('00490623085c1839584340 18075d00e001342406240e062c')
+    pins = ((0x2800, '0049012748680088400900d30027'), (0x2A00, '0049012049690988490a00d20020'))
+    for at, part in ((SCAN, code), *((at, bytes.fromhex(pin)) for at, pin in pins)):
+        image[at:at + len(part)] = part
+    for at, value, pool in ((SCAN, DESCRIPTOR, SCAN + 0x200), (lookup, TABLE + 0x18, SCAN + 0x204),
+                            *((at, DESCRIPTOR, at + 0x40) for at, _ in pins)):
+        image[at] = (pool - (at + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+    struct.pack_into('<I', image, INITIALISER + 0x104, output)
+    return bytes(image)
+
+
+class MixedLineKeypadTests(unittest.TestCase):
+    def test_property_and_key_positions(self):
+        value, profile = polled_halfword_rows.polled_row_property(mixed_fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000728:1f:3000720:1:54321,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000725:41:41,board-status-input-peer=3000720:10:10')
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            return tuple(matrix_input_command(profile, event_projection._matrix_input_position(host, bit, None), True)[1:])
+        self.assertEqual([packet(bit) for bit in (11, 21, 3, 2, 4, 5)],
+                         [(1, 2, 14), (1, 5, 13), (1, 1, 14), (1, 5, 7), (1, 0, 14), (1, 1, 7)])  # 1, 0, send, clear, left, OK
+
+    def test_rejects_open_evidence(self):
+        good = mixed_fixture()
+        for image in (mixed_fixture(rows=(0, 1, 2, 2)), mixed_fixture(output=0x03000724), good[:0x2800],
+                      mixed_fixture(codes=(0x31,) * 24), good + good[SCAN:SCAN + 0x208]):
+            self.assertEqual(polled_halfword_rows.polled_row_property(image, config()), (None, None))
+
+
 if __name__ == '__main__':
     unittest.main()

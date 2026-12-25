@@ -120,9 +120,19 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
         struct.pack_into('<H', image, 0x296, 0x031B)
         self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
 
-    def test_unverified_transport_registrar_pairings_stay_unchanged(self):
-        for old in (False, True):
+    def test_stores_between_level_and_pin(self):
+        for stores, status in ((0, 'candidate'), (2, 'candidate'), (3, 'rejected')):
+            with self.subTest(stores=stores):
+                image, controller, audio = fixture()
+                # movs r1, #0; str r4, [r0, #4]...; movs r0, #pin
+                struct.pack_into('<H', image, 0x100, 0)
+                struct.pack_into('<%dH' % (stores + 1), image, 0x100 - 2 * stores, 0x2100, *[0x6044] * stores)
+                self.assertEqual(self.route(image, controller, audio)['status'], status)
+
+    def test_transport_registrar_pairings(self):
+        # The indexed transport is only verified behind the older registrar.
+        for old, status in ((False, 'rejected'), (True, 'candidate')):
             with self.subTest(old=old):
                 image, controller, audio = fixture(old)
                 audio['grammar'] = 'ma3-readback-v1' if old else 'ma3-indexed-v1'
-                self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
+                self.assertEqual(self.route(image, controller, audio)['status'], status)
