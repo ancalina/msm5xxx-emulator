@@ -16,6 +16,13 @@ _ROWS = re.compile(rb'.\x4a\xfc\x23\x91\x89\x99\x43\x01\x23\xab\x40\x1b\x06\x1b\
                    rb'\x91\x81\x91\x89\x12\x68\x11\x80\x00\x28\x01\xd1.{4}.\x4a\x50\x6b\x00\x88', re.S)
 # event = table[column * 6 + row]
 _TABLE = re.compile(rb'(.)\x4a\x09\x0e\x51\x5c\x06\x23\x1e\x3a\x59\x43\x89\x18\x0f\x5d', re.S)
+# The same lookup with the table address loaded a second time.
+_RELOADED_TABLE = re.compile(rb'(.)\x4b\x09\x0e\x59\x5c\x06\x23\x59\x43(.)\x4b\x1e\x3b\xc9\x18\x0f\x5d', re.S)
+# port[0x14] bit 1 set posts 0x8f, clear 0x90 (folder open, closed)
+_NEAR_FOLD = (re.compile(rb'(.)\x4e\x01\x21\x70\x69\x00\x88\x80\x08\x00\xd2\x00\x21', re.S), b'\x8f\x20\x00\x2c\x00\xd1\x90\x20')
+# shortcut: key names were seen in the firmware's menus, so they need this whole event set once each
+_NEAR_EVENTS = b'\x83\x50147*\x84\x52258\x30\x54\x0a369#\x55\x09\xa1\x88\x8a\x89\xa3\x85'
+_NEAR_KEYS = {0: 0x09, 1: 0x54, 4: 0x83, 5: 0x0a, 6: 0x84, 9: 0x55}
 # port[0x14] bit 4 set posts 0x91, clear 0x92 (folder open, closed)
 _FOLD = (re.compile(rb'.\x49\x01\x20\x49\x69\x09\x88\x49\x09\x00\xd2', re.S), b'\x91\x20\x00\x2f\x00\xd1\x92\x20')
 # port[4] bit 9 clear posts 0x7e, set 0x7f (headset in, out)
@@ -97,11 +104,17 @@ def status_port_row_property(image: bytes):
     if value is not None:
         return value, profile
     prescan, rows, table = (_only(pattern, image) for pattern in (_PRESCAN, _ROWS, _TABLE))
+    near = None if table is not None else _only(_RELOADED_TABLE, image)
+    table = table or near
     if None in (prescan, rows, table) or any(
-            _only(code, image) is None or events not in image for code, events in (_FOLD, _HEADSET)):
+            _only(code, image) is None or events not in image
+            for code, events in ((_NEAR_FOLD,) if near else (_FOLD, _HEADSET))):
         return None, None
     descriptor = _literal(image, prescan.start())
     table_end = _literal(image, table.start())
+    if near and (_literal(image, near.start(2)) != table_end
+                 or _literal(image, _only(_NEAR_FOLD[0], image).start()) != descriptor):
+        return None, None
     if descriptor is None or table_end is None:
         return None, None
     keys_at = table_end - 0x1e
@@ -149,11 +162,16 @@ def status_port_row_property(image: bytes):
                'senses': (30, 29, 27, 23, 15), 'no_key': 31, 'row_wire_order': list(range(6)),
                'event_codes': list(keys), 'end_status_levels': (0x10, 0x90),
                'handset_key_events': events}
+    # end key released and folder open; no headset
+    pins = 'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2'
+    if near:
+        named = keys.rstrip(b'\0') == _NEAR_EVENTS
+        profile.update(handset_key_events=_NEAR_KEYS if named else {}, end_status_levels=(0x02, 0x82), fold_mask=0x02, board_pins=(0x03000724, 0x82, 0x82),
+                       register=0x03000720, register_width=2)
+        pins = 'board-status-input=3000724:82:82'
     value = (qemu_halfword_wire_property(
                  [0x03000720], [0xfc], five_columns=True,
-                 row_wire_order=profile['row_wire_order'], senses=profile['senses']) + ','
-             # end key released and folder open; no headset
-             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
+                 row_wire_order=profile['row_wire_order'], senses=profile['senses']) + ',' + pins)
     return value, profile
 
 
