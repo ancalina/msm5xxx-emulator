@@ -64,9 +64,15 @@ class TransportInput:
         return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
 
     def _board_peer_profile(self):
+        pins = (getattr(self, 'matrix_input_profile', None) or {}).get('scan_pins')
+        if pins and len(pins) == 2:
+            return BoardStatusInput(*pins[1])
         return self._fold_peer() or self._matrix_switch_profile()
 
     def _board_input_profile(self):
+        pins = (getattr(self, 'matrix_input_profile', None) or {}).get('scan_pins')
+        if pins:
+            return BoardStatusInput(*pins[0])
         if self._fold_peer() is not None:
             return BoardStatusInput(self.matrix_input_profile['sense_address'], 0x10, 0x10)
         profile = self.config.board_status_input
@@ -289,7 +295,8 @@ class TransportInput:
         levels = (self.matrix_input_profile or {}).get("end_status_levels")
         if bit == 7 and levels and event_code in (None, 0x51):
             # The end key is a status pin, not a matrix contact.
-            return self._set_board_input_level(levels[0 if pressed else 1])
+            endpoint = self.matrix_input_profile.get("end_status_endpoint", 0)
+            return self._set_board_input_level(levels[0 if pressed else 1], endpoint)
         sideband = self._sideband_input_producer(bit, event_code) if pressed else None
         position = self._matrix_input_position(bit, event_code) if pressed else None
         return self._set_input_contact(bit, pressed, position, sideband)

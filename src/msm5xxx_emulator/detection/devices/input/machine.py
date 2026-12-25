@@ -17,7 +17,7 @@ from .mapped_seven_rows import mapped_seven_row_property
 from .five_column_rows import five_column_row_property, five_column_wiring_property
 from .drive_select_rows import drive_select_property
 from .polled_halfword_rows import polled_row_property
-from .status_port_rows import status_port_row_property
+from .status_port_rows import column_scan_property, status_port_row_property
 from .halfword_jump_rows import halfword_jump_row_property
 from .released_contact import released_contact_property, append_row_contact_properties
 from .stack_contact import stack_contact_property
@@ -379,6 +379,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Polled 4x6 keypad with end, fold and ear-mic pins on its GPIO ports")
     if self.matrix_input_profile is None and board_status is None and self.config.board_status_input is None:
         property_value, profile = status_port_row_property(detector_image)
+        if property_value is None and direct is None:
+            property_value, profile = column_scan_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
@@ -508,6 +510,10 @@ def project_loaded_contact(self, machine, boot_property, detector_image, primary
 def validate_loaded_status(loaded, board_status, seven_row_status, *, matrix=None, config=None):
     if (seven_row_status is not None and board_status == seven_row_status and find_seven_row_board_status(loaded) != seven_row_status):
         raise ValueError('loaded seven-row lid source mismatch')
+    if isinstance(matrix, dict) and matrix.get("scan_pins"):
+        _, current = column_scan_property(loaded, config)
+        if current is None or any(matrix.get(key) != value for key, value in current.items()):
+            raise ValueError('loaded column scanner source mismatch')
     if isinstance(matrix, dict) and any(matrix.get(key) is not None
                                       for key in ("scan_status", "keyemu_mappings")):
         _, current = sparse_row_property(loaded, config)

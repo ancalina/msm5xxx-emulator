@@ -3295,9 +3295,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         for bit, pressed in inputs:
             board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
             already_held = bit in self.matrix_held or bit in self.sideband_held
-            if board_key and self.board_status_snapshot is None:
-                raise RuntimeError('board input readback unavailable')
-            before = self.board_status_snapshot if board_key else None
+            if board_key:
+                snapshot = ('board_status_peer_snapshot' if self.matrix_input_profile.get('end_status_endpoint')
+                            else 'board_status_snapshot')
+                before = getattr(self, snapshot)
+                if before is None:
+                    raise RuntimeError('board input readback unavailable')
             events = before['events'] if board_key else self.input_host_events
             rejected = before['rejections'] if board_key else self.input_rejections
             if not board_key and rejected == 0xffff and not (pressed and already_held):
@@ -3307,7 +3310,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if board_key or not (pressed and already_held):
                 with self._virtual_condition:
                     while True:
-                        after = self.board_status_snapshot if board_key else None
+                        after = getattr(self, snapshot) if board_key else None
                         new_events = after['events'] if board_key else self.input_host_events
                         new_rejected = after['rejections'] if board_key else self.input_rejections
                         if new_rejected != rejected:

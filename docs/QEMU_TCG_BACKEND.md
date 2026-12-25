@@ -75,6 +75,13 @@ byte queue. The live descriptor remains checked on GPIO reads, and the loaded
 source is revalidated. Menu and confirm mappings additionally require the exact
 same-image KEYEMUL grammar and unique corresponding matrix cells.
 
+For a five-column scanner with one sense port, the wire model treats each
+driven column as an output. Driving all five low checks for a pressed key.
+Driving one low selects just that column. The detector follows the byte decode
+and event tables to map contacts and uses the separate status pin for End.
+When a flip input occupies the first slot, End uses the second slot for both
+updates and acknowledgements.
+
 A 42/43 window initializer with matching 16,384-pixel FIFO clear establishes
 128×128 geometry before execution. The decoder waits for a bounded window
 before publishing that port, so an unframed boot clear cannot select a raw

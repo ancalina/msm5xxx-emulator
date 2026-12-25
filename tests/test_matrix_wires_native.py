@@ -313,6 +313,39 @@ int main(void)
         assert(value == 0xa5ff);
     }
     {
+        /* A single latch drives five active-low columns. All low is the
+         * presence test. Each subsequent low pin selects just one column. */
+        MSM5xxxPOCMachineState scan = {0};
+        scan.matrix_input_wires = true;
+        scan.matrix_input_no_key = 31;
+        scan.matrix_input_rows = 5;
+        scan.matrix_input_wire_port[0] = 0x03000728;
+        scan.matrix_input_wire_mask[0] = 31;
+        scan.matrix_input_address = msm5xxx_poc_matrix_wire_registers(
+            scan.matrix_input_wire_port[0], 0);
+        assert(scan.matrix_input_address == 0x0300072c);
+        for (unsigned column = 0; column < 5; column++) {
+            scan.matrix_input_row = column;
+            scan.matrix_input_pressed = true;
+            for (unsigned row = 0; row < 5; row++) {
+                scan.matrix_input_sense = 31 ^ (1u << row);
+                output(0x728, 0);
+                assert(msm5xxx_poc_matrix_wire_sense(&scan, 0xa5e0, &value));
+                assert(value == (0xa5e0 | scan.matrix_input_sense));
+                for (unsigned i = 0; i < 5; i++) {
+                    output(0x728, 31 ^ (1u << i));
+                    assert(msm5xxx_poc_matrix_wire_sense(&scan, 0xa5e0, &value));
+                    assert(value == (i == column ?
+                        (0xa5e0 | scan.matrix_input_sense) : 0xa5ff));
+                }
+            }
+            scan.matrix_input_pressed = false;
+            output(0x728, 0);
+            assert(msm5xxx_poc_matrix_wire_sense(&scan, 0xa5e0, &value));
+            assert(value == 0xa5ff);
+        }
+    }
+    {
         MSM5xxxPOCMachineState five = matrix660_driven();
         five.matrix_input_no_key = 0x1f;
         five.matrix_input_pressed = true;
