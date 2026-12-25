@@ -30,6 +30,44 @@ static uint64_t msm5xxx_poc_external_intel_probe_read(void *opaque,
                                     s->external_intel_fields[3] + offset, size);
 }
 /* split-source-end: cb8cbce1930adf03 */
+
+
+/* The page-program part answers its ID at the chip base as well as in the
+ * file system window, which has its own pflash device.
+ */
+static uint64_t msm5xxx_poc_page_nor_read(void *opaque, hwaddr offset, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (size == 2 && offset < 4) {
+        return offset ? s->primary_x16_nor_id1 : s->primary_x16_nor_id0;
+    }
+    return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->nor), offset, size);
+}
+
+static void msm5xxx_poc_page_nor_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!offset && size == 2 && (value == 0x90 || value == 0xff)) {
+        memory_region_rom_device_set_romd(&s->nor, value == 0xff);
+    }
+}
+
+static const MemoryRegionOps msm5xxx_poc_page_nor_ops = {
+    .read = msm5xxx_poc_page_nor_read,
+    .write = msm5xxx_poc_page_nor_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+    .impl = { .min_access_size = 1, .max_access_size = 2 },
+};
+
+static void msm5xxx_poc_page_nor_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    memory_region_rom_device_set_romd(&s->nor, true);
+}
 /* split-source: 0613180a444ecbce */
 
 
@@ -1781,8 +1819,14 @@ void msm5xxx_poc_init(MachineState *machine)
         }
     }
 
-    memory_region_init_rom(&s->nor, NULL, "msm5xxx-poc.nor",
-                           s->primary_nor_size, &error_fatal);
+    if (s->primary_x16_page_program) {
+        memory_region_init_rom_device(&s->nor, NULL, &msm5xxx_poc_page_nor_ops, s,
+                                      "msm5xxx-poc.nor", s->primary_nor_size, &error_fatal);
+        qemu_register_reset(msm5xxx_poc_page_nor_reset, s);
+    } else {
+        memory_region_init_rom(&s->nor, NULL, "msm5xxx-poc.nor",
+                               s->primary_nor_size, &error_fatal);
+    }
     memory_region_add_subregion(get_system_memory(), 0, &s->nor);
     msm5xxx_poc_protected_realize(s);
     if (s->boot_status_nor) {
