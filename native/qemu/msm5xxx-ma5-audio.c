@@ -398,6 +398,14 @@ bool msm5xxx_ma5_device_set_target_rate(MSM5xxxMA5Device *device,
     return true;
 }
 
+static bool ma5_pll_pair_supported(const MSM5xxxMA5Device *device)
+{
+    return (device->b[30] == 0x14u && device->b[31] == 0x4bu) ||
+           (device->b[30] == 0x95u && device->b[31] == 0x51u) ||
+           (device->b[30] == 0x0cu && device->b[31] == 0x2du) ||
+           (device->b[30] == 0x10u && device->b[31] == 0x3cu);
+}
+
 static bool ma5_infer_clki(MSM5xxxMA5Device *device)
 {
     uint64_t adjust1, adjust2, numerator;
@@ -406,9 +414,7 @@ static bool ma5_infer_clki(MSM5xxxMA5Device *device)
         !device->b_written[31]) {
         return true;
     }
-    if (!((device->b[30] == 0x14u && device->b[31] == 0x4bu) ||
-          (device->b[30] == 0x95u && device->b[31] == 0x51u) ||
-          (device->b[30] == 0x0cu && device->b[31] == 0x2du))) {
+    if (!ma5_pll_pair_supported(device)) {
         device->reject = MSM5XXX_MA5_REJECT_CLOCK;
         return false;
     }
@@ -811,13 +817,11 @@ bool msm5xxx_ma5_device_write(MSM5xxxMA5Device *device, bool index,
             return false;
         }
         if (device->clki_hz && (value & 1u)) {
-            bool pll = (device->b[30] == 0x14u && device->b[31] == 0x4bu) ||
-                       (device->b[30] == 0x95u && device->b[31] == 0x51u) ||
-                       (device->b[30] == 0x0cu && device->b[31] == 0x2du);
             uint64_t num = device->clki_hz * (device->b[31] & 0x7fu);
             uint64_t den = UINT64_C(80000000000) *
                 (device->b[30] & 0x1fu) * (device->ms_s ? device->ms_s : 16384u);
-            if (!pll || !device->b_written[30] || !device->b_written[31] ||
+            if (!ma5_pll_pair_supported(device) ||
+                !device->b_written[30] || !device->b_written[31] ||
                 !device->ms_s_committed || !device->counter_reset) {
                 device->reject = MSM5XXX_MA5_REJECT_START;
                 return false;

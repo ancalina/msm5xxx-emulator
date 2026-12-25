@@ -176,11 +176,17 @@ def qemu_ma5_temporary_auto_property(image: bytes, config: object, *, audio_pcm:
     """Select witnessed MA5 readback candidates with explicitly provisional timing."""
     if type(audio_pcm) is not bool:
         raise ValueError("invalid MA5 PCM request")
-    if not audio_pcm:
+    # A delay-table driver reads the reset banks even when host PCM is off.
+    # Recheck the detected producer before claiming the byte ports.
+    detected = getattr(config, "audio_transport", None) or {}
+    if not audio_pcm and (detected.get("static_status") != "candidate"
+                          or detected.get("structural_evidence", {}).get("transport_class") != "delay-table-readback-v1"):
         return None, None
     candidate = find_ma5_readback_candidate(image)
+    source_class = candidate.get("structural_evidence", {}).get("transport_class")
     if (candidate.get("static_status") != "candidate" or candidate.get("protocol_status") != "temporary-evidence-gated"
-            or candidate.get("structural_evidence", {}).get("transport_class") not in _MA5_SOURCE_STRIDES):
+            or source_class not in _MA5_SOURCE_STRIDES
+            or not audio_pcm and source_class != "delay-table-readback-v1"):
         return None, None
     return qemu_ma5_readback_property(image, config, 1000, upper_nor_present=upper_nor_present, target_rate_hz= 48000)
 

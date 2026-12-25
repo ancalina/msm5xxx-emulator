@@ -1112,7 +1112,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             ma5_property, ma5_reason = qemu_ma5_temporary_auto_property(
                 ma5_image, self.config, audio_pcm=audio_pcm,
                 upper_nor_present=upper_nor_present)
-            ma5_auto_profile = ma5_property is not None
+            ma5_auto_profile = audio_pcm and ma5_property is not None
             if ma5_property is not None:
                 ma5_auto_irq = device_domain('audio.selection').automatic_irq(ma5_image)
                 self.config.detection_notes.append(

@@ -4,6 +4,7 @@ import types
 import unittest
 
 from msm5xxx_emulator.detection.devices.audio.rules import find_ma5_readback_candidate
+from msm5xxx_emulator.detection.devices.external_bus.observations.lcd import has_lcd029_output
 from msm5xxx_emulator.detection.devices.audio.transport_projection import (
     qemu_ma5_temporary_auto_property)
 
@@ -74,6 +75,7 @@ class MA5DelayTableTests(unittest.TestCase):
     def test_ports_and_sites_come_from_the_code(self):
         for base in (0x02900000, BASE):
             image, sites = _driver(base)
+            self.assertFalse(has_lcd029_output(image, 0x01000000, 0x800000))
             found = find_ma5_readback_candidate(image)
             self.assertEqual((found['static_status'], found.get('base'), found.get('data_offset')),
                 ('candidate', base, 2))
@@ -89,6 +91,10 @@ class MA5DelayTableTests(unittest.TestCase):
         self.assertEqual(value,
             'audio-aperture=2a00000:2:ma5,experimental-ma5-byte-ns=1000,'
             'experimental-ma5-target-rate-hz=48000')
+        self.assertEqual(qemu_ma5_temporary_auto_property(image, config, audio_pcm=False),
+            (value, None))
+        self.assertEqual(qemu_ma5_temporary_auto_property(_driver(wait_bit=1)[0], config, audio_pcm=False),
+            (None, None))
         config.ram_size = 0x1000  # The delay state is outside RAM.
         self.assertEqual(qemu_ma5_temporary_auto_property(image, config, audio_pcm=True),
             (None, 'consumer-state-unmapped'))

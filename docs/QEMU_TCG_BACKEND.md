@@ -64,6 +64,11 @@ bundles must match; the retained raster requires the complete source init and
 full pixel coverage before publication. Unclassified control traffic retains
 the last complete raster and requires fresh initialization before further updates.
 
+A delay-table MA-5 driver can place its byte index and data ports outside
+the LCD window. The paired register-bank reset checks and linked byte accessors
+identify the port addresses. They remain mapped when PCM output is disabled.
+The halfword LCD mirror keeps its separate access-width contract.
+
 The sparse halfword six-row keypad can bind its scan-enabled status level only
 when the descriptor-backed, paired-event debounce helper shares the scanner's
 byte queue. The live descriptor remains checked on GPIO reads, and the loaded
