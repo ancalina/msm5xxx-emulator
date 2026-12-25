@@ -44,6 +44,16 @@ class IndexWindowEvidenceTests(unittest.TestCase):
         apply_source_plan(decoder, plan)
         self.assertIsInstance(decoder._lcd_b0_source_page, IndexWindow)
 
+    def test_rectangle_loads_follow_the_pointer_register(self):
+        data = bytearray(_image())
+        for start in (0x200, 0x400):
+            for offset in range(16, 60, 8):
+                data[start + offset] ^= 8  # r6 instead of r7
+        self.assertIsNotNone(find_index_window(bytes(data)))
+        for start in (0x200, 0x400):
+            data[start + 16] ^= 8
+        self.assertIsNone(find_index_window(bytes(data)))
+
     def test_incomplete_evidence_is_rejected(self):
         other_screen = bytes.fromhex('30807080 5f20b080 2f20f080')
         for changes in ({'count': 4}, {'size': (120, 160)}, {'outside': (4, 6, 96)}, {'outside': (8, 9, 96)},

@@ -2,11 +2,37 @@
 from __future__ import annotations
 
 import re
+import struct
 
 # port = 1 << 25; reg[42] = 40, then the rectangle's x0, y0, x1, y1 into 4D-50 and the cursor in 40, 41
-_WINDOW = re.compile(re.escape(bytes.fromhex(
-    '422001246406207040 20a0704d2020703888a0704e2020707888a0704f202070b888a07050202070f888a070'
-    '402020703888a070412020707888a070'.replace(' ', ''))))
+_WINDOW = re.compile(rb'\x42[\x20-\x27]\x01[\x20-\x27].{56}', re.S)
+
+
+def _writes_window(match):
+    words = struct.unpack('<30H', match[0])
+    port = words[1] >> 8 & 7
+    if words[2] != 0x0640 | port << 3 | port:  # lsl #25
+        return False
+    rectangle = words[8] >> 3 & 7
+    if rectangle == port:
+        return False
+    for index, register in enumerate((0x42, 0x4d, 0x4e, 0x4f, 0x50, 0x40, 0x41)):
+        at = 2 + index * 4
+        select = words[at if index else 0]
+        value = select >> 8 & 7
+        if (select != 0x2000 | value << 8 | register or value == port
+                or words[at + 1] != 0x7000 | port << 3 | value):
+            return False
+        load, store = words[at + 2:at + 4]
+        pixel = store & 7
+        # Read x0, y0, x1, y1, x0, y0 from the same rectangle.
+        expected = (0x8800 | ((index - 1) % 4) << 6 | rectangle << 3 | pixel
+                    if index else 0x2040 | pixel << 8)
+        if load != expected or pixel == port or store != 0x7080 | port << 3 | pixel:
+            return False
+    return True
+
+
 # port = 1 << 25; for (i = 0; i < 5 << 12; i++) strh(port + 2)
 _CLEAR = re.compile(rb'\x76\x06\xb9\x00\x41\x58\x71\x80\x01\x37(.)\x23\x1b\x03\x9f\x42\xf7\xdb', re.S)
 # full-screen rectangle = 0, 0, width - 1, height - 1
@@ -23,6 +49,7 @@ def find_index_window(image: bytes):
     windows, clears, screens, outside = (
         [match for match in pattern.finditer(image) if not match.start() & 1]
         for pattern in (_WINDOW, _CLEAR, _SCREEN, _OUTSIDE_BYTE))
+    windows = [match for match in windows if _writes_window(match)]
     sizes = {(match[1][0] + 1, match[2][0] + 1) for match in screens}
     if not windows or len(clears) != 1 or len(sizes) != 1 or len(outside) != 1:
         return None
