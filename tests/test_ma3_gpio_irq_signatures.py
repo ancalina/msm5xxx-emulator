@@ -69,6 +69,35 @@ def fixture(old=False, delta=0):
     return image, controller, audio
 
 
+def copied_fixture():
+    """Parent table in the reset copy, its registrar in code RAM behind a veneer."""
+    image, _, audio = fixture(old=True)
+    audio['grammar'] = 'ma3-readback-v1'
+    image[0x1000:] = bytes(0x1000)
+    source, table, code, body = 0x1100, 0x1000100, 0x3801100, 0x900
+    default = code + 0xA1
+    def half(at, *values):
+        struct.pack_into('<' + 'H' * len(values), image, at, *values)
+    def word(at, *values):
+        struct.pack_into('<' + 'I' * len(values), image, at, *values)
+    word(source + 43 * 28, 0x3000C80, 0x3000C94, 0x200, table - 16, table - 8, default, 0)
+    word(source + 42 * 28, 0x3000C84, 0x3000C98, 0x2000, table - 14, table - 6, default, 0)
+    for bank in range(3):
+        word(source + 43 * 28 + 88 + bank * 24, 0x3000C88 + bank * 4,
+             0x3000CA4 + bank * 4, 0x3000CB0 + bank * 4, 0x300074C + bank * 4, 0xFFFF0000, 0)
+    half(0x122, 0x2000 | 42)
+    half(0x700, 0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F)
+    word(0x70C, code | 1)
+    half(body, 0xB5F0, 0x1C04, 0x1C0F, 0, 0, 0x1C05, 0x2F00, 0x4E1B,
+         0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C2C, 0xDB05)
+    half(body + 40, 0x201C, 0x4900 | 21, 0x4360, 0x1840)
+    half(body + 54, 0x620F, 0xE000, 0x6147)
+    word(body + 0x7C, default)
+    word(((body + 46) & ~3) + 21 * 4, table)
+    half(body + 0xA2, 0x8848, 0x3001, 0x8048, 0x4770)
+    return image, audio
+
+
 class MA3GPIOSignaturesTests(unittest.TestCase):
     def route(self, image, controller, audio):
         with patch.dict(find_route.__globals__, {'find_ma3_readback_candidate': lambda _: audio}):
@@ -126,3 +155,40 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
                 image, controller, audio = fixture(old)
                 audio['grammar'] = 'ma3-readback-v1' if old else 'ma3-indexed-v1'
                 self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
+
+    def copied_route(self, image, audio, banks=3):
+        copy = [(0x0C00, 0x1000, 0x1000000, 0x900, 0x1001000)]
+        shared = device_domain('rex.gpio_irq').copied_c80_controller.__globals__
+        with patch.dict(shared, {'layouts': lambda _: copy,
+                                 'enabled_controller_layout': lambda _: (0x3000C80, banks)}), \
+             patch.dict(find_route.__globals__, {
+                 'find_ma3_readback_candidate': lambda _: audio,
+                 'find_rex_static_controller_callback_candidate': lambda *a, **k: None}):
+            return find_route(bytes(image))
+
+    def test_parent_table_in_reset_copy_with_registrar_in_code_ram(self):
+        image, audio = copied_fixture()
+        # A second registration of the same pin and callback is one route.
+        image[0x1C0:0x1C4] = image[0x100:0x104]
+        struct.pack_into('<H', image, 0x1C4, 0x4A00 | (0x1E0 - 0x1C8) // 4)
+        struct.pack_into('<I', image, 0x1E0, 0x401)
+        distance = 0x200 - 0x1C6 - 4
+        struct.pack_into('<HH', image, 0x1C6, 0xF000, 0xF800 | distance >> 1)
+        result = self.copied_route(image, audio)
+        self.assertEqual(result['status'], 'candidate')
+        self.assertEqual(result['fields'], [23, 42, 0x1001000, 0x1002000, 0x1000100,
+            0x601, 0, 0x401, 0x2000, 0x3000C84, 0x3000C98])
+        self.assertEqual(result['registration_sites'], [0x106, 0x1C6])
+        self.assertEqual(result['vector_copy'], [0x1000, 0x1000000, 0x900])
+
+    def test_copied_parent_table_rejects_broken_links(self):
+        # Registrar body, table literal, default callback, veneer, row and pin table.
+        for offset in (0x90C, 0x97C, 0x980, 0x9A2, 0x700, 0x70C,
+                       0x1100 + 43 * 28 + 12, 0x1100 + 42 * 28 + 8, 0x1100 + 43 * 28 + 88):
+            with self.subTest(offset=hex(offset)):
+                image, audio = copied_fixture()
+                image[offset] ^= 0x40
+                self.assertEqual(self.copied_route(image, audio)['status'], 'rejected')
+        image, audio = copied_fixture()
+        self.assertEqual(self.copied_route(image, audio, banks=2)['status'], 'rejected')
+        self.assertEqual(self.copied_route(image[:0x1500], audio)['status'], 'rejected')
