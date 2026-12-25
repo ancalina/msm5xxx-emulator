@@ -19,7 +19,8 @@ _LEVEL = re.compile(rb'(.)\x20.{4}\x07\x1c\xa0\x71.{4}\x00\x28.\xd0.\x4a.\x4b\x0
                     rb'\xb9\x42.\xdc.{26}\x01\x30\x00\x06\x00\x0e\x07\x28.\xdb', re.S)
 
 # or its calibration: raw = gate(channel); 255 * (raw - minimum) / span
-_SCALE = re.compile(rb'(.)\x20(.{4})\xb8\x71\x79\x88\x88\x42\x03\xdc\x00\x20.{6}\x40\x1a\x01\x02\x09\x1a\xb8\x88', re.S)
+_SCALE = re.compile(rb'(.)\x20(.{4})(?:\xb8\x71\x79\x88|\x38\x72\xb8\x70\xb9\x88)\x88\x42\x03\xdc\x00\x20.{6}'
+                    rb'\x40\x1a\x01\x02\x09\x1a[\xb8\xf8]\x88', re.S)
 
 
 # or three reads of one channel, the last one scaled: r3 = r0 << 8; ldr r1; r0 = r3 - r0; r1 += r0
@@ -48,10 +49,11 @@ def channel_mux(image: bytes, table: int, channel: int, *, triple_read=False) ->
         if table < gap or (count == 3 and not triple_read):
             continue
         rows = b''.join(struct.pack('<II', 0, table - gap + 2 * index) for index in range(count))
-        copy = image.find(rows)
-        if channel < count and copy >= gap and image.find(rows, copy + 1) < 0:
-            descriptor = copy - gap + 2 * channel
-            return image[descriptor] | image[descriptor + 1] | 3
+        # A second build's data may follow the first; its descriptor must agree.
+        copies = [match.start() - gap for match in re.finditer(re.escape(rows), image)]
+        if copies and channel < count:
+            muxes = {image[copy + 2 * channel] | image[copy + 2 * channel + 1] | 3 for copy in copies}
+            return muxes.pop() if len(muxes) == 1 and copies[0] >= 0 else None
     return None
 
 
