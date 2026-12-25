@@ -173,7 +173,7 @@ class StatusPortRowTests(unittest.TestCase):
                 self.assertEqual(status_port_row_property(bytes(changed)), (None, None))
 
     def test_near_fold_build_names_keys_only_for_its_whole_event_set(self):
-        keys = b'\x83\x50147*\x84\x522580\x54\x0a369#\x55\x09\xa1\x88\x8a\x89\xa3\x85'.ljust(30, b'\0')
+        keys = (b"0123456789*#PRTU" + bytes((9, 10, 0x83, 0x84, 0x85, 0x88, 0x89, 0x8a, 0xa1, 0xa3))).ljust(30, b'\0')
         _, profile = status_port_row_property(bytes(near_fold_image(keys=keys)))
         self.assertEqual(profile['handset_key_events'], {0: 0x09, 1: 0x54, 4: 0x83, 5: 0x0a, 6: 0x84, 9: 0x55})
         self.assertEqual((profile['register'], profile['register_width']), (0x03000720, 2))

@@ -20,8 +20,6 @@ _TABLE = re.compile(rb'(.)\x4a\x09\x0e\x51\x5c\x06\x23\x1e\x3a\x59\x43\x89\x18\x
 _RELOADED_TABLE = re.compile(rb'(.)\x4b\x09\x0e\x59\x5c\x06\x23\x59\x43(.)\x4b\x1e\x3b\xc9\x18\x0f\x5d', re.S)
 # port[0x14] bit 1 set posts 0x8f, clear 0x90 (folder open, closed)
 _NEAR_FOLD = (re.compile(rb'(.)\x4e\x01\x21\x70\x69\x00\x88\x80\x08\x00\xd2\x00\x21', re.S), b'\x8f\x20\x00\x2c\x00\xd1\x90\x20')
-# shortcut: key names were seen in the firmware's menus, so they need this whole event set once each
-_NEAR_EVENTS = b'\x83\x50147*\x84\x52258\x30\x54\x0a369#\x55\x09\xa1\x88\x8a\x89\xa3\x85'
 _NEAR_KEYS = {0: 0x09, 1: 0x54, 4: 0x83, 5: 0x0a, 6: 0x84, 9: 0x55}
 # port[0x14] bit 4 set posts 0x91, clear 0x92 (folder open, closed)
 _FOLD = (re.compile(rb'.\x49\x01\x20\x49\x69\x09\x88\x49\x09\x00\xd2', re.S), b'\x91\x20\x00\x2f\x00\xd1\x92\x20')
@@ -165,7 +163,10 @@ def status_port_row_property(image: bytes):
     # end key released and folder open; no headset
     pins = 'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2'
     if near:
-        named = keys.rstrip(b'\0') == _NEAR_EVENTS
+        # shortcut: menu labels require the full unique numbering, replace
+        # with dispatcher evidence when its navigation cases are understood.
+        expected = set(b"0123456789*#PR") | set(_NEAR_KEYS.values()) | {0x85, 0x88, 0x89, 0x8a, 0xa1, 0xa3}
+        named = set(keys) == expected | {0} and keys.count(0) == len(keys) - len(expected)
         profile.update(handset_key_events=_NEAR_KEYS if named else {}, end_status_levels=(0x02, 0x82), fold_mask=0x02, board_pins=(0x03000724, 0x82, 0x82),
                        register=0x03000720, register_width=2)
         pins = 'board-status-input=3000724:82:82'
