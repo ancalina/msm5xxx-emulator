@@ -10,14 +10,24 @@ _PROBE = re.compile(rb'.\x48\x90\xb5.\x49\xc0\x6a\x09\x68\x40\x00\x47\x18\xff\x2
 _COMPARE = bytes.fromhex('ff3121310a8849880904 1143b942')
 # reader(): [p] = 0x90; ID = [p + 2] << 16 | [p]; [p] = 0xff
 _READER = bytes.fromhex('90210180418809040288 1143ff220280')
-_PAGE_PROGRAM = bytes.fromhex('41233b80')
+_PAGE_PROGRAM = re.compile(rb'\x41\x23[\x00-\x3f]\x80', re.S)  # movs r3, #0x41; strh r3, [rN]
 _ERASE = bytes.fromhex('20210180d0210180')
+
+
+# r7 = reader(chip base); compare it with [entry + 0x224 .. 0x226] of each entry in a zero-ended table
+_TABLE_COMPARE = re.compile(re.escape(bytes.fromhex('11235b01')) + rb'.\x48.\xe0' + re.escape(
+    bytes.fromhex('c9188a88c98809041143b942')) + rb'.\xd0' + re.escape(bytes.fromhex('043001680029')) + rb'.\xd1', re.S)
+_TOP_BOOT = struct.pack('<9I', 0x10000, *(0x2000,) * 8)
 
 
 def find_page_primary_profile(image: bytes, flash_size: int):
     """Return (base, size, erase regions, manufacturer, device) or None."""
+    if _READER not in image or len(image) < flash_size:
+        return None
     probes = [m.start() for m in _PROBE.finditer(image) if not m.start() & 1]
-    if len(probes) != 1 or _READER not in image or len(image) < flash_size:
+    if not probes:
+        return _table_part(image, flash_size)
+    if len(probes) != 1:
         return None
     probe = probes[0]
     if _COMPARE not in image[probe:probe + 0x50]:
@@ -28,12 +38,35 @@ def find_page_primary_profile(image: bytes, flash_size: int):
     part = struct.unpack_from('<I', image, pool)[0] - 0x100
     if not 0 <= part <= flash_size - 0x14c:
         return None
+    return _part(image, flash_size, part, 0x120, 0x138)
+
+
+def _table_part(image, flash_size):
+    """Resolve the only linked descriptor of a driver that walks a part table in RAM."""
+    if len(_TABLE_COMPARE.findall(image)) != 1:
+        return None
+    found, at = [], -1
+    while (at := image.find(_TOP_BOOT, at + 1)) >= 0:
+        part = at - 4
+        while part >= 0 and struct.unpack_from('<I', image, part)[0] == 0x10000:
+            part -= 4
+        part -= 4
+        # The initial RAM image holds the table: this descriptor, then zero.
+        if part & 3 or not 0 <= part <= flash_size - 0x250 or struct.pack('<2I', part, 0) not in image:
+            continue
+        profile = _part(image, flash_size, part, 0x224, 0x240)
+        if profile is not None:
+            found.append(profile)
+    return found[0] if len(found) == 1 else None
+
+
+def _part(image, flash_size, part, identity, routines):
     count = struct.unpack_from('<I', image, part + 4)[0]
-    manufacturer, device = struct.unpack_from('<2H', image, part + 0x120)
-    start, words = struct.unpack_from('<2I', image, part + 0x12c)
-    program, erase = (value & ~1 for value in struct.unpack_from('<2I', image, part + 0x138))
-    if (count <= 8 or count > 64 or manufacturer != 0x1c or device in (0, 0xffff) or start * 2 + words * 2 != flash_size
-            or _PAGE_PROGRAM not in image[program:program + 0x118] or _ERASE not in image[erase:erase + 0x58]):
+    manufacturer, device = struct.unpack_from('<2H', image, part + identity)
+    start, words = struct.unpack_from('<2I', image, part + identity + 12)
+    program, erase = (value & ~1 for value in struct.unpack_from('<2I', image, part + routines))
+    if (count <= 8 or 8 + count * 4 > identity or manufacturer != 0x1c or device in (0, 0xffff) or start * 2 + words * 2 != flash_size
+            or not _PAGE_PROGRAM.search(image[program:program + 0x130]) or _ERASE not in image[erase:erase + 0x70]):
         return None
     # Uniform 64 KiB blocks below eight 8 KiB boot blocks.
     sectors = struct.unpack_from(f'<{count}I', image, part + 8)
