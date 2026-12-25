@@ -3,6 +3,7 @@ from __future__ import annotations
 from msm5xxx_emulator.detection.contracts import fields_match
 from msm5xxx_emulator.detection.devices.audio.rules import (_KP6200_MA3_SITES, _SV130_MA3_SITES, find_audio_transport, find_ma5_readback_candidate)
 from msm5xxx_emulator.detection.devices.audio.ma5_gpio_irq import find_ma5_gpio_irq_candidate
+from msm5xxx_emulator.detection.devices.audio.ma5_gpio_pin import find_ma5_gpio_pin
 from msm5xxx_emulator.detection.devices.audio.ma3_gpio_irq import find_ma3_gpio_irq_candidate
 AUDIO_SITE_LIMIT = 64
 _MA5_SOURCE_STRIDES = {
@@ -190,6 +191,9 @@ def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None
     if (type(getattr(config, "load_address", None)) is not int or config.load_address != 0 or type(flash) is not int or flash <= 0):
         return None, "primary-nor-unmapped"
     audio = find_ma5_readback_candidate(image)
+    pin = find_ma5_gpio_pin(image, audio)
+    if pin is not None:
+        return f"experimental-ma5-irq-route={pin:x}", None
     route = find_ma5_gpio_irq_candidate(image, audio)
     if route.get("status") != "candidate":
         return None, str(route.get("reject_reason") or "ma5-irq-route-unavailable")

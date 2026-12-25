@@ -202,6 +202,7 @@ typedef struct {
     bool matrix_input_wires, matrix_contact_input_enabled, matrix_input_pressed, rex_irq_route_active;
     uint32_t matrix_contact_input_address, matrix_input_address, matrix_input_rejections;
     uint32_t matrix_input_wire_port[3], matrix_input_wire_control[3], matrix_key_irq_slot, matrix_key_irq_callback;
+    bool matrix_input_wire_decoder;
     uint16_t matrix_input_wire_mask[3], matrix_key_irq_mask, rex_irq_pending[3];
     uint8_t matrix_input_wire_row_map[8];
     bool matrix_input_wire_row_map_enabled;

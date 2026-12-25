@@ -15,6 +15,7 @@ from .external_rows import external_row_property
 from .mapped_seven_rows import mapped_seven_row_property
 from .five_column_rows import five_column_row_property, five_column_wiring_property
 from .drive_select_rows import drive_select_property
+from .line_number_rows import line_number_property
 from .polled_halfword_rows import polled_row_property
 from .status_port_rows import status_port_row_property
 from .halfword_jump_rows import halfword_jump_row_property
@@ -370,11 +371,13 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.config.detection_notes.append("Five-column keypad: copied GPIO descriptor and electrical row loop source-closed")
     if self.matrix_input_profile is None and direct is None and board_status is None:
         property_value, profile = polled_row_property(detector_image, self.config)
+        if property_value is None:
+            property_value, profile = line_number_property(detector_image, self.config)
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
             board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"])
-            self.config.detection_notes.append("Polled 4x6 keypad with end, fold and ear-mic pins on its GPIO ports")
+            self.config.detection_notes.append("Polled keypad with end, fold and ear-mic pins on its GPIO ports")
     if self.matrix_input_profile is None and board_status is None and self.config.board_status_input is None:
         property_value, profile = status_port_row_property(detector_image)
         if property_value is not None:

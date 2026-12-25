@@ -418,6 +418,28 @@ int main(void)
             assert(value == 0xa5cf);
         }
     }
+    /* Three pins carry a line number: zero drives every line, a number releases its own line. */
+    {
+        MSM5xxxPOCMachineState numbered = s;
+        numbered.matrix_input_wire_decoder = true;
+        numbered.matrix_input_wire_port[0] = 0x03000728;
+        numbered.matrix_input_wire_mask[0] = 7;
+        numbered.matrix_input_wire_mask[1] = 0;
+        numbered.matrix_input_rows = 3;
+        msm5xxx_poc_matrix_wire_complete_rows(&numbered);
+        assert(numbered.matrix_input_rows == 7);
+        for (unsigned number = 0; number < 8; number++) {
+            output(0x728, 0xfff8 | number);
+            numbered.matrix_input_pressed = true;
+            numbered.matrix_input_row = 4;
+            numbered.matrix_input_sense = 13;
+            assert(msm5xxx_poc_matrix_wire_sense(&numbered, 0xa5c4, &value));
+            assert(value == (number == 5 ? 0xa5cf : 0xa5cd));
+            numbered.matrix_input_pressed = false;
+            assert(msm5xxx_poc_matrix_wire_sense(&numbered, 0xa5c4, &value));
+            assert(value == 0xa5cf);
+        }
+    }
     /* IDA-confirmed seven-row scan: GPIO724 drives 0x3a13, GPIO72c senses 4 active-low columns. */
     {
         const unsigned row_bits[] = {1, 2, 0x10, 0x200, 0x800, 0x1000, 0x2000};

@@ -6,6 +6,15 @@ from msm5xxx_emulator.detection.devices.storage.rules import ADJACENT_AMD_X16_WR
 UPPER_FLASH_ADDRESS = 0x02800000
 UPPER_FLASH_SIZE = 0x00800000
 UPPER_FLASH_SECTOR_SIZE = 0x00010000
+
+
+def upper_x16_blocks(profile, base) -> bool:
+    """A relocated upper x16 NOR blocks a chip at base only where its window covers it."""
+    return profile is not None and (
+        profile[0] == UPPER_FLASH_ADDRESS or type(base) is not int
+        or profile[0] <= base < profile[0] + profile[1])
+
+
 _CASE4 = bytes.fromhex("14a04860002088601320c004c8600120c00508610120c0024a618861")
 _INIT_HEAD = bytes.fromhex("90b4184a9268174b5b689a4227d2154b9b68002b01d100270ae0")
 _INIT_STORE = bytes.fromhex("0c4b9c681c2363430a4c24681a19516090604318013bd36017617b18013b5361c31b9361")
