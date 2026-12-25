@@ -202,7 +202,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
                                                   1000, clki_hz=19660800),
                          (None, "structural-none"))
 
-    def test_ma5_temporary_auto_profile_is_signature_and_pcm_gated(self):
+    def test_ma5_readback_survives_muted_playback(self):
         from test_audio_transport import (
             _ma5_literal_readback_image, _ma5_readback_image,
         )
@@ -216,7 +216,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertIn("experimental-ma5-target-rate-hz=48000", prop)
         self.assertNotIn("experimental-ma5-clki-hz=", prop)
         self.assertEqual(qemu_ma5_temporary_auto_property(
-            image, config, audio_pcm=False), (None, None))
+            image, config, audio_pcm=False), (prop + ",audio-pcm=off", None))
         literal = _ma5_literal_readback_image()
         literal_prop, reason = qemu_ma5_temporary_auto_property(
             literal, config, audio_pcm=True)
@@ -515,7 +515,8 @@ class QEMUAudioTransportTests(unittest.TestCase):
         self.assertIn('"qemu-audio-detector-"', audio_block)
         self.assertIn('machine += ",audio-pcm=off"', audio_block)
         self.assertIn('machine += ",experimental-ma5-pcm-output=on"', audio_block)
-        self.assertIn('if experimental_ma5_pcm_output or ma5_auto_profile:', audio_block)
+        self.assertIn('ma5_auto_pcm = ma5_property is not None and audio_pcm', audio_block)
+        self.assertIn('if experimental_ma5_pcm_output or ma5_auto_pcm:', audio_block)
         self.assertIn("if audio_stream and audio_pcm:", source)
         constructor = next(node for node in ast.walk(ast.parse(source))
                            if isinstance(node, ast.FunctionDef) and node.name == "__init__"
