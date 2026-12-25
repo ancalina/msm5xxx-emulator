@@ -155,6 +155,13 @@ class OutputLineKeypadTests(unittest.TestCase):
         self.assertEqual([packet(bit) for bit in (11, 21, 0, 23, 3)],
                          [(1, 1, 14), (1, 2, 7), (1, 0, 14), (1, 0, 7), (1, 5, 13)])  # 1, 0, menu, spare key, send
 
+    def test_output_masks_and_shadow_stores_are_linked(self):
+        data = bytearray(output_fixture())
+        data[SCAN + 82] += 1  # same mask in another literal slot
+        self.assertIsNotNone(polled_halfword_rows.polled_row_property(bytes(data), config())[0])
+        data[SCAN + 96] ^= 1  # STRH now uses a different value register
+        self.assertEqual(polled_halfword_rows.polled_row_property(bytes(data), config()), (None, None))
+
     def test_rejects_open_evidence(self):
         good = output_fixture()
         for image in (output_fixture(codes=(0x31,) + OUTPUT_CODES[1:]), output_fixture(rows=(0, 1, 2, 2)),

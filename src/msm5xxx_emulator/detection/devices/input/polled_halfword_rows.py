@@ -45,11 +45,13 @@ _LOOKUP = re.compile(rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28\x08\xd0(.)\x49\
 # line n > 0 pulls bit n of port[0] low; line 0 is bit 12.
 # code = table[row_of[sense] * 6 + line], row_of being 0x18 bytes past the table.
 _OUTPUT_SCAN = re.compile(
-    rb"(.)\x4d\x00\x27\x68\x6b\x00\x88\x10\x23\x18\x40\x01\x26\x00\x28\x01\xd1(.)\x27.\xe0.{4}\x68\x6b\x00\x88\x04\x07\x24\x0f\x0f\x2c"
-    rb".{34}\x00\x24\x00\x2c\x0d\xd1.{4}\xa9\x89(.)\x4b\x19\x40\x3e\x22\x11\x43\xa9\x81\xa9\x89\x2a\x68\x11\x80\x00\x28.\xd1.\xe0"
-    rb".{4}\xa9\x89(.)\x4b\x19\x40\x32\x1c\xa2\x40\x12\x06\x12\x0e\xdb\x43\xd2\x43\x1a\x40\x11\x43\xa9\x81\xa9\x89\x2a\x68\x11\x80"
-    rb"\x00\x28\x01\xd1.{4}\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x49\x06\x23\x08\x5c\x18\x39\x58\x43\x40\x18\x07\x5d"
-    rb".\xe0\x01\x34\x24\x06\x24\x0e\x06\x2c", re.S)
+    rb"(.)\x4d\x00\x27\x68\x6b\x00\x88\x10\x23\x18\x40\x01\x26\x00\x28.\xd1.\x27.\xe0"
+    rb".{0,12}?\x68\x6b\x00\x88\x04\x07\x24\x0f\x0f\x2c", re.S)
+_OUTPUT_FIRST = re.compile(rb"\xa9\x89(.)\x4b\x19\x40\x3e\x22\x11\x43", re.S)
+_OUTPUT_NEXT = re.compile(rb"\xa9\x89(.)\x4b\x19\x40\x32\x1c\xa2\x40\x12\x06\x12\x0e\xdb\x43\xd2\x43\x1a\x40\x11\x43", re.S)
+_OUTPUT_STORE = bytes.fromhex("a981a9892a681180")  # shadow[0xc] -> *port[0]
+_BYTE_LOOKUP = re.compile(rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x49\x06\x23\x08\x5c\x18\x39\x58\x43\x40\x18\x07\x5d"
+                          rb".\xe0\x01\x34\x24\x06\x24\x0e\x06\x2c", re.S)
 # ear-mic plug = port[0x14] bit 11 low; button = port[0x24] bit 1 low; fold open = port[0x24] bit 3
 _OUTPUT_PINS = (re.compile(rb"(.)\x49\x01\x20\x49\x69\x09\x88\x09\x0b\x00\xd3\x00\x20", re.S),
                 re.compile(rb"\x61\x6a\x01\x20\x09\x88\x89\x08\x00\xd3\x00\x20()", re.S),
@@ -114,9 +116,19 @@ def _output_row_property(image: bytes) -> tuple[str | None, dict | None]:
         return None, None
     scan, plug, button, fold = (matches[0] for matches in found)
     literal = facts_for(image).thumb_literal_value
-    descriptor, row_of = literal(scan.start(1), 5), literal(scan.start(5), 1)
+    descriptor = literal(scan.start(), 5)
+    at = scan.end()
+    for update in (_OUTPUT_FIRST, _OUTPUT_NEXT):
+        mask = update.search(image, at, at + 0x60)
+        if (mask is None or mask.start() & 1 or literal(mask.start(1), 3) != 0xFFFFEFC1
+                or not image.startswith(_OUTPUT_STORE, mask.end())):
+            return None, None
+        at = mask.end() + len(_OUTPUT_STORE)
+    lookup = _BYTE_LOOKUP.search(image, at, at + 0x40)
+    if lookup is None or lookup.start() & 1:
+        return None, None
+    row_of = literal(lookup.start(1), 1)
     if (descriptor is None or descriptor & 3 or row_of is None or not 0x18 <= row_of <= len(image) - 16
-            or any(literal(scan.start(group), 3) != 0xFFFFEFC1 for group in (3, 4))
             or any(literal(pin.start(), 1) != descriptor for pin in (plug, fold))):
         return None, None
     provenance = _descriptor_mmio_provenance(image, descriptor)
@@ -140,7 +152,7 @@ def _output_row_property(image: bytes) -> tuple[str | None, dict | None]:
         "fold_mask": 8, "board_pins": (LINES, 0x0A, 0x0A),
         "handset_key_events": _OUTPUT_KEYS if all(codes.count(code) == 1 for code in _OUTPUT_KEYS.values()) else {},
         "sideband_input": {"register": SENSE, "register_width": 1, "mask": 0x10, "polarity": "active-low", "event": 0x51},
-        "dependencies": ((scan.start(), len(scan[0])), (row_of - 0x18, 0x28), (source, 0x38),
+        "dependencies": ((scan.start(), lookup.end() - scan.start()), (row_of - 0x18, 0x28), (source, 0x38),
                          *((pin.start(), len(pin[0])) for pin in (plug, button, fold)))}
 
 
