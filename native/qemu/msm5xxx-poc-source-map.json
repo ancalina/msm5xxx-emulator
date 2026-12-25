@@ -911,7 +911,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "66df43c0696a134a",
+    "e0c165155cb9bea0",
     ""
   ],
   [
@@ -1016,7 +1016,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "60588b6a0a1b0bd9",
+    "9d906a772cd67371",
     ""
   ],
   "\n\nstatic void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);",
@@ -1027,7 +1027,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "0549863cdc5d0605",
+    "04602858970d8180",
     "static "
   ],
   "\n\nstatic bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);",
@@ -1401,17 +1401,17 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "1d06255de650f138",
+    "ee331d104a0f25e1",
     ""
   ],
   [
     "msm5xxx-poc-input.c",
-    "9528dd1cdce2379b",
+    "99e6701cca6f38e6",
     ""
   ],
   [
     "msm5xxx-poc-input.c",
-    "0042fcae855e47da",
+    "853c9b9e39b48214",
     "static "
   ],
   [
@@ -1821,7 +1821,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "6198f2e01981fea0",
+    "fdff87644394451e",
     ""
   ],
   [
@@ -1866,7 +1866,7 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "75a1b043a91e66ef",
+    "3d7bb627a2d004f9",
     ""
   ],
   [
@@ -4470,7 +4470,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1757b229743ae291",
+    "d4642b655f4c46b9",
     "static "
   ],
   [
@@ -4765,7 +4765,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "1a657dceac37ff3a",
+    "bfb3931f75397c56",
     "static "
   ],
   [
@@ -5005,7 +5005,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "428f6fda6d033388",
+    "e245b70a01ff2325",
     "static "
   ],
   [
@@ -5420,12 +5420,12 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "355f119df1ec95a1",
+    "e6685538764a57b2",
     "static "
   ],
   [
     "msm5xxx-poc-input.c",
-    "7798d9b4e3c5fc14",
+    "1699ac80b095ee14",
     "static "
   ],
   [
@@ -5485,7 +5485,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "f265e75d5def49d5",
+    "710d1a3a125bf503",
     ""
   ],
   [

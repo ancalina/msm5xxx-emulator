@@ -208,7 +208,18 @@ int main(void) {
     assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_UNIFORM);
     text=msm5xxx_poc_get_fujitsu_x16_nor(&s,&err);
     assert(!strcmp(text,"1200000:1200000:600000:12:34:uniform"));g_free(text);
+    /* Five fields still select the original layout for unresolved callers. */
+    s=fresh();
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"800000:800000:800000:4:5f",&err);
+    assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_BOTTOM);
+    msm5xxx_poc_set_fujitsu_x16_nor(&s,"800000:800000:800000:1:227e",&err);
+    assert(!err && s.secondary_nor_boot_layout==MSM5XXX_POC_NOR_BOOT_DUAL);
     const char *secondary_bad[]={"800000:800000:800000:98:9c:unknown",
+        "800000:800000:800000:98:9c:",
+        "800000:800000:800000:98:9c!",
+        "800000:800000:800000:98:9c:uniform:",
+        "800000:800000:800000:100000001:9c:dual",
+        "800000:800000:-800000:98:9c:dual",
         "800000:400000:200000:12:34:dual",
         "1000000:800000:800000:12:34:uniform",
         "1000000:0:800000:12:34:dual",

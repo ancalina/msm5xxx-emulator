@@ -7,7 +7,7 @@ from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
 from .page_primary import find_page_primary_profile
-from .rules.fujitsu import _boot_sector_map_layout, find_inline_x16_nor
+from .rules.fujitsu import _boot_sector_map_layout, _bottom_boot_driver, find_inline_x16_nor
 
 def yield_to_banked_nor(profile, image):
     """Drop a primary NV profile whose range is one part of the banked chips."""
@@ -231,6 +231,10 @@ def cmdset_0002_layout(image, load, base, size, *, bulk_writer):
         return inline[4]
     mapped = _boot_sector_map_layout(image, base, size)
     if mapped is None:
+        # shortcut: the driver may cover only part of the aperture. Keep the
+        # existing window until the wiring of the unused tail is known.
+        if bulk_writer and load == 0 and _bottom_boot_driver(image, base, size):
+            return "bottom"
         return None
     # shortcut: adjacent bulk writers can have dual maps where the existing
     # device exposes bottom boot. Migrate those only with a geometry change.

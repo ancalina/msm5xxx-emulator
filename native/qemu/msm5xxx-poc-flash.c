@@ -3129,7 +3129,7 @@ void msm5xxx_poc_set_upper_x16_nor(Object *obj, bool value,
     MSM5XXX_POC_MACHINE(obj)->upper_x16_nor_enabled = value;
 }
 /* split-source-end: d911b4c8d1545ce4 */
-/* split-source: 1a657dceac37ff3a */
+/* split-source: bfb3931f75397c56 */
 
 
 char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp)
@@ -3147,7 +3147,7 @@ char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp)
                            s->secondary_nor_base, s->secondary_nor_size,
                            s->secondary_nor_id0, s->secondary_nor_id1, layout);
 }
-/* split-source-end: 1a657dceac37ff3a */
+/* split-source-end: bfb3931f75397c56 */
 /* split-source: a5145aee5e69b373 */
 
 
@@ -3249,26 +3249,44 @@ char *msm5xxx_poc_get_mapped_primary_x16_nor(Object *obj,
                            s->mapped_primary_x16_nor_sector_size);
 }
 /* split-source-end: 8189e61229174c7a */
-/* split-source: 428f6fda6d033388 */
+/* split-source: e245b70a01ff2325 */
 
 
 void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned primary, base, size, id0, id1;
+    uint32_t primary, base, size, id0, id1;
+    uint32_t *numbers[] = { &primary, &base, &size, &id0, &id1 };
     MSM5xxxPOCNORBootLayout boot_layout = MSM5XXX_POC_NOR_BOOT_UNIFORM;
-    char layout[16] = { 0 };
-    char trailing;
-    int fields;
+    g_auto(GStrv) fields = g_strsplit(value ? value : "", ":", 7);
+    size_t count = g_strv_length(fields);
 
-    fields = sscanf(value, "%x:%x:%x:%x:%x:%15[^:]%c", &primary, &base,
-                    &size, &id0, &id1, layout, &trailing);
-    if (fields == 6 && !strcmp(layout, "bottom")) {
-        boot_layout = MSM5XXX_POC_NOR_BOOT_BOTTOM;
-    } else if (fields == 6 && !strcmp(layout, "dual")) {
-        boot_layout = MSM5XXX_POC_NOR_BOOT_DUAL;
-    } else if (fields == 5) {
+    if (count != 5 && count != 6) {
+        goto invalid;
+    }
+    for (size_t i = 0; i < ARRAY_SIZE(numbers); i++) {
+        const char *end;
+        unsigned long number;
+
+        if (!g_ascii_isxdigit(*fields[i]) ||
+                qemu_strtoul(fields[i], &end, 16, &number) || *end ||
+                number > UINT32_MAX) {
+            goto invalid;
+        }
+        *numbers[i] = number;
+    }
+    if (count == 6) {
+        const char *layout = fields[5];
+
+        if (!strcmp(layout, "bottom")) {
+            boot_layout = MSM5XXX_POC_NOR_BOOT_BOTTOM;
+        } else if (!strcmp(layout, "dual")) {
+            boot_layout = MSM5XXX_POC_NOR_BOOT_DUAL;
+        } else if (strcmp(layout, "uniform")) {
+            goto invalid;
+        }
+    } else {
         /* shortcut: callers without a code-proved sector map keep the part-ID
          * boot layout; drop this once every caller passes the layout. */
         bool bottom_part = id0 == 0x0004 && id1 == 0x005f;
@@ -3282,11 +3300,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
             boot_layout = MSM5XXX_POC_NOR_BOOT_BOTTOM;
         }
     }
-    if ((fields != 5 && fields != 6) ||
-            (fields == 6 && boot_layout == MSM5XXX_POC_NOR_BOOT_UNIFORM &&
-             strcmp(layout, "uniform")) ||
-            !primary ||
-            primary > MSM5XXX_POC_NOR_MAX_SIZE || !size ||
+    if (!primary || primary > MSM5XXX_POC_NOR_MAX_SIZE || !size ||
             base >= MSM5XXX_POC_LCD_APERTURE_BASE ||
             size > MSM5XXX_POC_LCD_APERTURE_BASE - base ||
             size < 0x10000 ||
@@ -3298,9 +3312,7 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
               !((size == 0x200000 && base % 0x200000 == 0) ||
                 (size == 0x800000 && base % 0x800000 == 0 &&
                  (uint64_t)base + size == primary))))) {
-        error_setg(errp,
-                   "fujitsu-x16-nor must be PRIMARY:BASE:SIZE:ID0:ID1[:uniform|bottom|dual]");
-        return;
+        goto invalid;
     }
     s->secondary_primary_size = primary;
     if (!s->memory_profile_enabled) {
@@ -3312,8 +3324,13 @@ void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
     s->secondary_nor_id1 = id1;
     s->secondary_nor_boot_layout = boot_layout;
     s->fujitsu_x16_nor_enabled = true;
+    return;
+
+invalid:
+    error_setg(errp, "fujitsu-x16-nor must be PRIMARY:BASE:SIZE:ID0:ID1"
+               "[:uniform|bottom|dual]");
 }
-/* split-source-end: 428f6fda6d033388 */
+/* split-source-end: e245b70a01ff2325 */
 /* split-source: abedf33fd1e6d497 */
 
 

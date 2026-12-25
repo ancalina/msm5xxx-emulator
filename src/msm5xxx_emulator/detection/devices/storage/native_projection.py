@@ -57,18 +57,16 @@ def amd_fragment(base, size, sector_size, id0, id1, options, legacy_nv_propertie
     return fragment
 
 def secondary_fragment(self, legacy_nv_properties, legacy_nv_secondary, secondary_base, secondary_size, secondary_ids,
-                       secondary_boot_layout=None):
-    fragment = ""
-    fujitsu_value = (legacy_nv_properties.get("fujitsu-x16-nor") if legacy_nv_secondary else None)
-    if fujitsu_value is None:
-        fujitsu_value = (
-            f"{self.config.flash_size:x}:"
-            f"{secondary_base:x}:{secondary_size:x}:"
-            f"{secondary_ids[0]:x}:{secondary_ids[1]:x}")
-    if secondary_boot_layout is not None:
-        fujitsu_value += f":{secondary_boot_layout}"
-    fragment += f",fujitsu-x16-nor={fujitsu_value}"
-    return fragment
+                       secondary_boot_layout):
+    if legacy_nv_secondary:
+        value = legacy_nv_properties["fujitsu-x16-nor"]
+    else:
+        value = (f"{self.config.flash_size:x}:"
+                 f"{secondary_base:x}:{secondary_size:x}:"
+                 f"{secondary_ids[0]:x}:{secondary_ids[1]:x}")
+        if secondary_boot_layout is not None:
+            value += f":{secondary_boot_layout}"
+    return f",fujitsu-x16-nor={value}"
 
 def raw_nand_fragment(data, address, command, data_size, page_size, pages_per_block, bus_width, middle_nand_ready):
     fragment = ""

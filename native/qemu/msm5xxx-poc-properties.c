@@ -724,7 +724,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: f265e75d5def49d5 */
+/* split-source: 710d1a3a125bf503 */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -1411,7 +1411,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_set_fujitsu_x16_nor);
     object_class_property_set_description(
         oc, "fujitsu-x16-nor",
-        "Detector-provided primary/secondary Fujitsu x16 NOR layout");
+        "Detector-provided secondary x16 NOR layout for CFI command set 0002");
     object_class_property_add_bool(oc, "upper-x8-nor",
                                    msm5xxx_poc_get_upper_x8_nor,
                                    msm5xxx_poc_set_upper_x8_nor);
@@ -1530,4 +1530,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: f265e75d5def49d5 */
+/* split-source-end: 710d1a3a125bf503 */

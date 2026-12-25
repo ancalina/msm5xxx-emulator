@@ -214,6 +214,54 @@ def _boot_sector_map_layout(image: bytes, base: int, extent: int | None = None) 
         layouts.add((physical, layout))
     return layouts.pop() if len(layouts) == 1 else None
 
+def _bottom_boot_driver(image: bytes, base: int, aperture: int) -> bool:
+    """Check a padded sector vector and its erase callback on a wider bus."""
+    from . import find_all, parse_x16_descriptor, struct
+    from ..nor_protocol import has_cmdset_0002_erase
+
+    if not 0 < base <= 0xFFFFFFFF - 0x800000:
+        return False
+    mapped = _boot_sector_map_layout(image, base)
+    # A conflicting or incomplete address map cannot be replaced by a partition.
+    if mapped is None and struct.pack("<3I", base, base + 0x2000, base + 0x4000) in image:
+        return False
+    if mapped is not None and (mapped[1] != "bottom" or
+                               _boot_sector_map_layout(image, base, mapped[0]) != mapped):
+        return False
+    matches = []
+    for fields in find_all(image, struct.pack("<2I", 0, 1)):
+        info = fields - 4
+        if info < 0 or info & 3:
+            continue
+        driver = parse_x16_descriptor(image, info, callback_count=6)
+        if driver is None or any(not p & 1 or p >= len(image) for p in driver.callbacks):
+            continue
+        # This driver uses byte offsets. The first sectors may be reserved.
+        start = driver.base_words - base
+        end = start + driver.usable_words
+        if not (0 <= start <= 0x10000 and start % 0x2000 == 0 and
+                0x10000 < end <= aperture and end % 0x10000 == 0):
+            continue
+        small = (0x10000 - start) // 0x2000
+        if not small and mapped is None:
+            continue
+        extent = mapped[0] if mapped else end
+        if extent not in (0x200000, 0x400000, 0x800000) or not end <= extent < aperture or base % extent:
+            continue
+        # The array has a slot for every physical sector. Unused slots after
+        # the file-system partition are zero, including the reserved sectors.
+        slots = 8 + (extent - 0x10000) // 0x10000
+        record = info - 8 - 4 * slots
+        regular = (end - 0x10000) // 0x10000
+        sectors = (0x2000,) * small + (0x10000,) * regular
+        if (record < 0 or not 0 < struct.unpack_from("<I", image, record)[0] < len(image) or
+                image[record + 4:info] != struct.pack(f"<{len(sectors) + 1}I", len(sectors), *sectors)
+                + bytes(4 * (slots - len(sectors)))):
+            continue
+        if has_cmdset_0002_erase(image, driver.callbacks[2] - 1, base, extent):
+            matches.append(record)
+    return len(matches) == 1
+
 _BOOT_BLOCK_STEP = re.compile(rb'.\x48\x28\x18\x01\x23\x1b\x04\x98\x42.\xd2\xad\x19', re.S)
 
 def find_inline_x16_nor(image: bytes) -> tuple[int, int, int, int, str] | None:

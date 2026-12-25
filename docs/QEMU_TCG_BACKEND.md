@@ -17,10 +17,20 @@ The prototype currently provides:
 - deterministic instruction-counted virtual time;
 - native IRQ, SBI/DC0, LCD, matrix, exact-site MA2 command bus,
   REX timer,
-  Fujitsu x16 NOR, and GPIO 24LC256 boundaries;
+  CFI command set 0002 x16 NOR, and GPIO 24LC256 boundaries;
 - persistent raw NOR/EEPROM images scoped by firmware SHA-256;
 - a batched full-duplex LCD/input transport;
 - native fallback or rejection when a detector cannot close a protocol class.
+
+The secondary x16 NOR property keeps its existing name, `fujitsu-x16-nor`.
+Its five hexadecimal fields give the primary size, command base, aperture size
+and two identification words. A sixth field specifies the erase layout.
+`uniform` uses 64 KiB sectors. `bottom` divides the first 64 KiB into eight
+8 KiB sectors. `dual` divides both ends. The detector checks the driver record,
+command bus and sector map or erase routine independently of the returned
+identification words. The aperture can exceed the driver's sector range.
+Where the map is absent or conflicts with the existing device, the five-field
+form retains the legacy geometry. Storage file sizes and offsets stay unchanged.
 
 The MA2 path currently models the indexed command bus, physical FIFOs,
 virtual-time compact sequencer, channel assignment, controls, and exact
