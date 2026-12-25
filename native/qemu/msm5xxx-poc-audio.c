@@ -283,6 +283,9 @@ static unsigned msm5xxx_poc_ma5_irq_gate(MSM5xxxPOCMachineState *s)
          (r[MA5R_DEFERRED] || r[MA5R_SELECT] || r[MA5R_OVERRIDE]))) {
         return 1;
     }
+    if (!r[MA5R_TABLE]) {
+        return 0; /* A bare pin: the enable registers alone gate the line. */
+    }
     for (unsigned i = 0; i < G_N_ELEMENTS(fields); i++) {
         if (fields[i] == MA5R_INSTALLED && !r[MA5R_INSTALLED]) {
             continue;
@@ -3344,8 +3347,22 @@ void msm5xxx_poc_set_ma5_irq_route(Object *obj, const char *value,
     g_auto(GStrv) parts = g_strsplit(value ? value : "", ":", -1);
     uint32_t r[MA5R_COUNT];
 
+    if (g_strv_length(parts) == 1) {
+        const char *end;
+        uint64_t pin;
+        if (!g_ascii_isxdigit(parts[0][0]) ||
+            qemu_strtou64(parts[0], &end, 16, &pin) < 0 || *end || pin >= 48) {
+            error_setg(errp, "experimental-ma5-irq-route pin must be below 48");
+            return;
+        }
+        memset(s->ma5_irq_route, 0, sizeof(s->ma5_irq_route));
+        s->ma5_irq_route[MA5R_PIN] = pin;
+        s->ma5_irq_route[MA5R_MASK] = 0x2000; /* Parent line 29, C84 bit 13. */
+        s->ma5_irq_configured = true;
+        return;
+    }
     if (g_strv_length(parts) != MA5R_COUNT) {
-        error_setg(errp, "experimental-ma5-irq-route requires 18 hex fields");
+        error_setg(errp, "experimental-ma5-irq-route requires a pin or 18 hex fields");
         return;
     }
     for (unsigned i = 0; i < MA5R_COUNT; i++) {
