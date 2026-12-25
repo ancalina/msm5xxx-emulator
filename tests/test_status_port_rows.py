@@ -87,6 +87,18 @@ def image(keys=KEYS, fold=True, status=0x03000724):
     return bytes(data)
 
 
+def near_fold_image(**changes):
+    """The build whose folder pin is bit 1 and whose table address is loaded twice."""
+    data = bytearray(image(**changes))
+    data[0x280:0x290] = bytes(16)
+    data[0x280:0x294] = bytes.fromhex('104b090e595c06235943 0f4b1e3bc9180f5d0000'.replace(' ', ''))
+    struct.pack_into('<I', data, 0x2c8, 0x400 + 0x1e)
+    data[0x300:0x360] = bytes(0x60)
+    data[0x300:0x30e] = bytes.fromhex('204e012170690088800800d20021')
+    data[0x320:0x328] = bytes.fromhex('8f20002c00d19020')
+    return data
+
+
 class StatusPortRowTests(unittest.TestCase):
     def test_wiring_and_key_mapping(self):
         value, profile = status_port_row_property(image())
@@ -148,6 +160,25 @@ class StatusPortRowTests(unittest.TestCase):
         data = bytearray(image())
         struct.pack_into('<I', data, 0x384, 0x0171b1c0)
         self.assertEqual(status_port_row_property(bytes(data)), (None, None))
+
+    def test_near_fold_build_puts_end_and_fold_on_one_port(self):
+        value, profile = status_port_row_property(bytes(near_fold_image()))
+        self.assertTrue(value.endswith(',board-status-input=3000724:82:82'))
+        self.assertEqual((profile['end_status_levels'], profile['fold_mask'], profile['board_pins']),
+                         ((0x02, 0x82), 0x02, (0x03000724, 0x82, 0x82)))
+        for at, value in ((0x320, 0x8e), (0x30a, 0x01), (0x300, 0x21), (0x2c8, 0x40)):
+            with self.subTest(at=at):
+                changed = near_fold_image()
+                changed[at] = value
+                self.assertEqual(status_port_row_property(bytes(changed)), (None, None))
+
+    def test_near_fold_build_names_keys_only_for_its_whole_event_set(self):
+        keys = (b"0123456789*#PRTU" + bytes((9, 10, 0x83, 0x84, 0x85, 0x88, 0x89, 0x8a, 0xa1, 0xa3))).ljust(30, b'\0')
+        _, profile = status_port_row_property(bytes(near_fold_image(keys=keys)))
+        self.assertEqual(profile['handset_key_events'], {0: 0x09, 1: 0x54, 4: 0x83, 5: 0x0a, 6: 0x84, 9: 0x55})
+        self.assertEqual((profile['register'], profile['register_width']), (0x03000720, 2))
+        _, profile = status_port_row_property(bytes(near_fold_image(keys=keys.replace(b'\x0a', b'\x0b'))))
+        self.assertEqual(profile['handset_key_events'], {})
 
     def test_truncated_literal_is_rejected(self):
         data = bytearray(image())

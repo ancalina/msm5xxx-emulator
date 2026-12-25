@@ -83,6 +83,18 @@ class MuxBatteryTests(unittest.TestCase):
     def test_needs_both_checks_on_one_channel(self):
         self.assertIsNone(find_mux_battery_selector(image(second_channel=3)))
 
+    def test_scaled_reading_may_be_stored_twice(self):
+        data = bytearray(scaled_image(channel=2))
+        data[0x246:0x25e] = bytes.fromhex('3872b870b988884203dc0020000000000000401a0102091a')
+        data[0x25e:0x260] = bytes.fromhex('f888')
+        data[0x240:0x246] = bytes((2, 0x20)) + call(0x242, 0x200)
+        self.assertEqual(find_mux_battery_selector(bytes(data)), 0x53)
+
+    def test_repeated_channel_tables_must_agree(self):
+        data = image() + image()[0x300:0x350]
+        self.assertEqual(find_mux_battery_selector(data), 0x13)
+        self.assertIsNone(find_mux_battery_selector(image() + image(descriptor=b'\x20\x00')[0x300:0x350]))
+
     def test_reads_the_mux_of_the_battery_level_channel(self):
         self.assertEqual(find_mux_battery_selector(level_image()), 0x13)
         self.assertIsNone(find_mux_battery_selector(level_image(gate=0x210)))

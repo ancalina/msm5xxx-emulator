@@ -9,6 +9,7 @@ from .source_packed12 import SourcePacked12
 from .window51 import Window51
 from .dcs_window import DcsWindow
 from .mode_window import ModeWindow
+from .mode_page_window import ModePageWindow
 from .byte_dcs_window import ByteDcsWindow
 from .indexed28 import Indexed28
 from .indexed44 import Indexed44
@@ -64,6 +65,8 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = DcsWindow(*choices['dcs_window'])
     elif choices.get('mode_window'):
         decoder._lcd_b0_source_page = ModeWindow(*choices['mode_window'])
+    elif choices.get('mode_page_window'):
+        decoder._lcd_b0_source_page = ModePageWindow(*choices['mode_page_window'])
     elif choices.get('byte_dcs'):
         decoder._lcd_b0_source_page = ByteDcsWindow(*choices['byte_dcs'])
     elif choices.get('gram_window'):
