@@ -4362,6 +4362,9 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     if (s->external_indexed_18) {
         qemu_unregister_reset(msm5xxx_poc_indexed_18_reset, s);
     }
+    if (s->primary_x16_page_program) {
+        qemu_unregister_reset(msm5xxx_poc_page_nor_reset, s);
+    }
     if (s->watchdog_timer) {
         qemu_unregister_reset(msm5xxx_poc_watchdog_reset, s);
         timer_free(s->watchdog_timer);
