@@ -141,19 +141,23 @@ def _per_word_unlock_writer_base_at(image: bytes, entry: int) -> int | None:
     return command_base
 
 def find_compound_fujitsu_layout(image: bytes, load_address: int = 0) -> tuple[int, int] | None:
-    """Return primary/secondary sizes for a complete Fujitsu 4+2 MiB dump."""
+    """Return primary/secondary sizes for a complete Fujitsu or AMD NOR pair dump."""
     from . import arm_vector_score, find_fujitsu_x16_bulk_write
-    secondary_size = 0x200000
     found: list[tuple[int, int]] = []
-    for primary_size in (0x200000, 0x400000, 0x800000):
+    for primary_size, secondary_size in ((0x200000, 0x200000), (0x400000, 0x200000), (0x800000, 0x200000), (0x800000, 0x800000)):
         if len(image) != primary_size + secondary_size:
             continue
         primary = image[:primary_size]
         secondary = image[primary_size:]
         marker = secondary.find(b"\x0b$USER_DIRS\0")
         storage = (not secondary.strip(b"\xff") or (marker >= 0 and marker & 0xFF == 0x1C and b"nvm/" in secondary))
-        if (arm_vector_score(primary) >= 2 and b"fs_fujitsu.c\0" in primary and find_fujitsu_x16_bulk_write(primary, load_address + primary_size) is not None
-            and arm_vector_score(secondary) < 2 and storage):
+        if secondary_size == 0x800000:
+            # Commands sent to the second half set a chip pair apart from one 16 MiB part.
+            driver = (b"fsd_amd.c\0" in primary and b"\x0b$USER_DIRS\0" in primary
+                      and _unlocks_chip_at(primary, load_address + primary_size))
+        else:
+            driver = b"fs_fujitsu.c\0" in primary and find_fujitsu_x16_bulk_write(primary, load_address + primary_size) is not None
+        if arm_vector_score(primary) >= 2 and driver and arm_vector_score(secondary) < 2 and storage:
             found.append((primary_size, secondary_size))
     return found[0] if len(found) == 1 else None
 
@@ -167,10 +171,10 @@ def fujitsu_x16_flash_ids(image: bytes, writer_address: int | None, load_address
         return inline[2:4]
     return None
 
-def _unlock_bases(image: bytes, entry: int) -> set[int]:
+def _unlock_bases(image: bytes, entry: int, lows: tuple[int, int] = (0xAAA0, 0x5540)) -> set[int]:
     """Return every x16 command base whose unlock pair a Thumb routine stores."""
     from . import struct
-    found: dict[int, set[int]] = {0xAAA0: set(), 0x5540: set()}
+    found: dict[int, set[int]] = {low: set() for low in lows}
     end = min(len(image) - 1, entry + 0x100)
     for at in range(entry, end, 2):
         op = struct.unpack_from("<H", image, at)[0]
@@ -179,13 +183,19 @@ def _unlock_bases(image: bytes, entry: int) -> set[int]:
             continue
         value = struct.unpack_from("<I", image, pool)[0]
         # Word commands 0x5555/0x2aaa reach the bus as base+0xaaaa/0x5554.
-        for low, displacement in ((0xAAA0, 0xA), (0x5540, 0x14)):
+        for low, displacement in zip(lows, (0xA, 0x14)):
             store = 0x8000 | (displacement >> 1) << 6 | (op >> 8 & 7) << 3
             if value & 0xFFFF == low and any(
                     struct.unpack_from("<H", image, site)[0] & 0xFFF8 == store
                     for site in range(at + 2, min(end, at + 18), 2)):
                 found[low].add(value - low)
-    return found[0xAAA0] & found[0x5540]
+    return found[lows[0]] & found[lows[1]]
+
+def _unlocks_chip_at(image: bytes, base: int) -> bool:
+    """Whether a Thumb routine stores the 0x555/0x2aa unlock pair in a chip at base."""
+    from . import find_all, struct
+    return any(base in _unlock_bases(image, max(0, pool - 0x100), (0xAA0, 0x540))
+               for pool in find_all(image, struct.pack("<I", base + 0xAA0)) if not pool & 3)
 
 def _boot_sector_map_layout(image: bytes, base: int) -> tuple[int, str] | None:
     """Return the physical size and boot-sector layout described by a table."""
