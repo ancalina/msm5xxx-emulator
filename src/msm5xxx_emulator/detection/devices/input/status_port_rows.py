@@ -169,36 +169,57 @@ _BYTE_END = re.compile(rb'\x20\x78\x26\x1c\x80\x09\x01\xd2\x6f\x27', re.S)
 # state[0x17] = port[4] bit 5; a new high level posts the opened event
 _BYTE_FOLD = re.compile(rb'(?P<port>.\x49)\x01\x20\x09\x79\x89\x09\x00\xd2\x00\x20.{14}[\xc0-\xff]\x75.{26}\x84\x20', re.S)
 _BYTE_SENSES = (30, 29, 27, 23, 15)
+# The same scan with the drive line in r5; state[0x15] picks the full key table over the side keys.
+_SIDE_LOOP = re.compile(
+    rb'\x19\x78\x49\x09\x49\x01\x01\x22\xaa\x40\x12\x06\x12\x0e\xd2\x43\x32\x40\x11\x43\x19\x70\x19\x78'
+    rb'(?P<drive>.\x4a)\x11\x70\x00\x28\x01\xd1.{4}(?P<sense>.\x48)\x30\x30\x00\x79\xc0\x06\xc0\x0e\x1f\x28.\xd0'
+    rb'(?P<decode>.\x49)\x08\x5c(?P<state>.\x49)\x10\x31\x49\x79\x00\x29.\xd0\x83\x00(?P<table>.\x49)\x18\x18\x32\x39.\xe0'
+    rb'.{8}\x40\x18\x47\x5d.\xe0\x01\x35\x2d\x06\x2d\x0e\x05\x2d', re.S)
+_SIDE_END = re.compile(rb'\x30\x78\x80\x09.\xd2\x6f\x27', re.S)
+# state[0x15] = port[4] bit 6; a new high level posts the opened event
+_SIDE_FOLD = re.compile(
+    rb'(?P<port>.\x49)\x01\x20\x09\x79\xc9\x09\x00\xd2\x00\x20\x00\x06.\x49\x00\x0e\x10\x31\x49\x79\x88\x42.\xd0'
+    rb'(?P<state>.\x49)\x10\x31\x48\x71.{26}\x00\x28\x01\xd0\x84\x20', re.S)
 # Host keys and their handset events: menu, up, clear, send, left, right, volume, down, phone book.
 _BYTE_KEYS = {0: 0x5b, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x0c, 6: 0x0b, 8: 0x88, 9: 0x55, 10: 0x87, 24: 0x57}
+_SIDE_KEYS = {0: 0x5b, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x8c, 6: 0x0b, 8: 0x88, 9: 0x55, 10: 0x87, 24: 0x53}
 
 
 def _byte_status_rows(image: bytes):
     """Machine properties and host profile, or (None, None)."""
-    loop = _only(_BYTE_LOOP, image)
-    fold = _only(_BYTE_FOLD, image) if loop is not None else None
+    for scan, released, contact, contact_mask, table_offset, names in (
+            (_BYTE_LOOP, _BYTE_END, _BYTE_FOLD, 0x20, 0x19, _BYTE_KEYS),
+            (_SIDE_LOOP, _SIDE_END, _SIDE_FOLD, 0x40, 0x32, _SIDE_KEYS)):
+        loop = _only(scan, image)
+        if loop is not None:
+            break
+    fold = _only(contact, image) if loop is not None else None
     if fold is None:
         return None, None
-    end = _BYTE_END.search(image, max(0, loop.start() - 0x80), loop.start())
+    end = released.search(image, max(0, loop.start() - 0x80), loop.start())
     literal = facts_for(image).thumb_literal_value
     decode = literal(loop.start('decode'), 1)
     if (end is None or end.start() & 1
             or literal(loop.start('drive'), 2) != 0x03000660
             or literal(loop.start('sense'), 0) != 0x03000660
             or literal(fold.start('port'), 1) != 0x03000660
-            or decode is None or not 0x19 <= decode <= len(image) - 0x20):
+            or decode is None or not table_offset <= decode <= len(image) - 0x20):
+        return None, None
+    if scan is _SIDE_LOOP and (literal(loop.start('table'), 1) != decode or literal(loop.start('state'), 1) is None
+                                or literal(loop.start('state'), 1) != literal(fold.start('state'), 1)):
         return None, None
     columns = [image[decode + sense] for sense in _BYTE_SENSES]
     if sorted(columns) != list(range(5)):
         return None, None
-    keys = image[decode - 0x19:decode]
+    keys = image[decode - table_offset:decode - table_offset + 0x19]
     events = [keys[column * 5 + row] for column in columns for row in range(5)]
     # Name the function keys only when the table holds the whole set once.
-    named = _BYTE_KEYS if all(events.count(event) == 1 for event in _BYTE_KEYS.values()) else {}
+    named = names if all(events.count(event) == 1 for event in names.values()) else {}
     profile = {'grammar': 'halfword-five-column-rows-v1', 'sense_address': 0x03000694, 'rows': 5, 'columns': 5,
                'senses': _BYTE_SENSES, 'no_key': 31, 'row_wire_order': list(range(5)),
                'event_codes': events, 'handset_key_events': dict(named),
-               'end_status_levels': (0, 0x20)}
+               'end_status_levels': (0, 0x20), 'end_input': (0x03000660, 0x20, 0x20),
+               'fold_peer': {'address': 0x03000664, 'mask': contact_mask, 'default': contact_mask}}
     # End key released, fold open.
     return ('matrix-gpio-five-senses=3000694:3000660:1f,board-status-input=3000660:20:20,'
-            'board-status-input-peer=3000664:20:20'), profile
+            f'board-status-input-peer=3000664:{contact_mask:x}:{contact_mask:x}'), profile

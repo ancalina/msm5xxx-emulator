@@ -106,6 +106,8 @@ def capture_geometry(layout):
     flash_size = (layout.compound_fujitsu[0] if layout.compound_fujitsu else normalised_flash_size(max(len(layout.image), layout.required_flash_extent), layout.ram_base))
     adjacent_fujitsu = find_adjacent_fujitsu_x16_nor(layout.primary_image, flash_size)
     adjacent_amd = (find_adjacent_amd_x16_nor(layout.primary_image, flash_size) if layout.scan_chipset == "MSM5100" else None)
+    if adjacent_amd == adjacent_fujitsu:
+        adjacent_fujitsu = None  # both finders read the same inline record
     if adjacent_fujitsu is not None and adjacent_amd is not None:
         layout.detection_notes.append("adjacent x16 NOR detectors conflict; native fallback retained")
         adjacent_fujitsu = adjacent_amd = None

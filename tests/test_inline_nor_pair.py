@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from pathlib import Path
 import unittest
 from types import SimpleNamespace
 
@@ -23,6 +24,18 @@ def _image(*, start=0x780000, sectors=16, identity=(0x98, 0x58), base=SIZE):
 
 
 class InlineNorPairTests(unittest.TestCase):
+    def test_one_record_seen_by_both_finders_is_no_conflict(self):
+        from msm5xxx_emulator.detection.devices.storage.rules import find_adjacent_fujitsu_x16_nor
+        capture = device_domain("storage.capture").capture_geometry
+        image = _image()
+        self.assertEqual(find_adjacent_fujitsu_x16_nor(image, SIZE), find_adjacent_amd_x16_nor(image, SIZE))
+        for chipset, amd in (("MSM5100", (SIZE, SIZE, 0x98, 0x58)), ("MSM5000", None)):
+            layout = SimpleNamespace(compound_fujitsu=None, image=image, primary_image=image, required_flash_extent=SIZE,
+                ram_base=2 * SIZE, scan_chipset=chipset, detection_notes=[], path=Path("synthetic.bin"))
+            geometry = capture(layout)
+            self.assertEqual(geometry[1:4], ((SIZE, SIZE, 0x98, 0x58), amd, SIZE))
+            self.assertFalse([note for note in layout.detection_notes if "conflict" in note])
+
     def test_record_and_erase_loop_name_the_second_chip(self):
         image = _image()
         from msm5xxx_emulator.detection.devices.storage.rules import find_inline_x16_nor

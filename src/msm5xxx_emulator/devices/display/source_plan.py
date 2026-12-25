@@ -27,6 +27,7 @@ from .packed_pair import PackedPair
 from .split_window import SplitWindow
 
 from .page_clock import PageClock
+from .indexed_gray import IndexedGray
 
 
 
@@ -86,3 +87,5 @@ def apply_source_plan(decoder, plan):
 
     elif choices.get('page_clock'):
         decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])
+    elif choices.get('indexed_gray'):
+        decoder._lcd_b0_source_page = IndexedGray(*choices['indexed_gray'])
