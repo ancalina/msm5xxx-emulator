@@ -2,8 +2,8 @@ diff --git a/hw/block/pflash_cfi02.c b/hw/block/pflash_cfi02.c
 --- a/hw/block/pflash_cfi02.c
 +++ b/hw/block/pflash_cfi02.c
 @@ -1,3 +1,5 @@
-+/* Modified by MSM5xxx emulator contributors, 2026-09-30, 2026-10-24 and 2026-12-23:
-+ * optional write-while-suspended behavior and erase-suspend status polling. */
++/* Modified by MSM5xxx emulator contributors, 2026-09-30, 2026-10-24, 2026-12-23 and 2026-12-25:
++ * optional write-while-suspended behavior, erase-suspend status polling and erases ended by a reset. */
  /*
   *  CFI parallel flash with AMD command set emulation
   *
@@ -73,7 +73,21 @@ diff --git a/hw/block/pflash_cfi02.c b/hw/block/pflash_cfi02.c
                  return;
              }
              /*
-@@ -952,6 +967,12 @@
+@@ -934,6 +949,13 @@
+ {
+     PFlashCFI02 *pfl = PFLASH_CFI02(dev);
+ 
++    /* RESET# also ends a running or suspended sector erase. */
++    timer_del(&pfl->timer);
++    pfl->erase_time_remaining = 0;
++    bitmap_zero(pfl->sector_erase_map, pfl->total_sectors);
++    pfl->sectors_to_erase = 0;
++    pfl->bypass = 0;
++    reset_dq3(pfl);
+     pflash_reset_state_machine(pfl);
+ }
+ 
+@@ -952,6 +974,12 @@
      DEFINE_PROP_UINT8("width", PFlashCFI02, width, 0),
      DEFINE_PROP_UINT8("mappings", PFlashCFI02, mappings, 0),
      DEFINE_PROP_UINT8("big-endian", PFlashCFI02, be, 0),
