@@ -48,11 +48,13 @@ class IndexWindow:
         # Register 42 bit 6 limits the address counter to the window in 4D-50.
         x0, y0, x1, y1 = (self.registers[0x4d:0x51] if self.registers[0x42] & 0x40
                           else (0, 0, self.width - 1, self.height - 1))
+        last = self.x == x1 and self.y == y1
         if self.x != x1:
             self.x = self.x + 1 & 255
         else:
             self.x = x0
-            self.y = y0 if self.y == y1 else self.y + 1 & 255
+            self.y = y0 if last else self.y + 1 & 255
+        return last
 
     def _outside(self, command, value):
         if not command:
@@ -98,3 +100,39 @@ class IndexWindow:
                 'qualified': bool(self.secondary_sequence), 'enabled': None, 'column_offset': None,
                 'rejection': None, 'port': self.secondary_port, 'sequence': self.secondary_sequence,
                 'detection': 'index-window-writers'}
+
+
+class CommandWindow(IndexWindow):
+    """The same registers behind one command port: a register, then its values; pixels have their own port."""
+    geometry_source = 'runtime:command-window'
+    protocol = 'command-window-rgb565'
+    port, secondary_port = 0x02000008, 0x02800004
+
+    def __init__(self, *size):
+        super().__init__(*size)
+        self.index = self.cursor = None
+
+    def _command(self, value):
+        if self.cursor:
+            # 20 and A0 are followed by the cursor's x and y.
+            setattr(self, self.cursor.pop(0), value)
+        elif self.index is not None:
+            self.registers[self.index], self.index = value, None
+        else:
+            # shortcut: A0 draws like 20; model it if a panel shows what differs.
+            self.cursor = ['x', 'y'] if value in (0x20, 0xa0) else None
+            return self._select(value if 0x40 <= value <= 0x5f else None)
+
+    def write(self, address, size, value):
+        if address not in (self.port, self.port + 2, self.secondary_port, self.secondary_port + 2):
+            return False, None
+        if size != 2 or not 0 <= value <= 0xffff:
+            return True, None
+        if address == self.port + 2:
+            # Full-screen writers send no command after the last pixel.
+            # shortcut: a partial picture without a window waits for the next command.
+            return True, self._select(None) if self._pixel(value) else None
+        if address == self.port:
+            return True, self._command(value & 255)
+        self._outside(address == self.secondary_port, value & 255)
+        return True, None

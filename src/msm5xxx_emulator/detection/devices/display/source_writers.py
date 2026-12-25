@@ -30,7 +30,7 @@ from .companion_window import find_companion_window
 from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
-from .index_window_writer import find_index_window
+from .index_window_writer import find_command_window, find_index_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 from .paired_window import COMMAND, DATA, find_paired_window
@@ -105,8 +105,10 @@ def _page_clock(original, loaded, cfg):
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000003),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
 def _index_window(original, loaded, cfg):
-    """Admit the byte-indexed window panel and its paged outside panel from their writers."""
-    panel = find_index_window(original)
+    """Admit a window panel and its paged outside panel from their writers."""
+    name, panel, main, outside = 'index_window', find_index_window(original), 0x02000000, 0x02800000
+    if panel is None:
+        name, panel, main, outside = 'command_window', find_command_window(original), 0x02000008, 0x02800004
     if (panel is None
             or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
                    for start, length in panel['spans'])
@@ -114,12 +116,12 @@ def _index_window(original, loaded, cfg):
             and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
         return None
     geometry = (panel['width'], panel['height'], *panel['outside'])
-    evidence = Evidence('display-writer', ('index-window', *geometry),
+    evidence = Evidence('display-writer', (name.replace('_', '-'), *geometry),
                         tuple(start for start, _ in panel['spans']), 'linkage')
     return Capability('source-display-writer', (evidence.name,), (evidence,),
-        parameters=(('index_window', geometry),),
-        claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000004),
-                ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
+        parameters=((name, geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', main, main + 4),
+                ResourceClaim('address', 'source-display-writer', outside, outside + 4)))
 
 
 def _companion_window(original, loaded, cfg):

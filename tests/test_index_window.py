@@ -4,9 +4,9 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from msm5xxx_emulator.detection.devices.display.index_window_writer import find_index_window
+from msm5xxx_emulator.detection.devices.display.index_window_writer import find_command_window, find_index_window
 from msm5xxx_emulator.detection.devices.display.source_writers import machine_plan
-from msm5xxx_emulator.devices.display.index_window import IndexWindow
+from msm5xxx_emulator.devices.display.index_window import CommandWindow, IndexWindow
 from msm5xxx_emulator.devices.display.source_plan import apply_source_plan
 
 MAIN, OUTSIDE = 0x02000000, 0x02800000
@@ -104,6 +104,65 @@ class IndexWindowPanelTests(unittest.TestCase):
         black = [at // 3 for at in range(0, len(snapshot['frame']), 3) if not snapshot['frame'][at]]
         self.assertEqual(black, [16 + 5])
         self.assertEqual(self.model.secondary_snapshot()['sequence'], 1)
+
+
+def _command_image(*, shift=7, count=5, pages=(3, 4), columns=96, strobe=0x80):
+    image = bytearray(0x4000)
+    writer = bytes.fromhex(
+        'f0b41f1c0404240c0804000c422301214906049d0b8160230b814d230b811d4b23400b814e260e8108814f260e81a218013a032422431204120c'
+        '0a8150240c81c419013c0c81144c0b26b602a419a6792024002e02d0a0260e8100e00c810b810881') + (shift << 6).to_bytes(2, 'little') + bytes.fromhex(
+        'c01840004019d31a013300220ae0002503e06e00865b4e8101359d42f9dbff3001300132ba42f2db42230b810c81f0bc7047')
+    clear = bytes.fromhex(f'00225000385afff76aff0132{count:02x}231b039a42f6db')
+    ports = bytes.fromhex(f'0521c905c88070470521c90588{strobe:02x}7047')
+    def call(at, target):
+        offset = target - at - 4 >> 1
+        return ((0xf000 | offset >> 11 & 0x7ff) | (0xf800 | offset & 0x7ff) << 16).to_bytes(4, 'little')
+    outside = bytearray.fromhex(f'0027b024{pages[0]:02x}25e81b20430006000e 00000000 0020 00000000 1020 00000000 00220020 00000000'
+                                f'0132{columns:02x}2af9db0137{pages[1]:02x}2fe9db')
+    for at, target in ((14, 0x808), (20, 0x808), (26, 0x808), (34, 0x800)):
+        outside[at:at + 4] = call(0xa00 + at, target)
+    for at, code in ((0x200, writer), (0x600, clear), (0x800, ports), (0xa00, outside)):
+        image[at:at + len(code)] = code
+    return bytes(image)
+
+
+class CommandWindowTests(unittest.TestCase):
+    def test_writers_select_both_panels(self):
+        image = _command_image()
+        capability, = machine_plan(image, image, _config()).capabilities
+        self.assertEqual(dict(capability.parameters)['command_window'], (128, 160, 96, 4))
+        decoder = SimpleNamespace()
+        apply_source_plan(decoder, machine_plan(image, image, _config()))
+        self.assertIsInstance(decoder._lcd_b0_source_page, CommandWindow)
+        self.assertFalse(machine_plan(image, image[:0x208] + b'\xff' + image[0x209:], _config()).capabilities)
+
+    def test_incomplete_evidence_is_rejected(self):
+        for changes in ({'shift': 9}, {'shift': 3}, {'count': 0}, {'pages': (4, 4)}, {'columns': 129}, {'strobe': 0x81}):
+            with self.subTest(changes):
+                self.assertIsNone(find_command_window(_command_image(**changes)))
+
+    def test_values_follow_their_register_on_one_port(self):
+        model = CommandWindow(4, 3, 16, 2)
+        def command(*values):
+            return [model.write(0x02000008, 2, value)[1] for value in values]
+        # A value that looks like a register stays a value.
+        command(0x55, 0x42, 0x42, 0x60, 0x4d, 1, 0x4e, 1, 0x4f, 2, 0x50, 2, 0x20, 1, 1)
+        self.assertEqual((model.registers[0x55], model.registers[0x42], model.x, model.y), (0x42, 0x60, 1, 1))
+        # The last pixel of the window shows the picture, and so does a new cursor.
+        frame, *rest = [model.write(0x0200000a, 2, value)[1] for value in (0xffff, 0x001f, 0x07e0, 0xf800)][::-1]
+        self.assertEqual((len(frame), rest), (36, [None] * 3))
+        for value in (0xf800, 0x07e0, 0x001f):
+            self.assertEqual(model.write(0x0200000a, 2, value), (True, None))
+        model.write(0x0200000a, 2, 0xffff)
+        model.write(0x0200000a, 2, 0xf800)
+        frame, *rest = command(0xa0, 0, 0)
+        self.assertEqual(frame[15:21] + frame[27:33], b'\xff\0\0' b'\0\xff\0' b'\0\0\xff' b'\xff\xff\xff')
+        self.assertEqual((rest, model.x, model.y), ([None, None], 0, 0))
+        self.assertEqual(model.write(0x02000000, 2, 0), (False, None))
+        for value in (0xb1, 0x10, 0x05):
+            model.write(0x02800004, 2, value)
+        model.write(0x02800006, 2, 0x80)
+        self.assertEqual(model.secondary_snapshot()['frame'][15:18], b'\0\0\0')
 
 
 if __name__ == '__main__':

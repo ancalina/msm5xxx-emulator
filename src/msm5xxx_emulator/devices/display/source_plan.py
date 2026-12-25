@@ -27,7 +27,7 @@ from .packed_pair import PackedPair
 from .split_window import SplitWindow
 
 from .page_clock import PageClock
-from .index_window import IndexWindow
+from .index_window import CommandWindow, IndexWindow
 
 
 
@@ -90,3 +90,6 @@ def apply_source_plan(decoder, plan):
 
     elif choices.get('index_window'):
         decoder._lcd_b0_source_page = IndexWindow(*choices['index_window'])
+
+    elif choices.get('command_window'):
+        decoder._lcd_b0_source_page = CommandWindow(*choices['command_window'])
