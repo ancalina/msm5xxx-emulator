@@ -872,6 +872,10 @@ class DeviceStateMixin:
                 from ..devices.display.indexed_sub565 import IndexedSub565
                 self._lcd_secondary_panel = IndexedSub565(sub565_port)
                 self._lcd_secondary_reason = "indexed-sub565-awaiting-frame"
+            elif (gray := device_domain('display.gray_pair_window').find_gray_pair_window(self.image)) is not None:
+                from ..devices.display.gray_pair_window import GrayPairWindow
+                self._lcd_secondary_panel = GrayPairWindow(*gray)
+                self._lcd_secondary_reason = "gray-pair-awaiting-frame"
         indexed_cursor = find_indexed_byte_panel(self.image)
         self._lcd_indexed_byte_panel = (
             IndexedBytePanel(indexed_cursor) if indexed_cursor is not None else None)
