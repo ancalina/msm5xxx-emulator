@@ -74,6 +74,11 @@ class PagePrimaryTests(unittest.TestCase):
         self.assertIsNone(find_page_primary_profile(good[:-2], len(good)))
         self.assertIsNone(find_page_primary_profile(good, len(good) - 0x10000))
 
+    def test_chip_select_comes_from_the_linked_shift(self):
+        chip = 1 << 22
+        data = inline_image(base='012080053060')[:chip + SIZE]
+        self.assertEqual(find_page_primary_profile(data, len(data))[:2], (chip + 0x20000, 0x20000))
+
     def test_other_parts_and_truncated_images_are_rejected(self):
         good = image()
         for changes in ({'manufacturer': 0x89}, {'device': 0xffff}, {'sectors': SECTORS[::-1]},
