@@ -1,4 +1,5 @@
 """Bind the early SBI controller from the firmware's initializer."""
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 from .bootstrap import find_bootstraps
 from .charger_sense import find_charger_sense
 
@@ -13,7 +14,9 @@ def machine_properties(image, config):
             getattr(config, 'dc0_board_adc_profile', None) is None):
         sense = find_charger_sense(image)
         if sense is not None:
-            properties += [f'dc0-board-adc-value={sense[0]}', f'dc0-battery-mux={sense[1]}']
+            sample, mux = sense
+            properties += board_properties([
+                BoardStatusInput(mux, 0xff, sample, "charger", "paired ADC channel checks")])
     if find_bootstraps(image, 'thumb') or find_bootstraps(image, 'arm'):
         properties.append('early-sbi-controller=on')
     return properties

@@ -17,4 +17,4 @@ def find_cold_power_guard(image: bytes) -> BoardStatusInput | None:
             found += 1
         at += 2
     # Require the two matching guard copies to agree on this external pin.
-    return BoardStatusInput(0x03000720, 4, 4) if found == 2 else None
+    return BoardStatusInput(0x03000720, 4, 4, "power", "cold power guard", 1) if found == 2 else None

@@ -1,5 +1,6 @@
 """Reset-owned six-row keypad scans using halfword-offset row switches."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 import re
 import struct
@@ -101,7 +102,8 @@ def _fixed_offset_six_row_property(image, config):
         qemu_halfword_wire_property([_SLIDE_LINES, _SLIDE_PORT], [0x1F, keypad["line_mask"]],
                                     row_wire_order=list(range(6)), senses=keypad["senses"]),
         qemu_matrix_contact_property(_SLIDE_SENSE),
-        f"board-status-input={_SLIDE_PORT:x}:{keypad['board_mask']:x}:{keypad['board_mask']:x}"))
+        *board_properties([BoardStatusInput(_SLIDE_PORT, keypad["board_mask"], keypad["board_mask"],
+                                           "fold", "halfword jump scanner")])))
     named = all(keypad["codes"].count(code) == 1 for code in _SLIDE_KEYS.values())
     return value, {
         "grammar": GRAMMAR, "rows": 6, "columns": 4, "no_key": 15,

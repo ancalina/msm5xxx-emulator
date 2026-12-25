@@ -1,4 +1,5 @@
 """Descriptor contact evidence, captured GPIO parameters and projection."""
+from msm5xxx_emulator.core.board_inputs import board_properties, board_settings
 from types import SimpleNamespace
 from ...facts import source_prefix
 from ...capabilities import (Capability, CapabilityPredicate, CapabilityRegistry, Decision, Evidence, ResourceClaim)
@@ -24,7 +25,7 @@ def find_inputs(image, notes=None):
     return tuple(sorted(found, key=lambda p: (p.address, p.mask, p.default)))
 
 def property_value(profile):
-    return f'board-status-input={profile.address:x}:{profile.mask:x}:{profile.default:x}'
+    return board_properties([profile])[0]
 
 def matrix_status_matches(image, owner, gates, read_site):
     if owner is None:
@@ -43,7 +44,7 @@ def _contact_decision(context):
         proven, _ = indirect_scanner_at(context.image, cursor)
         if proven == owner:
             evidence = Evidence('contact-source-gate', (owner.address, owner.mask, owner.default), (cursor, cursor + 6), 'linkage')
-            return Capability('descriptor-display-contact', (evidence.name,), (evidence,), properties=(('board-status-input', property_value(owner).split('=', 1)[1]),),
+            return Capability('descriptor-display-contact', (evidence.name,), (evidence,), properties=tuple(board_settings([owner])),
                 claims=(ResourceClaim('gpio', 'board-contact', owner.address, owner.address + 2, mask=owner.mask),))
     return Decision('missing', reason='contact-source-unclosed')
 

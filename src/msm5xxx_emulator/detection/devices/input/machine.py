@@ -1,5 +1,6 @@
 """Admission and resource arbitration for native device properties."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import board_properties
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection.facts import source_prefix
@@ -41,7 +42,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     seven_row, _ = find_seven_row_input_profile(detector_image, self.config.load_address)
     if seven_row is not None and self.config.board_status_input is None:
         lid = seven_row["lid_input"]
-        self.config.board_status_input = BoardStatusInput(lid["address"], lid["mask"], lid["open_value"])
+        self.config.board_status_input = BoardStatusInput(lid["address"], lid["mask"], lid["open_value"], "fold", "seven row scanner")
         self.config.detection_notes.append("source-closed seven-row scanner: default open lid contact")
     if (self.config.board_status_input is None and isinstance(direct, dict)
             and direct.get("grammar") == "direct-low-nibble-6-row-v1" and type(direct.get("event_sink")) is int):
@@ -53,10 +54,11 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
     if qemu_legacy_keypad_status_available(legacy_keypad, board_status):
         direct = legacy_keypad
         if direct.get("released_contacts") is None:
-            board_status = BoardStatusInput(0x03000664, 0x10, 0x10)
-            machine += ",board-status-input-peer=300066c:20:20"
+            board_status = BoardStatusInput(0x03000664, 0x10, 0x10, "status", "legacy keypad")
+            peer = BoardStatusInput(0x0300066c, 0x20, 0x20, "status", "legacy keypad")
+            machine += "," + board_properties([peer], peer=True)[0]
         else:
-            board_status = BoardStatusInput(*direct["released_contacts"])
+            board_status = BoardStatusInput(*direct["released_contacts"], "status", "power and scan contacts")
             self.matrix_input_sideband_producer = direct["sideband_input"]
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
@@ -72,7 +74,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.rex_stack_w1c_profile is None and not experimental_ma5_irq)
     if self._descriptor_status_source_closed or self._descriptor_scan_status_source_closed:
         # The scanner's admission gate consumes this active-high status.
-        board_status = BoardStatusInput(0x03000720, 1, 1)
+        board_status = BoardStatusInput(0x03000720, 1, 1, "status", "descriptor scan gate")
         self.config.board_status_input = board_status
     seven_row_status = find_seven_row_board_status(detector_image)
     gpio_status_descriptor = (board_gpio_status_descriptor(detector_image)
@@ -373,7 +375,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
-            board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"])
+            board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"], "fold", "polled halfword scanner")
             self.config.detection_notes.append("Polled 4x6 keypad with end, fold and ear-mic pins on its GPIO ports")
     if self.matrix_input_profile is None and board_status is None and self.config.board_status_input is None:
         property_value, profile = status_port_row_property(detector_image)
@@ -388,7 +390,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             machine += "," + property_value
             self.matrix_input_profile = profile
             if isinstance(profile, dict) and profile.get("board_pins") is not None:
-                board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"])
+                board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"], "fold", "halfword jump scanner")
                 self.config.detection_notes.append("Six-row keypad with code-selected board inputs")
             else:
                 self.config.detection_notes.append("Six-row keypad: bounded halfword dispatch, copied pin descriptor and numeric lookup source-closed")
@@ -419,8 +421,11 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.config.detection_notes.append("Independent active-low matrix contact released at its linked debounce read")
     elif contacts is not None:
         fold = contacts["fold"]
-        machine += (f",board-status-input={self.matrix_input_profile['sense_address']:x}:10:10,"
-                    f"board-status-input-peer={fold['address']:x}:{fold['mask']:x}:{fold['default']:x}")
+        pins = [
+            BoardStatusInput(self.matrix_input_profile["sense_address"], 0x10, 0x10, "end", "latch scanner", 0),
+            BoardStatusInput(fold["address"], fold["mask"], fold["default"], "fold", "latch scanner"),
+        ]
+        machine += "," + ",".join(board_properties(pins))
         self.matrix_input_profile = dict(self.matrix_input_profile, end_status_levels=(0, 0x10), fold_peer=fold,
             navigation_events=navigation_events(self.matrix_input_profile.get("event_codes")))
         self.config.detection_notes.append("Keypad scanner's folder switch open and end key released at their GPIO pins")

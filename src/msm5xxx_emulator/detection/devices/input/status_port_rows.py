@@ -1,5 +1,6 @@
 """Five-column scanners with GPIO status contacts."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 import re
 import struct
@@ -153,7 +154,10 @@ def status_port_row_property(image: bytes):
                  [0x03000720], [0xfc], five_columns=True,
                  row_wire_order=profile['row_wire_order'], senses=profile['senses']) + ','
              # end key released and folder open; no headset
-             'board-status-input=3000724:90:90,board-status-input-peer=3000721:2:2')
+             + ','.join(board_properties([
+                 BoardStatusInput(0x03000724, 0x90, 0x90, "end/fold", "five column prescan"),
+                 BoardStatusInput(0x03000721, 2, 2, "headset", "five column prescan", 0),
+             ])))
     return value, profile
 
 
@@ -200,5 +204,6 @@ def _byte_status_rows(image: bytes):
                'event_codes': events, 'handset_key_events': dict(named),
                'end_status_levels': (0, 0x20)}
     # End key released, fold open.
-    return ('matrix-gpio-five-senses=3000694:3000660:1f,board-status-input=3000660:20:20,'
-            'board-status-input-peer=3000664:20:20'), profile
+    pins = [BoardStatusInput(0x03000660, 0x20, 0x20, "end", "byte sense loop", 0),
+            BoardStatusInput(0x03000664, 0x20, 0x20, "fold", "byte sense loop", 1)]
+    return 'matrix-gpio-five-senses=3000694:3000660:1f,' + ','.join(board_properties(pins)), profile
