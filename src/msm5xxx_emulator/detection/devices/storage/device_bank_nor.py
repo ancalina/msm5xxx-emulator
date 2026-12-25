@@ -1,4 +1,4 @@
-"""AMD x16 file-system chips whose drivers read their chip address from a RAM table.
+"""Unlock-bypass x16 file-system chips whose drivers read their chip address from a RAM table.
 
 The device layer fills the table with one chip address per device. Each device
 has a descriptor with its sectors, JEDEC identity, partition and callbacks, and
@@ -11,6 +11,7 @@ import struct
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.signatures import find_all
+from msm5xxx_emulator.detection.startup_word_copy import thumb_word_copy_rows
 
 _RAM = range(0x01000000, 0x02000000)
 _ERASE, _PROGRAM = [0xAA, 0x55, 0x80, 0xAA, 0x55, 0x30], [0xAA, 0x55, 0x20, 0xA0]
@@ -62,25 +63,39 @@ def _chip_addresses(image, facts, globals_):
 def find_device_bank_nor(image):
     """Return the chips as (base, size, end of code, id0, id1), or None unless the drivers agree."""
     facts = facts_for(image)
-    descriptors = list(_descriptors(image, facts)) if len(image) >= 44 else []
+    descriptors = list(_descriptors(image, facts))
     addresses = _chip_addresses(image, facts, set().union(*(row[3] for row in descriptors), ()))
     chips = {}
     for identity, offset, size, globals_ in descriptors:
         bases = {addresses[entry] for entry in globals_ & addresses.keys()}
         if len(bases) == 1:
             chips.setdefault(bases.pop(), {}).setdefault(identity, []).append((offset, offset + size))
+    # Each chip must fit between proven address stores without covering
+    # another chip or the RAM table used by the callbacks.
+    if not 2 <= len(chips) <= 3:
+        return None
     found = []
     for base, identities in sorted(chips.items()):
-        # The driver probes several parts; the fitted one ends where the dumped flash ends.
-        fitted = [(identity, sorted(parts)) for identity, parts in identities.items()
-                  if len(identities) == 1 or base + parts[0][1] == len(image)]
-        if len(fitted) != 1:
+        limit = min((address for address in (*addresses, *chips) if address > base), default=0x03000000)
+        # A linked reset copy must read its entire source from boot ROM.
+        # A smaller part whose partition would cover that code cannot fit.
+        code_end = max((source + length for _, source, _, length in thumb_word_copy_rows(image)
+                        if base <= source < limit), default=base) if not found else base
+        candidates = []
+        for identity, parts in identities.items():
+            parts.sort()
+            size = parts[-1][1]
+            if (size & (size - 1) or not 0x100000 <= size <= 0x01000000 or base % size
+                    or base + size > min(limit, 0x03000000) or base in addresses
+                    or any(before[1] != after[0] for before, after in zip(parts, parts[1:]))):
+                continue
+            if base + parts[0][0] < code_end:
+                continue
+            # shortcut: only the first array has a ROM prefix, extend when
+            # linked startup code executes from multiple separate arrays.
+            data = 0 if found else parts[0][0]
+            candidates.append((base, size, data, identity & 0xFFFF, identity >> 16))
+        if len(candidates) != 1:
             return None
-        identity, parts = fitted[0]
-        size = parts[-1][1]
-        if (size & (size - 1) or not 0x100000 <= size <= 0x01000000 or base % size
-                or any(before[1] != after[0] for before, after in zip(parts, parts[1:]))):
-            return None
-        # Only a chip inside the dump can hold code before its first partition.
-        found.append((base, size, parts[0][0] if base < len(image) else 0, identity & 0xFFFF, identity >> 16))
-    return tuple(found) if len(found) > 1 else None
+        found.append(candidates[0])
+    return tuple(found)

@@ -62,6 +62,32 @@ class DeviceBankNorTests(unittest.TestCase):
     def test_both_chips_come_from_descriptors_and_the_address_table(self):
         self.assertEqual(find_device_bank_nor(firmware()), CHIPS)
 
+    def test_descriptor_geometry_is_independent_of_dump_extent(self):
+        data = bytearray(firmware(size=0x4000))
+        self.assertEqual(find_device_bank_nor(bytes(data)), CHIPS)
+        # A second valid identity for the same window is ambiguous even
+        # when one partition ends at the exact end of the input.
+        data[0x3080:0x30b0] = data[0x3000:0x3030]
+        struct.pack_into("<I", data, 0x3080, 0x12340001)
+        self.assertIsNone(find_device_bank_nor(bytes(data).ljust(SIZE, b"\xff")))
+        # A part that cannot be aligned at the stored base is not a candidate.
+        struct.pack_into("<I", data, 0x3090, 0xc0000)
+        self.assertEqual(find_device_bank_nor(bytes(data)), CHIPS)
+
+    def test_linked_reset_copy_excludes_a_smaller_boot_array(self):
+        from test_startup_word_copy import fixture
+        base = 0x200000
+        data = bytearray(firmware(stores=((TABLE, base), (TABLE + 4, OUTSIDE)), size=0x400000))
+        data[0x3080:0x30b0] = data[0x3000:0x3030]
+        struct.pack_into("<5I", data, 0x3080, 0x12340001, 0, 1, 0xc0000, 0x40000)
+        self.assertIsNone(find_device_bank_nor(bytes(data)))
+        copy = fixture([(0x5000, base + 0x90000, 0x03800000, 0x100)])
+        data[0x2000:0x2100] = copy[0x1000:0x1100]
+        data[0x5000:0x500c] = copy[0x5000:0x500c]
+        expected = ((base, 0x200000, 0x180000, 1, 0x1234), CHIPS[1])
+        self.assertEqual(find_device_bank_nor(bytes(data)), expected)
+        self.assertEqual(find_device_bank_nor(bytes(data[:0x300000])), expected)
+
     def test_rejects_open_evidence(self):
         for image in (firmware(stores=((TABLE, INSIDE),)), firmware(erase=ERASE[:5] + (0x10,)),
                       firmware(outside=0x140000), firmware(inside=(0x80000, 0x40000)),

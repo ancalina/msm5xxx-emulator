@@ -141,9 +141,8 @@ def standalone_upper(profile, banked_data):
 
 def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
     """Back each chip with its own state; the supplied ROM is never written."""
-    find = find_banked_nor if find_banked_nor(original) is not None else _device_chips
-    chips = find(original)
-    if chips is None or find(loaded) != chips:
+    chips = find_banked_nor(original) or _device_chips(original)
+    if chips is None or (loaded is not original and (find_banked_nor(loaded) or _device_chips(loaded)) != chips):
         return "", (), None
     if (config.load_address != 0 or pflash_unit
             or any(chip["base"] < config.ram_base + config.ram_size and config.ram_base < chip["base"] + chip["size"]
@@ -164,7 +163,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
             seed = bytes(loaded[start:min(config.flash_size, chip["base"] + chip["size"])])
             state.write_bytes((b"\xff" * chip["data"] + seed).ljust(chip["size"], b"\xff"))
         arguments += ["-drive", f"file={state},if=pflash,format=raw,unit={unit}"]
-    config.detection_notes.append("banked AMD x16 NOR map selected from linked mapper and bank eraser")
+    config.detection_notes.append("banked AMD x16 NOR map selected from linked bank drivers")
     fields = ("base", "size", "data", "id0", "id1")
     value = "+".join(":".join(f"{chip[key]:x}" for key in fields) for chip in chips)
     return ",banked-nor=" + value, arguments, chips[0]["base"] + chips[0]["data"]
