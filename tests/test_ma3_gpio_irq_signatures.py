@@ -120,6 +120,15 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
         struct.pack_into('<H', image, 0x296, 0x031B)
         self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
 
+    def test_stores_between_level_and_pin(self):
+        for stores, status in ((0, 'candidate'), (2, 'candidate'), (3, 'rejected')):
+            with self.subTest(stores=stores):
+                image, controller, audio = fixture()
+                # movs r1, #0; str r4, [r0, #4]...; movs r0, #pin
+                struct.pack_into('<H', image, 0x100, 0)
+                struct.pack_into('<%dH' % (stores + 1), image, 0x100 - 2 * stores, 0x2100, *[0x6044] * stores)
+                self.assertEqual(self.route(image, controller, audio)['status'], status)
+
     def test_transport_registrar_pairings(self):
         # The indexed transport is only verified behind the older registrar.
         for old, status in ((False, 'rejected'), (True, 'candidate')):

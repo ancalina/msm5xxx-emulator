@@ -288,7 +288,7 @@ def find_ma3_packetized_candidate(image: bytes) -> dict[str, object]:
         "verifier_entry": verifier, "register_reader": reader, "fifo_writers":[0x1758B0, 0x175B10], "status_pollers":[0x1B66FE, 0x1B66D8, 0x1B676C],
         "block_write_offsets":[], "sites": expected, "register_readback":[[0x90, 0xA0, 0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]], }
 
-def _find_ma3_readback_candidate(image: bytes) -> dict[str, object]:
+def _find_ma3_readback_candidate(image: bytes, base: int = 0x02840000) -> dict[str, object]:
     """Require a linked reset verifier, transaction reader, and MMIO wrappers."""
     from . import _synthesized_base_accesses, _thumb_bl_targets, _thumb_readback_verifiers, defaultdict, find_ma3_indexed_candidate, find_ma3_kp6200_candidate, find_ma3_packetized_candidate
     indexed = find_ma3_indexed_candidate(image)
@@ -301,9 +301,9 @@ def _find_ma3_readback_candidate(image: bytes) -> dict[str, object]:
     if kp6200["static_status"] == "accepted":
         return kp6200
     rejected = {"family": "ma3", "grammar": "ma3-readback-v1", "static_status": "rejected", "reject_reason": "verifier-none"}
-    # The one independently confirmed window. Other bus encodings need their
+    # Only the independently confirmed windows. Other bus encodings need their
     # own verifier/helper linkage before this profile can admit them.
-    base, stride = 0x02840000, 2
+    stride = 2
     accesses = [a for a in _synthesized_base_accesses(image) if a["base"] == base]
     by_port: defaultdict[int, dict[str, list[int]]] = defaultdict(lambda: {"read":[], "write":[]})
     for access in accesses:
@@ -337,4 +337,8 @@ def find_ma3_readback_candidate(image: bytes) -> dict[str, object]:
     original = _find_ma3_readback_candidate(image)
     if original["static_status"] == "accepted":
         return original
-    return find_linked_ma3_readback(image) or original
+    linked = find_linked_ma3_readback(image)
+    if linked:
+        return linked
+    later = _find_ma3_readback_candidate(image, 0x02C00000)
+    return later if later["static_status"] == "accepted" else original

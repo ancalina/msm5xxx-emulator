@@ -43,16 +43,19 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
     for call, target in calls:
         if target not in registrars:
             continue
-        # R1=active-low, R0=pin, optional PUSH LR, LDR R2=callback, BL.
+        # R1=active-low, up to two STRs, R0=pin, optional PUSH LR, LDR R2=callback, BL.
         load = call - 2
         callback = facts.thumb_literal_value(load, 2)
         before = call - 4
         if _words(image, before, 1) == (0xB500,):
             before -= 2
         pin_word = _words(image, before, 1)
+        level = before - 2
+        while level > before - 6 and (_words(image, level, 1) or (0,))[0] & 0xF800 == 0x6000:
+            level -= 2
         if (callback is None or not callback & 1 or not 0 <= (callback & ~1) <= len(image) - 2 or not pin_word or
                 pin_word[0] & 0xFF00 != 0x2000 or pin_word[0] & 255 >= 48 or
-                _words(image, before - 2, 1) != (0x2100,)):
+                _words(image, level, 1) != (0x2100,)):
             continue
         pin = pin_word[0] & 255
         table, callbacks, dispatcher, parent, gpio_source = registrars[target]

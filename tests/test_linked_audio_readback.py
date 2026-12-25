@@ -105,14 +105,16 @@ class SharedWindowReadbackTests(unittest.TestCase):
     def test_port_function_may_do_work_before_its_access(self) -> None:
         find = _find_ma3_readback_candidate
         base = _code(*_base_setup())
-        # The same functions on the 0x02840000 window, entered 4, 12 and 14 bytes before their access.
-        for lead, status in ((0, "accepted"), (4, "accepted"), (5, "rejected")):
-            image = _synthetic_profile_image().replace(base, _code(0x21A1, 0x0489))
+        # The same functions on the 0x02840000 and 0x02C00000 windows, entered 4, 12 and 14 bytes before their access.
+        for lead, status, window in ((0, "accepted", (0x21A1, 0x0489)), (4, "accepted", (0x21A1, 0x0489)),
+                                     (5, "rejected", (0x21A1, 0x0489)), (0, "accepted", (0x210B, 0x0589)),
+                                     (0, "rejected", (0x210C, 0x0589))):
+            image = _synthetic_profile_image().replace(base, _code(*window))
             moved = bytearray(image)
             for entry in (0x600, 0x620, 0x640, 0x660):
                 moved[entry:entry + 0x1C] = _code(*[0x46C0] * lead) + image[entry:entry + 0x1C - 2 * lead]
-            with self.subTest(lead=lead):
-                self.assertEqual(find(bytes(moved))["static_status"], status)
+            with self.subTest(lead=lead, window=window):
+                self.assertEqual(find(bytes(moved), 0x02C00000 if window[1] == 0x0589 else 0x02840000)["static_status"], status)
 
 
 class LinkedReadbackLeafTests(unittest.TestCase):
