@@ -17,6 +17,7 @@
 #define MA3_TIMER1_TIME 343u
 #define MA3_TIMER1_CTRL 344u
 #define MA3_SOFTINT_CTRL 345u
+#define MA3_FIFO_IRQ_POINT 352u
 
 static uint32_t ma3_decode_address(const uint8_t *bytes, unsigned count)
 {
@@ -516,6 +517,10 @@ bool msm5xxx_ma3_advance(MSM5xxxMA3Audio *audio, uint64_t now_ns,
     byte = audio->fifo[audio->fifo_read];
     audio->fifo_read = (audio->fifo_read + 1u) % MSM5XXX_MA3_FIFO_CAPACITY;
     audio->fifo_count--;
+    /* shortcut: the 64-byte unit follows the MA-5; revise with an MA-3 datasheet. */
+    if (audio->fifo_count == (audio->reg[MA3_FIFO_IRQ_POINT] & 7u) * 64u) {
+        audio->interrupt_flags |= MA3_IRQ_FIFO;
+    }
     if (audio->stream_phase == 0) {
         if (audio->stream_address_length >= 3) {
             ma3_abort_stream_event(audio);
@@ -540,6 +545,7 @@ bool msm5xxx_ma3_advance(MSM5xxxMA3Audio *audio, uint64_t now_ns,
                                      audio->stream_delta * base_ns;
             audio->stream_delta = 0;
             audio->stream_address_length = 0;
+            audio->stream_address = 0;
             audio->stream_phase = 1;
         }
     } else if (audio->stream_phase == 1) {
@@ -556,9 +562,32 @@ bool msm5xxx_ma3_advance(MSM5xxxMA3Audio *audio, uint64_t now_ns,
                 return true;
             }
             audio->stream_address_length = 0;
-            audio->stream_phase = 2;
+            /* RAM writes carry a byte count and raw 8-bit data, as in immediate mode. */
+            audio->stream_ram_count = 0;
+            audio->stream_phase = audio->stream_address >= 0x4000u ? 3 : 2;
         } else if (audio->stream_address_length >= 3) {
             ma3_abort_stream_event(audio);
+        }
+    } else if (audio->stream_phase == 3) {
+        audio->stream_ram_count |= (uint16_t)(byte & 0x7fu) <<
+                                   (7u * audio->stream_address_length++);
+        if (byte & 0x80u) {
+            if (audio->stream_ram_count >
+                MSM5XXX_MA3_ADDRESS_SPACE - audio->stream_address) {
+                ma3_abort_stream_event(audio);
+                return true;
+            }
+            audio->stream_address_length = 0;
+            audio->stream_phase = audio->stream_ram_count ? 4 : 0;
+            audio->stream_cursor_ns = audio->stream_ready_ns;
+        } else if (audio->stream_address_length >= 2u) {
+            ma3_abort_stream_event(audio);
+            return true;
+        }
+    } else if (audio->stream_phase == 4) {
+        audio->memory[audio->stream_address++] = byte;
+        if (--audio->stream_ram_count == 0) {
+            audio->stream_phase = 0;
         }
     } else {
         operation->kind = MSM5XXX_MA3_OP_REGISTER_WRITE;
@@ -581,9 +610,6 @@ bool msm5xxx_ma3_advance(MSM5xxxMA3Audio *audio, uint64_t now_ns,
         }
     }
     audio->next_fifo_ns = audio->stream_ready_ns;
-    if (audio->fifo_count == 0) {
-        audio->interrupt_flags |= MA3_IRQ_FIFO;
-    }
     return true;
 }
 
