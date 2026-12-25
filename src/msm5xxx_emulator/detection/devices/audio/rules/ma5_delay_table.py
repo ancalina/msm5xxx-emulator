@@ -46,19 +46,27 @@ def _verified_reader(image, entry):
     return region.calls[0][1].address
 
 
+def _short_waits(image, region):
+    """True when `table[state] <= 1` takes the first delay for both table entries."""
+    guards = [pc.address for pc in region.instructions if image[pc.address + 1] & 0xf8 == 0x28
+              and image[pc.address] == 1 and image[pc.address + 3] == 0xd8]  # cmp rN, #1; bhi
+    tables = {literal.value for literal in region.literals if 0 < literal.value <= len(image) - 8 and not literal.value & 3}
+    return len(guards) == 1 and len(tables) == 1 and max(struct.unpack_from('<2I', image, tables.pop())) <= 1
+
+
 def _port(image, entry):
     """Describe a function that touches one MMIO byte port after table-driven delays."""
     facts, region = facts_for(image), _function(image, entry)
-    if region is None or region.back_edges or not region.calls:
+    if region is None or not region.calls:
         return None
     ports = [access for access in region.accesses if _MMIO_MIN <= access.address < _MMIO_MAX]
     delays = {target.address for _, target in region.calls}
-    if len(ports) != 1 or ports[0].width != 1 or len(delays) != 1:
-        return None
-    port, delay = ports[0], delays.pop()
+    stubs = {delay for delay in delays if image[delay:delay + 2] == b'\x70\x47'}
     # shortcut: the delay must be an empty stub, so registers survive it; follow its body if a real wait appears.
-    if image[delay:delay + 2] != b'\x70\x47':
+    if (len(ports) != 1 or ports[0].width != 1 or len(stubs) != 1
+            or (len(delays) > 1 or region.back_edges) and not (len(delays) == 2 and _short_waits(image, region))):
         return None
+    port, delay = ports[0], stubs.pop()
     site = port.instruction.address
     if any(not call.address < site for call, _ in region.calls):
         return None
@@ -85,6 +93,21 @@ def _port(image, entry):
         'delay': delay, 'ram': ram, 'nor': _dependencies(facts, region) | {(delay, 2)}}
 
 
+def _index_writer(image, entry):
+    """Return the index port, also behind one wrapper that remembers the selected index."""
+    port, region = _port(image, entry), _function(image, entry)
+    if port is None and region is not None and len(region.calls) == 1 and not region.back_edges:
+        port = _port(image, region.calls[0][1].address)
+    return port if port is not None and port['kind'] == 'write' else None
+
+
+def _releases_index(image, entry):
+    """True for the clean-up whose only call selects index 0x80 again."""
+    region = _function(image, entry)
+    return (region is not None and len(region.calls) == 1 and _index_writer(image, region.calls[0][1].address) is not None
+            and facts_for(image).register_value(region, region.calls[0][0], a.ARM_REG_R0) == SymbolicValue.const(0x80))
+
+
 def _packet_reader(image, entry):
     """Follow bounded wrappers to the reader that sends an address packet and waits."""
     facts, pending, seen = facts_for(image), [(entry, 0)], set()
@@ -96,7 +119,7 @@ def _packet_reader(image, entry):
         region = _function(image, at)
         if region is None:
             continue
-        calls = [(site, target.address) for site, target in region.calls]
+        calls = [(site, target.address) for site, target in region.calls if not _releases_index(image, target.address)]
         reads = [index for index, (_, target) in enumerate(calls)
             if (_port(image, target) or {}).get('kind') == 'read']
         if len(reads) == 1 and reads[0] >= 2:
@@ -118,11 +141,11 @@ def _candidate(image, check, verified):
     if packet is None:
         return None
     reader, select, wait, dataread, middle = packet
-    index, read, waiter = _port(image, select), _port(image, dataread), _function(image, wait)
-    if index is None or index['kind'] != 'write' or waiter is None or not waiter.back_edges:
+    index, read, waiter = _index_writer(image, select), _port(image, dataread), _function(image, wait)
+    if index is None or waiter is None or not waiter.back_edges:
         return None
-    statuses = [_port(image, target) for target in {target.address for _, target in waiter.calls}]
-    if len(statuses) != 1 or statuses[0] is None:
+    statuses = [port for target in {target.address for _, target in waiter.calls} if (port := _port(image, target))]
+    if len(statuses) != 1:
         return None
     status, stride = statuses[0], read['address'] - index['address']
     # The address and length bytes go through one data writer; the rest re-selects or polls.
@@ -148,7 +171,7 @@ def _candidate(image, check, verified):
             or sum(map(len, sites.values())) != len(clusters[0]['sites'])):
         return None
     nor = set().union(*(leaf['nor'] for leaf in leaves), {(at, 2) for at in blocks})
-    for entry in (check, reader, wait):
+    for entry in (check, reader, select, wait):
         nor |= _dependencies(facts_for(image), _function(image, entry))
     return {'family': 'ma5', 'grammar': 'ma5-readback-v1', 'static_status': 'candidate',
         'reject_reason': None, 'protocol_status': 'temporary-evidence-gated',

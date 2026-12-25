@@ -3,6 +3,7 @@ from __future__ import annotations
 from . import transport_projection as projection
 from .rules import find_ma5_readback_candidate
 from .ma5_gpio_irq import find_ma5_gpio_irq_candidate
+from .ma5_gpio_pin import find_ma5_gpio_pin
 
 def indexed_ram_profile(audio, config):
     audio_family = audio.get('family') if audio is not None else None
@@ -52,7 +53,7 @@ def automatic_irq(detector_image):
     if (candidate.get("structural_evidence", {}).get("transport_class") == "alternate-direct-reset-readback-v1"):
         route = find_ma5_gpio_irq_candidate(detector_image, candidate)
         ma5_auto_irq = (route.get("status") == "candidate" and route.get("installation", {}).get("profile") == "direct-install-no-flag-v1")
-    return ma5_auto_irq
+    return ma5_auto_irq or find_ma5_gpio_pin(detector_image, candidate) is not None
 
 def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_profile, upper_nor_present, experimental_audio_refill):
     """Select boot-audio properties while leaving stream setup to transport."""
