@@ -26,6 +26,20 @@ def image(*, manufacturer=0x1c, device=0x1234, sectors=SECTORS, start=0x10000, w
     return bytes(data)
 
 
+def later_layout_image(*, compare='ff3141318a88c98809041143b942'):
+    """The same part 0x24 bytes further into a longer descriptor."""
+    data = bytearray(image())
+    data[0x100:0x130] = bytes(0x30)
+    data[0x92c:0x940] = bytes(0x14)
+    for at, code in ((0x100, '104890b5114900690968 40004718ff203880'), (0x120, compare)):
+        data[at:at + len(bytes.fromhex(code))] = bytes.fromhex(code)
+    # The literal is 0x140 bytes into the descriptor at 0x800.
+    struct.pack_into('<I', data, 0x144, 0x940)
+    struct.pack_into('<2H', data, 0x944, 0x1c, 0x1234)
+    struct.pack_into('<6I', data, 0x950, 0x10000, 0x10000, 0, 0, 0x301, 0x501)
+    return bytes(data)
+
+
 def table_image(*, linked=1, compare=True):
     """The driver walks a table of part descriptors that the startup code copies to RAM."""
     data = bytearray(image())
@@ -49,6 +63,12 @@ class PagePrimaryTests(unittest.TestCase):
                          (0x20000, 0x20000, ((1, 0x10000), (8, 0x2000)), 0x1c, 0x1234))
         self.assertIsNone(find_page_primary_profile(table_image(linked=0), SIZE))
         self.assertIsNone(find_page_primary_profile(table_image(compare=False), SIZE))
+
+    def test_later_descriptor_layout(self):
+        self.assertEqual(find_page_primary_profile(later_layout_image(), SIZE),
+                         (0x20000, 0x20000, ((1, 0x10000), (8, 0x2000)), 0x1c, 0x1234))
+        # The probe of one layout with the comparison of the other proves nothing.
+        self.assertIsNone(find_page_primary_profile(later_layout_image(compare='ff3121310a88498809041143b942'), SIZE))
 
     def test_command_set_is_explicit(self):
         from msm5xxx_emulator.detection.devices.storage.native_projection import primary_fragment

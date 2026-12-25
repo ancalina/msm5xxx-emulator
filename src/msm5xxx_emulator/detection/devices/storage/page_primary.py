@@ -5,9 +5,11 @@ import re
 import struct
 
 # probe(): [part.start * 2 + base] = 0xff before the RAM reader fetches the ID
-_PROBE = re.compile(rb'.\x48\x90\xb5.\x49\xc0\x6a\x09\x68\x40\x00\x47\x18\xff\x20\x38\x80', re.S)
-# r1 = part + 0x120; match when ([r1 + 2] << 16 | [r1]) == ID
-_COMPARE = bytes.fromhex('ff3121310a8849880904 1143b942')
+_PROBE = re.compile(rb'.\x48\x90\xb5.\x49(\xc0\x6a|\x00\x69)\x09\x68\x40\x00\x47\x18\xff\x20\x38\x80', re.S)
+# By descriptor layout: part.start less the literal, the ID offset, the program routine less the ID,
+# and the comparison ([ID + 2] << 16 | [ID]) == r7
+_LAYOUTS = {b'\xc0\x6a': (0x2c, 0x120, 0x18, bytes.fromhex('ff3121310a8849880904 1143b942')),
+            b'\x00\x69': (0x10, 0x144, 0x1c, bytes.fromhex('ff3141318a88c9880904 1143b942'))}
 # reader(): [p] = 0x90; ID = [p + 2] << 16 | [p]; [p] = 0xff
 _READER = bytes.fromhex('90210180418809040288 1143ff220280')
 _PAGE_PROGRAM = re.compile(rb'\x41\x23[\x00-\x3f]\x80', re.S)  # movs r3, #0x41; strh r3, [rN]
@@ -24,21 +26,21 @@ def find_page_primary_profile(image: bytes, flash_size: int):
     """Return (base, size, erase regions, manufacturer, device) or None."""
     if _READER not in image or len(image) < flash_size:
         return None
-    probes = [m.start() for m in _PROBE.finditer(image) if not m.start() & 1]
+    probes = [m for m in _PROBE.finditer(image) if not m.start() & 1]
     if not probes:
         return _table_part(image, flash_size)
     if len(probes) != 1:
         return None
-    probe = probes[0]
-    if _COMPARE not in image[probe:probe + 0x50]:
+    probe, (start, identity, routines, compare) = probes[0].start(), _LAYOUTS[probes[0][1]]
+    if compare not in image[probe:probe + 0x50]:
         return None
     pool = (probe + 4 & ~3) + image[probe] * 4
     if pool + 4 > flash_size:
         return None
-    part = struct.unpack_from('<I', image, pool)[0] - 0x100
-    if not 0 <= part <= flash_size - 0x14c:
+    part = struct.unpack_from('<I', image, pool)[0] + start - identity - 12
+    if not 0 <= part <= flash_size - identity - 0x2c:
         return None
-    return _part(image, flash_size, part, 0x120, 0x138)
+    return _part(image, flash_size, part, identity, identity + routines)
 
 
 def _table_part(image, flash_size):
