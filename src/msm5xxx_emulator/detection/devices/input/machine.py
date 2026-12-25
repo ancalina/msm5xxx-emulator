@@ -380,6 +380,8 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         if property_value is not None:
             machine += "," + property_value
             self.matrix_input_profile = profile
+            if profile.get("board_pins") is not None:
+                board_status = self.config.board_status_input = BoardStatusInput(*profile["board_pins"])
             self.config.detection_notes.append("Five-column keypad with GPIO status contacts")
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = halfword_jump_row_property(detector_image, self.config,
