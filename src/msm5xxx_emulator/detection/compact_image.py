@@ -72,16 +72,42 @@ def _sum(data: bytes) -> int:
 
 def compact_segments(raw: bytes) -> tuple[tuple[int, bytes], ...] | None:
     """Return (flash address, bytes) segments of a proven compacted file."""
-    header = next((offset for offset in range(0, _HEADER_LIMIT + 1, 4) if arm_vector_score(raw, offset) == 8), None)
-    if header is None:
-        return None
-    body = raw[header:]
+    sectors = None
+    if raw.startswith(b"SKD File"):
+        # The primary image precedes auxiliary loaders and sector lists.
+        if len(raw) < 0xB0:
+            return None
+        offset, length = struct.unpack_from("<I12xI", raw, 0x20)
+        table, count = struct.unpack_from("<II", raw, 0xA8)
+        if not (0xB0 <= offset <= offset + length <= table
+                and count >= 2 and table + 4 * count <= len(raw)):
+            return None
+        body = raw[offset:offset + length]
+        if arm_vector_score(body) != 8:
+            return None
+        sectors = memoryview(raw)[table:table + 4 * count]
+    else:
+        header = next((offset for offset in range(0, _HEADER_LIMIT + 1, 4)
+                       if arm_vector_score(raw, offset) == 8), None)
+        if header is None:
+            return None
+        body = raw[header:]
     plan = _checksum_plan(body)
     if plan is None:
         return None
     ranges, stored = plan
     split, (base, end) = ranges[-2][1], ranges[-1]
     size = split + end - base
+    if sectors is not None:
+        # The erase list also covers unprogrammed sectors. Only map the
+        # contiguous tail corroborated by the checksum loop.
+        count = (end - base + _SECTOR - 1) // _SECTOR
+        if len(body) != size or len(sectors) < (count + 1) * 4:
+            return None
+        tail = struct.unpack_from(f"<{count + 1}I", sectors, len(sectors) - (count + 1) * 4)
+        if tail[-1] != 0xFFFF or tail[:-1] != tuple(range(base, end, _SECTOR)):
+            return None
+        base = tail[0]
     # A file that already reaches the last range is a plain flash image.
     if split == base or not size <= len(body) < end:
         return None
