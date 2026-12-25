@@ -38,7 +38,11 @@ Existing direct-store proofs still apply. The instruction spans, literal
 pools and reset call are checked against the loaded source by the
 external bus plan. The resulting `external-cs0a` claim maps the controller
 page. The register overlay uses that same backing and needs no new option.
-The atlas omits this page. Counts in `ebi-word.tsv` are unavailable.
+The independent cached-revision detector also requires source-linked
+A0 and B0 writes. Where a matching reader and feature comparison exist,
+this proof can enable the read-only revision at `0x0300075c`. The bus
+does not supply that value. The atlas omits the controller page. Counts
+in `ebi-word.tsv` are unavailable.
 
 ## ASB controller
 
@@ -91,3 +95,43 @@ peripheral setup reads `0x03000780`, outside this bank.
   controller ready bit. Board-owned windows remain mapped while timing
   changes. Cycle delays, speculative remaps and peripheral responses are
   outside the register model.
+
+## High bus variants
+
+Some reset vectors lead directly to ARM setup. Others run a table of
+interworking calls. The table dispatcher advances by one word, checks for
+a null entry and saves the cursor across a mode change before BLX. Only
+resolved stores from those paths select the extra banks. An embedded
+address alone is insufficient. Existing bootstrap NAND and dedicated
+high-stack board layouts retain their own routes.
+
+| Bus registers | Reset evidence | Model |
+| --- | --- | --- |
+| `0x600000b0` through `0x600000cc` | After the event clear at `0x80001600`, four words at stride eight, then four bytes in the intervening slots, then one word at `0x600000a0` | Existing configuration port, including its separate byte lanes. No inference of base or extent from these words. |
+| `0x600001b0`, `0x60000080`, `0x60000084`, `0x60000088` | Thumb initializer clears the event output, constructs the halfword destination by pointer arithmetic, writes bit 5, then sets word timings | Separate halfword and word latches. |
+| `0x60000180` through `0x600001ac` | Callback programs twelve words. Calls calculate cycle counts with a shared clock parameter and different timing inputs. The first pair of counts is programmed after the middle eight. | Independent timing words, enabled only with all twelve stores. |
+| `0x63800000`, `0x63800008` | Initializer sets enable then clears the second word | Controller latches. |
+| `0x63800020`, `0x63800024`, `0x63800028` | Mode, refresh and configuration. The command sequence masks bits 8–7 through several phases and finally clears bits 1–0. | Preserve read-modify-write state. The gap at offset 0x2c remains invalid. |
+| `0x63800030` through `0x63800058` | Each loop multiplies the clock by a timing input, counts increments of 1000 and stores a cycle count or that count minus one | Eleven programmable timing words. |
+| `0x63800100` through `0x63800164` | Four paired bank words at stride 0x20. Setup changes bits 12–7 and 19 separately in the first word. | Only offsets 0 and 4 of each bank. |
+| `0x63800200` through `0x63800274` | Thumb loop shifts a bank index left five and stops at four. The first word sets bits 7 and 0. It clears two words and stores three calculated timings. | Six words per static bank. Holes after the sixth word fault. |
+| `0x60000040`, `0x48000008`, `0x48000000` | Event clears at `0x80000500` and `0x80000504`, strobe at `0x8000050c`, then a control word and GPIO writes | Separate control latch and existing GPIO bank. |
+| `0x84005708`, `0x84005700` | Paired pin writes, sometimes through a table. A later input test shifts bit 3 of `0x84005750` into the sign bit. | Output latches only. The input level is unknown. |
+| `0x60000240`, `0x80001b3c` | Dispatch writes 3 and clears the control after the loop. The initializer pulses the event output. Other variants use pairs at `0x8000072c` and `0x80000730` or byte writes at `0x80001220` and `0x80001224`. | Reuse the output and event devices. |
+
+On the four-slot timing path the stack can start immediately after the
+512-byte NAND page plus 16 spare bytes at the `0x64000000` controller.
+A high Thumb routine pushes six registers there and reset can later call
+into the buffer. A RAM aperture covers just these 528 bytes. It supplies
+neither media nor a command-completion result.
+
+The high-address captures also include banked register saves, descending
+stacks and a retained flag. The context save writes registers followed by
+CPSR and SPSR. Direct BLX calls into the high alias select the existing
+writable boot shadow for paths without a higher-priority mapping. A word
+copy reached from the strap handler supplies a source, destination and
+count through three indirect loads. Only a bounded copy from the next
+page extends the shadow to 16 KiB. Separate context, destination and
+stack pages use the decoded operands. Hardware retention and power-on
+input levels remain unknown. A store through an all-ones pointer provides
+no evidence for a chip select and receives no mapping.

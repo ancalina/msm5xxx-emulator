@@ -2332,10 +2332,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',standalone-boot-events=on'
                 if not boot_input_shadow:
                     machine += ',signal-memory=ffff0000:3000'
-            elif (high_handoff and 'memory-profile=' in machine and
-                  'signal-memory=' not in machine):
-                # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
-                machine += ',signal-memory=ffffd000:1000'
             if (bootstrap_binding is None and boot_inputs and 'memory-profile=' in machine and
                     'standalone-boot-events=' not in machine):
                 machine += ',standalone-boot-events=on'
@@ -2366,9 +2362,18 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (bootstrap_binding is None and 'standalone-boot-events=on' in machine and
                     device_domain('memory.boot_rules').has_boot_output_880(detector_image)):
                 machine += ',boot-output-880=on'
+            block_options = block_machine_properties(detector_image, self.config)
+            reset_blx = False
+            if (bootstrap_binding is None and not high_stack_boot and 'memory-profile=' in machine and
+                    not self.config.nand_enabled and native_nand is None and raw_nand_profile is None):
+                reset_blx = device_domain('external_bus.reset_bus').add_reset_windows(
+                    detector_image, block_options, machine)
             if (bootstrap_binding is None and 'memory-profile=' in machine and
-                    'signal-memory=' not in machine):
-                stack_page = device_domain('memory.irq_boot').constructor_stack_page(detector_image)
+                    'signal-memory=' not in machine and
+                    not any(p.startswith('signal-memory=') for p in block_options)):
+                # shortcut: handoff SRAM power-on contents are unknown; upgrade with retention evidence.
+                stack_page = (0xffffd000 if high_handoff else
+                              device_domain('memory.irq_boot').constructor_stack_page(detector_image))
                 if (stack_page is not None and stack_page >= self.config.flash_size and
                         not (stack_page < self.config.ram_base + native_ram_size and
                              self.config.ram_base < stack_page + 0x1000)):
@@ -2393,7 +2398,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (dte is not None and not (status is not None and
                     status.address == dte.address and status.mask & dte.mask)):
                 machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
-            for block_property in block_machine_properties(detector_image, self.config):
+            for block_property in block_options:
                 if (block_property.startswith('boot-shadow=') and
                         'signal-memory=ffff0000:' in machine):
                     continue
@@ -2419,7 +2424,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
-                        "arm926" if high_stack_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
+                        "arm926" if high_stack_boot or boot_events_500 or high_handoff or reset_blx or device_domain("memory.irq_boot").requires_armv5(detector_image)
                         else "ti925t"),
                     "-m", qemu_ram_argument(native_ram_size),
                     *(bootstrap_loader_args if bootstrap_binding is not None else (

@@ -3,6 +3,7 @@
 
 #define TYPE_MSM5XXX_BOOT_SHADOW "msm5xxx-boot-shadow-state"
 #define BOOT_SHADOW_SIZE 0x3000
+#define BOOT_SHADOW_EXTENDED 0x4000
 
 typedef enum BootShadowMode {
     BOOT_SHADOW_OFF,
@@ -15,9 +16,10 @@ typedef struct MSM5xxxBootShadow {
     MemoryRegion region;
     MemoryRegion low_ram;
     const uint8_t *boot_source;
-    uint8_t data[BOOT_SHADOW_SIZE];
-    uint8_t written[BOOT_SHADOW_SIZE];
+    uint8_t data[BOOT_SHADOW_EXTENDED];
+    uint8_t written[BOOT_SHADOW_EXTENDED];
     BootShadowMode mode;
+    uint32_t size;
     uint32_t low_base;
     uint32_t low_size;
 } MSM5xxxBootShadow;
@@ -42,7 +44,7 @@ static char *boot_shadow_get(Object *obj, Error **errp)
         return g_strdup("");
     }
     if (shadow->mode == BOOT_SHADOW_RAM) {
-        return g_strdup("ram");
+        return g_strdup(shadow->size == BOOT_SHADOW_EXTENDED ? "ram:4000" : "ram");
     }
     return shadow->low_size ? g_strdup_printf("rom:%x:%x", shadow->low_base,
                                                shadow->low_size) : g_strdup("rom");
@@ -77,15 +79,17 @@ static void boot_shadow_set(Object *obj, const char *value, Error **errp)
             return;
         }
         mode = BOOT_SHADOW_ROM;
-    } else if (!strcmp(value, "ram")) {
+    } else if (!strcmp(value, "ram") || !strcmp(value, "ram:4000")) {
         mode = BOOT_SHADOW_RAM;
     } else {
-        error_setg(errp, "boot-shadow must be rom or ram");
+        error_setg(errp, "boot-shadow must be rom, ram or ram:4000");
         return;
     }
     shadow = boot_shadow_state(obj, mode != BOOT_SHADOW_OFF);
     if (shadow) {
         shadow->mode = mode;
+        shadow->size = mode == BOOT_SHADOW_RAM && !strcmp(value, "ram:4000") ?
+                       BOOT_SHADOW_EXTENDED : BOOT_SHADOW_SIZE;
         shadow->low_base = low_base;
         shadow->low_size = low_size;
     }
@@ -99,8 +103,8 @@ static MemTxResult boot_shadow_read(void *opaque, hwaddr offset,
     uint64_t result = 0;
     unsigned i;
 
-    if (!size || size > 4 || offset > BOOT_SHADOW_SIZE ||
-        size > BOOT_SHADOW_SIZE - offset) {
+    if (!size || size > 4 || offset > shadow->size ||
+        size > shadow->size - offset) {
         return MEMTX_DECODE_ERROR;
     }
     for (i = 0; i < size; i++) {
@@ -120,8 +124,8 @@ static MemTxResult boot_shadow_write(void *opaque, hwaddr offset,
     MSM5xxxBootShadow *shadow = opaque;
     unsigned i;
 
-    if (!size || size > 4 || offset > BOOT_SHADOW_SIZE ||
-        size > BOOT_SHADOW_SIZE - offset) {
+    if (!size || size > 4 || offset > shadow->size ||
+        size > shadow->size - offset) {
         return MEMTX_DECODE_ERROR;
     }
     for (i = 0; i < size; i++) {
@@ -157,10 +161,10 @@ static void boot_shadow_init(MSM5xxxPOCMachineState *s)
     if (!shadow || shadow->mode == BOOT_SHADOW_OFF) {
         return;
     }
-    source = memory_region_find(get_system_memory(), 0, BOOT_SHADOW_SIZE);
+    source = memory_region_find(get_system_memory(), 0, shadow->size);
     valid = source.mr && memory_region_is_rom(source.mr) &&
             source.offset_within_address_space == 0 &&
-            int128_ge(source.size, int128_make64(BOOT_SHADOW_SIZE));
+            int128_ge(source.size, int128_make64(shadow->size));
     if (!valid) {
         memory_region_unref(source.mr);
         error_report("boot shadow requires a contiguous boot ROM");
@@ -183,7 +187,7 @@ static void boot_shadow_init(MSM5xxxPOCMachineState *s)
         memory_region_add_subregion_overlap(get_system_memory(), shadow->low_base,
                                             &shadow->low_ram, 10);
     }
-    high = memory_region_find(get_system_memory(), 0xffff0000, BOOT_SHADOW_SIZE);
+    high = memory_region_find(get_system_memory(), 0xffff0000, shadow->size);
     valid = high.mr == NULL;
     memory_region_unref(high.mr);
     if (!valid) {
@@ -191,18 +195,18 @@ static void boot_shadow_init(MSM5xxxPOCMachineState *s)
         error_report("boot shadow overlaps an existing high-memory route");
         exit(EXIT_FAILURE);
     }
-    /* shortcut: 12 KiB covers the reset paths; extend when the full extent is known. */
+    /* shortcut: map only the reset and copy pages; extend on further copy evidence. */
     if (shadow->mode == BOOT_SHADOW_RAM) {
         /* shortcut: unwritten shadow bytes read boot ROM; refine when initialization is known. */
         /* shortcut: writable shadow fetches use slow MMIO; use RAM when ROM reset ordering is known. */
         shadow->boot_source = (const uint8_t *)memory_region_get_ram_ptr(source.mr) +
                               source.offset_within_region;
         memory_region_init_io(&shadow->region, OBJECT(shadow), &boot_shadow_ops,
-                              shadow, "boot-shadow-ram", BOOT_SHADOW_SIZE);
+                              shadow, "boot-shadow-ram", shadow->size);
     } else {
         memory_region_init_alias(&shadow->region, OBJECT(shadow), "boot-shadow-rom",
                                  source.mr, source.offset_within_region,
-                                 BOOT_SHADOW_SIZE);
+                                 shadow->size);
     }
     memory_region_unref(source.mr);
     memory_region_add_subregion(get_system_memory(), 0xffff0000, &shadow->region);
