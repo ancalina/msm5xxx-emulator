@@ -1230,6 +1230,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_set_matrix_third_port);
     object_class_property_set_description(oc, "matrix-halfword-third-port",
         "Highest of three GPIO ports carrying halfword matrix row wires");
+    object_class_property_add_bool(oc, "matrix-line-decoder",
+        msm5xxx_poc_get_matrix_line_decoder,
+        msm5xxx_poc_set_matrix_line_decoder);
+    object_class_property_set_description(oc, "matrix-line-decoder",
+        "The matrix-halfword-wires row pins carry a line number, zero for all lines");
     object_class_property_add_str(oc, "matrix-key-irq",
         msm5xxx_poc_get_matrix_key_irq,
         msm5xxx_poc_set_matrix_key_irq);
