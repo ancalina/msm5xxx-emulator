@@ -8,7 +8,7 @@ def _assemble_config(layout, drivers, storage):
     from msm5xxx_emulator.detection.chip_layout import chip_layout, display_family
     config.chip_layout = chip_layout(layout.primary_image)
     config.chip_family, config.chip_family_confidence, config.chip_family_evidence = display_family(
-        config.chip_layout, layout.primary_image)
+        config.chip_layout, layout.primary_image, config.chipset, config.chipset_confidence)
     device_domain('storage.postprocess').note_native_nand(config, storage)
     if layout.overrides is not None:
         _apply_overrides(config, layout.overrides, image=layout.image, primary_image=layout.primary_image, compound_fujitsu=layout.compound_fujitsu,

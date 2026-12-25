@@ -17,11 +17,12 @@ The `MSM6xxx-style` layout additionally requires a Thumb transmit loop at `0x800
 ## Displayed chip family
 
 Detection and condition reports expose `chip_family`, `chip_family_confidence` and
-`chip_family_evidence`. The display groups the 5105 layout with MSM5100 and the
-6000 and 6xxx layouts under MSM6xxx-class. Shared UART and interrupt layouts
-can leave the exact generation ambiguous. A CP15 control update paired with
-a recognized register access can also identify MSM6xxx-class. The result
-does not set the emulated chipset or change chip-layout machine properties.
+`chip_family_evidence`. The display keeps the detected chipset, including
+MSM5105, and reports an unspecified MSM5xxx chipset as unknown. MSM6xxx-class
+requires an aligned CP15 instruction-cache enable sequence and corroborating
+register accesses. The UART and interrupt layouts alone cannot distinguish
+core generations. The result does not set the emulated chipset or change
+chip-layout machine properties.
 
 When leading vectors are inconclusive, the boot classifier also checks for
 banked stack initialization with a literal-backed ARM BLX, startup loops

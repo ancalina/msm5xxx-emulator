@@ -378,32 +378,20 @@ def _build_layout(found):
                       evidence + extra, reason, secondary_block)
 
 
-_DISPLAY_FAMILIES = {
-    'MSM5000-style': 'MSM5000',
-    'MSM5100-style': 'MSM5100',
-    'MSM5105-style': 'MSM5100',
-    'MSM5500-style': 'MSM5500',
-    'MSM6000-style': 'MSM6xxx-class',
-    'MSM6xxx-style': 'MSM6xxx-class',
-}
-
-
-def display_family(layout: ChipLayout, image: bytes) -> tuple[str, str, str]:
+def display_family(layout: ChipLayout, image: bytes, chipset: str, confidence: str) -> tuple[str, str, str]:
     """Describe the hardware evidence without selecting a machine or chipset."""
-    if family := _DISPLAY_FAMILIES.get(layout.family):
-        reason = f'{layout.family} UART {layout.uart.variant}, IRQ {layout.irq.variant}'
-        if layout.reason:
-            reason += f'; {layout.reason}'
-        return family, layout.confidence, reason
-
-    # CP15 alone only identifies a CPU feature. Require a corresponding
-    # register access sequence, including its PC-relative address producer.
+    # Both ORR encodings set the instruction-cache bit in CP15 c1.
+    # Register layouts alone can be shared across core generations.
     for mask in (0xe3800d40, 0xe3800a01):
         control = struct.pack('<3I', 0xee110f10, mask, 0xee010f10)
         cp = next((m.start() for m in re.finditer(re.escape(control), image)
                    if not m.start() % 4), None)
         if cp is None:
             continue
+        evidence = f'CP15 instruction cache enable at {cp:#x}'
+        if layout.uart.variant == '800-f0c' and layout.irq.variant == '800-c80':
+            return ('MSM6xxx-class', 'medium',
+                    f'{evidence}, UART 0x80000f0c and IRQ 0x80000c80')
         for reg, sequence, addresses in (
             # Write one repeatedly, or combine adjacent status fields.
             (0, (0xe3a01001, 0xe5801000, 0xeafffffb), (0x8003400c, 0x8001800c, 0xb800010c)),
@@ -417,5 +405,7 @@ def display_family(layout: ChipLayout, image: bytes) -> tuple[str, str, str]:
                 address = arm_literal_value(image, pc, reg)
                 if address in addresses:
                     return ('MSM6xxx-class', 'medium',
-                            f'CP15 control update at {cp:#x}, register {address:#x} via LDR at {pc:#x}')
-    return 'unknown', 'unknown', layout.reason or 'no distinctive register combination'
+                            f'{evidence}, register {address:#x} via LDR at {pc:#x}')
+    if chipset in ('MSM5000', 'MSM5100', 'MSM5105', 'MSM5500'):
+        return chipset, confidence, f'detected chipset {chipset}'
+    return 'unknown', 'unknown', 'no specific chipset or independent core evidence'

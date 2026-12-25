@@ -42,9 +42,9 @@ class BootEvidenceTests(unittest.TestCase):
         control = words(0xee110f10, 0xe3800d40, 0xee010f10)
         loop = words(0xe59f0008, 0xe3a01001, 0xe5801000, 0xeafffffb, 0x8003400c)
         layout = chip_layout(control + loop)
-        family, confidence, evidence = display_family(layout, control + loop)
+        family, confidence, evidence = display_family(layout, control + loop, 'MSM5000', 'medium')
         self.assertEqual((family, confidence), ('MSM6xxx-class', 'medium'))
         self.assertIn('0x8003400c', evidence)
         self.assertEqual(layout.family, 'unknown')
         for partial in (control, loop, control + loop[:-4], control + loop[:-4] + words(0x80000000)):
-            self.assertEqual(display_family(layout, partial)[0], 'unknown')
+            self.assertEqual(display_family(layout, partial, 'MSM5xxx', 'unknown')[0], 'unknown')

@@ -31,7 +31,6 @@ class ChipLayoutTests(unittest.TestCase):
     def test_family_comes_from_both_blocks(self):
         image = self.image(0x030007b4) + self.image(0x03000620)
         self.assertEqual(chip_layout(image).family, 'MSM5000-style')
-        self.assertEqual(display_family(chip_layout(image), image)[0], 'MSM5000')
         self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
 
     def test_external_uart_linked_transmit_loop(self):
@@ -55,6 +54,8 @@ class ChipLayoutTests(unittest.TestCase):
         layout = chip_layout(image + self.image(0x03000a80))
         self.assertEqual((layout.family, layout.uart.variant, layout.irq.variant),
                          ('MSM6000-style', 'b0c', 'a80'))
+        for chipset in ('MSM5000', 'MSM5100', 'MSM5105', 'MSM5500'):
+            self.assertEqual(display_family(layout, image, chipset, 'high')[:2], (chipset, 'high'))
         competing = chip_layout(image + self.image(0x03000f14) +
                                 self.image(0x03000a80))
         self.assertEqual((competing.family, competing.uart.variant),
@@ -77,10 +78,8 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(image)
         self.assertEqual(result.family, 'MSM5100-style')
         self.assertIn('indistinguishable', result.reason)
-        self.assertEqual(display_family(result, image)[0], 'MSM5100')
         image += struct.pack('<HHI', 0x4800, 0x46c0, 0x03000fb0)
         self.assertEqual(chip_layout(image).family, 'MSM5500-style')
-        self.assertEqual(display_family(chip_layout(image), image)[0], 'MSM5500')
 
     def test_access_can_cross_literal_high_halfword(self):
         image = struct.pack('<HHI', 0x4800, 0x6a41, 0x047ffffc)
@@ -201,6 +200,12 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(image)
         self.assertEqual((result.family, result.uart.variant, result.irq.variant),
                          ('MSM6xxx-style', '800-f0c', '800-c80'))
+        control = struct.pack('<3I', 0xee110f10, 0xe3800d40, 0xee010f10)
+        for partial in (image, image + control[:-4], image + b' ' + control):
+            self.assertEqual(display_family(result, partial, 'MSM5100', 'high')[0], 'MSM5100')
+        family, confidence, evidence = display_family(result, image + control, 'MSM5100', 'high')
+        self.assertEqual((family, confidence), ('MSM6xxx-class', 'medium'))
+        self.assertIn('CP15', evidence)
         broken_uart = bytearray(image)
         struct.pack_into('<H', broken_uart, 6, 0xd500)
         self.assertEqual(chip_layout(bytes(broken_uart)).family, 'unknown')
