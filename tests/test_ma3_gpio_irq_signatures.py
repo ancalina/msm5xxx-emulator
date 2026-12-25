@@ -69,17 +69,18 @@ def fixture(old=False, delta=0):
     return image, controller, audio
 
 
-def copied_fixture():
+def copied_fixture(target=0x1000000):
     """Parent table in the reset copy, its registrar in code RAM behind a veneer."""
     image, _, audio = fixture(old=True)
     audio['grammar'] = 'ma3-readback-v1'
     image[0x1000:] = bytes(0x1000)
-    source, table, code, body = 0x1100, 0x1000100, 0x3801100, 0x900
+    source, table, code, body = 0x1100, target + 0x100, 0x3801100, 0x900
     default = code + 0xA1
     def half(at, *values):
         struct.pack_into('<' + 'H' * len(values), image, at, *values)
     def word(at, *values):
         struct.pack_into('<' + 'I' * len(values), image, at, *values)
+    word(0x0c00, 0x1000, target, 0x900, target + 0x900, 0x700)
     word(source + 43 * 28, 0x3000C80, 0x3000C94, 0x200, table - 16, table - 8, default, 0)
     word(source + 42 * 28, 0x3000C84, 0x3000C98, 0x2000, table - 14, table - 6, default, 0)
     for bank in range(3):
@@ -157,10 +158,8 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
                 self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
 
     def copied_route(self, image, audio, banks=3):
-        copy = [(0x0C00, 0x1000, 0x1000000, 0x900, 0x1001000)]
         shared = device_domain('rex.gpio_irq').copied_c80_controller.__globals__
-        with patch.dict(shared, {'layouts': lambda _: copy,
-                                 'enabled_controller_layout': lambda _: (0x3000C80, banks)}), \
+        with patch.dict(shared, {'enabled_controller_layout': lambda _: (0x3000C80, banks)}), \
              patch.dict(find_route.__globals__, {
                  'find_ma3_readback_candidate': lambda _: audio,
                  'find_rex_static_controller_callback_candidate': lambda *a, **k: None}):
@@ -180,6 +179,13 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
             0x601, 0, 0x401, 0x2000, 0x3000C84, 0x3000C98])
         self.assertEqual(result['registration_sites'], [0x106, 0x1C6])
         self.assertEqual(result['vector_copy'], [0x1000, 0x1000000, 0x900])
+
+    def test_parent_table_tracks_the_scatter_destination(self):
+        image, audio = copied_fixture(0x01004000)
+        result = self.copied_route(image, audio)
+        self.assertEqual(result['fields'][4], 0x01004100)
+        image[0xc04] ^= 4
+        self.assertEqual(self.copied_route(image, audio)['status'], 'rejected')
 
     def test_copied_parent_table_rejects_broken_links(self):
         # Registrar body, table literal, default callback, veneer, row and pin table.

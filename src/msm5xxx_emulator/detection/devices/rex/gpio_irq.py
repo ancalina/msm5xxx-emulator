@@ -15,7 +15,7 @@ def gpio_words(image: bytes, offset: int, count: int, width: int = 2):
 def veneer_target(image: bytes, address: int) -> int:
     """Follow a BX PC / LDR R12 / BX R12 veneer to its code address."""
     words = gpio_words(image, address, 8)
-    if len(words) == 8 and words[:6] == (0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F):
+    if len(words) == 8 and words[6] & 1 and words[:6] == (0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F):
         return (words[6] | words[7] << 16) & ~1
     return address
 
@@ -30,40 +30,45 @@ def copied_c80_controller(image: bytes) -> dict | None:
     if enabled_controller_layout(image) != (0x03000C80, 3):
         return None
     try:
-        copies = [row for row in layouts(image) if row[2] == 0x01000000]
+        copies = layouts(image)
     except StartupLayoutError:
         return None
-    if len(copies) != 1:
-        return None
-    _, source, target, size, _ = copies[0]
     prefix = struct.pack('<3I', 0x03000C80, 0x03000C94, 0x200)
-    seed = image.find(prefix, source, source + size)
-    if seed < source + 43 * 28 or image.find(prefix, seed + 1, source + size) >= 0:
+    matched = []
+    for _, source, target, size, _ in copies:
+        at = source + 43 * 28
+        while (at := image.find(prefix, at, source + size)) >= 0:
+            row = gpio_words(image, at, 7, 4)
+            table = target + at - source - 43 * 28
+            if (not table & 3 and at + 28 <= source + size and len(row) == 7
+                    and row[3:5] == (table - 16, table - 8) and row[5] & 1 and not row[6]):
+                matched.append((source, target, size, at, table, row[5]))
+            at += 1
+    if len(matched) != 1:
         return None
-    row = gpio_words(image, seed, 7, 4)
-    table = target + seed - source - 43 * 28
-    if (len(row) != 7 or row[3:5] != (table - 16, table - 8) or not row[5] & 1 or row[6]):
-        return None
+    source, target, size, seed, table, default = matched[0]
     facts = facts_for(image)
     bodies = []
     offset = 0
     while (offset := image.find(struct.pack('<3H', 0xB5F0, 0x1C04, 0x1C0F), offset)) >= 0:
         words = gpio_words(image, offset, 30)
-        if (len(words) == 30 and words[5:7] == (0x1C05, 0x2F00) and
+        if (not offset & 1 and len(words) == 30 and words[5:7] == (0x1C05, 0x2F00) and
                 words[8:14] == (0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C2C, 0xDB05) and
                 (words[20], *words[22:24]) == (0x201C, 0x4360, 0x1840) and
                 words[27:30] == (0x620F, 0xE000, 0x6147) and
-                facts.thumb_literal_value(offset + 14, 6) == row[5] and
+                facts.thumb_literal_value(offset + 14, 6) == default and
                 facts.thumb_literal_value(offset + 42, 1) == table):
             bodies.append(offset)
-        offset += 2
+        offset += 1
     if len(bodies) != 1:
         return None
     # The default callback only counts; it sits at the same file-to-code distance.
     registrars = {code for _, callee in facts.call_candidates()
                   if (code := veneer_target(image, callee)) != callee and
-                  gpio_words(image, bodies[0] + row[5] + 1 - code, 4) ==
+                  gpio_words(image, bodies[0] + default + 1 - code, 4) ==
                   (0x8848, 0x3001, 0x8048, 0x4770)}
+    if len(registrars) != 1:
+        return None
     return {'accepted': True, 'status': 0x03000C80, 'status_bank_count': 3,
             'rom_seed': seed, 'registrars': registrars, 'handler_runtime_address': 0,
             'vector_copy_source': source, 'vector_target': target, 'vector_copy_size': size}
