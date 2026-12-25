@@ -1131,6 +1131,21 @@ class DetectionTests(unittest.TestCase):
             find_embedded_fujitsu_x16_nor(bytes(image), len(image))
         )
 
+    def test_fujitsu_bypass_writer_with_swapped_registers(self) -> None:
+        base, call = 0x400000, b"\x00\xf0\x00\xf8"
+        body = (bytes.fromhex("f0b50c1c051c171c400803d2600801d2780805d3") + bytes(4) + call
+                + bytes.fromhex("0120f0bd0120c005") + call + bytes(4) + call
+                + bytes.fromhex("0de02e88") + call + bytes.fromhex("0f4aa02151812680002801d1") + call
+                + bytes.fromhex("02340235023f002fefd1") + bytes(4) + call + bytes(4) + call
+                + bytes.fromhex("0020f0bd") + bytes(0x12) + struct.pack("<I", base + 0xAA0))
+        name = b"fs_fujitsu.c\0"
+        self.assertEqual(find_fujitsu_x16_bulk_write(b"\xff" * 0x100 + body + name, base), 0x100)
+        self.assertIsNone(find_fujitsu_x16_bulk_write(body + name, base * 2))
+        self.assertIsNone(find_fujitsu_x16_bulk_write(body, base))
+        self.assertIsNone(find_fujitsu_x16_bulk_write(name + body[:-1], base))
+        no_program = body.replace(bytes.fromhex("a0215181"), bytes.fromhex("80215181"))
+        self.assertIsNone(find_fujitsu_x16_bulk_write(no_program + name, base))
+
     def test_second_chip_partition_may_start_past_the_first_sectors(self) -> None:
         base, size, start, sectors, writer = 0x800000, 0x800000, 0x880000, 112, 0x1000
 
