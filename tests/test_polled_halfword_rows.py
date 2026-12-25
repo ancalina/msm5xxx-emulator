@@ -77,7 +77,7 @@ def shared_port_fixture(codes=b'\xf4369#\x0aR2580\xf5P147*\xf3\xf6TU\xf1\xf2\x09
     literal(fold, fold_descriptor, SCAN + 0x288)
     literal(jack, DESCRIPTOR, SCAN + 0x28C)
     image[table:table + 0x28] = codes + bytes((0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4))
-    for offset, value in ((0, polled_halfword_rows._SHARED), (4, polled_halfword_rows._SHARED), (0x20, lines)):
+    for offset, value in ((0, polled_halfword_rows.OUTPUT), (4, polled_halfword_rows.OUTPUT), (0x20, lines)):
         struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
     return bytes(image)
 
@@ -199,6 +199,67 @@ class PolledHalfwordKeypadTests(unittest.TestCase):
         self.assertEqual(levels, [0x24, 0x2C])
         host.matrix_input_profile = {'grammar': polled_halfword_rows.GRAMMAR}
         self.assertFalse(host.can_set_fold())
+
+
+OUTPUT_CODES = (0x5A, 0x31, 0x32, 0x33, 0x54, 0x52, 0x8A, 0x34, 0x35, 0x36, 0x55, 0x50,
+                0x8B, 0x37, 0x38, 0x39, 0x88, 0x53, 0x8C, 0x2A, 0x30, 0x23, 0x89, 0)
+
+
+def output_fixture(codes=OUTPUT_CODES, rows=(0, 1, 2, 3), output=polled_halfword_rows.OUTPUT):
+    """The scan that pulls one pin of port[0] low per line."""
+    image = bytearray(0x8000)
+    gap = bytes(4)
+    code = b''.join((
+        bytes.fromhex('004d0027686b008810231840 0126002801d1 0027 00e0'), gap, bytes.fromhex('686b00880407240f0f2c'), bytes(34),
+        bytes.fromhex('002400 2c0dd1'), gap, bytes.fromhex('a989004b19403e221143a981a9892a681180002800d100e0'),
+        gap, bytes.fromhex('a989004b1940321ca2401206120edb43d2431a401143a981a9892a681180002801d1'),
+        gap, bytes.fromhex('686b00880007000f0f2800d0004906 23085c1839584340 18075d00e001342406240e062c')))
+    image[SCAN:SCAN + len(code)] = code
+    def literal(at, value, pool):
+        image[at] = (pool - (at + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+    literal(SCAN, DESCRIPTOR, SCAN + 0x200)
+    for index, offset in enumerate((82, 110)):
+        literal(SCAN + offset, 0xFFFFEFC1, SCAN + 0x204 + index * 4)
+    literal(SCAN + 158, TABLE + 0x18, SCAN + 0x20C)
+    for at, pin in ((0x2800, '004901204969 0988090b00d30020'), (0x2900, '616a01200988890800d30020'),
+                    (0x2A00, '00490120496a0988090900d20020')):
+        image[at:at + len(bytes.fromhex(pin))] = bytes.fromhex(pin)
+        if at != 0x2900:
+            literal(at, DESCRIPTOR, at + 0x40)
+    image[TABLE:TABLE + 24] = bytes(codes)
+    for row, sense in enumerate((14, 13, 11, 7)):
+        image[TABLE + 0x18 + sense] = rows[row]
+    for offset, value in ((0, output), (8, 0x0300072C), (0x10, 0x03000724), (0x14, 0x03000724), (0x18, 0x03000730),
+                          (0x20, 0x03000728), (0x24, 0x03000728), (0x28, 0x03000734), (0x34, 0x0300072C)):
+        struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
+    struct.pack_into('<5I', image, 0x5000, INITIALISER, 0x01000000, 0x200, 0x01000200, 0x1000)
+    return bytes(image)
+
+
+class OutputLineKeypadTests(unittest.TestCase):
+    def test_property_and_key_positions(self):
+        value, profile = polled_halfword_rows.polled_row_property(output_fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000720:103e:0:0:54321,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000728:a:a,board-status-input-peer=3000725:8:8')
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            return tuple(matrix_input_command(profile, event_projection._matrix_input_position(host, bit, None), True)[1:])
+        self.assertEqual([packet(bit) for bit in (11, 21, 0, 23, 3)],
+                         [(1, 1, 14), (1, 2, 7), (1, 0, 14), (1, 0, 7), (1, 5, 13)])  # 1, 0, menu, spare key, send
+
+    def test_output_masks_and_shadow_stores_are_linked(self):
+        data = bytearray(output_fixture())
+        data[SCAN + 82] += 1  # same mask in another literal slot
+        self.assertIsNotNone(polled_halfword_rows.polled_row_property(bytes(data), config())[0])
+        data[SCAN + 96] ^= 1  # STRH now uses a different value register
+        self.assertEqual(polled_halfword_rows.polled_row_property(bytes(data), config()), (None, None))
+
+    def test_rejects_open_evidence(self):
+        good = output_fixture()
+        for image in (output_fixture(codes=(0x31,) + OUTPUT_CODES[1:]), output_fixture(rows=(0, 1, 2, 2)),
+                      output_fixture(output=0x03000724), good[:0x2800], good + good[SCAN:SCAN + 0x200]):
+            self.assertEqual(polled_halfword_rows.polled_row_property(image, config()), (None, None))
 
 
 if __name__ == '__main__':

@@ -26,7 +26,40 @@ def image(*, manufacturer=0x1c, device=0x1234, sectors=SECTORS, start=0x10000, w
     return bytes(data)
 
 
+def table_image(*, linked=1, compare=True):
+    """The driver walks a table of part descriptors that the startup code copies to RAM."""
+    data = bytearray(image())
+    data[0x100:0x130] = bytes(0x30)
+    data[0x900:0x940] = bytes(0x40)
+    data[0x300:0x304] = bytes.fromhex('41232380')
+    if compare:
+        code = bytes.fromhex('11235b01 1048 00e0 c9188a88c98809041143b942 00d0 043001680029 00d1')
+        data[0x100:0x100 + len(code)] = code
+    struct.pack_into('<I', data, 0x148, 0x01000040)
+    struct.pack_into('<5I', data, 0x480, 0x5c0, 0x01000000, 0x100, 0x01000100, 0x200)
+    struct.pack_into('<2H', data, 0xa24, 0x1c, 0x1234)
+    struct.pack_into('<2I', data, 0xa30, 0x10000, 0x10000)
+    struct.pack_into('<2I', data, 0xa40, 0x301, 0x501)
+    for index in range(linked):
+        struct.pack_into('<2I', data, 0x600 + index * 0x10, 0x800, 0)
+    return bytes(data)
+
+
 class PagePrimaryTests(unittest.TestCase):
+    def test_part_table_names_the_only_linked_descriptor(self):
+        self.assertEqual(find_page_primary_profile(table_image(), SIZE),
+                         (0x20000, 0x20000, ((1, 0x10000), (8, 0x2000)), 0x1c, 0x1234))
+        self.assertIsNone(find_page_primary_profile(table_image(linked=0), SIZE))
+        self.assertIsNone(find_page_primary_profile(table_image(compare=False), SIZE))
+
+    def test_unrelated_table_and_wrong_store_register_do_not_select_flash(self):
+        data = bytearray(table_image())
+        struct.pack_into('<I', data, 0x148, 0x01000050)
+        self.assertIsNone(find_page_primary_profile(bytes(data), SIZE))
+        self.assertIsNone(find_page_primary_profile(image(program='41233a80'), SIZE))
+        self.assertEqual(find_page_primary_profile(image(program='41223a80'), SIZE),
+                         find_page_primary_profile(image(), SIZE))
+
     def test_command_set_is_explicit(self):
         from msm5xxx_emulator.detection.devices.storage.native_projection import primary_fragment
         args = (0x20000, 0x20000, 0x10000, 0x1c, 0x1234, ((1, 0x10000), (8, 0x2000)))

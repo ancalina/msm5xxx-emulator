@@ -855,6 +855,15 @@ class StaticControllerCandidateTests(unittest.TestCase):
                     rejected = find_rex_static_controller_callback_candidate(changed, **ram)
                     self.assertTrue(rejected is None or not rejected["accepted"])
 
+    def test_copied_vector_names_the_live_wrapper(self) -> None:
+        image, offsets = _candidate_image()
+        spare = 0x200
+        self.assertFalse(any(image[spare:spare + 0x34]))
+        image[spare:spare + 0x34] = image[offsets["wrapper"]:offsets["wrapper"] + 0x34]
+        result = find_rex_static_controller_callback_candidate(image, **RAM_5000)
+        self.assertTrue(result["accepted"])
+        self.assertEqual(result["wrapper_file_offset"], offsets["wrapper"])
+
     def test_closed_static_candidate_accepts_and_mutations_reject(self) -> None:
         image, offsets = _candidate_image()
         result = find_rex_static_controller_callback_candidate(

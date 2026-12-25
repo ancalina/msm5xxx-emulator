@@ -28,6 +28,7 @@ from .split_window import SplitWindow
 
 from .page_clock import PageClock
 from .linear_gram import LinearGram
+from .index_window import IndexWindow
 
 
 
@@ -89,3 +90,6 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])
     elif choices.get('linear_gram'):
         decoder._lcd_b0_source_page = LinearGram(*choices['linear_gram'])
+
+    elif choices.get('index_window'):
+        decoder._lcd_b0_source_page = IndexWindow(*choices['index_window'])
