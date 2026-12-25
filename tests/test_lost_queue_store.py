@@ -85,6 +85,15 @@ int main(void) {
     assert(open_bus_read(NULL, 0, &value, 4, 0) == MEMTX_DECODE_ERROR);
     assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_OK);
     assert(open_bus_write(NULL, 0x1234, 1, 1, 0) == MEMTX_OK);
+    machine.cpu = NULL;
+    assert(!open_bus_get_load(&machine, NULL));
+    open_bus_set_store(&machine, false, NULL);
+    open_bus_set_load(&machine, true, NULL);
+    machine.cpu = &machine;
+    open_bus_set_load(&machine, false, NULL);
+    assert(failures == 2 && open_bus_get_load(&machine, NULL));
+    assert(open_bus_read(NULL, 0, &value, 4, 0) == MEMTX_OK && value == 0);
+    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_DECODE_ERROR);
     return 0;
 }
 '''
