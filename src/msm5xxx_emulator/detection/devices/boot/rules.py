@@ -1,5 +1,6 @@
 """Firmware boot and guarded-HLE signature detection."""
 from __future__ import annotations
+from msm5xxx_emulator.detection.arm import thumb_veneer_pointer
 from msm5xxx_emulator.detection.facts import facts_for
 import re
 import struct
@@ -82,12 +83,13 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
             return False
         target_address = caller_address + raw_target - call
         target = runtime_to_file(target_address)
-        if (not isinstance(target, int) or target & 3 or not 0 <= target <= len(image) - 16 or file_to_runtime(target) != target_address or target_address & 3
-            or image[target:target + 12] != bytes.fromhex("7847c04600c09fe51cff2fe1")):
+        if not isinstance(target, int) or target_address & 3 or file_to_runtime(target) != target_address:
             return False
-        pointer = struct.unpack_from("<I", image, target + 12)[0]
+        pointer = thumb_veneer_pointer(image, target)
+        if pointer is None or not pointer & 1:
+            return False
         entry = runtime_to_file(pointer & ~1)
-        if (not pointer & 1 or entry not in entries or file_to_runtime(entry) != pointer & ~1 or image[entry + 4:entry + 14] !=
+        if (entry not in entries or file_to_runtime(entry) != pointer & ~1 or image[entry + 4:entry + 14] !=
             bytes.fromhex("0879002811d101200871")):
             return False
         diagnostic = compare + 4

@@ -53,6 +53,9 @@ class GrayPairWindowTests(unittest.TestCase):
         broken = bytearray(image)
         broken[SEND] ^= 1
         cases["no veneer"] = bytes(broken)
+        arm = bytearray(image)
+        arm[SEND + 12] &= 0xfe
+        cases["wrong command state"] = bytes(arm)
         for name, case in cases.items():
             with self.subTest(name):
                 self.assertIsNone(find_gray_pair_window(case))
