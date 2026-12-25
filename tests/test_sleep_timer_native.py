@@ -51,6 +51,12 @@ static void watchdog_write(void *s, hwaddr offset, uint64_t value, unsigned size
 }
 static const MemoryRegionOps msm5xxx_poc_watchdog_ops = { .write = watchdog_write };
 static int64_t now;
+static bool advance;
+static bool icount_try_pause_ns(CPUState *cpu, int64_t ns) {
+    if (!advance) return false;
+    now += ns;
+    return true;
+}
 static int64_t qemu_clock_get_ns(int clock) { return now; }
 static void cpu_exit(CPUState *cpu) { cpu->exited++; }
 static void qemu_cpu_kick(CPUState *cpu) { cpu->kicked++; }
@@ -115,6 +121,11 @@ int main(int argc, char **argv) {
     assert(counter_read(NULL, 0, 1) == 10 * quantum * 32768 / 1000000000);
     resume_cpu(NULL);
     assert(!cpu.clock_stopped && !cpu.halted && cpu.kicked == 1);
+    advance = true;
+    pause_write(NULL, 0, 0x401, 4);
+    assert(now == 11 * quantum && timer.deadline == 10 * quantum);
+    assert(!cpu.clock_stopped && !cpu.halted && cpu.exited == 1);
+    advance = false;
     pause_write(NULL, 0, 0x401, 4);
     assert(timer.deadline == now + quantum);
     pause_write(NULL, 0, 0x3ff, 2);
