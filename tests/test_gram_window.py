@@ -4,6 +4,7 @@ import unittest
 
 from msm5xxx_emulator.detection.devices.display import gram_window_writer as writer
 from msm5xxx_emulator.devices.display.gram_window import GramWindow
+from thumb_image import ThumbImage
 
 COMMAND, DATA = 0x02800000, 0x02800004
 
@@ -91,6 +92,29 @@ class DetectorTest(unittest.TestCase):
             self.assertIsNone(writer.find_gram_window(bytes(image)), name)
         for length in (0, 0x620, 0x6A0, 0x702, 0x804):
             self.assertIsNone(writer.find_gram_window(bytes(fixture()[:length])), length)
+
+
+def called_fixture(entry_mode=0x30, start='0c020443', port='0227', width=0x80):
+    """set(x0, y0, x1, y1) with r7 as the port, then a loop over the screen."""
+    image = ThumbImage(0x600)
+    def register(index, code):
+        return f'{index:02x}243c80{code}7c80'
+    image.code(0x100, 'f0b502273f06' + register(0x05, f'{entry_mode:02x}24') + register(0x16, '14020443')
+               + register(0x17, '1c020c43') + register(0x21, start) + '22243c80f0bd')
+    image.code(0x300, f'f0b5{port}3f06002500240020788001342404240c{width:02x}2cf9db01352d042d0ca02df2dbf0bd')
+    return bytes(image)
+
+
+class CalledWindowDetectorTest(unittest.TestCase):
+    def test_size_and_ports_come_from_code(self):
+        panel = writer.find_called_gram_window(called_fixture())
+        self.assertEqual([panel[key] for key in ("width", "height", "columns", "rows", "command_port", "data_port")],
+                         [128, 160, 128, 160, 0x02000000, 0x02000002])
+
+    def test_open_evidence_is_rejected(self):
+        for image in (called_fixture(entry_mode=0), called_fixture(start='04021443'), called_fixture(port='0327'),
+                      called_fixture(width=8), called_fixture()[:0x120], called_fixture()[:0x310], b'', None):
+            self.assertIsNone(writer.find_called_gram_window(image))
 
 
 if __name__ == "__main__":

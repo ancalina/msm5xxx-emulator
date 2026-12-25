@@ -31,7 +31,7 @@ from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .page_clock_writer import find_page_clock_panel
-from .gram_window_writer import find_gram_window
+from .gram_window_writer import find_called_gram_window, find_gram_window
 from .paired_window import COMMAND, DATA, find_paired_window
 
 
@@ -56,7 +56,7 @@ def _companion(original, loaded, cfg):
 
 def _gram_window(original, loaded, cfg):
     """Admit the panel whose boot code owns its window and index-22 stream."""
-    panel = find_gram_window(original)
+    panel = find_gram_window(original) or find_called_gram_window(original)
     if (panel is None
             or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
                    for start, length in panel['spans'])
