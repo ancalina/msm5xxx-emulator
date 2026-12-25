@@ -13,6 +13,7 @@ from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
+from .mode_page_window import MAIN_PORT, MODE_PORT, SUB_PORT, find_mode_page_window
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
 from .byte_register import find_byte_register_panel
 from .cursor_raster import find_cursor_raster
@@ -135,6 +136,25 @@ def _format_window(original, loaded, cfg):
     return Capability('source-display-writer', (evidence.name,), (evidence,),
         parameters=(('format_window', geometry),),
         claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 4),))
+
+
+def _mode_page_window(original, loaded, cfg):
+    """Admit the window panel and the page panel that share one mode port."""
+    panel = find_mode_page_window(original)
+    if (panel is None
+            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
+            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return None
+    geometry = (panel['width'], panel['height'], *panel['secondary'])
+    evidence = Evidence('display-writer', ('mode-page-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('mode_page_window', geometry),),
+        claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + size)
+                     for port, size in ((MODE_PORT, 2), (MAIN_PORT, 2), (SUB_PORT, 1))))
+
+
 def _paired_window(original, loaded, cfg):
     """Admit the main and sub panel that sit on their own chip selects."""
     panel = find_paired_window(original)
@@ -164,7 +184,8 @@ def _decision(ctx):
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
     companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
-                 or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)) if layout else None
+                 or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)
+                 or _mode_page_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
     gram_window = _gram_window(original, loaded, cfg) if layout else None
