@@ -56,8 +56,8 @@ def _port(image, entry):
     if len(ports) != 1 or ports[0].width != 1 or len(delays) != 1:
         return None
     port, delay = ports[0], delays.pop()
-    # shortcut: the delay must be an empty stub, so registers survive it; follow its body if a real wait appears.
-    if image[delay:delay + 2] != b'\x70\x47':
+    # An empty stub (bx lr) or a wait that saves LR (push {.., lr}): r4-r7 hold the byte and the port state across both.
+    if image[delay:delay + 2] != b'\x70\x47' and image[delay + 1:delay + 2] != b'\xb5':
         return None
     site = port.instruction.address
     if any(not call.address < site for call, _ in region.calls):

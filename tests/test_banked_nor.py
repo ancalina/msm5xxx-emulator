@@ -59,7 +59,7 @@ def split_firmware(*, ident=0x00840098, words=0x700000, check=0x1002, erase=True
 
 
 def config(**changes):
-    return SimpleNamespace(**{**dict(load_address=0, flash_size=0x800000, ram_base=0x1800000, nand_image=None,
+    return SimpleNamespace(**{**dict(load_address=0, flash_size=0x800000, ram_base=0x1800000, ram_size=0x800000, nand_image=None,
                                      secondary_flash_address=None, upper_flash_address=None, detection_notes=[]),
                               **changes})
 
