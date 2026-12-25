@@ -236,6 +236,20 @@ def _add_access_evidence(found, accesses):
     for key, evidence in candidates['uart'].items():
         if key[0] == 'e8c':
             found['uart'].setdefault(key, evidence)
+    # Some drivers service both ports through one loop. Require status,
+    # command and data or ISR accesses. Initialization writes alone can
+    # refer to an unused port.
+    for primary, variant, base in ((('7ac', 0x030007ac), '3ac', 0x030003ac),
+                                   (('b0c', 0x03000b0c), 'b8c', 0x03000b8c)):
+        if len(found['uart']) != 1 or primary not in found['uart']:
+            continue
+        port = {(item.address - base, item.operation): item for item in accesses
+                if item.width == 1 and base <= item.address <= base + 20}
+        status = port.get((8, 'read'))
+        if (status and (16, 'write') in port and
+                ((12, 'read') in port or (12, 'write') in port or (20, 'read') in port or
+                 ((16, 'read') in port and (20, 'write') in port))):
+            found['uart'][(variant, base)] = Evidence(status.address, status.pc, None)
     for address, evidence in candidates['third_bank'].items():
         found['third_bank'].setdefault(address, evidence)
 
@@ -329,12 +343,13 @@ def _build_layout(found):
             and (revision or third_bank)):
         irq_variants = {('c80', 0x03000c80): irq_variants[('c80', 0x03000c80)]}
     uart_variants = dict(found['uart'])
-    secondary_uart = uart_variants.pop(('e8c', 0x03000e8c), None)
+    secondary_key = next((key for key in uart_variants if key[0] in ('3ac', 'b8c', 'e8c')), None)
+    secondary_uart = uart_variants.pop(secondary_key, None)
     if ({v for v, _ in uart_variants} == {'f0c', '7ac'}
             and len(irq_variants) == 1 and ('c80', 0x03000c80) in irq_variants):
         uart_variants = {('f0c', 0x03000f0c): uart_variants[('f0c', 0x03000f0c)]}
     if not uart_variants and secondary_uart is not None:
-        uart_variants[('e8c', 0x03000e8c)] = secondary_uart
+        uart_variants[secondary_key] = secondary_uart
         secondary_uart = None
     timer_variants = found['timer'] or found['tick_timer']
     sbi_variants = found['sbi_a00'] or found['sbi']
@@ -346,7 +361,7 @@ def _build_layout(found):
         _block(sbi_variants),
         _block(found['watchdog']),
     )
-    secondary_block = (_block({('e8c', 0x03000e8c): secondary_uart})
+    secondary_block = (_block({secondary_key: secondary_uart})
                        if secondary_uart is not None else
                        BlockLayout('unknown', None, 'unknown', ()))
     evidence = (tuple(e for block in blocks for e in block.evidence) +

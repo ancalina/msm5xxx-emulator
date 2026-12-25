@@ -524,8 +524,10 @@ static const struct {
     hwaddr base;
 } poc_uart_layouts[] = {
     { "7ac", 0x030007ac },
+    { "3ac", 0x030003ac },
     { "f0c", 0x03000f0c },
     { "b0c", 0x03000b0c },
+    { "b8c", 0x03000b8c },
     { "e8c", 0x03000e8c },
     { "800-f0c", 0x80000f0c },
 };
