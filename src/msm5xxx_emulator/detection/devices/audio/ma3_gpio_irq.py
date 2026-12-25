@@ -24,8 +24,8 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
         return rejected
     registrars = {entry: values[:5] for entry, values in
                   c80_gpio_registrars(image, controller).items()
-                  if audio.get('grammar') ==
-                  ('ma3-indexed-v1' if values[5] else 'ma3-readback-v1')
+                  if (audio.get('grammar') == 'ma3-readback-v1'
+                      or values[5] and audio.get('grammar') == 'ma3-indexed-v1')
                   and values[4] == controller.get('rom_seed',
                       controller.get('descriptor_file_offset')) +
                   (72 if controller.get('status_bank_count', 2) == 2 else 88)}

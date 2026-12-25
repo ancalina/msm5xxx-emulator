@@ -16,6 +16,7 @@ from msm5xxx_emulator.detection.devices.audio.selection import (
 from msm5xxx_emulator.detection.devices.audio.transport_projection import (
     qemu_audio_aperture,
 )
+from msm5xxx_emulator.detection.devices.audio.rules.ma3 import _find_ma3_readback_candidate
 
 
 def _code(*words: int) -> bytes:
@@ -98,6 +99,20 @@ def _synthetic_profile_image() -> bytes:
                               (read_2, _leaf("read", 2)), (status, _leaf("read"))):
         image[entry:entry + len(code_bytes)] = code_bytes
     return bytes(image)
+
+
+class SharedWindowReadbackTests(unittest.TestCase):
+    def test_port_function_may_do_work_before_its_access(self) -> None:
+        find = _find_ma3_readback_candidate
+        base = _code(*_base_setup())
+        # The same functions on the 0x02840000 window, entered 4, 12 and 14 bytes before their access.
+        for lead, status in ((0, "accepted"), (4, "accepted"), (5, "rejected")):
+            image = _synthetic_profile_image().replace(base, _code(0x21A1, 0x0489))
+            moved = bytearray(image)
+            for entry in (0x600, 0x620, 0x640, 0x660):
+                moved[entry:entry + 0x1C] = _code(*[0x46C0] * lead) + image[entry:entry + 0x1C - 2 * lead]
+            with self.subTest(lead=lead):
+                self.assertEqual(find(bytes(moved))["static_status"], status)
 
 
 class LinkedReadbackLeafTests(unittest.TestCase):
