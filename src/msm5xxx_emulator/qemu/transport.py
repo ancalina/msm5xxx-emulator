@@ -2252,6 +2252,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 and (legacy_upper_state is None or not legacy_upper_state.exists())
                 and device_domain('storage.boot_w18').has_boot_w18(detector_image)
                 and device_domain('storage.boot_w18').has_boot_w18(primary_seed))
+            shadow_rules = device_domain('memory.boot_shadow')
+            context_boot = []
+            if (bootstrap_binding is None and not high_stack_boot and not boot_inputs and
+                    'memory-profile=' in machine and 'signal-memory=' not in machine and
+                    'standalone-boot-events=' not in machine and
+                    not shadow_rules.has_boot_shadow_reset(detector_image)):
+                context_boot = shadow_rules.context_boot_properties(detector_image)
+                if context_boot and (primary_seed[:0x3000] != detector_image[:0x3000] or
+                                     (loader_exclude and loader_exclude[0] < 0x3000)):
+                    context_boot = []
             if high_stack_boot:
                 if boot_w18:
                     base, size = high_stack_ram
@@ -2321,6 +2331,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     base, size = high_stack_ram
                     machine += (f",signal-memory=ffff0000:2000,external-ram-base=0x{base:x},"
                                 f"external-ram-size=0x{size:x},standalone-boot-events=on")
+            elif context_boot:
+                machine += ',' + ','.join(context_boot)
             elif (boot_events_500 and 'memory-profile=' in machine and
                   'signal-memory=' not in machine and 'standalone-boot-events=' not in machine):
                 # shortcut: only the proven high stack and call window is mapped; upgrade when the SRAM extent is known.
@@ -2336,6 +2348,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                   'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
                 machine += ',signal-memory=ffffd000:1000'
+                copy = shadow_rules.handoff_copy(detector_image) if boot_input_shadow else None
+                if copy is not None and copy == shadow_rules.handoff_copy(primary_seed):
+                    source, target, size = copy
+                    machine += f':{source & ~0xfff:x}:1000:{target & ~0xfff:x}:1000'
+                    # Seed only the source. Guest stores initialize the destination.
+                    part = temporary / 'boot-copy-source.raw'
+                    offset = source & 0xffff
+                    part.write_bytes(primary_seed[offset:offset + size])
+                    escaped = str(part).replace(',', ',,')
+                    storage_args.extend(('-device', f'loader,file={escaped},addr=0x{source:x},force-raw=on'))
             if (bootstrap_binding is None and boot_inputs and 'memory-profile=' in machine and
                     'standalone-boot-events=' not in machine):
                 machine += ',standalone-boot-events=on'
@@ -2419,7 +2441,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
-                        "arm926" if high_stack_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
+                        "arm926" if high_stack_boot or context_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
                         else "ti925t"),
                     "-m", qemu_ram_argument(native_ram_size),
                     *(bootstrap_loader_args if bootstrap_binding is not None else (

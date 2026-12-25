@@ -73,3 +73,21 @@ Reset-linked board inputs expose the released GPIO levels at `0x48000040`,
 `0x60000044` strap defaults to the cold path, and `0x80005320` bit 4 marks the
 cold reset path. Where the high bootstrap initializer uses `0x60000100` and
 `0x63800000`, its traced control writes are retained as register state.
+
+## High reset calls and saved context
+
+An ARM reset path can also save its banked registers, read a retained flag,
+push a frame on a high stack, or set that stack before programming the event
+bank. A reachable literal load and BLX must resolve to the corresponding
+Thumb initializer in supplied low ROM. These paths use the writable shadow
+for calls, stack and reset stores. A banked save outside the shadow gets
+only its own page. Existing high-stack, NAND, signal-memory and board input
+routes keep precedence. The ARM CPU still selects exception vectors from
+its own control register. A high data access alone does not change vectors.
+
+For an ARM handoff that calls a word-copy loop, the loop's three literal
+references must resolve to adjacent source, destination and count fields
+in the shadow. When both spans occupy distinct pages above the shadow and
+below the handoff stack, the machine backs those pages and loads only the
+supplied source span from the active ROM. The guest executes the copy.
+Incomplete sources, overlapping pages and inconsistent tables are rejected.

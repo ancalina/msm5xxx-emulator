@@ -7,7 +7,95 @@ from capstone import CS_ARCH_ARM, CS_MODE_THUMB, Cs
 from capstone import arm as a
 
 from msm5xxx_emulator.detection.facts import facts_for
-from .boot_rules import has_boot_ebi_config_reset
+from msm5xxx_emulator.detection.startup_entry import reset_vector_entry
+from .boot_rules import _event_500_sequence, has_boot_ebi_config_reset, saved_context_address
+
+
+REQUIRES = {'controller_initializer': ('external_bus.boot_config', 'controller_initializer')}
+
+
+def _reset_calls(image: bytes):
+    """Yield high targets of reachable ARM LDR r0, literal / BLX r0 pairs."""
+    facts = facts_for(image)
+    entry = reset_vector_entry(facts)
+    if not entry or entry.isa != 'arm' or facts.base or entry.address >= 0x10000:
+        return
+    function = facts.function(entry, budget=512)
+    sites = {pc.address for pc in function.instructions}
+    for ref in function.literals:
+        pc = ref.instruction.address
+        if (pc + 4 in sites and ref.register == a.ARM_REG_R0 and
+                0xffff0000 <= ref.value < 0xffff3000 and
+                struct.unpack_from('<I', image, pc)[0] & 0xfffff000 == 0xe59f0000 and
+                struct.unpack_from('<I', image, pc + 4)[0] == 0xe12fff30):
+            yield function, ref.value - 0xffff0000
+
+
+def context_boot_properties(image: bytes) -> list[str]:
+    """Match reset scratch use and a high Thumb call to its ROM implementation."""
+    if len(image) < 0x3000 or image[3] != 0xea:
+        return []
+    entry = 8 + int.from_bytes(image[:3], 'little', signed=True) * 4
+    if entry < 0 or entry + 68 > min(len(image), 0x10000):
+        return []
+    context = saved_context_address(image, entry)
+    words = struct.unpack_from('<17I', image, entry)
+    flag = (words[0] & 0xfffff000 == 0xe59fb000 and words[1] == 0xe59ba000 and
+            words[3] == 0xe15a000b and words[5] & 0xfffff000 == 0xe59fd000 and
+            words[6:8] == (0xe24dd048, 0xe58de044))
+    push = (words[:2] == (0xe321f0d1, 0xe1a08000) and
+            words[14] & 0xfffff000 == 0xe59f0000 and words[15:] == (0xe1a0d000, 0xe92d1ff8))
+    if context is not None:
+        # Banked saves occupy up to 256 bytes in a single scratch page.
+        if context < 0xffff2000 or context & 3 or (context & 0xfff) > 0xf00:
+            return []
+    elif not (flag or push or _event_500_sequence(image, entry)):
+        return []
+
+    facts = facts_for(image)
+    if not facts.view.covers(0, 0x3000, phase='reset', bank='primary'):
+        return []
+    for function, target in _reset_calls(image):
+        if not target & 1:
+            continue
+        literals = {ref.instruction.address: ref.value for ref in function.literals}
+        if context is not None and literals.get(entry) != context:
+            return []
+        if flag:
+            # The retained word is immediately above the stack and its 72-byte frame.
+            stack = literals.get(entry + 20, 0)
+            if (stack & 3 or not 0xffff2000 + 72 <= stack <= 0xffff3000 - 8 or
+                    literals.get(entry) != stack + 4):
+                return []
+        if push:
+            stack = literals.get(entry + 56, 0)
+            if stack & 3 or not 0xffff2000 + 40 <= stack <= 0xffff3000:
+                return []
+        accesses = {(use.address, use.operation, use.width) for use in function.accesses}
+        if not accesses.intersection({(0x80001600, 'write', 4), (0x80000500, 'write', 4)}):
+            return []
+        at = target - 1
+        properties = ['boot-shadow=ram', 'standalone-boot-events=on']
+        if (context is not None and (0x600000b0, 'write', 4) in accesses and
+                _control_initializer(image, at)):
+            properties.append('boot-ebi-config=on')
+            if (0x58000070, 'read', 4) in accesses or (0x58000008, 'write', 2) in accesses:
+                properties.append('boot-board-580=on')
+        elif at + 24 <= 0x3000 and controller_initializer(image, at):
+            mode = 8
+            if (0x48000008, 'write', 4) in accesses:
+                mode |= 1
+                if (0x60000044, 'read', 4) in accesses:
+                    mode |= 2
+            properties.append(f'boot-inputs={mode:x}')
+        elif not (flag and at + 8 <= 0x3000 and
+                  facts.thumb_literal_value(at, 1) == 0x80001b00 and
+                  struct.unpack_from('<3H', image, at + 2) == (0xb520, 0x2001, 0x63c8)):
+            continue
+        if context is not None and context >= 0xffff3000:
+            properties.append(f'signal-memory={context & ~0xfff:x}:1000')
+        return properties
+    return []
 
 
 def _control_initializer(image: bytes, offset: int) -> bool:
@@ -209,4 +297,43 @@ def boot_shadow_low_ram_reset(image: bytes) -> tuple[int, int] | None:
             end = (end + 0xfff) & ~0xfff
             if base >= 0x10000 and 0 < end - base <= 0x10000:
                 return base, end - base
+    return None
+
+
+def handoff_copy(image: bytes) -> tuple[int, int, int] | None:
+    """Resolve a high ARM initializer's word-copy table outside the boot shadow."""
+    facts = facts_for(image)
+    if not facts.view.covers(0, 0x3000, phase='reset', bank='primary'):
+        return None
+    for _, at in _reset_calls(image):
+        if at & 3 or at + 8 > 0x3000:
+            continue
+        push, call = struct.unpack_from('<2I', image, at)
+        if push != 0xe92d4008 or call >> 24 != 0xeb:
+            continue
+        loop = at + 12 + int.from_bytes(image[at + 4:at + 7], 'little', signed=True) * 4
+        if not 0 <= loop <= 0x3000 - 48:
+            continue
+        words = struct.unpack_from('<12I', image, loop)
+        if (words[0] & 0xfffff000 != 0xe59f0000 or words[1] & 0xfffff000 != 0xe59f1000 or
+                words[2:5] != (0xe5900000, 0xe5911000, 0xe0802001) or
+                words[5] & 0xfffff000 != 0xe59f1000 or
+                words[6:] != (0xe5911000, 0xe1500002, 0x34913004, 0x34803004,
+                              0x3afffffb, 0xe12fff1e)):
+            continue
+        refs = [loop + i * 4 + 8 + (words[i] & 0xfff) for i in (5, 0, 1)]
+        if any(ref & 3 or ref + 4 > 0x3000 for ref in refs):
+            continue
+        table, dest, count = (struct.unpack_from('<I', image, ref)[0] for ref in refs)
+        if (table & 3 or not 0xffff0000 <= table <= 0xffff3000 - 12 or
+                (dest, count) != (table + 4, table + 8)):
+            continue
+        source, target, size = struct.unpack_from('<3I', image, table & 0xffff)
+        # shortcut: one page per span below the handoff stack, extend for larger proven tables.
+        if ((source | target | size) & 3 or not size or source >> 12 == target >> 12 or
+                any(not 0xffff3000 <= base < 0xffffd000 or (base & 0xfff) + size > 0x1000
+                    for base in (source, target)) or
+                not facts.view.covers(source & 0xffff, size, phase='reset', bank='primary')):
+            continue
+        return source, target, size
     return None

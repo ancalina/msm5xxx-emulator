@@ -153,6 +153,20 @@ def has_boot_event_500_reset(image: bytes) -> bool:
     return False
 
 
+def saved_context_address(image: bytes, entry: int) -> int | None:
+    """Resolve the base used to save registers, CPSR and SPSR on reset."""
+    if entry < 0 or entry + 32 > min(len(image), 0x10000):
+        return None
+    words = struct.unpack_from('<8I', image, entry)
+    if words[1:] != (0xe8ac67ff, 0xe10fb000, 0xe8ac0800, 0xe14fb000,
+                      0xe8ac0800, 0xe10f1000, 0xe3c1201f):
+        return None
+    literal = entry + 8 + (words[0] & 0xfff)
+    if words[0] & 0xfffff000 != 0xe59fc000 or literal > len(image) - 4:
+        return None
+    return struct.unpack_from('<I', image, literal)[0]
+
+
 def has_high_context_reset(image: bytes) -> bool:
     """Find reset context stores and their high stack and control literals."""
     if len(image) < 4:
@@ -164,15 +178,7 @@ def has_high_context_reset(image: bytes) -> bool:
     if displacement & 0x02000000:
         displacement -= 0x04000000
     entry = 8 + displacement
-    if entry < 0 or entry + 32 > min(len(image), 0x10000):
-        return False
-    words = struct.unpack_from('<8I', image, entry)
-    if words[1:] != (0xe8ac67ff, 0xe10fb000, 0xe8ac0800, 0xe14fb000,
-                      0xe8ac0800, 0xe10f1000, 0xe3c1201f):
-        return False
-    literal = entry + 8 + (words[0] & 0xfff)
-    if (words[0] & 0xfffff000 != 0xe59fc000 or literal > len(image) - 4 or
-            struct.unpack_from('<I', image, literal)[0] != 0xffff2f00):
+    if saved_context_address(image, entry) != 0xffff2f00:
         return False
     # shortcut: only the nearby reset sequence is scanned; upgrade when later boot flow is linked.
     return any(_event_500_sequence(image, pc, stack)

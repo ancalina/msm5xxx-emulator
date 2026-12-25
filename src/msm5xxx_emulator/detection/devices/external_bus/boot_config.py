@@ -38,6 +38,18 @@ def _controller_tail(image: bytes, at: int) -> bool:
             store(7, a.ARM_REG_R1, a.ARM_REG_R0, 0x2c))
 
 
+def controller_initializer(image: bytes, at: int) -> bool:
+    """Match the paired memory controller and auxiliary port writes."""
+    facts = facts_for(image)
+    if not facts.view.covers(at, 24, phase='reset', bank='primary'):
+        return False
+    words = struct.unpack_from('<4H', image, at)
+    return (words[0] & 0xff00 == 0x4900 and words[1] & 0xff00 == 0x4800 and
+            words[2] & 0xff00 == 0xb500 and words[3] == 0x6001 and
+            facts.thumb_literal_value(at + 2, 0) == 0x60000100 and
+            _controller_tail(image, at + 8))
+
+
 def boot_config_inputs(image: bytes) -> frozenset[int]:
     if len(image) < 4:
         return frozenset()
@@ -111,14 +123,8 @@ def config_boot_features(image: bytes) -> tuple[bool, bool]:
                 if (ref <= len(image) - 4 and facts.view.covers(ref, 4, phase='reset', bank='primary') and
                         0xffff0000 <= struct.unpack_from('<I', image, ref)[0] < 0xffff3000):
                     shadow = True
-            if (words[0] & 0xff00 == 0x4900 and words[1] & 0xff00 == 0x4800 and
-                    words[2] & 0xff00 == 0xb500 and words[3] == 0x6001 and
-                    at + 24 <= len(image) and facts.view.covers(at, 24, phase='reset', bank='primary') and
-                    _controller_tail(image, at + 8)):
-                ref = ((at + 6) & ~3) + (words[1] & 0xff) * 4
-                if (ref <= len(image) - 4 and facts.view.covers(ref, 4, phase='reset', bank='primary') and
-                        struct.unpack_from('<I', image, ref)[0] == 0x60000100):
-                    shadow = controller = True
+            if controller_initializer(image, at):
+                shadow = controller = True
         elif 0x80005320 in inputs and at + 28 <= len(image):
             words = struct.unpack_from('<7I', image, at)
             if (words[0] == 0xe92d4008 and words[1] & 0xff000000 == 0xeb000000 and
