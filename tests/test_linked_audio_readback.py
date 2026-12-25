@@ -147,6 +147,35 @@ class LinkedReadbackRecognitionTests(unittest.TestCase):
         struct.pack_into('<H', image, noop, 0x2000)
         self.assertIsNone(find_linked_ma3_readback(bytes(image)))
 
+    def _delayed_image(self, delay=0x800, status_delay=None):
+        """Accessors that wait in one helper; the reader reports a failed wait before its last read."""
+        image = bytearray(_synthetic_profile_image())
+        image[delay:delay + 4] = _code(0x3801, 0x4770)
+        for entry, kind, port in ((0x600, 'write', 0), (0x620, 'write', 2), (0x640, 'read', 2), (0x660, 'read', 0)):
+            code = (_code(*_base_setup(), 0xb500, 0x7008 | port << 6, 0, 0, 0xbc08, 0x4718) if kind == 'write' else
+                    _code(*_base_setup(), 0xb580, 0x780f | port << 6, 0, 0, 0x1c38, 0xbc80, 0xbc08, 0x4718))
+            image[entry:entry + len(code)] = code
+            _put_bl(image, entry + 8, status_delay if status_delay and entry == 0x660 else delay)
+        image[0x2c4:0x2c8] = _code(0x46c0, 0x46c0)
+        _put_bl(image, 0x2b8, 0x900)
+        _put_bl(image, 0x2d8, 0x640)
+        return image
+
+    def test_accessors_may_share_one_delay_and_report_a_failed_wait(self) -> None:
+        profile = find_linked_ma3_readback(bytes(self._delayed_image()))
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile['sites'], {'write_0': [0x606], 'write_2': [0x626], 'read_2': [0x646], 'read_0': [0x666]})
+        self.assertIn((0x200, 0xdc), profile['nor_dependencies'])
+
+    def test_delay_must_be_shared_and_touch_no_port(self) -> None:
+        image = self._delayed_image(status_delay=0x840)
+        image[0x840:0x844] = _code(0x3801, 0x4770)
+        self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+        image = self._delayed_image()
+        image[0x800:0x808] = _leaf('read')
+        self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+        self.assertIsNone(find_linked_ma3_readback(bytes(self._delayed_image()[:0x2d8])))
+
     def test_data_stride_comes_from_matching_read_and_write_accessors(self) -> None:
         image = bytearray(_synthetic_profile_image())
         image[0x620:0x628] = _leaf('write', 4)
