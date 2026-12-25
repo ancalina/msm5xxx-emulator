@@ -143,6 +143,31 @@ class PolledHalfwordKeypadTests(unittest.TestCase):
                       bytes(broken), good[:SCAN + 0x120], good[:SCAN + 0x210], good[:0x3110], good[:0x4F00]):
             self.assertIsNone(polled_halfword_rows.find_shared_port_keypad(image))
 
+    def test_fold_keeps_pressed_pin_and_remapped_key_releases_its_cell(self):
+        class Host(TransportInput):
+            config = SimpleNamespace(board_status_input=BoardStatusInput(0x03000720, 0x5e, 0x5e))
+            matrix_input_profile = {'fold_mask': 8, 'status_key_masks': {8: 2}}
+            board_status_snapshot = {'level': 0x5c}
+            matrix_held = {8: (0x31, 1, 1)}
+            def _set_board_input_level(self, level, endpoint=0):
+                self.board_status_snapshot = {'level': level}
+                return True
+            def _set_input_contact(self, bit, pressed, position, sideband):
+                return self.matrix_held.pop(bit, None) is not None and not pressed
+        host = Host()
+        self.assertTrue(host.fold_is_open())
+        self.assertTrue(host.set_fold(False))
+        self.assertEqual(host.board_status_snapshot["level"], 0x54)
+        self.assertFalse(host.fold_is_open())
+        self.assertTrue(host.set_key(8, False))
+        self.assertFalse(host.matrix_held)
+        host.matrix_input_profile = {'end_status_levels': (2, 0x82), 'fold_mask': 2}
+        host.board_status_snapshot = {'level': 0x80}
+        self.assertTrue(host.set_key(7, True, 0x51))
+        self.assertEqual(host.board_status_snapshot["level"], 0)
+        self.assertTrue(host.set_key(7, False))
+        self.assertEqual(host.board_status_snapshot["level"], 0x80)
+
     def test_status_keys_keep_the_fold_level(self):
         levels = []
         class Host(TransportInput):
