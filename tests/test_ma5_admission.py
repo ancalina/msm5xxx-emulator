@@ -64,9 +64,11 @@ class Ma5AdmissionTests(unittest.TestCase):
                 self.assertNotIn("audio-sites=", value)
                 self.assertIn("experimental-ma5-target-rate-hz=48000", value)
 
-    def test_unknown_sources_and_disabled_pcm_remain_unselected(self):
+    def test_mute_preserves_only_qualified_readback(self):
         self.assertEqual(self.select(_profile("unclassified")), (None, None))
-        self.assertEqual(self.select(_profile(), audio_pcm=False), (None, None))
+        self.assertEqual(self.select(_profile("unclassified"), audio_pcm=False), (None, None))
+        self.assertEqual(self.select(_profile(), audio_pcm=False),
+                         (self.select(_profile())[0] + ",audio-pcm=off", None))
         wrong_stride = _profile("local-counter-literal-data-v1", 2)
         self.assertEqual(self.select(wrong_stride), (None, "aperture-unmapped-or-conflicting"))
 

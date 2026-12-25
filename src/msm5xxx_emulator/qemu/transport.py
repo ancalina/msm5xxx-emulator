@@ -1078,7 +1078,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.audio_native = True
         ma3_indexed_ram_profile = device_domain('audio.selection').indexed_ram_profile(audio, self.config)
         ma5_property = None
-        ma5_auto_profile = False
+        ma5_auto_pcm = False
         ma5_auto_irq = False
         # A dump may continue into a RAM copy, whose addresses are not constants.
         ma5_image = source_prefix(detector_image, self.config.flash_size)
@@ -1112,7 +1112,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             ma5_property, ma5_reason = qemu_ma5_temporary_auto_property(
                 ma5_image, self.config, audio_pcm=audio_pcm,
                 upper_nor_present=audio_upper_nor)
-            ma5_auto_profile = ma5_property is not None
+            ma5_auto_pcm = ma5_property is not None and audio_pcm
             if ma5_property is not None:
                 ma5_auto_irq = device_domain('audio.selection').automatic_irq(ma5_image)
                 self.config.detection_notes.append(
@@ -1125,7 +1125,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"QEMU temporary MA5 class rejected: {ma5_reason}; native fallback retained")
         if ma5_property is not None:
             machine += "," + ma5_property
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 machine += ",experimental-ma5-pcm-output=on"
                 self.audio_native = True
                 self.audio_native_ma5_pcm = True
@@ -1133,10 +1133,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     "QEMU MA5 PCM: bounded uploaded WT subset; 48 kHz PC-model "
                     "converted to 44.1 kHz with linear interpolation; unsupported "
                     "voices skipped locally; sample clock is not silicon-calibrated")
-                if not audio_pcm:
-                    machine += ",audio-pcm=off"
-                elif (audio_stream and (audio_listener is not None or
-                                        audio_qemu_socket is not None)):
+                if audio_stream and (audio_listener is not None or audio_qemu_socket is not None):
                     self.audio_stream_enabled = True
                     self.audio_stream_status = "pending"
                     machine += ",audio-stream-chardev=audio"
@@ -1221,7 +1218,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     str(audio.get("reject_reason") or "rejected")
                 )
         if ma5_property is not None:
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 if not self.audio_stream_enabled:
                     self.audio_stream_status = "native"
                     self.audio_stream_reject_reason = None
