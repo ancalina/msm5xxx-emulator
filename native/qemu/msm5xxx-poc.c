@@ -1142,7 +1142,7 @@ static void msm5xxx_poc_a80_update(MSM5xxxPOCMachineState *s)
 /* split-source: 1ed1356bcee7ed9e */
 
 
-static void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
+void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
 {
     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 

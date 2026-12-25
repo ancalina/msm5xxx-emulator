@@ -2414,4 +2414,6 @@ bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
                                             Error **errp);
 
+void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s);
+
 #endif
