@@ -1145,7 +1145,9 @@ class DisplayControllerMixin:
         secondary_data = (panel is not None and panel.committed
                           and size in (1, 2)
                           and address == panel.port + panel.data_offset)
-        if not (parallel_data or page_data or secondary_data or packed_rect):
+        window_fifo = (self._lcd_window_fifo_words()
+                       if (address, size) == (0x02800004, 2) else 0)
+        if not (parallel_data or page_data or secondary_data or packed_rect or window_fifo):
             return
         if any(getattr(self, name, None) is not None for name in (
                 "_lcd_legacy_panel", "_lcd_source_window_panel", "_lcd_packed_cursor12_panel",
@@ -1183,7 +1185,10 @@ class DisplayControllerMixin:
             return
         if self._lcd_selector_reacquire_index is not None:
             return
-        if page_data:
+        if window_fifo:
+            self._lcd_fast_window_words = window_fifo
+            self._lcd_fast_write = (address, size, self._lcd_fast_window_fifo)
+        elif page_data:
             self._lcd_fast_write = (address, size, self._lcd_page_feed_data)
         elif parallel_data:
             # This halfword aperture has no starting probe. A preceding slow
@@ -1198,6 +1203,32 @@ class DisplayControllerMixin:
                 # event; the next command always invalidates this binding.
                 write = self._lcd_unhandled_parallel_data
             self._lcd_fast_write = (address, size, write)
+
+    def _lcd_window_fifo_words(self) -> int:
+        """Words of the open 0x43/0x42 window once its port owns the display, else 0."""
+        commands = getattr(self, "_lcd_028_legacy_commands", ())
+        if (not getattr(self, "_lcd_028_window_fifo_qualified", False) or len(commands) != 6
+                or commands[0] != 0x43 or commands[3] != 0x42
+                or tuple(self._lcd_recent_commands)[-6:] != commands
+                or getattr(self._lcd_b0_source_page, "owns_primary", False)
+                or getattr(self.config, "display_geometry_source", "")
+                not in ("runtime:window-fifo", "source-window-fifo-clear")):
+            return 0
+        x0, x1, y0, y1 = *commands[1:3], *commands[4:]
+        if not (0 <= x0 <= x1 < self.config.width and 0 <= y0 <= y1 < self.config.height):
+            return 0
+        return (x1 - x0 + 1) * (y1 - y0 + 1)
+
+    def _lcd_fast_window_fifo(self, address: int, size: int, value: int) -> bool:
+        # Only collect words here; the full router draws and publishes on the last one.
+        port = (address, size)
+        stream = self._lcd_raw_streams.get(port)
+        count = self._lcd_raw_counts[port] + 1
+        if stream is None or count >= self._lcd_fast_window_words:
+            return False
+        stream.append(value & 0xFFFF)
+        self._lcd_raw_counts[port] = count
+        return True
 
     def _lcd_unhandled_parallel_data(self, address: int, size: int, value: int) -> bool:
         # Telemetry flushes can change the shared protocol between LCD writes.
