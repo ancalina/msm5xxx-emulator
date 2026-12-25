@@ -32,6 +32,7 @@ static uint64_t msm5xxx_poc_external_intel_probe_read(void *opaque,
 /* split-source-end: cb8cbce1930adf03 */
 
 
+/* split-source: 89d8ffd645d81313 */
 /* The page-program part answers its ID at the chip base as well as in the
  * file system window, which has its own pflash device.
  */
@@ -44,6 +45,9 @@ static uint64_t msm5xxx_poc_page_nor_read(void *opaque, hwaddr offset, unsigned 
     }
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->nor), offset, size);
 }
+/* split-source-end: 89d8ffd645d81313 */
+/* split-source: 56eab1af4e0719ce */
+
 
 static void msm5xxx_poc_page_nor_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
 {
@@ -53,6 +57,9 @@ static void msm5xxx_poc_page_nor_write(void *opaque, hwaddr offset, uint64_t val
         memory_region_rom_device_set_romd(&s->nor, value == 0xff);
     }
 }
+/* split-source-end: 56eab1af4e0719ce */
+/* split-source: ec46b15d684ea381 */
+
 
 static const MemoryRegionOps msm5xxx_poc_page_nor_ops = {
     .read = msm5xxx_poc_page_nor_read,
@@ -61,6 +68,9 @@ static const MemoryRegionOps msm5xxx_poc_page_nor_ops = {
     .valid = { .min_access_size = 1, .max_access_size = 4 },
     .impl = { .min_access_size = 1, .max_access_size = 2 },
 };
+/* split-source-end: ec46b15d684ea381 */
+/* split-source: 2a68037e7c4ff78d */
+
 
 static void msm5xxx_poc_page_nor_reset(void *opaque)
 {
@@ -68,6 +78,7 @@ static void msm5xxx_poc_page_nor_reset(void *opaque)
 
     memory_region_rom_device_set_romd(&s->nor, true);
 }
+/* split-source-end: 2a68037e7c4ff78d */
 /* split-source: 0613180a444ecbce */
 
 
@@ -1177,7 +1188,7 @@ static void msm5xxx_poc_a80_update(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 8edc37204b168789 */
-/* split-source: 1ed1356bcee7ed9e */
+/* split-source: 46b3dc5a6bdc1b1e */
 
 
 void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
@@ -1189,7 +1200,7 @@ void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
     s->a80_clock_ns = now;
     msm5xxx_poc_a80_update(s);
 }
-/* split-source-end: 1ed1356bcee7ed9e */
+/* split-source-end: 46b3dc5a6bdc1b1e */
 /* split-source: fed25cf38c77cd72 */
 
 
@@ -1397,7 +1408,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: 1757b229743ae291 */
+/* split-source: cc0aa6b009d8a0ba */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -4251,7 +4262,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: 1757b229743ae291 */
+/* split-source-end: cc0aa6b009d8a0ba */
 /* split-source: a6804404495b6148 */
 
 
@@ -4276,7 +4287,7 @@ static void msm5xxx_poc_instance_init(Object *obj)
     msm5xxx_fingers_reset(&s->fingers);
 }
 /* split-source-end: a6804404495b6148 */
-/* split-source: 04c62147bf02a0be */
+/* split-source: c96302328746f39a */
 
 
 static void msm5xxx_poc_instance_finalize(Object *obj)
@@ -4442,7 +4453,7 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     g_free(s->decoder_traffic_frame_description);
     g_free(s->traffic_service_description);
 }
-/* split-source-end: 04c62147bf02a0be */
+/* split-source-end: c96302328746f39a */
 /* split-source: b244bb8e73aa474c */
 
 

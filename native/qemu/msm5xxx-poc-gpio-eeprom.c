@@ -498,7 +498,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
     return acknowledged;
 }
 /* split-source-end: 5b585e99905505cd */
-/* split-source: 7cff2b22f01541ce */
+/* split-source: 50477120aa07a714 */
 
 
 /* Qualify the GPIO source from its live pin and parent-controller registers. */
@@ -583,7 +583,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
-/* split-source-end: 7cff2b22f01541ce */
+/* split-source-end: 50477120aa07a714 */
 /* split-source: 47565898b641a862 */
 
 
