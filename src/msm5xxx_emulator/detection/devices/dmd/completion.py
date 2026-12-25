@@ -51,13 +51,17 @@ def is_dmd_download_5500_diagnostic(image: bytes, entry: int) -> bool:
         0: bytes.fromhex("b0b50020"),
         8: bytes.fromhex("00230028164908d00888032804dc002200211448"),
         0x20: bytes.fromhex("0ce013480288"),
-        0x27: bytes.fromhex("2a0cd00988032905dc01880e4864222430"),
+        0x27: bytes.fromhex("2a0cd00988032905dc01880e48"),
+        0x35: bytes.fromhex("222430"),
         0x3c: bytes.fromhex("0020b0bc08bc18470b481c1c8380"),
         0x4e: bytes.fromhex("0a4f0a4d02e0381c"),
         0x5a: bytes.fromhex("e889084b9842f8d1ec810120eae7"),
         0x70: DMD_DOWNLOAD_5500_LITERALS,
     }
     if not all(image[entry + offset:entry + offset + len(value)] == value for offset, value in fixed.items()):
+        return False
+    # The number only labels the report that the next call makes.
+    if image[entry + 0x34] not in (0x64, 0x6C):
         return False
     facts = facts_for(image)
     if not all(facts.thumb_call_target(entry + offset) is not None for offset in (4, 0x1c, 0x38, 0x4a, 0x56)):
