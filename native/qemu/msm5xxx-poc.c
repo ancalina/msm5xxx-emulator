@@ -1712,6 +1712,13 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("matrix third port requires non-overlapping rows in the same sense bank");
         exit(EXIT_FAILURE);
     }
+    if (s->matrix_input_wire_decoder &&
+        (!s->matrix_input_wires || s->matrix_input_wire_port[1] ||
+         s->matrix_input_wire_port[2] || s->matrix_input_wire_row_map_enabled ||
+         s->matrix_input_rows > 7)) {
+        error_report("matrix-line-decoder requires up to three row pins on one port");
+        exit(EXIT_FAILURE);
+    }
     if (s->matrix_key_irq_mask &&
         (!s->matrix_input_wires || !s->matrix_contact_input_enabled ||
          !s->rex_irq_c80 ||

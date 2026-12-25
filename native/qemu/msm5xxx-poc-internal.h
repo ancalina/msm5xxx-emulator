@@ -1382,6 +1382,7 @@ struct MSM5xxxPOCMachineState {
     bool matrix_input_wire_row_map_enabled;
     bool matrix_input_wire_sense_bitmap_enabled;
     uint32_t matrix_key_irq_slot, matrix_key_irq_callback;
+    bool matrix_input_wire_decoder;
     uint16_t matrix_key_irq_mask;
     bool matrix_input_halfword;
     bool matrix_contact_input_enabled;
@@ -2219,6 +2220,8 @@ char *msm5xxx_poc_get_matrix_third_port(Object *obj, Error **errp);
 void msm5xxx_poc_set_matrix_third_port(Object *obj, const char *value,
                                               Error **errp);
 char *msm5xxx_poc_get_matrix_key_irq(Object *obj, Error **errp);
+bool msm5xxx_poc_get_matrix_line_decoder(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_line_decoder(Object *obj, bool value, Error **errp);
 void msm5xxx_poc_set_matrix_key_irq(Object *obj, const char *value,
                                            Error **errp);
 char *msm5xxx_poc_get_matrix_halfword_wire_registers(Object *obj,
