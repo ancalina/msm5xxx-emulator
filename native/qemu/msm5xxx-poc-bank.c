@@ -9,56 +9,55 @@ struct MSM5xxxPOCBankRange {
     MSM5xxxPOCBankReadFn read;
     MSM5xxxPOCBankWriteFn write;
     void *opaque;
-    MSM5xxxPOCMachineState *machine;
+    MemoryRegion *backing;
+    uint32_t base;
     MemoryRegion mr;
     MSM5xxxPOCBankRegStat *stats;
     struct MSM5xxxPOCBankRange *next;
 };
 
-uint64_t msm5xxx_poc_bank_ram_read(MSM5xxxPOCMachineState *s,
-                                   uint32_t chip_offset, unsigned size)
+uint64_t msm5xxx_poc_bank_ram_read(MemoryRegion *ram,
+                                   uint32_t offset, unsigned size)
 {
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint8_t *bytes = memory_region_get_ram_ptr(ram);
     uint64_t value = 0;
 
-    if (!msm || size > 8 || chip_offset >= MSM5XXX_POC_MSM_SIZE ||
-        size > MSM5XXX_POC_MSM_SIZE - chip_offset) {
+    if (!bytes || size > 8 || (uint64_t)offset + size > memory_region_size(ram)) {
         return 0;
     }
     for (unsigned i = 0; i < size; i++) {
-        value |= (uint64_t)msm[chip_offset + i] << (i * 8);
+        value |= (uint64_t)bytes[offset + i] << (i * 8);
     }
     return value;
 }
 
-void msm5xxx_poc_bank_ram_write(MSM5xxxPOCMachineState *s,
-                                uint32_t chip_offset, uint64_t value,
+void msm5xxx_poc_bank_ram_write(MemoryRegion *ram,
+                                uint32_t offset, uint64_t value,
                                 unsigned size)
 {
-    uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+    uint8_t *bytes = memory_region_get_ram_ptr(ram);
 
-    if (!msm || size > 8 || chip_offset >= MSM5XXX_POC_MSM_SIZE ||
-        size > MSM5XXX_POC_MSM_SIZE - chip_offset) {
+    if (!bytes || size > 8 || (uint64_t)offset + size > memory_region_size(ram)) {
         return;
     }
     for (unsigned i = 0; i < size; i++) {
-        msm[chip_offset + i] = (uint8_t)(value >> (i * 8));
+        bytes[offset + i] = (uint8_t)(value >> (i * 8));
     }
-    memory_region_set_dirty(&s->msm, chip_offset, size);
+    memory_region_set_dirty(ram, offset, size);
 }
 
 static uint64_t msm5xxx_poc_bank_mmio_read(void *opaque, hwaddr offset,
                                            unsigned size)
 {
     MSM5xxxPOCBankRange *range = opaque;
-    MSM5xxxPOCMachineState *s = range->machine;
     uint32_t reg_offset = (uint32_t)offset;
     uint64_t value;
 
     if (range->read) {
         value = range->read(range->opaque, reg_offset, size);
     } else {
-        value = msm5xxx_poc_bank_ram_read(s, range->offset + reg_offset, size);
+        value = msm5xxx_poc_bank_ram_read(range->backing,
+                                          range->offset + reg_offset, size);
     }
     if (offset < range->size) {
         msm5xxx_poc_bank_stat_record(
@@ -72,7 +71,6 @@ static void msm5xxx_poc_bank_mmio_write(void *opaque, hwaddr offset,
                                         uint64_t value, unsigned size)
 {
     MSM5xxxPOCBankRange *range = opaque;
-    MSM5xxxPOCMachineState *s = range->machine;
     uint32_t reg_offset = (uint32_t)offset;
 
     if (offset < range->size) {
@@ -83,7 +81,8 @@ static void msm5xxx_poc_bank_mmio_write(void *opaque, hwaddr offset,
     if (range->write) {
         range->write(range->opaque, reg_offset, value, size);
     } else {
-        msm5xxx_poc_bank_ram_write(s, range->offset + reg_offset, value, size);
+        msm5xxx_poc_bank_ram_write(range->backing, range->offset + reg_offset,
+                                    value, size);
     }
 }
 
@@ -106,37 +105,43 @@ static const MemoryRegionOps msm5xxx_poc_bank_ops = {
 void msm5xxx_poc_bank_register(MSM5xxxPOCMachineState *s,
                                const MSM5xxxPOCBankRangeDesc *desc)
 {
-    const char *err = msm5xxx_poc_bank_validate_desc(desc, MSM5XXX_POC_MSM_SIZE);
-    if (!s || !memory_region_get_ram_ptr(&s->msm)) {
-        error_report("chip register bank requires initialized chip RAM");
+    uint32_t window = desc && desc->window_base ? desc->window_base :
+                      MSM5XXX_POC_MSM_BASE;
+    MemoryRegion *backing = NULL;
+    const char *err;
+
+    if (s && window == MSM5XXX_POC_MSM_BASE) {
+        backing = &s->msm;
+    } else if (s && window == MSM5XXX_POC_BOOTSTRAP_BASE) {
+        backing = &s->bootstrap;
+    } else if (s && window == 0x0a000000 && s->external_cs0a_enabled) {
+        backing = &s->external_cs0a;
+    }
+    if (!backing || !memory_region_get_ram_ptr(backing)) {
+        error_report("chip register bank requires initialized window RAM");
         exit(EXIT_FAILURE);
     }
+    err = msm5xxx_poc_bank_validate_desc(desc, memory_region_size(backing));
     if (err) {
         error_report("chip register bank invalid range '%s': %s",
                      (desc && desc->name) ? desc->name : "", err);
         exit(EXIT_FAILURE);
     }
+    uint32_t base = window + desc->offset;
     for (MSM5xxxPOCBankRange *cur = s->bank_ranges_head; cur; cur = cur->next) {
-        if (msm5xxx_poc_bank_ranges_overlap(cur->offset, cur->size,
-                                            desc->offset, desc->size)) {
+        if (msm5xxx_poc_bank_ranges_overlap(cur->base, cur->size,
+                                            base, desc->size)) {
             error_report("chip register bank range '%s' [0x%08x..0x%08x) "
                          "overlaps registered range '%s' [0x%08x..0x%08x)",
-                         desc->name,
-                         (unsigned)(MSM5XXX_POC_MSM_BASE + desc->offset),
-                         (unsigned)(MSM5XXX_POC_MSM_BASE + desc->offset +
-                                    desc->size),
-                         cur->name,
-                         (unsigned)(MSM5XXX_POC_MSM_BASE + cur->offset),
-                         (unsigned)(MSM5XXX_POC_MSM_BASE + cur->offset +
-                                    cur->size));
+                         desc->name, base, base + desc->size,
+                         cur->name, cur->base, cur->base + cur->size);
             exit(EXIT_FAILURE);
         }
     }
 
-    hwaddr base = (hwaddr)MSM5XXX_POC_MSM_BASE + desc->offset;
     MemoryRegionSection section = memory_region_find(get_system_memory(),
                                                      base, desc->size);
-    bool owned = section.mr == &s->msm &&
+    bool owned = section.mr == backing &&
                  section.offset_within_address_space == base &&
                  section.offset_within_region == desc->offset &&
                  int128_eq(section.size, int128_make64(desc->size));
@@ -144,7 +149,7 @@ void msm5xxx_poc_bank_register(MSM5xxxPOCMachineState *s,
         char *conflict_name = NULL;
         hwaddr conflict_addr = base;
 
-        if (section.mr == &s->msm &&
+        if (section.mr == backing &&
             int128_lt(section.size, int128_make64(desc->size))) {
             conflict_addr = base + int128_get64(section.size);
             MemoryRegionSection probe = memory_region_find(
@@ -178,7 +183,8 @@ void msm5xxx_poc_bank_register(MSM5xxxPOCMachineState *s,
     range->read = desc->read;
     range->write = desc->write;
     range->opaque = desc->opaque;
-    range->machine = s;
+    range->backing = backing;
+    range->base = base;
     range->stats = g_new0(MSM5xxxPOCBankRegStat, desc->size);
 
     memory_region_init_io(&range->mr, OBJECT(s), &msm5xxx_poc_bank_ops, range,
@@ -231,7 +237,7 @@ static char *msm5xxx_poc_get_bank_access_summary(Object *obj, Error **errp)
         append_json_escaped(out, r->name);
         g_string_append_printf(out, ",\"base\":\"0x%08x\",\"offset\":\"0x%x\","
                                "\"size\":%u,\"registers\":[",
-                               (unsigned)(MSM5XXX_POC_MSM_BASE + r->offset),
+                               r->base,
                                r->offset, r->size);
         bool first_reg = true;
         for (uint32_t off = 0; off < r->size; off++) {
@@ -248,7 +254,7 @@ static char *msm5xxx_poc_get_bank_access_summary(Object *obj, Error **errp)
                 "{\"offset\":\"0x%x\",\"address\":\"0x%08x\","
                 "\"reads\":%" PRIu64 ",\"writes\":%" PRIu64 ","
                 "\"first_ns\":%" PRIu64 ",\"last_value\":\"0x%" PRIx64 "\"}",
-                off, (unsigned)(MSM5XXX_POC_MSM_BASE + r->offset + off),
+                off, r->base + off,
                 st->reads, st->writes, st->first_access_ns, st->last_value);
         }
         g_string_append(out, "]}");

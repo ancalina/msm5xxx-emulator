@@ -942,7 +942,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "external-cs0a",
         msm5xxx_poc_get_external_cs0a, msm5xxx_poc_set_external_cs0a);
     object_class_property_set_description(oc, "external-cs0a",
-        "Experimental contract: enable the 4 KiB 0x0a000000 chip-select RAM window");
+        "Enable the 4 KiB 0x0a000000 external bus controller page");
     object_class_property_add_bool(oc, "external-indexed-18",
         msm5xxx_poc_get_external_indexed_18, msm5xxx_poc_set_external_indexed_18);
     object_class_property_set_description(oc, "external-indexed-18",
