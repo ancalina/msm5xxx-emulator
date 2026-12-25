@@ -3,7 +3,7 @@ import struct
 import unittest
 
 from msm5xxx_emulator.detection.register_access import RegisterAccess
-from msm5xxx_emulator.detection.register_polls import register_polls
+from msm5xxx_emulator.detection.fact_register_polls import register_polls
 
 
 class RegisterPollTests(unittest.TestCase):
