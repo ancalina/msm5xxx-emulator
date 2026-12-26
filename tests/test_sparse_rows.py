@@ -963,6 +963,16 @@ class SparseRowScannerTests(unittest.TestCase):
         _put16(image, sites["sense"] - 6, 0x2500)
         self.assertEqual(find_sparse_row_scanners(image), [])
 
+    def test_seven_row_register_counter_may_be_bounded_only_by_the_footer(self):
+        image, sites = _seven_row_image()
+        expected = find_sparse_row_scanners(image)[0]["row_wire_order"]
+        for site in (sites["loop"], sites["loop"] + 2):
+            _put16(image, site, 0x46C0)  # NOP over CMP r5, #7 and its branch.
+        self.assertEqual([profile["row_wire_order"] for profile in find_sparse_row_scanners(image)], [expected])
+
+        _put16(image, 0x404, 0x2501)  # The scan no longer starts at row zero.
+        self.assertEqual(find_sparse_row_scanners(image), [])
+
     def test_seven_row_stack_counter_projects_and_rejects_broken_lifecycle(self):
         image, sites = _seven_row_image(stack_counter=True)
         profiles = find_sparse_row_scanners(image)
