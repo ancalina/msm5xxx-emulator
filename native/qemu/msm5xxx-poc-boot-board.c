@@ -48,6 +48,12 @@ static bool boot_board_valid(hwaddr offset, unsigned size)
 {
     hwaddr reg = offset & ~3ull;
 
+    if (size == 1) {
+        return offset == 0x40 || offset == 0x44 || offset == 0x70;
+    }
+    if (size == 2 && offset >= 0x20 && offset <= 0x2c && !(offset & 3)) {
+        return true;
+    }
     return (size == 2 || size == 4) && !(offset & (size - 1)) &&
            (reg == 0 || reg == 4 || reg == 8 || reg == 0xc ||
             reg == 0x60 || reg == 0x64 || reg == 0x70);
@@ -62,8 +68,8 @@ static MemTxResult boot_board_read(void *opaque, hwaddr offset, uint64_t *value,
         return MEMTX_DECODE_ERROR;
     }
     *value = board->registers[offset / 4] >> ((offset & 3) * 8);
-    if (size == 2) {
-        *value &= 0xffff;
+    if (size < 4) {
+        *value &= (1u << (size * 8)) - 1;
     }
     return MEMTX_OK;
 }
@@ -73,7 +79,7 @@ static MemTxResult boot_board_write(void *opaque, hwaddr offset, uint64_t value,
 {
     MSM5xxxBootBoard *board = opaque;
     unsigned shift = (offset & 3) * 8;
-    uint32_t mask = size == 4 ? UINT32_MAX : 0xffffu << shift;
+    uint32_t mask;
 
     if (!boot_board_valid(offset, size)) {
         return MEMTX_DECODE_ERROR;
@@ -82,6 +88,7 @@ static MemTxResult boot_board_write(void *opaque, hwaddr offset, uint64_t value,
     if ((offset & ~3ull) != 0x70) {
         uint32_t *reg = &board->registers[offset / 4];
 
+        mask = size == 4 ? UINT32_MAX : ((1u << (size * 8)) - 1) << shift;
         *reg = (*reg & ~mask) | (((uint32_t)value << shift) & mask);
     }
     return MEMTX_OK;
@@ -91,8 +98,8 @@ static const MemoryRegionOps boot_board_ops = {
     .read_with_attrs = boot_board_read,
     .write_with_attrs = boot_board_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 2, .max_access_size = 4 },
-    .impl = { .min_access_size = 2, .max_access_size = 4 },
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+    .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
 
 static void boot_board_reset(MSM5xxxPOCMachineState *s)

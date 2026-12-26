@@ -37,17 +37,17 @@ void msm5xxx_poc_block_register(MSM5xxxPOCBlock *block);
     for (MSM5xxxPOCBlock *b = msm5xxx_poc_blocks; b; b = b->next)
 
 /*
- * Overlay register bank over the 16 MiB on-chip RAM window (&s->msm at
- * 0x03000000..0x03ffffff).
+ * Overlay register bank over on-chip RAM (default), the ASB page, or the
+ * admitted external bus controller page. Offsets are window-relative.
  *
  * &s->msm stays mapped as RAM so all direct memory_region_get_ram_ptr(&s->msm)
  * users and section.mr == &s->msm checks remain intact. Each block registers
  * only the byte ranges it models; the bank maps each range as an MMIO
  * subregion at one fixed priority (MSM5XXX_POC_BANK_PRIORITY = 5) whose
- * default read/write handlers forward to &s->msm RAM.
+ * default read/write handlers forward to the selected RAM backing.
  *
  * Overlap rule: every registered range must lie completely on unclaimed
- * &s->msm backing at init. Any overlap with another registered range or with
+ * RAM in the selected window at init. Any overlap with another registered range or with
  * any legacy subregion fails loudly at init; a block replacing a legacy owner
  * must disable that legacy owner rather than shadow it.
  *
@@ -105,6 +105,7 @@ typedef void (*MSM5xxxPOCBankWriteFn)(void *opaque, uint32_t offset,
                                       uint64_t value, unsigned size);
 
 typedef struct MSM5xxxPOCBankRangeDesc {
+    uint32_t window_base; /* Zero selects the on-chip window. */
     uint32_t offset;
     uint32_t size;
     const char *name;

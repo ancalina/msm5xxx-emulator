@@ -300,6 +300,21 @@ def boot_shadow_low_ram_reset(image: bytes) -> tuple[int, int] | None:
     return None
 
 
+def handoff_stack_page(image: bytes) -> int | None:
+    """Resolve the descending reset stack above the two word-copy pages."""
+    for function, target in _reset_calls(image):
+        if target & 3:
+            continue
+        sites = {p.address for p in function.instructions}
+        for ref in function.literals:
+            pc = ref.instruction.address
+            if (ref.register == a.ARM_REG_R0 and pc + 4 in sites and
+                    0xffffe000 <= ref.value <= 0xfffff000 and not ref.value & 0xfff and
+                    struct.unpack_from('<I', image, pc + 4)[0] == 0xe1a0d000):
+                return ref.value - 0x1000
+    return None
+
+
 def handoff_copy(image: bytes) -> tuple[int, int, int] | None:
     """Resolve a high ARM initializer's word-copy table outside the boot shadow."""
     facts = facts_for(image)

@@ -52,7 +52,22 @@ def detect_external_cs0a(image: bytes) -> tuple[dict | None, str]:
                 if (key in required and access.operation == "write" and access.value == required[key]
                     and access.predicate == a.ARM_CC_AL):
                     writes.setdefault(key, []).append(access)
-            if not all(writes.get(key) for key in required):
+            keys = tuple(required)
+            if not any(access.address == 0x0A0000A4 for access in function.accesses):
+                # Some reset helpers omit A4 and form B0's value by shifting
+                # the base pointer. Require the intervening timing writes.
+                timing = range(0x0A0000D0, 0x0A0000DC, 4)
+                for access in function.accesses:
+                    if (access.address in timing and access.width == 4
+                            and access.operation == "write" and access.value is not None
+                            and access.predicate == a.ARM_CC_AL):
+                        writes.setdefault((access.address, 4), []).append(access)
+                keys = ((0x0A0000A0, 4), (0x0A0000A8, 4),
+                        *((addr, 4) for addr in timing), (0x0A0000B0, 4), (0x0A0000B8, 1))
+                sequence = [writes[k][0].instruction.address for k in keys if k in writes]
+                if sequence != sorted(sequence):
+                    continue
+            if not all(writes.get(key) for key in keys):
                 continue
             uses = [access.instruction for matches in writes.values() for access in matches]
             path = function.linear_path(function.entry, max(uses, key=lambda pc: pc.address))
@@ -66,7 +81,7 @@ def detect_external_cs0a(image: bytes) -> tuple[dict | None, str]:
             literal_spans = [[literal.pool, 4] for literal in function.literals
                              if entry <= literal.instruction.address < end]
             guards = _reset_helper_source_spans(image, target)
-            for key in required:
+            for key in keys:
                 for access in writes[key]:
                     use = access.instruction.address
                     load = base.instruction.address

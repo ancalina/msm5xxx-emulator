@@ -185,6 +185,7 @@ static uint64_t pmic_read_value(MSM5xxxPOCMachineState *s, unsigned offset,
             'msm5xxx_poc_gpio_pmic_serial_edge',
             'msm5xxx_poc_gpio_bank_read',
             'msm5xxx_poc_gpio_bank_write',
+            'msm5xxx_poc_pmic_offset',
             'msm5xxx_poc_pmic_control_reset',
             'msm5xxx_poc_pmic_control_read',
             'msm5xxx_poc_pmic_control_write',
@@ -195,7 +196,8 @@ int main(void) {
         MSM5xxxPOCMachineState pmic = {0};
         pmic.pmic_control_variant = variant;
         pmic.pmic_control_context[1].machine = &pmic;
-        pmic.pmic_control_context[1].offset = 0x720;
+        pmic.pmic_control_context[1].offset = msm5xxx_poc_pmic_offset(&pmic, 1);
+        assert(pmic.pmic_control_context[1].offset == 0x720);
         pmic.gpio_ready_bit21 = true;
         pmic.msm.bytes[0x722] = 0x20;
         msm5xxx_poc_pmic_control_write(&pmic.pmic_control_context[1], 0, 0, 4);
@@ -211,7 +213,8 @@ int main(void) {
         const unsigned ports[] = { 0x724, 0x728, 0x730 };
         for (unsigned i = 0; i < 3; i++) {
             pmic.pmic_control_context[i].machine = &pmic;
-            pmic.pmic_control_context[i].offset = ports[i];
+            pmic.pmic_control_context[i].offset = msm5xxx_poc_pmic_offset(&pmic, i);
+            assert(pmic.pmic_control_context[i].offset == ports[i]);
         }
         void *lines = &pmic.pmic_control_context[0];
         void *select = &pmic.pmic_control_context[1];

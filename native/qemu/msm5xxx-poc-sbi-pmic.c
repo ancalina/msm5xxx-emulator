@@ -359,6 +359,19 @@ static const PmicPins pmic_pins[] = {
     { 0x724, 0x724, 0x730, 0x728, 2, 14, 8, 9 },
 };
 /* split-source-end: f68ae399f5a2fc57 */
+/* split-source: 732d8ff162d5885a */
+
+
+
+static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n)
+{
+    const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
+    const uint16_t ports[] = { pins->output, pins->input == pins->output ?
+                               pins->select_port : pins->input, pins->direction };
+
+    return ports[n];
+}
+/* split-source-end: 732d8ff162d5885a */
 /* split-source: ccf1f8222c329022 */
 
 
@@ -466,15 +479,13 @@ static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
 /* split-source-end: 8b004ec086203764 */
-/* split-source: 4fc8b2761b5bc781 */
+/* split-source: 55903d035af0db85 */
 
 
 void msm5xxx_poc_pmic_control_init(MachineState *machine,
                                          MSM5xxxPOCMachineState *s)
 {
     const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
-    const uint16_t ports[] = { pins->output, pins->input == pins->output ?
-                               pins->select_port : pins->input, pins->direction };
     unsigned width = pins->width;
 
     if (!s->pmic_control_enabled) {
@@ -485,7 +496,7 @@ void msm5xxx_poc_pmic_control_init(MachineState *machine,
         exit(EXIT_FAILURE);
     }
     for (unsigned n = 0; n < 3; n++) {
-        uint32_t offset = ports[n];
+        uint32_t offset = msm5xxx_poc_pmic_offset(s, n);
         if (n == 1 && offset == pins->output) {
             continue;
         }
@@ -513,7 +524,7 @@ void msm5xxx_poc_pmic_control_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_pmic_control_reset, s);
     msm5xxx_poc_pmic_control_reset(s);
 }
-/* split-source-end: 4fc8b2761b5bc781 */
+/* split-source-end: 55903d035af0db85 */
 /* split-source: a116bdfd5c813412 */
 
 

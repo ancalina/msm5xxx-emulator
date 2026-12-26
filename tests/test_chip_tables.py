@@ -59,7 +59,10 @@ def _parse_tsv(path: Path) -> list[dict]:
             raise AssertionError(f"{path}:{lineno}: empty required field")
         if images < 0 or reads < 0 or writes < 0 or accesses != reads + writes:
             raise AssertionError(f"{path}:{lineno}: inconsistent counts")
-        if not ((0x03000000 <= offset and offset + width <= 0x04000000) or
+        if path.stem == "ebi-word":
+            if not 0x0A000000 <= offset < offset + width <= 0x0A001000 or row["owner"] != "ebi":
+                raise AssertionError(f"{path}:{lineno}: invalid EBI row")
+        elif not ((0x03000000 <= offset and offset + width <= 0x04000000) or
                 (0x04800000 <= offset and offset + width <= 0x04801000)):
             raise AssertionError(f"{path}:{lineno}: offset out of chip/ASB windows: {row['offset']}")
         rows.append({
@@ -141,7 +144,7 @@ class ChipTablesTests(unittest.TestCase):
                     self.assertEqual(by_addr[addr]["owner"], "uart-register-file")
 
     def test_committed_tables_parse_and_have_no_overlapping_rows(self) -> None:
-        for layout in LAYOUTS:
+        for layout in (*LAYOUTS, "ebi-word"):
             path = TABLES_DIR / f"{layout}.tsv"
             self.assertTrue(path.is_file(), f"Missing table: {path}")
             rows = _parse_tsv(path)
@@ -244,6 +247,8 @@ class ChipTablesTests(unittest.TestCase):
                 check=True,
             )
             self.assertTrue(cov_path.is_file())
+            self.assertEqual(_parse_tsv(out_dir / "ebi-word.tsv"),
+                             _parse_tsv(TABLES_DIR / "ebi-word.tsv"))
             rows_5100 = _parse_tsv(out_dir / "MSM5100-style.tsv")
             by_off = {r["addr"]: r for r in rows_5100}
             self.assertNotIn(0x03000105, by_off)

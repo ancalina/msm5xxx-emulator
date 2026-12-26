@@ -3718,6 +3718,11 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
+    "732d8ff162d5885a",
+    ""
+  ],
+  [
+    "msm5xxx-poc-sbi-pmic.c",
     "ccf1f8222c329022",
     ""
   ],
@@ -3740,7 +3745,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "4fc8b2761b5bc781",
+    "55903d035af0db85",
     "static "
   ],
   [
@@ -5530,7 +5535,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "ad249ae8b1a9b441",
+    "da1789f18bb99f17",
     ""
   ],
   [

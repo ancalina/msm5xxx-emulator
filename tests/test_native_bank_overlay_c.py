@@ -27,6 +27,8 @@ class NativeBankOverlayCTests(unittest.TestCase):
 #include <glib.h>
 #include "msm5xxx-poc-blocks.h"
 
+#define ARRAY_SIZE(a) (sizeof(a) / sizeof((a)[0]))
+#define MSM5XXX_POC_BOOTSTRAP_BASE UINT32_C(0x04800000)
 #define MiB (1024u * 1024u)
 #define MSM5XXX_POC_MSM_BASE UINT32_C(0x03000000)
 #define MSM5XXX_POC_MSM_SIZE (16u * MiB)
@@ -55,6 +57,7 @@ typedef struct MemoryRegion {
     hwaddr mapped_base;
     int mapped_prio;
     bool mapped;
+    uint8_t *ram;
 } MemoryRegion;
 
 typedef struct MemoryRegionSection {
@@ -66,7 +69,8 @@ typedef struct MemoryRegionSection {
 
 struct MSM5xxxPOCMachineState {
     void *cpu;
-    MemoryRegion msm;
+    MemoryRegion msm, bootstrap, external_cs0a;
+    bool external_cs0a_enabled;
     struct MSM5xxxPOCBankRange *bank_ranges_head;
     struct MSM5xxxPOCBankRange *bank_ranges_tail;
     struct MSM5xxxPOCChipLayout *chip_layout;
@@ -135,8 +139,11 @@ static inline const char *memory_region_name(const MemoryRegion *mr) { return mr
 static inline void memory_region_unref(MemoryRegion *mr) { (void)mr; }
 static inline void *memory_region_get_ram_ptr(MemoryRegion *mr)
 {
-    (void)mr;
-    return test_msm_ram;
+    return mr->ram;
+}
+static inline uint64_t memory_region_size(MemoryRegion *mr)
+{
+    return mr->size;
 }
 static inline void memory_region_set_dirty(MemoryRegion *mr, hwaddr addr, hwaddr size)
 {
@@ -218,6 +225,14 @@ static MSM5xxxPOCMachineState machine;
 MemoryRegionSection memory_region_find(void *root, hwaddr addr, uint64_t size)
 {
     (void)root;
+    if (addr >= MSM5XXX_POC_BOOTSTRAP_BASE) {
+        hwaddr base = addr & ~0xfffULL;
+        return (MemoryRegionSection){
+            .mr = base == 0x0a000000 ? &machine.external_cs0a : &machine.bootstrap,
+            .offset_within_address_space = addr,
+            .offset_within_region = addr - base, .size = size,
+        };
+    }
     if (test_legacy_enabled) {
         hwaddr leg_end = test_legacy_base + test_legacy_size;
         if (addr >= test_legacy_base && addr < leg_end) {
@@ -268,6 +283,8 @@ static void expect_register_fail(const MSM5xxxPOCBankRangeDesc *desc,
 int main(void)
 {
     ObjectClass oc = { 0 };
+    machine.msm.ram = test_msm_ram;
+    machine.msm.size = sizeof(test_msm_ram);
     machine.msm.name = "msm5xxx-poc.msm";
     msm5xxx_poc_bank_class_init(&oc);
     assert(test_summary_getter != NULL);
@@ -368,6 +385,53 @@ int main(void)
     expect_register_fail(&oob, "exceeds chip window");
     expect_register_fail(&noname, "non-empty");
     expect_register_fail(&huge, "exceeds bank limit");
+    /* A page must already be admitted. Neither a partial layout nor a
+     * descriptor by itself authorizes a controller. */
+    const MSM5xxxPOCBankRangeDesc absent = {
+        .window_base = 0x0a000000, .offset = 0xd0, .size = 4, .name = "absent",
+    };
+    expect_register_fail(&absent, "requires initialized window RAM");
+    machine.bank_uart_status_demo = false;
+    static uint8_t asb[4096] = { 0 }, cs[4096] = { 0 };
+    machine.bootstrap = (MemoryRegion){ .size = sizeof(asb), .ram = asb };
+    machine.external_cs0a = (MemoryRegion){ .size = sizeof(cs), .ram = cs };
+    static MSM5xxxPOCChipLayout layout = { .uart.base = 0x030007ac, .timer.base = 0x04800020 };
+    machine.chip_layout = &layout;
+    for (unsigned variant = 0; variant < 4; variant++) {
+        machine.bank_ranges_head = machine.bank_ranges_tail = NULL;
+        test_mapped_count = 0;
+        layout.irq.base = variant == 0 ? 0 : variant == 1 ? 0x03000620 : 0x03000fb0;
+        machine.external_cs0a_enabled = variant == 3;
+        MSM5XXX_POC_FOR_EACH_BLOCK(b) {
+            if (b->init) {
+                b->init(&machine);
+            }
+        }
+        if (!variant) {
+            assert(test_mapped_count == 0);
+            continue;
+        }
+        assert(test_mapped_count == (variant == 1 ? 10 : variant == 2 ? 9 : 14));
+        for (unsigned i = 0; i < test_mapped_count; i++) {
+            MemoryRegion *r = test_mapped_regions[i];
+            unsigned off = r->mapped_base & 0xfff;
+            uint8_t *ram = variant == 3 ? cs : asb;
+            uint32_t value = 0x12345678 >> ((4 - r->size) * 8);
+            assert(r->mapped_prio == MSM5XXX_POC_BANK_PRIORITY);
+            r->ops->write(r->opaque, 0, value, r->size);
+            assert(ram[off] == (uint8_t)value);
+            assert(r->ops->read(r->opaque, 0, r->size) == value);
+            if (r->size == 4) {
+                r->ops->write(r->opaque, 1, 0xab, 1);
+                assert(r->ops->read(r->opaque, 0, 4) == 0x1234ab78);
+            }
+        }
+        assert(asb[0x82] == 0 && cs[0xac] == 0 && cs[0xb9] == 0);
+        assert(test_msm_ram[0xa0] == 0);
+        char *state = test_summary_getter(&machine, NULL);
+        puts(state);
+        g_free(state);
+    }
     return 0;
 }
 '''
@@ -390,13 +454,22 @@ int main(void)
                     str(core / "msm5xxx-poc-blocks.c"),
                     str(core / "msm5xxx-poc-bank.c"),
                     str(core / "msm5xxx-poc-bank-demo.c"),
+                    str(core / "msm5xxx-poc-ebi.c"),
                     *glib_flags,
                     "-o", str(binary),
                 ],
                 check=True,
             )
             result = subprocess.run([str(binary)], check=True, capture_output=True, text=True)
-            parsed = json.loads(result.stdout.strip())
+            parsed, asb, short_asb, word = map(json.loads, result.stdout.splitlines())
+            for registers, table in ((asb, "MSM5000-style"), (short_asb, "MSM5105-style"),
+                                     (word, "ebi-word")):
+                rows = (core / "chip-tables" / f"{table}.tsv").read_text().splitlines()
+                expected = [(cols[0], int(cols[1])) for line in rows
+                            if (cols := line.split("\t"))[0].startswith("0x") and cols[6] == "ebi"]
+                self.assertEqual([(r["base"], r["size"]) for r in registers], expected)
+                for reg in registers:
+                    self.assertEqual(reg["registers"][0]["address"], reg["base"])
             self.assertEqual([item["name"] for item in parsed], [
                 "bank.uart-status-demo", "bank.before", "bank.after",
             ])

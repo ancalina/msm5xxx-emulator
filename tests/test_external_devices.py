@@ -415,6 +415,31 @@ class ExternalDeviceDetectionTests(unittest.TestCase):
                 put16(changed, offset, word)
                 self.assertIsNone(detect_external_cs0a(bytes(changed))[0])
 
+    def test_reset_timing_bank_without_a4_needs_all_three_word_stores(self) -> None:
+        image = bytearray(_external_cs0a_computed_reset_image())
+        put16(image, 0x1008, 0x46C0,  # Replace the A4 store with NOP.
+              0x2249,  # Arbitrary timing value in r2.
+              0x650A, 0x654A, 0x658A,  # STR r2 at +0x50, +0x54, +0x58.
+              0x0248, 0x6308,  # LSLS r0, r1, #9 then STR at +0x30.
+              0x2007, 0x3130, 0x7208, 0x4770)
+        plan, reason = detect_external_bus(bytes(image))
+        self.assertEqual(reason, "accepted")
+        self.assertTrue(plan["machine_properties"]["external-cs0a"])
+        loaded = image.copy()
+        put16(loaded, 0x100A, 0x225A)
+        resolution, reason = external_bus_plan(plan, bytes(image), None, None, bytes(loaded))
+        self.assertEqual(reason, "loaded-source-guard-mismatch")
+        self.assertFalse(resolution.plan.claims)
+        for at, word in ((0x100C, 0x6D0A), (0x100E, 0x654B), (0x1010, 0x650A),
+                         (0x1012, 0x0208), (0x101A, 0x7008)):
+            with self.subTest(at=at):
+                changed = image.copy()
+                put16(changed, at, word)
+                self.assertIsNone(detect_external_cs0a(bytes(changed))[0])
+        self.assertIsNone(detect_external_cs0a(bytes(image[:0x1203]))[0])
+        put32(image, 0x200, 0x1101)
+        self.assertIsNone(detect_external_cs0a(bytes(image))[0])
+
     def test_high_ram_controller_identity_uses_reset_evidence(self) -> None:
         from msm5xxx_emulator.detection import detect_chipset
         image = bytearray(_external_cs0a_reset_image())

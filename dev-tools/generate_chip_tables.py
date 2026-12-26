@@ -26,6 +26,21 @@ TSV_COLUMNS = (
     "accesses",
 )
 
+# The atlas covers the on-chip and ASB pages only. The word controller
+# has its own table because its page is admitted independently by reset code.
+_EBI_WORD = {
+    0x0A000040: 2,
+    0x0A0000A0: 4, 0x0A0000A4: 4, 0x0A0000A8: 4,
+    0x0A0000B0: 4, 0x0A0000B4: 4, 0x0A0000B8: 1,
+    **dict.fromkeys(range(0x0A0000D0, 0x0A0000EC, 4), 4),
+}
+_EBI_ASB = dict.fromkeys(range(0x04800080, 0x048000A4, 4), 2)
+_EBI_REGISTERS = {
+    "ebi-word": _EBI_WORD,
+    "MSM5000-style": {**_EBI_ASB, 0x048000A4: 1},
+    "MSM5105-style": _EBI_ASB,
+}
+
 _PACKET_FIFO_SLOTS = {
     0x03000C10: (2, "packet-fifo", "endpoint-ready", "rw"),
     0x03000C24: (2, "packet-fifo", "endpoint-command", "rw"),
@@ -38,6 +53,7 @@ _PACKET_FIFO_SLOTS = {
 
 # Real hardware-block models in native/qemu/ per layout.
 REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
+    "ebi-word": {},
     "MSM5000-style": {
         0x03000620: "irq-controller",
         0x03000624: "irq-controller",
@@ -146,6 +162,10 @@ _EARLY_SBI_SLOTS: dict[int, tuple[int, str, str, str]] = {
 
 def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
     """Return neutral emulator-derived (width, block, name, access) per address."""
+    ebi = {addr: (width, "ebi", f"ebi-{addr & 0xff:02x}", "rw")
+           for addr, width in _EBI_REGISTERS.get(layout, {}).items()}
+    if layout == "ebi-word":
+        return ebi
     sem: dict[int, tuple[int, str, str, str]] = {
         0x04800020: (2, "timer", "pause-timer", "rw"),
         0x0300004C: (2, "dsp", "dmd5100-addr", "rw"),
@@ -249,6 +269,7 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
             0x03001080: (1, "watchdog", "watchdog-pulse", "rw"),
         })
 
+    sem.update(ebi)
     if layout in ("MSM5100-style", "MSM5105-style", "MSM5500-style"):
         sem.update(_PACKET_FIFO_SLOTS)
     return sem
@@ -314,6 +335,8 @@ def legacy_owner(layout: str, addr: int) -> str | None:
 
 
 def owner_for(layout: str, addr: int) -> str:
+    if addr in _EBI_REGISTERS.get(layout, {}):
+        return "ebi"
     real = REAL_MODEL_OWNERS[layout].get(addr)
     if real is not None:
         return real
@@ -475,6 +498,7 @@ def build_layout_rows(layout: str, atlas_regs: dict[str, dict]) -> tuple[list[di
 def write_tsv(path: Path, layout: str, rows: list[dict], atlas_summary: dict) -> None:
     lines = [
         f"# Chip register table for {layout}",
+        "# offset: physical controller address outside the atlas (counts unavailable)" if layout == "ebi-word" else
         "# offset: 32-bit physical MMIO address (0x0300xxxx on-chip window, 0x0480xxxx ASB/pause window)",
         f"# Atlas summary: {atlas_summary.get('images', 0)} images, {atlas_summary.get('registers', 0)} addresses",
         "\t".join(TSV_COLUMNS),
@@ -631,7 +655,7 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     tables: dict[str, list[dict]] = {}
     notes: dict[str, list[dict]] = {}
-    for layout in LAYOUTS:
+    for layout in (*LAYOUTS, "ebi-word"):
         rows, layout_notes = build_layout_rows(layout, atlas_regs)
         tables[layout] = rows
         notes[layout] = layout_notes

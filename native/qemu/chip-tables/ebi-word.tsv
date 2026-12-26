@@ -1,0 +1,18 @@
+# Chip register table for ebi-word
+# offset: physical controller address outside the atlas (counts unavailable)
+# Atlas summary: 780 images, 1088 addresses
+offset	width	block	register_name	access	reset_value	owner	images	reads	writes	accesses
+0x0a000040	2	ebi	ebi-40	rw	unknown	ebi	0	0	0	0
+0x0a0000a0	4	ebi	ebi-a0	rw	unknown	ebi	0	0	0	0
+0x0a0000a4	4	ebi	ebi-a4	rw	unknown	ebi	0	0	0	0
+0x0a0000a8	4	ebi	ebi-a8	rw	unknown	ebi	0	0	0	0
+0x0a0000b0	4	ebi	ebi-b0	rw	unknown	ebi	0	0	0	0
+0x0a0000b4	4	ebi	ebi-b4	rw	unknown	ebi	0	0	0	0
+0x0a0000b8	1	ebi	ebi-b8	rw	unknown	ebi	0	0	0	0
+0x0a0000d0	4	ebi	ebi-d0	rw	unknown	ebi	0	0	0	0
+0x0a0000d4	4	ebi	ebi-d4	rw	unknown	ebi	0	0	0	0
+0x0a0000d8	4	ebi	ebi-d8	rw	unknown	ebi	0	0	0	0
+0x0a0000dc	4	ebi	ebi-dc	rw	unknown	ebi	0	0	0	0
+0x0a0000e0	4	ebi	ebi-e0	rw	unknown	ebi	0	0	0	0
+0x0a0000e4	4	ebi	ebi-e4	rw	unknown	ebi	0	0	0	0
+0x0a0000e8	4	ebi	ebi-e8	rw	unknown	ebi	0	0	0	0
