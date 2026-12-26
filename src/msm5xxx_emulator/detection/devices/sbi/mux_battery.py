@@ -33,10 +33,14 @@ def adc_gates(image: bytes, reader_pattern: re.Pattern) -> tuple[int, set[int]] 
     reader = readers[0].start()
     at = readers[0].start(1)
     literal = ((at + 4) & ~3) + 4 * image[at]
+    if literal + 4 > len(image):
+        return None
+    table = int.from_bytes(image[literal:literal + 4], 'little')
     facts = facts_for(image)
-    return (int.from_bytes(image[literal:literal + 4], 'little'),
-            {match.start() for match in _GATE.finditer(image)
-             if facts.thumb_call_target(match.end()) == reader})
+    gates = {match.start() for match in _GATE.finditer(image)
+             if not match.start() & 1 and facts.thumb_call_target(match.end()) == reader
+             and facts.thumb_literal_value(match.start() + 4, 3) == table}
+    return (table, gates) if gates else None
 
 
 def channel_mux(image: bytes, table: int, channel: int, *, triple_read=False) -> int | None:
@@ -45,11 +49,14 @@ def channel_mux(image: bytes, table: int, channel: int, *, triple_read=False) ->
     # stored after the descriptors in the same load block.
     # Longer tables also match from their third row on, so the earliest start wins.
     for count, gap in ((4, 0x10), (4, 0xc), (3, 8)):
-        if table < gap or (count == 3 and not triple_read):
+        # Require every pointer through the requested descriptor, including
+        # charger inputs beyond the first four rows.
+        if not 0 <= channel < gap // 2 or table < gap or (count == 3 and not triple_read):
             continue
+        count = max(count, channel + 1)
         rows = b''.join(struct.pack('<II', 0, table - gap + 2 * index) for index in range(count))
         copy = image.find(rows)
-        if channel < count and copy >= gap and image.find(rows, copy + 1) < 0:
+        if copy >= gap and image.find(rows, copy + 1) < 0:
             descriptor = copy - gap + 2 * channel
             return image[descriptor] | image[descriptor + 1] | 3
     return None

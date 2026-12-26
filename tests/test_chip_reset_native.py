@@ -35,7 +35,8 @@ class ChipResetTests(unittest.TestCase):
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_CHIP_QEMU'], '-M',
                     'msm5xxx-poc,sbi=on,'
-                    'dc0-board-adc-value=255' + profile + irq,
+                    'board-adc-value=194,dc0-board-adc-value=49,'
+                    'dc0-board-adc-mux=115,dc0-battery-mux=19' + profile + irq,
                     '-icount', 'shift=6,sleep=off',
                     '-device', 'loader,addr=0,data=0xeafffffe,data-len=4,cpu-num=0',
                     '-S', '-display', 'none', '-monitor', 'none', '-serial', 'none',
@@ -79,6 +80,18 @@ class ChipResetTests(unittest.TestCase):
                         self.assertEqual(response[0], 'OK', response)
                         return int(response[1], 0) if len(response) > 1 else None
 
+                    def adc(mux=None):
+                        if mux is not None:
+                            access('writew', 0x03000dc4, 0x887e)
+                            access('writew', 0x03000dcc, 0x3100 | mux)
+                            access('writew', 0x03000dd0, 0)
+                            access('writew', 0x03000dd0, 1)
+                        access('writew', 0x03000dc4, 0x887e)
+                        access('writew', 0x03000dcc, 0xb200)
+                        access('writew', 0x03000dd0, 0)
+                        access('writew', 0x03000dd0, 1)
+                        return access('readw', 0x03000dcc)
+
                     qmp_command('qmp_capabilities')
                     for phase in ('candidate', 'accepted', 'partial'):
                         for address in masks:
@@ -102,6 +115,9 @@ class ChipResetTests(unittest.TestCase):
                             self.assertEqual(access('readw', 0x03000780), 0x5f20)
                             access('writew', 0x0300078c, 0x0900)
                             self.assertEqual(access('readw', 0x03000780), 0x5f20)
+                        self.assertEqual(adc(0x13), 0xb2ff)
+                        self.assertEqual(adc(0x33), 0xb2c2)
+                        self.assertEqual(adc(0x73), 0xb231)
                         resets = access('readl', 0x100000bc)
                         qmp_command('system_reset')
                         self.assertEqual(access('readl', 0x100000bc), resets + 1)
@@ -115,6 +131,7 @@ class ChipResetTests(unittest.TestCase):
                         for offset in ([0, 4, 0x30] if banks == 3 else [0, 4]):
                             self.assertEqual(access('readw', base + offset), 0)
                         self.assertEqual(access('readb', 0x03000100), 0 if profile else 0xa5)
+                        self.assertEqual(adc(), 0xb2c2)
                         if base == 0x03000620:
                             # Run a synthetic ARM branch loop past the cancelled deadline.
                             before = access('readl', 0x10000010)

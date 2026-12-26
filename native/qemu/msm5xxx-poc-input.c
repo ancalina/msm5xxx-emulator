@@ -2604,10 +2604,10 @@ invalid:
 char *msm5xxx_poc_get_sbi_battery_input(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    return s->sbi_battery_input_enabled ?
-        g_strdup_printf("%s%02x:%02x", s->sbi_battery_a00 ? "a00:" : "",
-                        s->sbi_battery_selector,
-                        s->sbi_battery_value) : g_strdup("");
+    return s->pmic.battery_enabled ?
+        g_strdup_printf("%s%02x:%02x", s->pmic.battery_a00 ? "a00:" : "",
+                        s->pmic.battery_selector,
+                        s->pmic.battery_value) : g_strdup("");
 }
 /* split-source-end: aa5aafa118a4dc7c */
 /* split-source: 41949bd37e557683 */
@@ -2625,7 +2625,7 @@ void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
     }
     length = strlen(value);
     if (!length && !a00) {
-        s->sbi_battery_input_enabled = false;
+        s->pmic.battery_enabled = false;
         return;
     }
     if (length != 5 || value[2] != ':' ||
@@ -2637,10 +2637,10 @@ void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
         error_setg(errp, "sbi-battery-input requires legacy mux 20/40/60 or a00 mux 00..7e, and an ADC byte");
         return;
     }
-    s->sbi_battery_a00 = a00;
-    s->sbi_battery_selector = selector;
-    s->sbi_battery_value = raw;
-    s->sbi_battery_input_enabled = true;
+    s->pmic.battery_a00 = a00;
+    s->pmic.battery_selector = selector;
+    s->pmic.battery_value = raw;
+    s->pmic.battery_enabled = true;
 }
 /* split-source-end: 41949bd37e557683 */
 /* split-source: 304d0c656839a602 */

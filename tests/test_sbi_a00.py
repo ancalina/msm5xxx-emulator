@@ -42,6 +42,7 @@ class SBIA00Tests(unittest.TestCase):
         external = source[source.index('    bool external_intel_nv;'):source.index('    bool sbi_a00_enabled;')]
         harness = r'''
 #include <assert.h>
+#include "msm5xxx-pmic-serial.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <string.h>
@@ -52,9 +53,7 @@ static uint8_t *memory_region_get_ram_ptr(MemoryRegion *r){return r->data;}
 typedef struct {
 ''' + external + fields + r'''
 MemoryRegion nor;
-uint32_t board_adc_value;
-bool sbi_battery_input_enabled, sbi_battery_a00;
-uint8_t sbi_battery_selector, sbi_battery_value;
+MSM5xxxPmic pmic;
 } MSM5xxxPOCMachineState;
 ''' + '\n'.join(function(n) for n in (
             'msm5xxx_poc_backing_read', 'msm5xxx_poc_backing_write',
@@ -64,10 +63,10 @@ uint8_t sbi_battery_selector, sbi_battery_value;
 static void wr(MSM5xxxPOCMachineState *s,unsigned o,unsigned v,unsigned n){msm5xxx_poc_sbi_a00_write(s,o,v,n);}
 static void start(MSM5xxxPOCMachineState *s){wr(s,0x10,0,1);wr(s,0x10,1,1);}
 int main(void){
- MSM5xxxPOCMachineState s={0};s.board_adc_value=194;wr(&s,4,0x22,4);
+ MSM5xxxPOCMachineState s={0};s.pmic.adc_value=194;wr(&s,4,0x22,4);
  assert(!msm5xxx_poc_sbi_a80_read(&s,0,4));
  wr(&s,0xc,0x3040,2);start(&s);
- assert(s.sbi_a00_pmic[0x30]==0x40 && !s.sbi_a00_pmic[0x34]);
+ assert(s.pmic.a00[0x30]==0x40 && !s.pmic.a00[0x34]);
  assert(msm5xxx_poc_sbi_a80_read(&s,0,4)==0x10000);
  msm5xxx_poc_sbi_a80_write(&s,0,0x10000,4);assert(!s.sbi_a00_completion);
  wr(&s,0xc,0x3200,2);start(&s);
@@ -78,29 +77,29 @@ int main(void){
  assert(msm5xxx_poc_sbi_a80_read(&s,2,1)==1);
  msm5xxx_poc_sbi_a80_write(&s,2,1,1);assert(!s.sbi_a00_completion);
  wr(&s,0xc,0x1001,2);wr(&s,0xc,0x1102,2);wr(&s,0xc,0x1203,2);start(&s);
- assert(s.sbi_a00_pmic[0x10]==1 && s.sbi_a00_pmic[0x11]==2 && s.sbi_a00_pmic[0x12]==3);
+ assert(s.pmic.a00[0x10]==1 && s.pmic.a00[0x11]==2 && s.pmic.a00[0x12]==3);
  msm5xxx_poc_sbi_a80_write(&s,0,0x10000,4);
  for(unsigned i=0;i<5;i++)wr(&s,0xc,0x1004,2);
- start(&s);assert(!s.sbi_a00_completion && s.sbi_a00_pmic[0x10]==1);
+ start(&s);assert(!s.sbi_a00_completion && s.pmic.a00[0x10]==1);
  wr(&s,4,0x21,4);wr(&s,0xc,0x1004,2);start(&s);
- assert(!s.sbi_a00_completion && s.sbi_a00_pmic[0x10]==1);
+ assert(!s.sbi_a00_completion && s.pmic.a00[0x10]==1);
  start(&s);assert(!s.sbi_a00_completion);
  wr(&s,4,0x22,4);wr(&s,0xc,0x10,1);start(&s);
- assert(!s.sbi_a00_completion && s.sbi_a00_pmic[0x10]==1);
+ assert(!s.sbi_a00_completion && s.pmic.a00[0x10]==1);
  assert(msm5xxx_poc_sbi_a80_read(&s,4,1)==0);
  msm5xxx_poc_sbi_a80_write(&s,4,0xffff,2);
  assert(!s.sbi_a00_completion);
  msm5xxx_poc_sbi_a00_reset(&s);
- assert(!s.sbi_a00_count && !s.sbi_a00_completion && !s.sbi_a00_pmic[0x30]);
- assert(s.board_adc_value==194);
- s.sbi_battery_input_enabled=true;s.sbi_battery_a00=true;
- s.sbi_battery_selector=0x42;s.sbi_battery_value=173;wr(&s,4,0x22,4);
+ assert(!s.sbi_a00_count && !s.sbi_a00_completion && !s.pmic.a00[0x30]);
+ assert(s.pmic.adc_value==194);
+ s.pmic.battery_enabled=true;s.pmic.battery_a00=true;
+ s.pmic.battery_selector=0x42;s.pmic.battery_value=173;wr(&s,4,0x22,4);
  for(unsigned mux=0;mux<128;mux+=2){
   wr(&s,0xc,0x3000|mux,2);start(&s);wr(&s,0xc,0x3200,2);start(&s);
   wr(&s,0xc,0xb300,2);start(&s);
   assert(msm5xxx_poc_sbi_a00_read(&s,0xc,2)==(mux==0x42?173:194));
  }
- s.sbi_battery_a00=false;wr(&s,0xc,0x3042,2);start(&s);
+ s.pmic.battery_a00=false;wr(&s,0xc,0x3042,2);start(&s);
  wr(&s,0xc,0x3200,2);start(&s);wr(&s,0xc,0xb300,2);start(&s);
  assert(msm5xxx_poc_sbi_a00_read(&s,0xc,2)==194);
 
@@ -121,7 +120,8 @@ int main(void){
 '''
         with tempfile.TemporaryDirectory(prefix='sbi-a00-') as directory:
             path = Path(directory); (path / 'check.c').write_text(harness)
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
+            native = Path(__file__).resolve().parents[1] / 'native/qemu'
+            subprocess.run(['cc', '-I', str(native), str(native / 'msm5xxx-pmic-serial.c'), '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                             '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
                             str(path / 'check.c'), '-o', str(path / 'check')], check=True)
             subprocess.run([str(path / 'check')], check=True)

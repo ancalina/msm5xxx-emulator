@@ -3044,8 +3044,7 @@ static const unsigned mdsp_sizes[] = { 0x4000, 0x4000, 0x1000, 0x1000 };
 static void msm5xxx_poc_boot_legacy_key_expired(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    s->boot_legacy_pmic[2][0x30] |= 8;
-    s->boot_legacy_pmic[2][0x33] |= 8;
+    msm5xxx_pmic_boot_key(&s->pmic);
     s->boot_nand.pending |= UINT32_C(0x800);
     msm5xxx_poc_boot_events_irq(s);
 }
@@ -3104,23 +3103,16 @@ static void msm5xxx_poc_boot_legacy_write(void *opaque, hwaddr offset,
     if (s->boot_legacy_services && size == 4 && !(offset & 3) &&
         offset >= 0x500 && offset < 0x608) {
         unsigned off = offset - 0x500, channel = off / 0x40;
-        unsigned reg = (value >> 16) & 0xff;
         if (off == 0x100) {
             s->boot_legacy_sbi[0x104 / 4] &= ~value;
             return;
         }
         s->boot_legacy_sbi[off / 4] = value;
         if (off < 0x100 && off % 0x40 == 8) {
-            uint8_t *pmic = s->boot_legacy_pmic[channel];
+            uint8_t data = msm5xxx_pmic_boot_command(&s->pmic, channel, value);
+
             if (value & UINT32_C(0x1000000)) {
-                s->boot_legacy_sbi[(channel * 0x40 + 0x10) / 4] = pmic[reg];
-            } else if (channel == 2 && reg == 0x33) {
-                pmic[reg] &= ~value;
-                if (!pmic[reg]) {
-                    pmic[0x30] &= ~8;
-                }
-            } else {
-                pmic[reg] = value;
+                s->boot_legacy_sbi[(channel * 0x40 + 0x10) / 4] = data;
             }
             s->boot_legacy_sbi[0x104 / 4] |= 1u << channel;
         }
@@ -3171,10 +3163,7 @@ void msm5xxx_poc_boot_legacy_reset(void *opaque)
     timer_del(s->boot_legacy_deadline);
     if (s->boot_legacy_services) {
         memset(s->boot_legacy_sbi, 0, sizeof(s->boot_legacy_sbi));
-        memset(s->boot_legacy_pmic, 0, sizeof(s->boot_legacy_pmic));
-        s->boot_legacy_pmic[2][2] = 0x20;
-        s->boot_legacy_pmic[2][0x33] = 8;
-        s->boot_legacy_pmic[2][0x41] = 8;
+        msm5xxx_pmic_boot_reset(&s->pmic);
         s->boot_legacy_key_armed = false;
         s->boot_nand.pending &= ~UINT32_C(0x800);
         timer_del(s->boot_legacy_key_deadline);

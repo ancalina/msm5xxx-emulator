@@ -270,6 +270,8 @@ EXTERNAL_BOOL_PROPERTY(boot_power_key, boot_power_key)
 
 /* split-source-end: a91d1b337047d361 */
 /* split-source: 463d075f2036ee89 */
+EXTERNAL_U32_PROPERTY(dc0_board_adc_mux, pmic.dc0_input_mux, UINT8_MAX,
+                      "dc0-board-adc-mux must be a byte set before realization")
 EXTERNAL_U32_PROPERTY(boot_wake_input, boot_wake_input, UINT8_MAX,
                       "boot-wake-input must be a source-bound GPIO mask before realization")
 
@@ -1517,6 +1519,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                               NULL, NULL);
     object_class_property_set_description(
         oc, "dc0-battery-mux", "PMIC ADC mux byte that reads a full battery");
+    object_class_property_add(oc, "dc0-board-adc-mux", "uint32",
+                              msm5xxx_poc_get_dc0_board_adc_mux,
+                              msm5xxx_poc_set_dc0_board_adc_mux, NULL, NULL);
+    object_class_property_set_description(
+        oc, "dc0-board-adc-mux", "Limit the DC0 input byte to this mux");
     object_class_property_add(oc, "dc0-board-adc-value", "uint32",
                               msm5xxx_poc_get_dc0_board_adc_value,
                               msm5xxx_poc_set_dc0_board_adc_value,

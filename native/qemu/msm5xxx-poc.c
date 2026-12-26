@@ -489,6 +489,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->sbi_reads = 0;
     s->sbi_writes = 0;
     memset(s->dc0_backing, 0, sizeof(s->dc0_backing));
+    s->pmic.dc0_selection = UINT8_MAX + 1;
     s->dc0_board_adc_phase = 0;
     s->dc0_board_adc_responses = 0;
     memset(s->lcd029_backing, 0, sizeof(s->lcd029_backing));
@@ -3072,7 +3073,13 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000a80,
                                             &s->sbi_a80, 1);
     }
-    if (s->dc0_board_adc_value <= UINT8_MAX) {
+    if (s->pmic.dc0_input_mux <= UINT8_MAX &&
+        (s->pmic.dc0_input_mux == s->pmic.dc0_battery_mux ||
+         s->pmic.adc_value > UINT8_MAX || s->pmic.dc0_value > UINT8_MAX)) {
+        error_report("dc0-board-adc-mux requires both ADC values and a distinct mux");
+        exit(EXIT_FAILURE);
+    }
+    if (s->pmic.dc0_value <= UINT8_MAX) {
         memory_region_init_io(&s->dc0, OBJECT(machine), &msm5xxx_poc_dc0_ops,
                               s, "msm5xxx-poc.dc0", MSM5XXX_POC_DC0_SIZE);
         memory_region_add_subregion_overlap(get_system_memory(),
@@ -4222,9 +4229,10 @@ static void msm5xxx_poc_instance_init(Object *obj)
     s->lcd_trace_enabled = false;
     s->audio_pcm_enabled = true;
     s->ram_base = MSM5XXX_POC_RAM_BASE;
-    s->board_adc_value = UINT8_MAX + 1;
-    s->dc0_board_adc_value = UINT8_MAX + 1;
-    s->dc0_battery_mux = UINT8_MAX + 1;
+    s->pmic.adc_value = UINT8_MAX + 1;
+    s->pmic.dc0_value = UINT8_MAX + 1;
+    s->pmic.dc0_input_mux = UINT8_MAX + 1;
+    s->pmic.dc0_battery_mux = UINT8_MAX + 1;
     s->primary_nor_size = MSM5XXX_POC_NOR_SIZE;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;

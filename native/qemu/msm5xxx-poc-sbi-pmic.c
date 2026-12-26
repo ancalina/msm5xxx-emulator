@@ -73,12 +73,9 @@ static uint64_t msm5xxx_poc_sbi_read(void *opaque, hwaddr offset,
     }
     if (offset == 0x0c && size == 2 &&
         s->sbi_status == MSM5XXX_POC_SBI_ACCEPTED) {
-        if (s->sbi_board_adc_phase == 9 && s->board_adc_value <= UINT8_MAX) {
-            uint8_t raw = s->board_adc_value;
-            if (s->sbi_battery_input_enabled && !s->sbi_battery_a00 &&
-                (s->sbi_board_adc_selector & 0x60) == s->sbi_battery_selector) {
-                raw = s->sbi_battery_value;
-            }
+        if (s->sbi_board_adc_phase == 9 && s->pmic.adc_value <= UINT8_MAX) {
+            uint8_t raw = msm5xxx_pmic_adc(&s->pmic, MSM5XXX_PMIC_SBI,
+                                           s->sbi_board_adc_selector);
             backing = (backing & 0xff00) | raw;
             s->sbi_board_adc_responses++;
         }
@@ -201,7 +198,7 @@ void msm5xxx_poc_sbi_a00_reset(void *opaque)
     MSM5xxxPOCMachineState *s = opaque;
 
     memset(s->sbi_a00_backing, 0, sizeof(s->sbi_a00_backing));
-    memset(s->sbi_a00_pmic, 0, sizeof(s->sbi_a00_pmic));
+    memset(s->pmic.a00, 0, sizeof(s->pmic.a00));
     s->sbi_a00_count = 0;
     s->sbi_a00_completion = 0;
 }
@@ -221,22 +218,11 @@ static void msm5xxx_poc_sbi_a00_transfer(MSM5xxxPOCMachineState *s)
     }
     for (i = 0; i < s->sbi_a00_count; i++) {
         uint16_t command = s->sbi_a00_queue[i];
-        unsigned reg = (command >> 8) & 0x7f;
-        uint8_t value;
+        uint8_t value = msm5xxx_pmic_a00_command(&s->pmic, command);
 
         if (command & 0x8000) {
-            value = s->sbi_a00_pmic[reg];
             msm5xxx_poc_backing_write(s->sbi_a00_backing, 0x0c + i * 4,
                                       value, 2);
-        } else {
-            s->sbi_a00_pmic[reg] = command;
-            if (reg == 0x32) {
-                s->sbi_a00_pmic[0x33] =
-                    s->sbi_battery_input_enabled && s->sbi_battery_a00 &&
-                    (s->sbi_a00_pmic[0x30] & 0x7e) == s->sbi_battery_selector ?
-                    s->sbi_battery_value : s->board_adc_value;
-                s->sbi_a00_pmic[0x34] = 1;
-            }
         }
     }
     s->sbi_a00_count = 0;
@@ -356,7 +342,7 @@ static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n)
 static void msm5xxx_poc_pmic_control_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
+    msm5xxx_pmic_serial_reset(&s->pmic.serial, s->pmic_control_defaults);
 }
 /* split-source-end: 6ac4e374b1f31d1d */
 /* split-source: 333b5321dc4fb64c */
@@ -387,7 +373,7 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     }
 
     if (!output && address <= byte && byte < address + size &&
-        msm5xxx_pmic_serial_input(&s->pmic_serial, &high)) {
+        msm5xxx_pmic_serial_input(&s->pmic.serial, &high)) {
         uint64_t mask = UINT64_C(1) << ((byte - address) * 8 + data_bit % 8);
         value = high ? value | mask : value & ~mask;
     }
@@ -412,7 +398,7 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     unsigned select = halfword ? s->pmic_control_variant : 16;
     uint32_t old_lines = msm5xxx_poc_backing_read(msm, port, width);
     uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
-    uint64_t reads = s->pmic_serial.reads, writes = s->pmic_serial.writes;
+    uint64_t reads = s->pmic.serial.reads, writes = s->pmic.serial.writes;
     uint32_t lines, dirs;
 
     if (!halfword && context->offset == 0x720) {
@@ -422,16 +408,16 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(msm, context->offset + offset, value, size);
     lines = msm5xxx_poc_backing_read(msm, port, width);
     dirs = msm5xxx_poc_backing_read(msm, direction, width);
-    msm5xxx_pmic_serial_step(&s->pmic_serial,
+    msm5xxx_pmic_serial_step(&s->pmic.serial,
         old_lines & (1u << clock), lines & (1u << clock),
         old_direction & (1u << data), dirs & (1u << data),
         lines & (1u << data), !(lines & (1u << select)));
-    if (s->pmic_serial.reads != reads || s->pmic_serial.writes != writes) {
+    if (s->pmic.serial.reads != reads || s->pmic.serial.writes != writes) {
         qemu_log_mask(LOG_UNIMP, "pmic-serial variant=%u %s reg=%02x value=%02x\n",
                       s->pmic_control_variant,
-                      s->pmic_serial.writes != writes ? "write" : "read",
-                      s->pmic_serial.address,
-                      s->pmic_serial.registers[s->pmic_serial.address]);
+                      s->pmic.serial.writes != writes ? "write" : "read",
+                      s->pmic.serial.address,
+                      s->pmic.serial.registers[s->pmic.serial.address]);
     }
 }
 /* split-source-end: 7e8b24ba8f60908b */
@@ -543,7 +529,7 @@ char *msm5xxx_poc_get_pmic_control_state(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     return g_strdup_printf("{\"reads\":%" PRIu64 ",\"writes\":%" PRIu64 "}",
-        s->pmic_serial.reads, s->pmic_serial.writes);
+        s->pmic.serial.reads, s->pmic.serial.writes);
 }
 /* split-source-end: 2c7862f283cfb179 */
 /* split-source: b7eb3411ee0ac95d */
@@ -586,7 +572,7 @@ void msm5xxx_poc_get_board_adc_value(Object *obj, Visitor *v,
                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value = s->board_adc_value;
+    uint32_t value = s->pmic.adc_value;
 
     visit_type_uint32(v, name, &value, errp);
 }
@@ -608,6 +594,6 @@ void msm5xxx_poc_set_board_adc_value(Object *obj, Visitor *v,
         error_setg(errp, "board-adc-value must be between 0 and 255");
         return;
     }
-    s->board_adc_value = value;
+    s->pmic.adc_value = value;
 }
 /* split-source-end: 7267462a2dd793d8 */

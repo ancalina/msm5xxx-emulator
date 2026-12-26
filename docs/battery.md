@@ -146,9 +146,25 @@ In the verified cached consumer, restoring Default updates the ADC and cache to
 194 while the empty icon remains latched by the firmware's discharge hysteresis.
 Saturated icon cuts remain pending until their valid ADC range is proven live.
 
-A PMIC ADC reader on the `0x03000dc0` interface selects its input with register
-`0x31`, taking the mux byte from a channel table. When a boot power check
-compares one channel twice, that channel's mux reads `0xff` while the ADC input
-is the untouched default `0xc2`; other muxes keep `0xc2`. Any configured ADC
-value applies to every mux. This is a virtual full battery, not a calibrated
-curve, and the **Battery level** setting does not control it.
+## PMIC inputs
+
+The legacy and early SBI controllers, queued SBI and DC0 use one PMIC input
+model. Each port keeps its own serial protocol and register state. Reset clears
+the selected DC0 channel and transient bus state while retaining board inputs.
+
+On DC0, register `0x31` selects a mux from the firmware's channel table.
+Register `0x32` supplies the sample. For the eleven-step consumer, only the
+identified battery mux receives the full default or live **Battery level**
+updates. Unrelated channels keep `board-adc-value`, normally `0xc2`.
+
+A boot check or battery gauge can also identify a battery mux without a
+calibrated curve. With the nominal board input that mux reads `0xff`.
+Where a separate charger classifier and battery average share the reader,
+the charger mux reads within the disconnected band derived from its lower
+threshold. Other channels keep the board input. An explicit non-default
+board sample overrides these uncalibrated defaults.
+
+The machine property `dc0-board-adc-mux` restricts `dc0-board-adc-value` to
+one channel. It requires both ADC values and a mux distinct from any fixed
+`dc0-battery-mux`. Omitting the restriction keeps the previous bus-wide
+sample on every channel except the fixed battery input.

@@ -1245,7 +1245,7 @@ void msm5xxx_poc_gpio_pmic_serial_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
 
-    msm5xxx_pmic_serial_reset(&s->pmic_serial, NULL);
+    msm5xxx_pmic_serial_reset(&s->pmic.serial, NULL);
 }
 /* split-source-end: 84950f3b31141685 */
 /* split-source: 1af9e56bb9b5ad90 */
@@ -1257,7 +1257,7 @@ static void msm5xxx_poc_gpio_pmic_serial_edge(MSM5xxxPOCMachineState *s,
                                                uint32_t previous_direction,
                                                uint32_t direction)
 {
-    msm5xxx_pmic_serial_step(&s->pmic_serial,
+    msm5xxx_pmic_serial_step(&s->pmic.serial,
         previous & (1u << 10), current & (1u << 10),
         previous_direction & (1u << 9), direction & (1u << 9),
         current & (1u << 9), true);
@@ -1312,13 +1312,13 @@ uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
     value &= mask;
     if (s->experimental_contract_gpio_pmic_serial &&
         !(msm5xxx_poc_backing_read(msm, 0x6f4, 4) & (1u << 9)) &&
-        s->pmic_serial.read &&
+        s->pmic.serial.read &&
         address <= MSM5XXX_POC_MSM_BASE + 0x721 &&
         address + size > MSM5XXX_POC_MSM_BASE + 0x721) {
         unsigned bit = (MSM5XXX_POC_MSM_BASE + 0x721 - address) * 8 + 1;
         uint64_t serial_mask = UINT64_C(1) << bit;
         bool high;
-        msm5xxx_pmic_serial_input(&s->pmic_serial, &high);
+        msm5xxx_pmic_serial_input(&s->pmic.serial, &high);
         value = high ? value | serial_mask : value & ~serial_mask;
     }
     return msm5xxx_poc_gpio_input_merge(s, address, value, size);

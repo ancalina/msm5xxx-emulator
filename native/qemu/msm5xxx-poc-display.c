@@ -110,7 +110,7 @@ static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
     } else if (offset == MSM5XXX_POC_DC0_DATA_OFFSET) {
         if ((value & 0xff00) == 0x3100 &&
             msm5xxx_poc_backing_read(s->dc0_backing, 0, 2) == 0x887e) {
-            s->dc0_adc_mux_write = value;
+            s->pmic.dc0_selection = value & 0xff;
         }
         s->dc0_board_adc_phase =
             s->dc0_board_adc_phase == 1 && value == 0xb200 ? 2 : 0;
@@ -123,12 +123,11 @@ static void msm5xxx_poc_dc0_write(void *opaque, hwaddr offset,
         if (s->dc0_board_adc_phase == 2 && value == 0) {
             s->dc0_board_adc_phase = 3;
         } else if (s->dc0_board_adc_phase == 3 && value == 1) {
-            msm5xxx_poc_backing_write(
-                s->dc0_backing, MSM5XXX_POC_DC0_DATA_OFFSET,
-                0xb200 | (s->dc0_adc_mux_write ==
-                          (0x3100 + s->dc0_battery_mux) ?
-                          UINT8_MAX : s->dc0_board_adc_value), 2
-            );
+            uint8_t raw = msm5xxx_pmic_adc(&s->pmic, MSM5XXX_PMIC_DC0,
+                                           s->pmic.dc0_selection);
+            msm5xxx_poc_backing_write(s->dc0_backing,
+                                      MSM5XXX_POC_DC0_DATA_OFFSET,
+                                      0xb200 | raw, 2);
             s->dc0_board_adc_phase = 0;
             s->dc0_board_adc_responses++;
         } else {
@@ -1169,7 +1168,7 @@ void msm5xxx_poc_set_dc0_board_adc_value(Object *obj, Visitor *v,
         error_setg(errp, "dc0-board-adc-value must be between 0 and 255");
         return;
     }
-    s->dc0_board_adc_value = value;
+    s->pmic.dc0_value = value;
 }
 /* split-source-end: f9f149dc50aaa4fd */
 /* split-source: 7d9a19c7961141e0 */
@@ -1180,7 +1179,7 @@ void msm5xxx_poc_get_dc0_battery_mux(Object *obj, Visitor *v,
                                                  void *opaque, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value = s->dc0_battery_mux;
+    uint32_t value = s->pmic.dc0_battery_mux;
 
     visit_type_uint32(v, name, &value, errp);
 }
@@ -1202,7 +1201,7 @@ void msm5xxx_poc_set_dc0_battery_mux(Object *obj, Visitor *v,
         error_setg(errp, "dc0-battery-mux must be between 0 and 255");
         return;
     }
-    s->dc0_battery_mux = value;
+    s->pmic.dc0_battery_mux = value;
 }
 /* split-source-end: df0dc70d0ffef338 */
 /* split-source: d0fc91cc1d5ddbfe */
@@ -1689,7 +1688,7 @@ void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
                                                  void *opaque, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    uint32_t value = s->dc0_board_adc_value;
+    uint32_t value = s->pmic.dc0_value;
 
     visit_type_uint32(v, name, &value, errp);
 }

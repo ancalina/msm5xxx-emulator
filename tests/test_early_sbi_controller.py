@@ -12,9 +12,10 @@ from msm5xxx_emulator.detection.devices.sbi.block import machine_properties
 class EarlySBIControllerTest(unittest.TestCase):
     def test_queue_and_clocked_completion(self):
         source = (Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc-sbi-controller.c').read_text()
-        logic = 'typedef struct { uint32_t board_adc_value; } MSM5xxxPOCMachineState;\n' + source[source.index('typedef struct {'):source.index('static const MemoryRegionOps')]
+        logic = 'typedef struct { MSM5xxxPmic pmic; } MSM5xxxPOCMachineState;\n' + source[source.index('typedef struct {'):source.index('static const MemoryRegionOps')]
         harness = r'''
 #include <assert.h>
+#include "msm5xxx-pmic-serial.h"
 #include <stdbool.h>
 #include <stdint.h>
 typedef uint64_t hwaddr;
@@ -78,7 +79,7 @@ int main(void) {
     assert(early_sbi_read(&contract, 0, 2) == 0x5f20);
 
     /* The converter answers register 0B after an input was selected in 0A. */
-    MSM5xxxPOCMachineState board = { 0xc2 };
+    MSM5xxxPOCMachineState board = { .pmic = { .adc_value = 0xc2 } };
     EarlySBI adc = { .machine = &board };
     early_sbi_write(&adc, 0, 0xc5, 1);
     early_sbi_write(&adc, 16, 1, 1);
@@ -94,6 +95,12 @@ int main(void) {
     assert(early_sbi_read(&adc, 0, 2) & 2);
     assert(early_sbi_read(&adc, 12, 2) == 0xc2);
     assert(!(early_sbi_read(&adc, 0, 2) & 2));
+    board.pmic.battery_enabled = true;
+    board.pmic.battery_selector = 0x20;
+    board.pmic.battery_value = 177;
+    early_sbi_write(&adc, 12, 0x8b00, 2);
+    early_sbi_complete(&adc);
+    assert(early_sbi_read(&adc, 12, 2) == 177);
     /* Another slave, another register and an absent converter stay silent. */
     early_sbi_write(&adc, 4, 0x085f, 2);
     early_sbi_write(&adc, 12, 0x8b00, 2);
@@ -101,7 +108,7 @@ int main(void) {
     early_sbi_write(&adc, 4, 0x086a, 2);
     early_sbi_write(&adc, 12, 0x8900, 2);
     early_sbi_complete(&adc);
-    board.board_adc_value = UINT32_MAX;
+    board.pmic.adc_value = UINT32_MAX;
     early_sbi_write(&adc, 12, 0x8b00, 2);
     early_sbi_complete(&adc);
     assert(!(early_sbi_read(&adc, 0, 2) & 2));
@@ -111,7 +118,8 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / 'test.c').write_text(harness)
-            subprocess.run(['cc', '-std=c11', str(path / 'test.c'), '-o', str(path / 'test')], check=True)
+            native = Path(__file__).resolve().parents[1] / 'native/qemu'
+            subprocess.run(['cc', '-I', str(native), str(native / 'msm5xxx-pmic-serial.c'), '-std=c11', str(path / 'test.c'), '-o', str(path / 'test')], check=True)
             subprocess.run([str(path / 'test')], check=True)
 
     def test_selection_preserves_attached_adc(self):
