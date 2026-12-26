@@ -84,7 +84,7 @@ def qemu_ma3_gpio_irq_property(image: bytes, config: object, audio: object,) -> 
             audio.get('grammar') not in ('ma3-indexed-v1', 'ma3-readback-v1') or
             audio.get('static_status') != 'accepted'):
         return None, "ma3-audio-profile-unverified"
-    if (getattr(config, "ram_base", None) != 0x01000000 or
+    if (getattr(config, "ram_base", None) not in (0x01000000, 0x01800000) or
             getattr(config, "ram_size", None) != 0x00800000):
         return None, "ma3-ram-profile-unverified"
     candidate = find_ma3_gpio_irq_candidate(
@@ -338,7 +338,7 @@ def qemu_audio_aperture(audio: object) -> str | None:
         and ((base == 0x02840000 and data_offset == 2)
             or (audio.get("source_class") == "linked-byte-port-readback-v1"
                 and type(base) is int and 0x02001000 <= base <= 0x02ffff00
-                and type(data_offset) is int and data_offset in (2, 4)))
+                and type(data_offset) is int and data_offset in (2, 4, 0x80)))
         and isinstance(audio.get("verifier_entry"), int) and isinstance(audio.get("register_reader"), int) and audio.get("register_readback") ==[[0x90, 0xA0,
         0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]])
     ma3_indexed = (family == 'ma3' and grammar == 'ma3-indexed-v1' and fields_match(audio, (('static_status', 'accepted'), ('verifier_entry', 573450), ('register_reader',
@@ -381,10 +381,11 @@ def qemu_audio_aperture(audio: object) -> str | None:
             continue
         suffix = name[name.index("_") + 1:]
         ma3_wide = ma3_packetized or ma3_kp6200
-        if (not suffix or len(suffix) > (3 if ma3_packetized else 2) or any(character not in "0123456789" for character in suffix)):
+        wide_port = ma3 and data_offset == 0x80
+        if (not suffix or len(suffix) > (3 if wide_port else 2) or any(character not in "0123456789" for character in suffix)):
             return None
         port = int(suffix, 10)
-        if (str(port) != suffix or port > data_offset or port >= (256 if ma3_packetized else 16) or not isinstance(values, (list, tuple)) or not values):
+        if (str(port) != suffix or port > data_offset or port >= (256 if wide_port else 16) or not isinstance(values, (list, tuple)) or not values):
             return None
         if is_write:
             write_ports.add(port)
