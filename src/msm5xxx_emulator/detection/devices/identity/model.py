@@ -2,6 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 import re
+import struct
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.arm import thumb_bl_target, thumb_literal_value
 from msm5xxx_emulator.detection.devices.identity.chipset import detect_chipset
@@ -167,6 +168,32 @@ def _model_code_reference_offsets(image: bytes) -> dict[str, tuple[int, ...]]:
     """Find names reached by Thumb PC-relative code references or literal pointers."""
     return facts_for(image).memo("identity-code-references", (), lambda: _scan_model_references(image))
 
+def _at_reply_reference(image: bytes) -> tuple[str, int] | None:
+    """Recognize a pooled model field copied into a NUL-terminated AT reply."""
+    fields = {m.start(2): canonical_model(m.group(2)) for m in _AT_SWVER_RE.finditer(image)
+              if any(company in m.group(1).upper() for company in _AT_SWVER_COMPANY)}
+    if len(set(fields.values())) != 1:
+        return None
+    # Thumb B skips the store on entry. BNE returns to it for each nonzero byte.
+    jump = image.find(b'\x01\xe0', 4)
+    while jump != -1 and jump + 18 <= len(image):
+        pc = jump - 4
+        load, add, _, store, advance, read, step, test, repeat, zero, end = struct.unpack_from(
+            '<11H', image, pc)
+        src, dst, char = (load >> 8) & 7, (store >> 3) & 7, store & 7
+        if (not pc & 1 and len({src, dst, char}) == 3
+                and add >> 8 == 0x30 + src and store >> 6 == 0x7000 >> 6
+                and advance == 0x3001 + (dst << 8) and read == 0x7800 + (src << 3) + char
+                and step == 0x3001 + (src << 8) and test == 0x2800 + (char << 8)
+                and repeat == 0xd1f9 and zero == 0x2000 + (src << 8)
+                and end == 0x7000 + (dst << 3) + src):
+            base = thumb_literal_value(image, pc, src)
+            if base is not None and (target := base + (add & 255)) in fields:
+                return fields[target], target
+        jump = image.find(b'\x01\xe0', jump + 1)
+    return None
+
+
 def _scan_model_references(image: bytes) -> dict[str, tuple[int, ...]]:
     candidates: dict[str, set[int]] = {}
 
@@ -236,6 +263,8 @@ def _scan_model_references(image: bytes) -> dict[str, tuple[int, ...]]:
                 break
             cell = image.find(needle, cell + 1)
 
+    if not reached and (reply := _at_reply_reference(image)):
+        return {reply[0]: (reply[1],)}
     references = {model: tuple(sorted(offsets)) for model, offsets in reached.items()}
     return references
 
