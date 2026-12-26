@@ -1,5 +1,7 @@
 """Synthetic UART boot-download GPIO recognition."""
+from pathlib import Path
 import struct
+import tempfile
 import unittest
 
 from msm5xxx_emulator.core.config import BoardStatusInput
@@ -39,6 +41,22 @@ class BootRowTests(unittest.TestCase):
             put32(image, 0x340, bank + 0x20)
             self.assertEqual(find_boot_download_inputs(bytes(image)),
                              {BoardStatusInput(bank + 12, mask, mask)})
+            if bank == 0x03000720:
+                from msm5xxx_emulator.detection import detect
+                from msm5xxx_emulator.qemu.decoder import QemuDecoder
+
+                with tempfile.TemporaryDirectory() as directory:
+                    firmware = Path(directory) / "board.bin"
+                    for vector in range(4, 32, 4):
+                        put32(image, vector, 0xeafffffe)
+                    firmware.write_bytes(image.ljust(0x1000, b'\xff'))
+                    config = detect(firmware)
+                    config.flash_state = str(Path(directory) / 'flash.json')
+                    decoder = QemuDecoder(config)
+                    self.assertEqual(decoder.initial_memory.read(bank + 12, 1), b'\x15')
+                    config.board_status_input = BoardStatusInput(bank + 12, 0x10, 0x10)
+                    with self.assertRaisesRegex(ValueError, 'board status input overlaps'):
+                        QemuDecoder(config)
             for at in (0x88, 0x108, 0x10e, call + 2, 0x204, 0x340):
                 changed = image.copy()
                 changed[at] ^= 2

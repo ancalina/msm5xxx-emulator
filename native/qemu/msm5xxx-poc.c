@@ -632,6 +632,10 @@ static void msm5xxx_poc_reset(void *opaque)
         msm[0x724] = 0xff;
         msm[0x725] = 0xff;
         msm[0x72c] = 0x14;
+        if (s->board_status_input_enabled &&
+            s->board_status_input_address == MSM5XXX_POC_MSM_BASE + 0x72c) {
+            s->board_status_input_backing |= msm[0x72c] & ~s->board_status_input_mask;
+        }
         msm[0x7ac] = 0x57;
         msm[0xc1c] = 0xff;
     }
