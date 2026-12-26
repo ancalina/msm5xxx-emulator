@@ -62,6 +62,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t rex_irq_pending[3];
     MSM5xxxPOCChipLayout *chip_layout;
     MSM5xxxPOCUARTBlock uart_blocks[2];
+    uint8_t gpio[8];
 };
 typedef struct { int unused; } MemoryRegionOps;
 #define QEMU_CLOCK_VIRTUAL 0
@@ -98,6 +99,17 @@ static void memory_region_add_subregion_overlap(MemoryRegion *system,
            region == mapped_regions[map_count] && priority == 4);
     mapped_bases[map_count++] = base;
 }
+static uint64_t msm5xxx_poc_bank_ram_read(MSM5xxxPOCMachineState *s, unsigned address, unsigned size)
+{
+    assert(address >= 0x720 && address + size <= 0x728 && size == 1);
+    return s->gpio[address - 0x720];
+}
+static void msm5xxx_poc_bank_ram_write(MSM5xxxPOCMachineState *s, unsigned address,
+                                        uint64_t value, unsigned size)
+{
+    assert(address >= 0x720 && address + size <= 0x728);
+    for (unsigned i = 0; i < size; ++i) s->gpio[address - 0x720 + i] = value >> (i * 8);
+}
 static bool card_irq;
 static void msm5xxx_poc_chip_irq_set_level(unsigned bank, uint16_t mask, bool level) {
     assert(bank == 1 && mask == 0x200);
@@ -112,7 +124,8 @@ static void poc_uart_timer(void *opaque) { (void)opaque; }
 '''
         harness += '\n'.join(function(name) for name in (
             'poc_uart_update_irq', 'poc_uart_tick', 'poc_uart_read',
-            'poc_uart_write', 'poc_uart_block_init'))
+            'poc_uart_write', 'poc_uart_block_init', 'poc_uim_gpio',
+            'poc_uim_reset_write', 'poc_uim_power_write'))
         harness += r'''
 static void select_layout(const char *variant, uint32_t base, bool has_base,
                           bool supported)
@@ -171,8 +184,12 @@ int main(void)
         poc_uart_write(port, 20, 0x1c, 1);
         poc_uart_write(port, 24, 0x22, 1);
         poc_uart_write(port, 32, 3, 1);
-        msm5xxx_uim_lines(&slot, &port->registers, true);
-        poc_uart_tick(port);
+        poc_uim_power_write(port, 0, 0x5540, 2);
+        poc_uim_reset_write(port, 0, 0, 1);
+        poc_uim_power_write(port, 0, 0x5500, 2);
+        assert(!slot.active && machine.gpio[5] == 0x55);
+        poc_uim_reset_write(port, 0, 2, 1);
+        assert(slot.active && timers[1].armed);
         now = timers[1].deadline;
         poc_uart_tick(port);
         assert(!card_irq && port->registers.rx_count == 1);
@@ -186,7 +203,8 @@ int main(void)
         now = timers[1].deadline;
         poc_uart_tick(port);
         assert(card_irq && poc_uart_read(port, 12, 1) == 0xa0 && !card_irq);
-        msm5xxx_uim_lines(&slot, &port->registers, false);
+        poc_uim_power_write(port, 0, 0x40, 1);
+        assert(!slot.active && machine.gpio[5] == 0x55);
         now = 0;
     }
 

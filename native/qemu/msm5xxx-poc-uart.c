@@ -701,11 +701,12 @@ static bool poc_uim_save(void *opaque, const MSM5xxxUIMImage *image)
                                sizeof(*image), NULL);
 }
 
-static void poc_uim_gpio(MSM5xxxPOCUARTBlock *u, unsigned address, uint8_t value)
+static void poc_uim_gpio(MSM5xxxPOCUARTBlock *u, unsigned address,
+                         uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = u->machine;
     poc_uart_tick(u);
-    msm5xxx_poc_bank_ram_write(s, address, value, 1);
+    msm5xxx_poc_bank_ram_write(s, address, value, size);
     bool powered = !(msm5xxx_poc_bank_ram_read(s, 0x724, 1) & 0x40);
     bool released = msm5xxx_poc_bank_ram_read(s, 0x721, 1) & 2;
     msm5xxx_uim_lines(u->uim, &u->registers, powered && released);
@@ -715,13 +716,13 @@ static void poc_uim_gpio(MSM5xxxPOCUARTBlock *u, unsigned address, uint8_t value
 static void poc_uim_reset_write(void *opaque, uint32_t offset, uint64_t value,
                                 unsigned size)
 {
-    poc_uim_gpio(opaque, 0x721, value);
+    poc_uim_gpio(opaque, 0x721 + offset, value, size);
 }
 
 static void poc_uim_power_write(void *opaque, uint32_t offset, uint64_t value,
                                 unsigned size)
 {
-    poc_uim_gpio(opaque, 0x724, value);
+    poc_uim_gpio(opaque, 0x724 + offset, value, size);
 }
 
 static void poc_uim_attach(MSM5xxxPOCMachineState *s)
