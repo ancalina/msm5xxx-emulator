@@ -2935,14 +2935,15 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
         }
         return;
     }
-    if ((s->boot_nand_word ?
+    if ((s->boot_nand_identity & 0x80007fff) ||
+        (s->boot_nand_word ?
          (s->boot_nand_size != 0x04000000 && s->boot_nand_size != 0x08000000) ||
-         !s->boot_nand_identity || (s->boot_nand_identity & 0x80007fff) ||
+         !s->boot_nand_identity ||
          ((s->boot_nand_peripherals & 1) ?
           (s->boot_nand_data_port != 0x20040000 && s->boot_nand_data_port != 0x20080000) :
           s->boot_nand_data_port != 0 || s->boot_nand_lcd_id) ||
          (s->boot_nand_lcd_id && s->boot_nand_lcd_id != 0x7068) :
-         s->boot_nand_identity || s->boot_nand_peripherals || s->boot_control_count ||
+         s->boot_nand_peripherals || s->boot_control_count ||
          !msm5xxx_boot_byte_lcd_valid(s->boot_nand_data_port) || s->boot_nand_lcd_id) ||
         s->boot_nand_size % 16384 || !s->memory_profile_enabled ||
         s->ram_base != 0x01000000 || s->ram_reserved_size ||
@@ -2980,7 +2981,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
         error_report("bootstrap NAND media initialization failed");
         exit(EXIT_FAILURE);
     }
-    s->boot_nand.identity_status = s->boot_nand_word ? s->boot_nand_identity : 0;
+    s->boot_nand.identity_status = s->boot_nand_identity;
     s->boot_nand.raw_spare_window = s->boot_nand_word;
     memory_region_init_ram(&s->boot_low_ram, NULL,
         "boot-low-ram", s->boot_nand_word ? 0x04000000 : 0x02000000,
