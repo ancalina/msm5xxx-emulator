@@ -1746,7 +1746,7 @@ static uint64_t msm5xxx_poc_tx_fifo_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_backing_read(msm, (s->legacy_cdma ? 0x484 : 0x298) + offset, size);
 }
 /* split-source-end: 7490feb7b718e72c */
-/* split-source: 12d766e5a933da79 */
+/* split-source: f57785563a6dd4ea */
 
 
 static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
@@ -1779,8 +1779,7 @@ static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
     /* Half rate carries access pieces until the forward traffic channel
      * starts. Latch the programmed rate for this encoder interrupt. */
     if (s->tx_fifo_open && !s->tx_fifo_rejected && !s->tx_fifo_length &&
-        expected && (mode != 0x28 || s->decoder_traffic_response_seen) &&
-        s->decoder_traffic_response_enabled) {
+        expected && s->decoder_traffic_enabled && !s->decoder_paging_started) {
         msm5xxx_poc_tx_fifo_cancel(s);
         s->tx_traffic_expected = expected;
         s->tx_traffic_open = true;
@@ -1850,7 +1849,7 @@ static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
     s->tx_fifo_bytes[s->tx_fifo_length++] = value;
     s->tx_fifo_bytes[s->tx_fifo_length++] = value >> 8;
 }
-/* split-source-end: 12d766e5a933da79 */
+/* split-source-end: f57785563a6dd4ea */
 /* split-source: c038def0d429cc2a */
 
 

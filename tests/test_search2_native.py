@@ -995,6 +995,16 @@ static const uint8_t lengths[4]={33,19,9,9};
     gpio_67c=0x10;
     set16(backing+0x29c,0x2c);msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x4444,2);
     assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==2); /* Rate zero cannot enter access collector. */
+    s.decoder_register_model=true;s.decoder_traffic_enabled=true;s.decoder_paging_started=false;
+    set16(backing+0xa08,0x20);assert(msm5xxx_poc_tx_context_ready(&s));
+    /* Fixed forward traffic also admits a reverse burst, with no reply generator. */
+    s.decoder_traffic_frame_enabled=true;s.decoder_traffic_response_enabled=false;
+    set16(backing+0x29c,0x21);msm5xxx_poc_tx_fifo_begin(&s);
+    msm5xxx_poc_tx_fifo_write(&s,0,0x1234,2);
+    assert(s.tx_traffic_open&&s.tx_traffic_expected==3&&s.tx_traffic_length==2);
+    msm5xxx_poc_tx_fifo_write(&s,0,0x0056,2);
+    assert(!s.tx_traffic_open&&!s.tx_fifo_rejected&&!s.tx_fifo_length);
+    s.decoder_traffic_frame_enabled=false;set16(backing+0x29c,0x2c);
     s.decoder_traffic_response_enabled=true;s.traffic_service_enabled=true;s.traffic_service_tx_seen=false;
     backing[0x1e4]=0x34;msm5xxx_poc_tx_fifo_begin(&s);
     for(unsigned i=0;i<12;i++) {
@@ -1003,7 +1013,7 @@ static const uint8_t lengths[4]={33,19,9,9};
     }
     assert(s.traffic_service_tx_seen&&!s.tx_traffic_open&&!s.tx_traffic_length&&
            !s.tx_fifo_length&&s.tx_power_level==0x34);
-    s.decoder_traffic_response_seen=true;s.traffic_service_tx_seen=false;
+    s.traffic_service_tx_seen=false;
     for(unsigned rate=1;rate<=3;rate++){
         unsigned length=24>>rate;
         set16(backing+0x29c,0x2d-(rate<<2));msm5xxx_poc_tx_fifo_begin(&s);
@@ -1020,7 +1030,7 @@ static const uint8_t lengths[4]={33,19,9,9};
     assert(s.decoder_traffic_ack_rejections==rejected+1&&!s.tx_traffic_open);
     msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x1212,2);
     msm5xxx_poc_tx_fifo_begin(&s);assert(!s.tx_traffic_open&&!s.tx_traffic_length);
-    s.decoder_traffic_response_seen=false;
+    s.decoder_register_model=false;s.decoder_paging_started=true;
     s.decoder_traffic_response_enabled=false;s.traffic_service_enabled=false;
     set16(backing+0x29c,0x28);
 
