@@ -19,7 +19,7 @@ def _eligible(image: bytes, config: object, claimed: bool) -> bool:
     if (claimed or type(getattr(config, "load_address", None)) is not int or config.load_address != 0 or type(getattr(config, "flash_size", None)) is not int or
         config.flash_size != 0x400000 or len(image) > config.flash_size or type(getattr(config, "ram_base", None)) is not int or type(getattr(config, "ram_size",
         None)) is not int or config.ram_size <= 0 or any(getattr(config, key, None) is not None for key in ("secondary_flash_address",
-        "secondary_flash_write_address", "secondary_flash_image", "upper_flash_address", "nand_image", "native_nand_profile", "primary_flash_probe_address",
+        "secondary_flash_image", "upper_flash_address", "nand_image", "native_nand_profile", "primary_flash_probe_address",
         "flash_id_address"))):
         return False
     return find_embedded_fujitsu_x16_nor(image, config.flash_size) is None

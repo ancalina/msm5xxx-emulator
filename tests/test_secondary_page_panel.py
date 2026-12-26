@@ -162,6 +162,71 @@ class SecondaryPagePanelTests(unittest.TestCase):
         self.assertEqual(find_byte_main_page_secondary(bytes(image)),
                          (None, 'mixed-initializer-clear-unproven'))
 
+    @staticmethod
+    def mixed_image(main='7820288395206883122028844b221202', extra='', size=0x4B00):
+        """Synthetic installer, setup and byte-page consumer with relocated links."""
+        image = bytearray(0x1000)
+        descriptor, main_buffer = 0x01002000, 0x01010000
+
+        def put(address, hexbytes):
+            value = bytes.fromhex(hexbytes)
+            image[address:address + len(value)] = value
+
+        def bl(address, target):
+            delta = target - address - 4
+            struct.pack_into('<HH', image, address, 0xf000 | delta >> 12 & 0x7ff, 0xf800 | delta >> 1 & 0x7ff)
+
+        def literal(address, register, slot, value):
+            struct.pack_into('<H', image, address, 0x4800 | register << 8 | (slot - (address + 4 & ~3)) // 4)
+            struct.pack_into('<I', image, slot, value)
+        installer, setup, writer, caller = 0x100, 0x200, 0x300, 0x500
+        clear, delay, data = 0x600, 0x700, 0x780
+        put(installer, 'b0b5141c1f1c002800000fd1' + main + '081ce962ff2100000000'
+            'ac60ef60b0bd6020a8834020e883082028866963' + extra + '2c616f61')
+        literal(installer + 8, 5, 0x180, descriptor)
+        bl(installer + 0x22, clear)
+        bl(installer + 0x3e + len(extra) // 2, setup)
+        put(setup, '90b5ae2001277f06387040203870a02038701020387000243c70a6203870a3203870c82038702c2038707d20c000'
+            '000000002e2038707d20c000000000002f2038707d20c000000000002420387081203870232038700000'
+            '07210166c4655f218165446500000000' '90bd')
+        for offset in (0x2e, 0x3a, 0x46):
+            bl(setup + offset, delay)
+        literal(setup + 0x56, 0, 0x280, descriptor)
+        bl(setup + 0x64, writer)
+        put(writer, 'f0b500000025706d002800da7565b06d5f2801dd5f20b065f06d002800daf565306e072801dd07203066f06d22e0'
+            '01204006f91da9310170716d20310911102319430170716d20310907090f0170706d08e0b18b381c4843716b4018005d'
+            '00000000601c0404b06d240c844201dc602cefdb781c0704306e3f0c874201dc082fd5db5f207065f065b5653566f0bd')
+        literal(writer + 2, 6, 0x400, descriptor)
+        bl(writer + 0x5e, data)
+        put(caller, '000000201a1f0000000000000000' '01201a1f0000')
+        for offset, port, buffer, slot in ((0, 0x02800004, main_buffer, 0x540),
+                                           (12, 0x02000004, main_buffer + size, 0x548)):
+            literal(caller + offset, 3, slot, port)
+            literal(caller + offset + 6, 1, slot + 4, buffer)
+            bl(caller + offset + 8, installer)
+        put(clear, '8446830705d0521e12d30170401c8307f9d1083a07d30b0219430b0419430b1c0ac0083afcd2d21d02d38154521efcd26046f746')
+        put(delay + 2, '152201e00a8032383228fbdc002806dd1b2358432d3000d53f3080110880f746')
+        literal(delay, 1, 0x740, 0x03000000)
+        put(data, '012149068880f746')
+        return image
+
+    def test_mixed_descriptor_accepts_other_main_buffer_sizes(self):
+        expected = (0x02000000, 'temporary-mixed-descriptor-consumer-awaiting-runtime')
+        narrow = dict(main='80202883752068830e2028847522d201', extra='0020a863', size=0x3A80)
+        self.assertEqual(find_byte_main_page_secondary(bytes(self.mixed_image())), expected)
+        self.assertEqual(find_byte_main_page_secondary(bytes(self.mixed_image(**narrow))), expected)
+        # A clear shorter than the declared raster, and a second buffer inside the first.
+        short = dict(narrow, main='80202883752068830e20288474229201')
+        self.assertEqual(find_byte_main_page_secondary(bytes(self.mixed_image(**short))),
+                         (None, 'mixed-main-buffer-unproven'))
+        overlap = dict(narrow, size=0x3A00)
+        self.assertEqual(find_byte_main_page_secondary(bytes(self.mixed_image(**overlap))),
+                         (None, 'mixed-caller-missing-or-ambiguous'))
+        other_port = self.mixed_image(**narrow)
+        struct.pack_into('<I', other_port, 0x548, 0x02000002)
+        self.assertEqual(find_byte_main_page_secondary(bytes(other_port)),
+                         (None, 'mixed-caller-missing-or-ambiguous'))
+
     def test_primary_power_requires_qualified_complete_transaction_and_retains_ram(self):
         controller, fallback = self.controller()
         controller._lcd_primary_page_port = 0x02800000

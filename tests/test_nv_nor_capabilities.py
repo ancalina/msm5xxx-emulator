@@ -130,6 +130,10 @@ class NVNORCapabilityTests(unittest.TestCase):
               patch('msm5xxx_emulator.detection.devices.storage.nv_nor.find_byte_nv_nor_proof',
                     return_value=byte_proof())):
             capability = select_legacy_nv_nor(b'', config())
+            # A located writer must not hide the proven 2 MiB part.
+            with_writer = select_legacy_nv_nor(
+                b'', config(secondary_flash_write_address=0x1000))
+        self.assertEqual(with_writer.properties, capability.properties)
         self.assertEqual(dict(capability.properties), {
             'fujitsu-x16-nor': '400000:400000:200000:4:5f',
         })

@@ -79,8 +79,10 @@ def find_byte_main_page_secondary(image: bytes) -> tuple[int | None, str]:
     Software signatures describe one independently verified implementation.
     Runtime page qualification remains mandatory; physical polarity is unproven.
     """
-    initializer = re.compile(re.escape(bytes.fromhex("b0b5141c1f1c0028")) + rb".\x4d" + re.escape(bytes.fromhex ("0fd17820288395206883122028844b221202081ce962ff21"))
-        + rb".{4}" + re.escape(bytes.fromhex("ac60ef60b0bd6020a8834020e8830820288669632c616f61")), re.S)
+    # Main buffer: width, height, pages and clear length vary; the byte page is always 96x64.
+    initializer = re.compile(re.escape(bytes.fromhex("b0b5141c1f1c0028")) + rb".\x4d\x0f\xd1(.)\x20\x28\x83(.)\x20\x68\x83.\x20\x28\x84(.)\x22([\x12\x52\x92\xd2][\x00-\x07])"
+        + re.escape(bytes.fromhex("081ce962ff21")) + rb".{4}" + re.escape(bytes.fromhex("ac60ef60b0bd6020a8834020e883082028866963"))
+        + rb"(?:\x00\x20\xa8\x63)?" + re.escape(bytes.fromhex("2c616f61")), re.S)
     inits = list(initializer.finditer(image))
     if not inits:
         color_page = _find_color_page_secondary(image)
@@ -89,6 +91,10 @@ def find_byte_main_page_secondary(image: bytes) -> tuple[int | None, str]:
     if len(inits) != 1 or inits[0].start() % 2:
         return None, "mixed-descriptor-missing-or-ambiguous"
     init = inits[0].start()
+    width, height, count = (inits[0][group][0] for group in (1, 2, 3))
+    main_size = count << (int.from_bytes(inits[0][4], "little") >> 6)
+    if not 0 < width * height <= main_size:
+        return None, "mixed-main-buffer-unproven"
     clear = facts_for(image).thumb_call_target(init + 0x22)
     clear_body = bytes.fromhex("8446830705d0521e12d30170401c8307f9d1083a07d30b0219430b041943" "0b1c0ac0083afcd2d21d02d38154521efcd26046f746")
     if clear is None or clear < 0 or image[clear:clear + len(clear_body)] != clear_body:
@@ -106,7 +112,7 @@ def find_byte_main_page_secondary(image: bytes) -> tuple[int | None, str]:
     helper = facts_for(image).thumb_call_target(start + 0x5e)
     if (facts_for(image).thumb_literal_value(start + 2, 6) != descriptor or helper is None or helper < 0 or image[helper:helper + 8] != bytes.fromhex("012149068880f746")):
         return None, "mixed-consumer-port-or-object-mismatch"
-    setup_target = facts_for(image).thumb_call_target(init + 0x3e)
+    setup_target = facts_for(image).thumb_call_target(inits[0].end())
     setup_body = re.compile(re.escape(bytes.fromhex("90b5ae2001277f06387040203870a02038701020387000243c70a6203870a320" "3870c82038702c2038707d20c000")) +
         rb".{4}" + re.escape(bytes.fromhex("2e2038707d20c000")) + rb".{4}" + re.escape(bytes.fromhex("2f2038707d20c000")) + rb".{4}" + re.escape(bytes.fromhex("242038708120387023203870"))
         + rb".\x48" + re.escape(bytes.fromhex("07210166c4655f2181654465")) + rb".{4}\x90\xbd", re.S)
@@ -130,8 +136,8 @@ def find_byte_main_page_secondary(image: bytes) -> tuple[int | None, str]:
         main = facts_for(image).thumb_literal_value(call + 6, 1)
         sub = facts_for(image).thumb_literal_value(call + 18, 1)
         if (facts_for(image).thumb_literal_value(call, 3) != 0x02800004 or facts_for(image).thumb_literal_value(call + 12, 3) != port + 4 or main is None or sub
-            is None or main % 4 or sub % 4 or not 0x01000000 <= main <= 0x02000000 - 120 * 160 or not 0x01000000 <= sub <= 0x02000000 - 96 * 8 or any(buffer <
-            descriptor + 0x74 and descriptor < buffer + length for buffer, length in ((main, 120 * 160), (sub, 96 * 8))) or not (sub >= main + 120 * 160 or main
+            is None or main % 4 or sub % 4 or not 0x01000000 <= main <= 0x02000000 - main_size or not 0x01000000 <= sub <= 0x02000000 - 96 * 8 or any(buffer <
+            descriptor + 0x74 and descriptor < buffer + length for buffer, length in ((main, main_size), (sub, 96 * 8))) or not (sub >= main + main_size or main
             >= sub + 96 * 8)):
             continue
         bindings.append(call)
