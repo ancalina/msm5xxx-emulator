@@ -108,13 +108,17 @@ int main(int argc, char **argv) {
     select_file(0x6f22, 0x9404);
     select_file(0x7f25, 0x9f16);
     header(0xc0, 0, 0, 22, 25);
-    assert(r[5] == 0x7f && r[6] == 0x25 && r[16] == 11 && r[19] == 0x83 && r[23] == 0x90);
+    assert(r[5] == 0x7f && r[6] == 0x25 && r[16] == 13 && r[19] == 0x83 && r[23] == 0x90);
     select_file(0x6f22, 0x9f0f);
     header(0xb0, 0, 0, 10, 2); sw(0x9804);
     verify('2', 0x9804); verify('1', 0x9000);
     header(0xb0, 0, 0, 10, 13);
     assert(r[8] & 0x80);
     header(0xb0, 0, 9, 2, 2); sw(0x9402);
+    select_file(0x6f46, 0x9f0f);
+    header(0xb0, 0, 0, 1, 4); assert(r[1] == 0 && r[2] == 0x90);
+    select_file(0x6f36, 0x9f0f);
+    header(0xb0, 0, 0, 1, 4); assert(r[1] == 0 && r[2] == 0x90);
     select_file(0x6f21, 0x9f0f);
     header(0xb2, 2, 4, 2, 2); sw(0x9402);
     header(0xb2, 0, 2, 2, 5);

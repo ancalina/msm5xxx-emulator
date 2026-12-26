@@ -33,6 +33,8 @@ static CardFile lookup(MSM5xxxUIM *card, uint16_t id)
         case 0x6f21: return (CardFile){ NULL, 2, 2, false };
         case 0x6f25: return (CardFile){ NULL, 2, 0, false };
         case 0x6f31: case 0x6f32: return (CardFile){ NULL, 8, 0, false };
+        /* No OTA features, default service programming status. */
+        case 0x6f36: case 0x6f46: return (CardFile){ NULL, 1, 0, false };
         case 0x6f41: return (CardFile){ NULL, 35, 0, false };
         case 0x6f47: return (CardFile){ NULL, 15, 0, false };
         }
@@ -90,7 +92,7 @@ static size_t describe(MSM5xxxUIM *card, uint8_t *reply, unsigned count)
     } else {
         f[13] = protected_card(card) ? 0 : 0x80;
         f[14] = id == MF ? 2 : 0;
-        f[15] = id == CDMA ? 11 : 1;
+        f[15] = id == CDMA ? 13 : 1;
         f[16] = 1;
         f[18] = 0x80 | card->image.attempts;
     }
