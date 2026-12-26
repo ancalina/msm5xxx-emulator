@@ -53,12 +53,12 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
             shape = w[16:22] == (0x073A, 0x0F12, 0x2001, 0x4090, 0x093A, 0x2318) and w[23] == 0x4353
         if not shape or not all(isinstance(v, int) for v in (table, callbacks, default)):
             continue
-        # shortcut: close the extended registrar's GPIO43 coordination tail,
+        # shortcut: close the extended registrar's GPIO43 or GPIO44 coordination tail,
         # qualify other coordination layouts after a native boot check.
         if not old and (facts.thumb_literal_value(target + 0x8A, 7) != 0x03000CA0 or
-                gpio_words(image, target + 0x8C, 12) !=
-                (0x8ACA, 0x89BB, 0x89BC, 0x439A, 0x2301, 0x02DB,
-                 0x439C, 0x1C23, 0x431A, 0x82CA, 0x8AC9, 0x81B9)):
+                gpio_words(image, target + 0x8C, 12) not in tuple(
+                (0x8ACA, 0x89BB, 0x89BC, 0x439A, 0x2301, pin_shift,
+                 0x439C, 0x1C23, 0x431A, 0x82CA, 0x8AC9, 0x81B9) for pin_shift in (0x02DB, 0x031B))):
             continue
         dispatcher = default + 4
         dispatch = dispatcher & ~1

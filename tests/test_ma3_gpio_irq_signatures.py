@@ -116,9 +116,14 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
 
     def test_unqualified_extended_enable_coordination_stays_unchanged(self):
         image, controller, audio = fixture()
-        # A different ancillary GPIO mask is not the validated enable ABI.
+        # The two known boards coordinate with GPIO43 or GPIO44.
         struct.pack_into('<H', image, 0x296, 0x031B)
-        self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
+        self.assertEqual(self.route(image, controller, audio)['status'], 'candidate')
+        # Any other ancillary GPIO mask is not the validated enable ABI.
+        for shift in (0x029B, 0x035B, 0x0B1B):
+            with self.subTest(shift=hex(shift)):
+                struct.pack_into('<H', image, 0x296, shift)
+                self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
 
     def test_unverified_transport_registrar_pairings_stay_unchanged(self):
         for old in (False, True):
