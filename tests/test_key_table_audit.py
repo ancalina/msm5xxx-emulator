@@ -31,7 +31,7 @@ class KeyTableAuditTests(unittest.TestCase):
                             'stride': 4, 'column_major': True, 'geometry_source': 'index',
                             'evidence': ('synthetic',), 'runtime_address': 0x100}],
             'profile': 'synthetic-profile', 'selected_matrix': True, 'proven': False,
-            'firmware_mapping': True,
+            'firmware_mapping': True, 'mapping': {'codes': [1, 2, 3]},
             'detector_fallback': 'ready-poll skipped after detector MemoryError',
             'data_ranges': [(10, 12)], 'data_encodings': {'ignored-large-field': [10, 12]},
         }
@@ -40,6 +40,7 @@ class KeyTableAuditTests(unittest.TestCase):
         self.assertEqual(compact['sha256'], 'a' * 64)
         self.assertEqual(compact['data_candidates'], 3)
         self.assertTrue(compact['firmware_mapping'])
+        self.assertEqual(compact['mapping'], row['mapping'])
         self.assertEqual(compact['detector_fallback'], row['detector_fallback'])
         self.assertEqual(set(compact['references'][0]), {
             'address', 'rows', 'columns', 'width', 'stride', 'column_major', 'geometry_source'})

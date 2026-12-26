@@ -39,8 +39,8 @@ def indexed_table_references(image, entry, isa='thumb', _seen=None, runtime_base
         return ()
     _seen.add((isa, entry))
     facts = facts_for(image)
-    # shortcut: analyze at most 2048 instructions; widen for a proved larger scanner.
-    function = facts.function(CodeAddress(entry, isa), budget=2048)
+    # Use the full shared function-analysis budget for long scanner CFGs.
+    function = facts.function(CodeAddress(entry, isa), budget=8192)
     # These are lexical observations, including those in incomplete graphs;
     # callers must prove reachability and register flow before using them.
 
@@ -265,12 +265,14 @@ def scanner_grid_candidates(image, scanner, config=None):
         return ()
     rows, columns, sense = (scanner.get(key) for key in ('rows', 'columns', 'sense_site'))
     if (type(rows) is not int or type(columns) is not int or type(sense) is not int
-            or not 4 <= rows <= 8 or not 3 <= columns <= 8
+            or rows < 4 or columns < 3 or rows * columns > len(image)
             or sense < 0 or sense & 1):
         return ()
     base = getattr(config, 'load_address', 0) if config is not None else 0
     if type(base) is not int or not 0 <= base < 2**32:
         return ()
+    from .generic_table import traced_grid
+
     def with_geometry_source(grid):
         inner = rows if grid.column_major else columns
         return replace(grid, geometry_source='index' if grid.stride == inner * grid.width else 'scanner')
@@ -280,10 +282,17 @@ def scanner_grid_candidates(image, scanner, config=None):
         if not 0 <= offset <= len(image) - 2 or offset & 1:
             continue
         entry = _thumb_function_start(image, offset)
-        found.update((site, with_geometry_source(grid)) for site, grid in
-                     indexed_grid_candidates(image, entry, ((rows, columns),), config))
+        grids = indexed_grid_candidates(image, entry, ((rows, columns),), config)
+        traced = {(site, grid.address): grid for site, grid in grids
+                  if traced_grid(image, scanner, entry, offset, site, grid)}
+        for site, grid in grids:
+            resolved = traced.get((site, grid.address))
+            if resolved is None:
+                found.add((site, with_geometry_source(grid)))
+            elif grid == resolved:
+                found.add((site, replace(grid, geometry_source='flow')))
         if not offset & 3 and (arm_entry := _arm_function_start(image, offset)) is not None:
-            function = facts_for(image).function(CodeAddress(arm_entry, 'arm'), budget=2048)
+            function = facts_for(image).function(CodeAddress(arm_entry, 'arm'), budget=8192)
             if CodeAddress(offset, 'arm') in function.instructions:
                 found.update((site, with_geometry_source(grid)) for site, grid in
                              indexed_grid_candidates(image, arm_entry, ((rows, columns),), config, 'arm'))
@@ -299,7 +308,7 @@ def indexed_grid_candidates(image, entry, dimensions, config=None, isa='thumb'):
             or not isinstance(dimensions, (list, tuple))
             or any(not isinstance(pair, (list, tuple)) or len(pair) != 2
                    or any(type(value) is not int for value in pair)
-                   or not 4 <= pair[0] <= 8 or not 3 <= pair[1] <= 8 for pair in dimensions)):
+                   or pair[0] < 4 or pair[1] < 3 or pair[0] * pair[1] > len(image) for pair in dimensions)):
         return ()
     found = set()
     base = getattr(config, 'load_address', 0) if config is not None else 0
@@ -527,7 +536,7 @@ def references_input_path(image, entry, load_site, targets, isa='thumb'):
             or any(type(target) is not int or target < 0 or target & 1 for target in targets)):
         return ()
     facts = facts_for(image)
-    function = facts.function(CodeAddress(entry, isa), budget=2048)
+    function = facts.function(CodeAddress(entry, isa), budget=8192)
     if CodeAddress(load_site, isa) not in function.instructions:
         return ()
     return tuple(sorted((site.address, target.address) for site, target in function.calls
@@ -546,7 +555,7 @@ def gpio_scan_evidence(image, entry, load_site, sources, isa='thumb'):
             or any(type(site) is not int or site < 0 for site in sources)):
         return ()
     facts = facts_for(image)
-    function = facts.function(CodeAddress(entry, isa), budget=2048)
+    function = facts.function(CodeAddress(entry, isa), budget=8192)
     if CodeAddress(load_site, isa) not in function.instructions:
         return ()
     # These are the input registers and row ports already used by the input

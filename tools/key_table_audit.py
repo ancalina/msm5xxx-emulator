@@ -16,12 +16,12 @@ from msm5xxx_emulator.detection.facts import CodeAddress, bind_facts, fact_scope
 from msm5xxx_emulator.detection.firmware_image import load_firmware_image
 from msm5xxx_emulator.detection.registry import device_domain
 from msm5xxx_emulator.detection.devices.input.byte_rows import _PORTS
-from msm5xxx_emulator.detection.devices.input.generic_table import _ring_queue, extract_key_table
+from msm5xxx_emulator.detection.devices.input.generic_table import _ring_queue
 from msm5xxx_emulator.detection.devices.input.key_table_index import (
     discover_scanner_entries, indexed_grid_candidates, indexed_table_references,
-    input_path_evidence, scanner_grid_candidates,
+    input_path_evidence,
 )
-from msm5xxx_emulator.detection.devices.input.key_table_finder import select_scanner_key_table
+from msm5xxx_emulator.detection.devices.input.key_table_finder import find_scanner_key_tables
 from msm5xxx_emulator.detection.devices.input.rules import detect_input_profile
 from msm5xxx_emulator.detection.devices import ready_poll
 from msm5xxx_emulator.qemu.transport import _source_class_limit, detector_firmware_image
@@ -65,6 +65,8 @@ def compact_row(row, index, digest):
         'data_candidates': row.get('data_candidates',
                                    sum(end - start + 1 for start, end in row.get('data_ranges', ()))),
     }
+    if row.get('firmware_mapping'):
+        compact['mapping'] = row.get('mapping')
     if row.get('selection_error'):
         compact['selection_error'] = row['selection_error']
     if row.get('detector_fallback'):
@@ -279,8 +281,6 @@ def independent_references(image, config):
     profile = detect_input_profile(image, base)
     if profile is not None:
         target = profile[1] - base
-        # shortcut: only the closed byte-ring consumer is supported;
-        # add other consumers when their argument path is proved.
         if _ring_queue(image, target, config):
             targets = (target,)
     dimensions = tuple((rows, columns) for rows in range(4, 9) for columns in range(3, 9))
@@ -292,7 +292,7 @@ def independent_references(image, config):
                 with _cache_lock:
                     _cache.clear()
                 bind_facts(image, facts.view)
-                function = facts_for(image).function(CodeAddress(entry, isa), budget=2048)
+                function = facts_for(image).function(CodeAddress(entry, isa), budget=8192)
                 reads = any(access.operation == 'read' and access.address in (0x03000694, 0x0300066c, 0x0300072c)
                             for access in function.accesses)
                 writes = any(access.operation == 'write' and access.address in _PORTS
@@ -365,7 +365,7 @@ def main():
                 print(f'{number}/{len(entries)} skipped sha256-complete', flush=True)
                 continue
             image = loaded = view = config = None
-            selection = scanner = strict = None
+            selection = scanner = None
             try:
                 try:
                     selection_state = args.output.parent / 'audit-state' / str(number)
@@ -393,19 +393,20 @@ def main():
                                                         supplied=loaded.image_view)
                     view = facts_for(image).view
                     if isinstance(scanner, dict):
-                        row['references'].extend(grid_record(grid) for _, grid in
-                                                 scanner_grid_candidates(image, scanner, config))
-                        row['firmware_mapping'] = (
-                            select_scanner_key_table(image, scanner, config) is not None)
+                        findings = tuple(find_scanner_key_tables(image, scanner, config))
+                        row['references'].extend(grid_record(item.grid) for item in findings
+                                                 if item.tier == 'code-referenced')
+                        row['proven'] = any(item.tier == 'proven' for item in findings)
+                        mapping = scanner.get('firmware_key_table') if row['selected_matrix'] else None
+                        row['firmware_mapping'] = mapping is not None
+                        row['mapping'] = mapping
                     row['references'].extend(independent_references(image, config))
-                    strict = extract_key_table(image, scanner, config) if scanner is not None and config is not None else None
-                    row['proven'] = strict is not None
                     row['data_candidates'] = scan_data(loaded.image_view, native)
             except MemoryError:
                 record_memory_error(row)
             except Exception as exc:
                 row['error'] = f'{type(exc).__name__}: {exc}'
-            image = loaded = view = config = selection = scanner = strict = None
+            image = loaded = view = config = selection = scanner = None
             _discard_fact_cache()
             try:
                 encoded = json.dumps(compact_row(row, index, digest), separators=(',', ':')) + '\n'

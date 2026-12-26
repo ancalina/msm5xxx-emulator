@@ -19,29 +19,27 @@ def find_scanner_key_tables(image, scanner, config):
     """Yield table findings linked to one independently selected scanner."""
     if not isinstance(image, bytes):
         return
-    from msm5xxx_emulator.detection.facts import facts_for
-
-    view = facts_for(image).view
     seen = set()
+    candidates = scanner_grid_candidates(image, scanner, config)
     strict = None
     if scanner is not None and config is not None:
         from .generic_table import extract_key_table
-        strict = extract_key_table(image, scanner, config)
+        strict = extract_key_table(image, scanner, config, candidates=candidates)
     if strict is not None:
         base = getattr(config, 'load_address', 0)
         offset = strict.address - base
-        size = strict.rows * strict.columns * strict.width
-        raw = view.read(offset, size, phase='reset', bank='primary') if 0 <= offset <= len(image) - size else None
-        if raw is not None:
-            codes = tuple(int.from_bytes(raw[n * strict.width:(n + 1) * strict.width], 'little')
-                          for n in range(strict.rows * strict.columns))
+        if offset >= 0:
+            codes = strict.codes
             encoding = 'dmss-ascii' if set(range(0x30, 0x3a)) <= set(codes) else 'unverified'
             grid = GridCandidate(offset, strict.rows, strict.columns, strict.width,
                                  strict.rows * strict.width, True, codes, strict.address, 'index', 'thumb', encoding)
             seen.add((grid.address, grid.rows, grid.columns, grid.width, grid.stride, grid.column_major))
             yield TableFinding('proven', grid, strict.load_site, (strict.queue_call, strict.queue_entry))
     if scanner is not None:
-        for site, grid in scanner_grid_candidates(image, scanner, config):
+        for site, grid in candidates:
+            if (strict is not None and site == strict.load_site
+                    and grid.runtime_address == strict.address and grid.width == strict.width):
+                continue
             key = (grid.address, grid.rows, grid.columns, grid.width, grid.stride, grid.column_major)
             if key not in seen:
                 seen.add(key)
@@ -143,8 +141,6 @@ def find_key_tables(image, scanner=None, config=None):
         profile = detect_input_profile(image, base)
         if profile is not None:
             target = profile[1] - base
-            # shortcut: only the closed byte-ring consumer is supported;
-            # add other consumers when their argument path is proved.
             if _ring_queue(image, target, config):
                 targets = (target,)
     dimensions = tuple((rows, columns) for rows in range(4, 9) for columns in range(3, 9))
