@@ -10,6 +10,26 @@ find_board_status_input = device_domain('input.rules').find_board_status_input
 
 
 class ColdPowerGuardTests(unittest.TestCase):
+    def test_reset_requires_high_branch_past_stop(self):
+        pin = BoardStatusInput(0x03040e20, 0x20, 0x20)
+        for alternate in (False, True):
+            image = bytearray(0x100)
+            # Reset branches to a relocated LDR/LDRH, using r3 for data and r5 for mask.
+            struct.pack_into('<I', image, 0, 0xea000006)
+            code = [0xe59f0058, 0xe1d030b0, 0xe3a05020, 0xe0033005, 0xe1530005,
+                    0x0a000006 if alternate else 0x0a000000]
+            if alternate:
+                code += [0xe59f0044, 0xe1d030b0, 0xe3a05010, 0xe0033005, 0xe3530000, 0x1a000000]
+            code += [0xeafffffe, 0xe12fff1e]
+            struct.pack_into(f'<{len(code)}I', image, 0x20, *code)
+            struct.pack_into('<II', image, 0x80, pin.address, 0x03040c3c)
+            self.assertEqual(find_board_status_input(bytes(image)), pin)
+            for offset in (0, 0x28, 0x30, 0x34, 0x20 + 4 * (len(code) - 2), 0x80):
+                altered = image.copy()
+                altered[offset] ^= 1
+                self.assertIsNone(find_cold_power_guard(altered))
+            self.assertIsNone(find_cold_power_guard(image[:0x83]))
+
     def test_guard_requires_instructions_and_literals(self):
         image = bytearray(0x800)
         guard = bytes.fromhex(
