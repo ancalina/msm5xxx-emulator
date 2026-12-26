@@ -194,7 +194,7 @@ PERSISTENT_STATE_FILES = (
     "primary-writable.raw", "secondary.raw", "upper.raw", "upper-x16.raw",
     "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "boot-status-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
     "record-x16.raw", "catalog-x16.raw", "mapped-primary-x16.raw",
-    "mapped-primary-x16-upper.raw", "banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw",
+    "mapped-primary-x16-upper.raw", "banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw", "banked-nor-3.raw",
     "native-nand.json", "mdocplus.raw",
 )
 LEGACY_STATE_OWNER = ".firmware-sha256"
