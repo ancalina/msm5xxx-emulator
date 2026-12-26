@@ -352,6 +352,49 @@ class KeyTableGridTests(unittest.TestCase):
         self.assertEqual({g.address for g in once}, all_addresses)
         self.assertEqual(len(once), len(all_addresses))
 
+    def test_switched_row_and_active_low_bit_search(self):
+        a = _ThumbImage(size=0x500)
+        a.at(0x100)
+        a.words(0xb5b0, 0x2400)
+        a.label('row')
+        a.words(0x2c07)
+        a.bcond(2, 'done')
+        # Dispatch the seven row arms to a shared sense read.
+        a.words(0xa302, 0x5d1b, 0x005b, 0x449f)
+        a.image[0x114:0x11b] = bytes([7] * 7)
+        a.at(0x120)
+        a.ldr(5, 'port')
+        a.label('sense')
+        a.words(0x782a, 0x2000)
+        a.label('bit')
+        a.words(0x2101, 0x4081, 0x4391)  # (1 << column) & ~sense
+        a.bcond(0, 'advance')
+        a.words(0x00c1, 0x1a09)  # column * 8 - column
+        a.ldr(2, 'table')
+        a.words(0x1889)
+        a.label('load')
+        a.words(0x5d0b)
+        a.label('advance')
+        a.words(0x3001, 0x2804)
+        a.bcond(11, 'bit')
+        a.words(0x3401, 0x2c07)
+        a.bcond(11, 'row')
+        a.label('done')
+        a.words(0xbdb0)
+        a.at(0x200)
+        a.pool('port', 0x03000100)
+        a.pool('table', 0x300)
+        for column in range(4):
+            a.image[0x300 + 7 * column:0x304 + 7 * column] = b'0123456789*#ABCD'[4 * column:4 * column + 4]
+        image = a.finish()
+        profile = dict(rows=7, columns=4, row_counter_register=4, row_loop=a.labels['row'],
+                       sense_site=a.labels['sense'], senses=[14, 13, 11, 7],
+                       event_load_site=a.labels['load'], event_table=0x300)
+        result = select_scanner_key_table(image, profile, None)
+        self.assertEqual(result['codes'], list(image[0x300:0x31c]))
+        profile['row_counter_register'] = 3
+        self.assertIsNone(select_scanner_key_table(image, profile, None))
+
     def test_thumb_switch_reaches_indexed_load(self):
         source, _, _, _ = fixture()
         image = bytearray(0x100) + bytearray(source)
