@@ -176,13 +176,16 @@ def qemu_ma5_temporary_auto_property(image: bytes, config: object, *, audio_pcm:
     """Select witnessed MA5 readback candidates with explicitly provisional timing."""
     if type(audio_pcm) is not bool:
         raise ValueError("invalid MA5 PCM request")
-    if not audio_pcm:
-        return None, None
     candidate = find_ma5_readback_candidate(image)
     if (candidate.get("static_status") != "candidate" or candidate.get("protocol_status") != "temporary-evidence-gated"
             or candidate.get("structural_evidence", {}).get("transport_class") not in _MA5_SOURCE_STRIDES):
         return None, None
-    return qemu_ma5_readback_property(image, config, 1000, upper_nor_present=upper_nor_present, target_rate_hz= 48000)
+    # Muting host PCM must leave the guest's readback and FIFO timing intact.
+    value, reason = qemu_ma5_readback_property(
+        image, config, 1000, upper_nor_present=upper_nor_present, target_rate_hz=48000)
+    if value is not None and not audio_pcm:
+        value += ",audio-pcm=off"
+    return value, reason
 
 def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None, str | None]:
     """Serialize a fresh static route; native live gates still own admission."""
@@ -267,7 +270,7 @@ def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None
         parent["priority_shadow"], parent["installed_gpio_dispatcher"], parent["installed_soc_dispatcher"], parent["exception_callback_slot"], install["direct_callback"],
         deferred, installed_flag, first_gate, override_gate, chip["context_holder"]]
     if (any(type(value) is not int or not 0 <= value <= 0xFFFFFFFF for value in fields) or not 0 <= fields[2] < 48 or fields[9] != gpio["dispatcher"] | 1 or
-        fields[10] != parent["dispatcher"] | 1 or fields[12] != chip["isr"] | 1):
+        fields[10] != parent["dispatcher"] | 1 or fields[12] != chip.get("callback", chip["isr"] | 1)):
         return None, "ma5-irq-route-unmapped"
     if any(not pointer & 1 or not 0 <= pointer - 1 <= min(flash, len(image)) - 2 for pointer in (fields[9], fields[10], fields[12], *([fields[13]] if fields[13]
         else[]))):

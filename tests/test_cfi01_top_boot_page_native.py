@@ -54,6 +54,19 @@ class TopBootPageNorNativeTests(unittest.TestCase):
                 self.assertEqual(media.read_bytes()[0xf1f00:0xf2100], b'\x5a' * 0x200)
                 program(0, 0x0fff)
                 self.assertEqual(read(0), 0x0a5a)
+                # A single halfword program only clears bits; the unlock sequence returns to the array.
+                for value in (0x40, 0xf0ff):
+                    write(0, value)
+                write(0, 0xff)
+                self.assertEqual(read(0), 0x005a)
+                for value in (0x60, 0x12, 0xac, 0x6d, 0x7b):
+                    write(0, value)
+                self.assertEqual(read(0), 0x005a)
+                # The chip base answers the ID too, and only until the read-array command.
+                access('writew 0x0 0x90')
+                self.assertEqual((access('readw 0x0'), access('readw 0x2')), (0x1c, 0x1234))
+                access('writew 0x0 0xff')
+                self.assertEqual(access('readw 0x0'), 0)
                 # 64 KiB below the last eight blocks, 8 KiB inside them.
                 erase(0x2000)
                 erase(0xf0000)

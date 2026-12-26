@@ -1,9 +1,9 @@
-#include "msm5xxx-poc-internal.h"/* split-source: 60588b6a0a1b0bd9 */
+#include "msm5xxx-poc-internal.h"/* split-source: 9d906a772cd67371 */
 
 
 static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level);
-/* split-source-end: 60588b6a0a1b0bd9 */
+/* split-source-end: 9d906a772cd67371 */
 
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_matrix_wire_read_site(MSM5xxxPOCMachineState *s, uint32_t pc);
@@ -88,7 +88,7 @@ int msm5xxx_poc_host_input_can_read(void *opaque)
         MSM5XXX_POC_HOST_INPUT_SIZE - s->matrix_input_buffer_length : 0;
 }
 /* split-source-end: de0cac4bb43e2052 */
-/* split-source: 0549863cdc5d0605 */
+/* split-source: 04602858970d8180 */
 
 
 void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
@@ -170,7 +170,7 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
         msm5xxx_poc_input_stream_write(s);
     }
 }
-/* split-source-end: 0549863cdc5d0605 */
+/* split-source-end: 04602858970d8180 */
 /* split-source: ce3776c120296884 */
 
 
@@ -412,7 +412,7 @@ static bool msm5xxx_poc_loop_sense(uint16_t backing, uint16_t output728,
     return true;
 }
 /* split-source-end: 49c3311391cb0abb */
-/* split-source: 1d06255de650f138 */
+/* split-source: ee331d104a0f25e1 */
 
 
 /* The GPIO accessory contact is active low. Preserve the output latch on
@@ -435,8 +435,8 @@ static uint64_t msm5xxx_poc_gpio_accessory_read(void *opaque, hwaddr offset,
     }
     return value;
 }
-/* split-source-end: 1d06255de650f138 */
-/* split-source: 9528dd1cdce2379b */
+/* split-source-end: ee331d104a0f25e1 */
+/* split-source: 99e6701cca6f38e6 */
 
 
 static void msm5xxx_poc_gpio_accessory_write(void *opaque, hwaddr offset,
@@ -446,8 +446,8 @@ static void msm5xxx_poc_gpio_accessory_write(void *opaque, hwaddr offset,
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
                               0x724 + offset, value, size);
 }
-/* split-source-end: 9528dd1cdce2379b */
-/* split-source: 0042fcae855e47da */
+/* split-source-end: 99e6701cca6f38e6 */
+/* split-source: 853c9b9e39b48214 */
 
 
 const MemoryRegionOps msm5xxx_poc_gpio_accessory_ops = {
@@ -459,7 +459,7 @@ const MemoryRegionOps msm5xxx_poc_gpio_accessory_ops = {
     .impl.min_access_size = 1,
     .impl.max_access_size = 2,
 };
-/* split-source-end: 0042fcae855e47da */
+/* split-source-end: 853c9b9e39b48214 */
 /* split-source: 8f9d5dfda3cb615c */
 
 
@@ -1183,7 +1183,7 @@ const MemoryRegionOps msm5xxx_poc_matrix_external_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: eabb3744cceb6e92 */
-/* split-source: 6198f2e01981fea0 */
+/* split-source: fdff87644394451e */
 
 
 /* The GPIO0 input is edge triggered. Only project an edge after the
@@ -1218,7 +1218,7 @@ static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
     s->rex_irq_pending[1] |= 0x2000; /* Parent line 29, C84 bit 13. */
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: 6198f2e01981fea0 */
+/* split-source-end: fdff87644394451e */
 /* split-source: 0854838858259d25 */
 
 
@@ -2690,7 +2690,7 @@ void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
     s->searcher_register_inputs_description = g_strdup(value);
 }
 /* split-source-end: 96ebba729698b3a4 */
-/* split-source: 355f119df1ec95a1 */
+/* split-source: e6685538764a57b2 */
 
 
 char *msm5xxx_poc_get_gpio_input_edge_irq(Object *obj, Error **errp)
@@ -2703,8 +2703,8 @@ char *msm5xxx_poc_get_gpio_input_edge_irq(Object *obj, Error **errp)
                         s->gpio_input_edge_parent_slot, s->gpio_input_edge_parent_handler) :
         g_strdup("");
 }
-/* split-source-end: 355f119df1ec95a1 */
-/* split-source: 7798d9b4e3c5fc14 */
+/* split-source-end: e6685538764a57b2 */
+/* split-source: 1699ac80b095ee14 */
 
 
 void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
@@ -2730,7 +2730,7 @@ void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
     s->gpio_input_edge_parent_handler = handler;
     s->gpio_input_edge_irq_enabled = true;
 }
-/* split-source-end: 7798d9b4e3c5fc14 */
+/* split-source-end: 1699ac80b095ee14 */
 /* split-source: 416970d53b4ca15b */
 
 

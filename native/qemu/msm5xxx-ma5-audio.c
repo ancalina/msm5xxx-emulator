@@ -406,7 +406,7 @@ static bool ma5_infer_clki(MSM5xxxMA5Device *device)
         !device->b_written[31]) {
         return true;
     }
-    if (!((device->b[30] == 0x14u && device->b[31] == 0x4bu) ||
+    if (!(((device->b[30] & 0x7fu) == 0x14u && device->b[31] == 0x4bu) ||
           (device->b[30] == 0x95u && device->b[31] == 0x51u) ||
           (device->b[30] == 0x0cu && device->b[31] == 0x2du))) {
         device->reject = MSM5XXX_MA5_REJECT_CLOCK;
@@ -766,7 +766,8 @@ bool msm5xxx_ma5_device_write(MSM5xxxMA5Device *device, bool index,
             device->reject = MSM5XXX_MA5_REJECT_CLOCK;
             return false;
         }
-        if ((selected == 30u && value != 0x14u && value != 0x95u && value != 0x0cu) ||
+        if ((selected == 30u && value != 0x14u && value != 0x94u &&
+             value != 0x95u && value != 0x0cu) ||
             (selected == 31u && value != 0x4bu && value != 0x51u && value != 0x2du) ||
             (selected == 36u && ((value & 3u) || !device->b_written[35]))) {
             device->reject = MSM5XXX_MA5_REJECT_CLOCK;
@@ -811,7 +812,7 @@ bool msm5xxx_ma5_device_write(MSM5xxxMA5Device *device, bool index,
             return false;
         }
         if (device->clki_hz && (value & 1u)) {
-            bool pll = (device->b[30] == 0x14u && device->b[31] == 0x4bu) ||
+            bool pll = ((device->b[30] & 0x7fu) == 0x14u && device->b[31] == 0x4bu) ||
                        (device->b[30] == 0x95u && device->b[31] == 0x51u) ||
                        (device->b[30] == 0x0cu && device->b[31] == 0x2du);
             uint64_t num = device->clki_hz * (device->b[31] & 0x7fu);
