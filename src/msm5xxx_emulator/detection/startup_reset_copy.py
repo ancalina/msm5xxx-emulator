@@ -430,6 +430,11 @@ def reset_linked_copy(image: bytes, spans: tuple[tuple[int, int], ...], *,
         from .startup_wrapped_copy import reset_linked_wrapped_copies
         for copy in reset_linked_wrapped_copies(image, ram_base, ram_size, flash_size):
             add(copy.source, copy.target, copy.mapped_size, copy.evidence)
+    if not candidates:
+        from .startup_installed_copy import installed_helper_copies
+        reached = [entry for entry, stack_proven in seen.items() if stack_proven and entry.isa == "thumb"]
+        for copy in installed_helper_copies(image, reached, nor_end=nor_end, ram_base=ram_base, ram_end=ram_end):
+            add(copy.source, copy.target, copy.mapped_size, copy.evidence)
     if len(candidates) != 1:
         return None
     (source, target, size), evidence = next(iter(candidates.items()))

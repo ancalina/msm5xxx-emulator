@@ -923,7 +923,7 @@ static uint64_t msm5xxx_poc_eeprom_gpio_board_bits(MSM5xxxPOCMachineState *s, ui
     return value;
 }
 /* split-source-end: b98818143d68cd2c */
-/* split-source: f69c1746f9b65888 */
+/* split-source: 9f13d30a415b6281 */
 
 
 
@@ -951,9 +951,10 @@ uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset,
         }
     }
     value = msm5xxx_poc_eeprom_gpio_board_bits(s, value, offset, size);
-    return value;
+    /* A NAND ready pin in the same bank keeps its live level. */
+    return msm5xxx_poc_gpio_pad_merge(s, s->eeprom_gpio_base + offset, value, size);
 }
-/* split-source-end: f69c1746f9b65888 */
+/* split-source-end: 9f13d30a415b6281 */
 /* split-source: 7e32aeaaf4607b38 */
 
 
