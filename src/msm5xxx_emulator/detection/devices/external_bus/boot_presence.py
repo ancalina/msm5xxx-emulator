@@ -5,12 +5,13 @@ from capstone import arm as a
 
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 from msm5xxx_emulator.detection.values import SymbolicValue
+from .boot_download import _supervisor_entry
 from .observations import _reset_called, _reset_helper_source_spans
 from msm5xxx_emulator.detection.signatures import find_all
 
 
 def find_boot_presence(image: bytes):
-    """Find the existing reset-linked halfword presence interface."""
+    """Find the reset-linked external boot inputs."""
     facts = facts_for(image)
     for target in _reset_called(image) or ():
         if not target & 1:
@@ -18,6 +19,9 @@ def find_boot_presence(image: bytes):
         function = facts.function(CodeAddress(target & ~1), budget=1024)
         if not function.complete or function.unresolved or function.truncated:
             continue
+        released = _released_service_strap(facts, function, image, target)
+        if released is not None:
+            return released
         writes = [use for use in function.accesses if use.operation == 'write'
                   and use.address == 0x09000000 and use.width in (2, 4)
                   and use.predicate == a.ARM_CC_AL]
@@ -69,6 +73,59 @@ def find_boot_presence(image: bytes):
                 'span': [first, end - first], 'extra_spans': [
                     *[[literal.pool, 4] for literal in (*function.literals, *absent.literals)],
                     *_reset_helper_source_spans(image, target)]}]}
+    return None
+
+
+def _released_service_strap(facts, function, image, reset_target):
+    """Recognize a reset-linked external service strap that skips a supervisor call."""
+    setup = [use for use in function.accesses
+             if use.operation == 'write' and use.address == 0x09000000
+             and use.width in (2, 4) and use.predicate == a.ARM_CC_AL]
+    for read in function.accesses:
+        if (read.operation, read.address, read.width) != ('read', 0x09000070, 1):
+            continue
+        at = read.instruction.address
+        load = facts.decode(read.instruction)
+        register = load.operands[0].reg if load and len(load.operands) == 2 else None
+        if (load is None or load.id != a.ARM_INS_LDRB or register is None
+                or load.operands[1].type != a.ARM_OP_MEM
+                or load.operands[1].mem.base != register):
+            continue
+        shift = facts.decode(CodeAddress(at + 2))
+        branch = facts.decode(CodeAddress(at + 4))
+        if (shift is None or shift.id != a.ARM_INS_LSL or len(shift.operands) != 3
+                or shift.operands[0].reg != register or shift.operands[1].reg != register
+                or shift.operands[2].type != a.ARM_OP_IMM or shift.operands[2].imm not in (27, 31)
+                or branch is None or branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_MI
+                or len(branch.operands) != 1 or branch.operands[0].type != a.ARM_OP_IMM):
+            continue
+        if not setup or not any(function.dominates(use.instruction, read.instruction)
+                                for use in setup):
+            continue
+        skip = CodeAddress(branch.operands[0].imm)
+        back = facts.decode(skip)
+        if (back is None or back.id != a.ARM_INS_B or back.cc != a.ARM_CC_AL
+                or back.operands[0].type != a.ARM_OP_IMM
+                or back.operands[0].imm >= at):
+            continue
+        # The low-input path enters the loader just before the loop back edge.
+        call = CodeAddress(skip.address - 4)
+        target = next((dest for site, dest in function.calls if site == call), None)
+        if (target is None or target.isa != 'thumb' or
+                not function.dominates(CodeAddress(at + 6), call) or
+                _supervisor_entry(image, target.address) is None):
+            continue
+        dispatch = facts.function(target, budget=128)
+        if not dispatch.complete or dispatch.unresolved or dispatch.truncated:
+            continue
+        site = _source_span(facts, function, 0)
+        helper = _source_span(facts, dispatch, 0)
+        site['extra_spans'].extend([helper['span'], *helper['extra_spans']])
+        site['extra_spans'].extend(_reset_helper_source_spans(image, reset_target))
+        mask = 1 << (31 - shift.operands[2].imm)
+        return {'value': mask, 'read_mask': mask, 'address': read.address,
+                'branch_target': skip.address,
+                'sites': [{'at': at, 'branch': at + 4, **site}]}
     return None
 
 

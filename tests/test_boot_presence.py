@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 
 from msm5xxx_emulator.detection.registry import device_domain
-from test_external_devices import _reset_helper, ldr_literal, put16, put32
+from test_external_devices import _reset_helper, _thumb_bl, ldr_literal, put16, put32
 
 find_boot_presence = device_domain(
     'external_bus.boot_presence').find_boot_presence
@@ -62,6 +62,27 @@ def _scratch_return_image():
     return image
 
 
+def _service_strap_image(*, shift=31, reset_link=True, loader=True, skip_back=True,
+                         source_address=0x09000020):
+    image = bytearray(0x400)
+    put32(image, 0, 0xEA000006)
+    _reset_helper(image, 0x20, 0x101 if reset_link else 0x181, 0x80)
+    entry, pool, dispatch = 0x100, 0x300, 0x200
+    bl_hi, bl_lo = _thumb_bl(entry + 0x12, dispatch)
+    put16(image, entry, 0xB500, ldr_literal(1, entry + 2, pool + 4),
+          0x2000, 0x8008, ldr_literal(0, entry + 8, pool),
+          0x3050, 0x7800, shift << 6, 0xD401 if loader else 0xD400,
+          bl_hi, bl_lo, 0xE7F3 if skip_back else 0x4770)
+    put32(image, pool, source_address, 0x09000000)
+    put16(image, dispatch, 0x4778, 0)
+    put32(image, dispatch + 4, 0xE321F0D3, 0xE59FD030)
+    put32(image, dispatch + 0x40, 0x01000300)
+    _reset_helper(image, dispatch + 12, 0x341, dispatch + 0x44)
+    put32(image, dispatch + 36, 0xE12FFF1E)
+    put16(image, 0x340, 0x4770)
+    return bytes(image)
+
+
 class BootPresenceTests(unittest.TestCase):
     def test_reset_linked_presence_test_projects_value_and_guarded_claim(self):
         image = _image()
@@ -87,6 +108,30 @@ class BootPresenceTests(unittest.TestCase):
                          mutated['machine_properties'])
         _, reason = external_bus_plan(plan, bytes(changed), None, None)
         self.assertEqual(reason, 'source-guard-mismatch')
+
+    def test_reset_linked_service_strap_skips_supervisor_dispatch(self):
+        for shift, value in ((31, 1), (27, 0x10)):
+            with self.subTest(shift=shift):
+                image = _service_strap_image(shift=shift)
+                profile = find_boot_presence(image)
+                self.assertEqual(profile['value'], value)
+                self.assertEqual(profile['read_mask'], value)
+                plan, reason = detect_external_bus(image)
+                self.assertEqual(reason, 'accepted')
+                self.assertEqual(plan['machine_properties']['external-strap-value'], value)
+                self.assertIn(('external-strap-value', value),
+                              external_bus_plan(plan, image, None, None)[0].plan.properties)
+
+        rejected = (
+            _service_strap_image(shift=30),
+            _service_strap_image(reset_link=False),
+            _service_strap_image(loader=False),
+            _service_strap_image(skip_back=False),
+            _service_strap_image(source_address=0x09000024),
+        )
+        for image in rejected:
+            with self.subTest(image=image[0x100:0x116]):
+                self.assertIsNone(find_boot_presence(image))
 
     def test_rejects_unproved_width_mask_return_and_reset_link(self):
         mutations = (

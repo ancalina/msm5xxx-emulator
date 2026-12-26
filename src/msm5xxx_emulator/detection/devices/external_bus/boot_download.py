@@ -112,11 +112,11 @@ def chord_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | No
     return BoardStatusInput(0x0300066c, 0x0f, 0x0f, "boot", "download predicate", 0)
 
 
-def _serial_loader(image, veneer, bank):
+def _supervisor_entry(image, veneer):
     # BX PC, optional Thumb return fixup, enter supervisor mode and switch stacks.
     if (veneer & 3 or not 0 <= veneer <= len(image) - 36
             or struct.unpack_from('<I', image, veneer)[0] != 0x4778):
-        return False
+        return None
     pc = veneer + 4
     if struct.unpack_from('<I', image, pc)[0] == 0xe38ee001:
         pc += 4
@@ -124,6 +124,13 @@ def _serial_loader(image, veneer, bank):
     if (struct.unpack_from('<I', image, pc)[0] != 0xe321f0d3
             or not arm_literal_value(image, pc + 4, 13)
             or not entry or not entry & 1 or entry + 7 > len(image)):
+        return None
+    return entry
+
+
+def _serial_loader(image, veneer, bank):
+    entry = _supervisor_entry(image, veneer)
+    if entry is None:
         return False
     # Loader disables the adjacent halfword block before serial initialization.
     push, zero, _, store = struct.unpack_from('<4H', image, entry - 1)
