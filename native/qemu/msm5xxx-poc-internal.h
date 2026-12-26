@@ -755,6 +755,8 @@ typedef struct MSM5xxxPOCLCDPort {
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     unsigned index;
+    MemoryRegion *target; /* region below the port, found on first use */
+    hwaddr target_offset;
 } MSM5xxxPOCDMDProgramPort;
 /* split-source-end: da43e0e2a2cfd18d */
 /* split-source: 1c08a9778c680fdd */
