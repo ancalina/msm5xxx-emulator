@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import struct
 from .banked_nor import find_banked_nor
+from .command_set_one_nor import find_command_set_one_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
 from .nand_part import find_nand_part_profile
@@ -57,7 +58,8 @@ def select_primary(self, detector_image):
     if (self.config.load_address == 0 and not direct_protocol_conflict and
             all(profile is None for profile in
                 (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
-        probe_profile = find_page_primary_profile(detector_image, self.config.flash_size)
+        probe_profile = (find_page_primary_profile(detector_image, self.config.flash_size)
+                         or find_command_set_one_nor(detector_image, self.config.flash_size))
     if not direct_protocol_conflict and all(profile is None for profile in (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile)):
         seeded_profile, seeded_reject = seeded_amd_x16_nor_profile(detector_image, self.config.load_address, self.config.flash_size, self.config.ram_base, self.config.ram_size,)
         if seeded_profile is not None:

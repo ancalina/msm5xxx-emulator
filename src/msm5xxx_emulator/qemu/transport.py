@@ -1603,8 +1603,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             page = (primary_regions is not None and probe_profile is not None
                     and device_domain('storage.page_primary').find_page_primary_profile(
                         detector_image, self.config.flash_size) == probe_profile)
+            command_set_one = (primary_regions is not None and probe_profile is not None and not page
+                               and device_domain('storage.command_set_one_nor').find_command_set_one_nor(
+                                   detector_image, self.config.flash_size) == probe_profile)
             machine += device_domain('storage.native_projection').primary_fragment(
-                base, size, sector_size, id0, id1, primary_regions, page=page)
+                base, size, sector_size, id0, id1, primary_regions, page=page, command_set_one=command_set_one)
             storage_args.extend((
                 "-drive",
                 f"file={primary_state},if=pflash,format=raw,unit=0",

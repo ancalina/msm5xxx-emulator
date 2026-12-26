@@ -991,6 +991,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t primary_x16_nor_id0;
     uint16_t primary_x16_nor_id1;
     bool primary_x16_page_program;
+    bool primary_x16_cfi01;
     bool primary_x16_write_while_suspended;
     bool record_x16_nor_enabled;
     uint32_t record_x16_nor_base;
