@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 class IndexedSub565:
+    controller = "indexed-sub565"
     owns_port = True
     complete_reason = "indexed-sub565-window"
     width, height = 96, 64

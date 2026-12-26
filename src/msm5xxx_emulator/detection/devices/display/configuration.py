@@ -7,7 +7,8 @@ def configuration_fields(layout, drivers, storage):
         'framebuffer_rect_flush_address': drivers.framebuffer_rect_flush_address}
 
 from .selector_lcd import find_selector_lcd_profile
-from .window_fifo import find_window_fifo_geometry
+from msm5xxx_emulator.core.config import BoardDisplay
+from .window_fifo import find_window_fifo_geometry, find_fifo_pair, fifo_displays
 from .aperture_clear import find_aperture_clear_geometry
 from .selector_window import find_selector_window_geometry
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
@@ -19,6 +20,7 @@ from .packed_window2_writer import has_packed_window2_writer
 from .packed_pair import find_packed_pair
 
 def bind_geometry(config, image):
+    panel = None
     if config.load_address == 0 and config.image_kind == "firmware":
         selector_panel, _ = find_selector_lcd_profile(image)
         if selector_panel is not None and config.display_geometry_source == "auto-default":
@@ -67,6 +69,24 @@ def bind_geometry(config, image):
             if geometry is not None:
                 config.width, config.height = geometry
                 config.display_geometry_source = "source-main-panel-descriptor"
+
+    config.displays = [BoardDisplay('auto', config.width, config.height)]
+    if config.display_geometry_source == 'source-window-fifo-clear':
+        pair = find_fifo_pair(image, image)
+        if pair is not None:
+            config.displays = fifo_displays(pair[0])
+    elif panel is not None and config.display_geometry_source == 'source-byte-window-clear':
+        protocol = panel['protocol']
+        command, data = {
+            'byte-window43': (0x1c000000, 0x1c002000),
+            'byte-register': (0x1c000000, 0x1c002000),
+            'selector-window43': (0x1c000000, 0x1c000002),
+            'byte-window43-byte-pixels': (0x1c000000, 0x1c000004),
+            'linear-window43': (0x02800000, 0x02800004),
+        }[protocol]
+        config.displays = [BoardDisplay(protocol, config.width, config.height, command, data,
+                                         panel['x_origin'], panel['y_origin'])]
+
 
 def apply_overrides(config, overrides):
     if (getattr(overrides, "width", None) is not None or getattr(overrides, "height", None) is not None):

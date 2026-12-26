@@ -8,6 +8,8 @@ _PAGE_BITS = tuple(bytes(255 if value & (1 << bit) else 0
 
 
 class PagePanel:
+    controller = "mono-page"
+    width, height = 96, 64
     data_offset = 4
 
     def __init__(self, port: int, *, data_offset: int | None = None,

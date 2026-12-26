@@ -11,6 +11,7 @@ from .row565_writer import has_row565_writer
 from .source_cursor_writer import find_source_packed_cursor
 from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
+from .window_fifo import find_fifo_pair, fifo_displays
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
@@ -151,6 +152,12 @@ def _paired_window(original, loaded, cfg):
         properties=(('sub-lcd', '+'.join(f'{port:x}' for port in ports)),),
         claims=tuple(ResourceClaim('address', 'source-display-writer', port + offset, port + offset + 2)
                      for port in ports for offset in (COMMAND, DATA)))
+
+
+def _fifo_claims(geometry):
+    return tuple(ResourceClaim('address', 'source-display-writer', port, port + 2)
+                 for display in fifo_displays(geometry)
+                 for port in (display.command_port, display.data_port))
 
 
 def _decision(ctx):
@@ -334,6 +341,15 @@ def _decision(ctx):
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
+        if layout and (getattr(cfg, 'display_geometry_source', None) == 'auto-default'
+                       or (getattr(cfg, 'width', None), getattr(cfg, 'height', None)) == (128, 128)):
+            pair = find_fifo_pair(original, loaded)
+            if pair is not None:
+                geometry, locations = pair
+                evidence = Evidence('display-writer', ('fifo-windows', *geometry), locations, 'linkage')
+                return Capability('source-display-writer', (evidence.name,), (evidence,),
+                    parameters=(('fifo_windows', geometry),),
+                    claims=_fifo_claims(geometry))
         return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
@@ -478,6 +494,11 @@ def machine_properties(plan):
     if len(choices) != 1:
         raise ValueError('ambiguous source display plan')
     choice = choices[0]
+    fifo = dict(choice.parameters).get('fifo_windows')
+    if fifo is not None:
+        if (len(choice.parameters) != 1 or choice.properties or choice.claims != _fifo_claims(fifo)):
+            raise ValueError('unsupported FIFO display contract')
+        return ''
     if dict(choice.parameters).get('byte_dcs') is not None:
         if (dict(choice.parameters)['byte_dcs'] != (128, 128)
                 or choice.properties != (('byte-dcs-lcd', True),)

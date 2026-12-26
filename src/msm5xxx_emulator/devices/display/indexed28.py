@@ -80,14 +80,19 @@ class Indexed28:
             if self.command is not None:
                 self.registers[self.command] = value
             return True, None
+        pixel = self._write_pixel(value)
+        return True, bytes(self.rgb) if pixel is not None and not self.written else None
+
+    def _write_pixel(self, value):
+        """Return the touched screen index. The counter wraps with the inclusive window."""
         window = self._window()
         if window is None or self.x is None or self.y is None:
-            return True, None
+            return None
         x0, x1, y0, y1 = window
         if not x0 <= self.x <= x1 or not y0 <= self.y <= y1:
-            return True, None
-        offset = 3 * ((self.y - self.y_origin) * self.width
-                      + self.x - self.x_origin)
+            return None
+        pixel = (self.y - self.y_origin) * self.width + self.x - self.x_origin
+        offset = 3 * pixel
         red, green, blue = value >> 11, value >> 5 & 63, value & 31
         self.rgb[offset:offset + 3] = bytes(((red << 3) | (red >> 2),
             (green << 2) | (green >> 4), (blue << 3) | (blue >> 2)))
@@ -100,5 +105,4 @@ class Indexed28:
         self.written += 1
         if self.written == (x1 - x0 + 1) * (y1 - y0 + 1):
             self.written = 0
-            return True, bytes(self.rgb)
-        return True, None
+        return pixel

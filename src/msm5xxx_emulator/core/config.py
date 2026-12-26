@@ -1,7 +1,7 @@
 """Configuration and memory-layout data shared by detection and runtime."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING
 
 from .board_inputs import BoardStatusInput
@@ -26,6 +26,18 @@ class CopyLayout:
     source: int
     target: int
     size: int
+
+
+@dataclass(frozen=True, slots=True)
+class BoardDisplay:
+    """One controller on the board, in main then outer screen order."""
+    controller: str
+    width: int
+    height: int
+    command_port: int | None = None
+    data_port: int | None = None
+    x_origin: int = 0
+    y_origin: int = 0
 
 
 @dataclass(slots=True)
@@ -140,6 +152,7 @@ class FirmwareConfig:
     uis_idle_entry_address: int | None = None
     uis_idle_body_address: int | None = None
     chip_layout: ChipLayout | None = None
+    displays: list[BoardDisplay] = field(default_factory=list)
 
     @property
     def tone_generator(self) -> dict[str, object] | None:

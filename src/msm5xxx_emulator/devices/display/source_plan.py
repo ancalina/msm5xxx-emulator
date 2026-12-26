@@ -1,4 +1,6 @@
 """Instantiate display consumers selected by a machine plan."""
+from ...core.config import BoardDisplay
+from ...detection.registry import device_domain
 from .b0_page import CursorMonoPage, MonoPage, OffsetMonoPage, PairedPage
 from .binary_window import BinaryWindow
 from .packed_window2 import PackedWindow2
@@ -6,7 +8,7 @@ from .reverse565 import Reverse565
 from .row565 import Row565
 from .source_cursor import SourcePackedCursor
 from .source_packed12 import SourcePacked12
-from .window51 import Window51
+from .window51 import FifoWindows, Window51
 from .dcs_window import DcsWindow
 from .mode_window import ModeWindow
 from .byte_dcs_window import ByteDcsWindow
@@ -56,6 +58,10 @@ def apply_source_plan(decoder, plan):
         dimensions, options = values[:2], values[2:]
         names = ('command_port', 'data_port', 'x_origin', 'y_origin', 'data_aperture')
         decoder._lcd_b0_source_page = Indexed28(*dimensions, **dict(zip(names, options)))
+    elif choices.get('fifo_windows'):
+        geometry = choices['fifo_windows']
+        displays = device_domain('display.window_fifo').fifo_displays(geometry)
+        decoder._lcd_b0_source_page = FifoWindows(displays, *geometry[-2:])
     elif choices.get('window51'):
         decoder._lcd_b0_source_page = Window51(*choices['window51'])
     elif choices.get('dcs_window'):
@@ -86,3 +92,48 @@ def apply_source_plan(decoder, plan):
 
     elif choices.get('page_clock'):
         decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])
+
+    if hasattr(getattr(decoder, 'config', None), 'displays'):
+        decoder.config.displays = _board_displays(decoder)
+
+
+def _board_displays(decoder):
+    """Describe only the loaded controllers selected by the writer and port owners."""
+    panel = decoder._lcd_b0_source_page
+    if isinstance(panel, FifoWindows):
+        return list(panel.displays)
+    if isinstance(panel, PairedWindow):
+        return [BoardDisplay('packed-window-rgb565', panel.width, panel.height, panel.port + 16, panel.port + 20),
+                BoardDisplay('window43-rgb565', panel.sub.width, panel.sub.height,
+                             panel.sub_port + 16, panel.sub_port + 20, *panel.origin)]
+    if isinstance(panel, ModeWindow):
+        return [BoardDisplay(panel.protocol, p.width, p.height, panel.port, panel.port + offset)
+                for p, offset in ((panel.main, 2), (panel.secondary, 4))]
+    if isinstance(panel, (CompanionWindow, SplitWindow, PageClock)):
+        if isinstance(panel, PageClock):
+            outside = BoardDisplay('mono-page', panel.pages * 8, panel.columns,
+                                   panel.secondary_port, panel.secondary_port + 2, panel.column_origin)
+        else:
+            size = (panel.secondary_size if isinstance(panel, SplitWindow)
+                    else (panel.secondary.width, panel.secondary.height))
+            outside = BoardDisplay('split-rgb444' if isinstance(panel, SplitWindow) else 'window43-rgb444',
+                                   *size, panel.secondary_port, panel.secondary_port + 2, *panel.origin)
+        origin = panel.origin if isinstance(panel, PageClock) else (0, 0)
+        return [BoardDisplay(panel.protocol, panel.width, panel.height, panel.port, panel.port + 2, *origin),
+                outside]
+    if panel:
+        command = getattr(panel, 'command_port', None)
+        data = getattr(panel, 'data_port', None)
+        if isinstance(panel, ByteDcsWindow):
+            command, data = 0x40000000, 0x401e0004
+        elif data == 0x1c000002 and getattr(panel, 'selector', None) is None:
+            data = 0x1c002000
+        main = BoardDisplay(getattr(panel, 'protocol', 'page'), panel.width, panel.height, command, data,
+                            getattr(panel, 'x_origin', 0), getattr(panel, 'y_origin', 0))
+    else:
+        main = BoardDisplay('auto', decoder.config.width, decoder.config.height)
+    secondary = getattr(decoder, '_lcd_secondary_panel', None) or getattr(decoder, '_lcd_indexed_byte_panel', None)
+    if secondary is None:
+        return [main]
+    return [main, BoardDisplay(secondary.controller, secondary.width, secondary.height,
+                               secondary.port, secondary.port + secondary.data_offset)]
