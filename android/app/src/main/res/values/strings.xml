@@ -89,6 +89,18 @@
     <string name="virtual_network_unavailable">Virtual network unavailable for this firmware</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>
+    <string name="uim_card_present">Removable test card</string>
+    <string name="uim_profile">Test card data</string>
+    <string name="uim_profile_help">Fake subscriber fields, PIN, phonebook and SMS records</string>
+    <string name="uim_mdn">MDN (10 digits)</string>
+    <string name="uim_imsi">IMSI (15 digits)</string>
+    <string name="uim_min">MIN (10 digits)</string>
+    <string name="uim_sid">Home SID</string>
+    <string name="uim_nid">Home NID</string>
+    <string name="uim_pin">PIN (optional, hidden)</string>
+    <string name="uim_phonebook">Phonebook, one Name|number per line</string>
+    <string name="uim_sms">SMS records, one hex record per line</string>
+    <string name="uim_invalid">Check the card data before saving. Your previous settings are unchanged.</string>
 
     <string name="mapping_title">Set %1$s key</string>
     <string name="mapping_value">0x%1$02X</string>

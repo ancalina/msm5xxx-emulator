@@ -479,3 +479,36 @@ msgstr "없음"
 
 msgid "Restore original"
 msgstr "원래 값 복원"
+
+msgid "UIM Card"
+msgstr "UIM 카드"
+
+msgid "Test card profile. Values are stored in the user settings."
+msgstr "테스트 카드 프로필입니다. 값은 사용자 설정에 저장됩니다."
+
+msgid "Card Present"
+msgstr "카드 삽입"
+
+msgid "MDN"
+msgstr "MDN"
+
+msgid "IMSI"
+msgstr "IMSI"
+
+msgid "MIN"
+msgstr "MIN"
+
+msgid "Home SID"
+msgstr "홈 SID"
+
+msgid "Home NID"
+msgstr "홈 NID"
+
+msgid "PIN"
+msgstr "PIN"
+
+msgid "Phonebook (Name|number, one per line)"
+msgstr "전화번호부 (이름|번호, 한 줄에 하나)"
+
+msgid "SMS records (hex, one per line)"
+msgstr "SMS 기록 (16진수, 한 줄에 하나)"

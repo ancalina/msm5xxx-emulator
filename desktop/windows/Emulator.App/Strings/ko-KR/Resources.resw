@@ -570,4 +570,13 @@
   <data name="original_value" xml:space="preserve"><value>원래 값</value></data>
   <data name="none" xml:space="preserve"><value>없음</value></data>
   <data name="restore_original" xml:space="preserve"><value>원래 값 복원</value></data>
+  <data name="uim_card_present" xml:space="preserve"><value>카드 삽입</value></data>
+  <data name="uim_mdn" xml:space="preserve"><value>테스트 전화번호 (MDN)</value></data>
+  <data name="uim_imsi" xml:space="preserve"><value>테스트 가입자 식별자 (IMSI)</value></data>
+  <data name="uim_min" xml:space="preserve"><value>테스트 가입자 번호 (MIN)</value></data>
+  <data name="uim_sid" xml:space="preserve"><value>테스트 홈 SID</value></data>
+  <data name="uim_nid" xml:space="preserve"><value>테스트 홈 NID</value></data>
+  <data name="uim_pin" xml:space="preserve"><value>카드 PIN</value></data>
+  <data name="uim_phonebook" xml:space="preserve"><value>전화번호부 (이름|번호, 한 줄에 하나)</value></data>
+  <data name="uim_sms" xml:space="preserve"><value>SMS 기록 (16진수, 한 줄에 하나)</value></data>
 </root>

@@ -56,7 +56,7 @@ internal sealed class SettingsWindow : DesktopWindow
             form.Children.Add(Heading(restart is null ? "defaults_notice" : "restart_notice", 14));
             form.Children.Add(Heading("app_settings"));
             AddUpdates();
-            foreach (var key in new[] { "persistent_state", "virtual_network", "network_host_time", "experimental_rex" })
+            foreach (var key in new[] { "persistent_state", "virtual_network", "network_host_time", "experimental_rex", "uim_card_present" })
             {
                 var saved = current.GetProperty(key).GetBoolean();
                 var toggle = new ToggleSwitch { IsOn = saved, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -83,7 +83,7 @@ internal sealed class SettingsWindow : DesktopWindow
             }
             foreach (var (key, minimum, maximum) in new[] {
                 ("network_signal", 0, 100), ("network_sid", -1, 32767),
-                ("network_nid", -1, 65535) })
+                ("network_nid", -1, 65535), ("uim_sid", 0, 32767), ("uim_nid", 0, 65535) })
             {
                 var saved = current.GetProperty(key).GetInt32();
                 var number = new NumberBox { Minimum = minimum, Maximum = maximum, Value = saved,
@@ -138,6 +138,41 @@ internal sealed class SettingsWindow : DesktopWindow
                 });
             };
             form.Children.Add(zone);
+            foreach (var key in new[] { "uim_mdn", "uim_imsi", "uim_min", "uim_pin", "uim_phonebook", "uim_sms" })
+            {
+                var saved = current.GetProperty(key).GetString() ?? "";
+                Func<string> read;
+                if (key == "uim_pin")
+                {
+                    var pin = new PasswordBox { Password = saved };
+                    translate.Add(() => { pin.Header = Text[key]; AutomationProperties.SetName(pin, Text[key]); });
+                    form.Children.Add(pin);
+                    read = () => pin.Password;
+                }
+                else
+                {
+                    var editor = new TextBox { Text = saved, AcceptsReturn = key is "uim_phonebook" or "uim_sms",
+                        TextWrapping = TextWrapping.Wrap, MinHeight = key is "uim_phonebook" or "uim_sms" ? 72 : 32 };
+                    translate.Add(() => { editor.Header = Text[key]; AutomationProperties.SetName(editor, Text[key]); });
+                    form.Children.Add(editor);
+                    read = () => editor.Text;
+                }
+                var applyCard = new Button { HorizontalAlignment = HorizontalAlignment.Right };
+                translate.Add(() =>
+                {
+                    applyCard.Content = Text["apply"];
+                    AutomationProperties.SetName(applyCard, $"{Text["apply"]} {Text[key]}");
+                });
+                applyCard.Click += async (_, _) => await ChangeAsync(applyCard, async () =>
+                {
+                    var value = read();
+                    if (saved == value) return;
+                    await backend.CallAsync("settings.set", new { key, value });
+                    saved = value;
+                    if (restart is not null) await restart();
+                });
+                form.Children.Add(applyCard);
+            }
             var battery = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
             battery.Items.Add(new ComboBoxItem());
             for (var level = 0; level <= 100; level++) battery.Items.Add(new ComboBoxItem { Content = $"{level}%" });

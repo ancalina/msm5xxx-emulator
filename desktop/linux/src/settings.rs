@@ -122,10 +122,11 @@ fn build(
         ("virtual_network", "Virtual Network (Calls Unavailable)"),
         ("network_host_time", "Use Computer Clock for Network Time"),
         ("experimental_rex", "Experimental Static REX Controller"),
+        ("uim_card_present", "Card Present"),
     ] {
         let row = adw::SwitchRow::builder()
             .title(text.tr(label))
-            .active(values[key].as_bool().unwrap_or(false))
+            .active(values[key].as_bool().unwrap_or(key == "uim_card_present"))
             .build();
         let changing = Rc::new(Cell::new(false));
         row.connect_active_notify(glib::clone!(
@@ -183,6 +184,8 @@ fn build(
         ("network_signal", "Signal Strength (%)", 0.0, 100.0),
         ("network_sid", "SID (0–32767; -1 = Automatic)", -1.0, 32767.0),
         ("network_nid", "NID (0–65535; -1 = Automatic)", -1.0, 65535.0),
+        ("uim_sid", "Home SID", 0.0, 32767.0),
+        ("uim_nid", "Home NID", 0.0, 65535.0),
     ] {
         let row = adw::SpinRow::with_range(minimum, maximum, 1.0);
         row.set_title(&text.tr(label));
@@ -226,6 +229,80 @@ fn build(
             }
         ));
         boot.add(&row);
+    }
+    let card = adw::PreferencesGroup::builder()
+        .title(text.tr("UIM Card"))
+        .description(text.tr("Test card profile. Values are stored in the user settings."))
+        .build();
+    for (key, label) in [("uim_mdn", "MDN"), ("uim_imsi", "IMSI"), ("uim_min", "MIN")] {
+        let row = adw::EntryRow::builder().title(text.tr(label))
+            .text(values[key].as_str().unwrap_or("")).show_apply_button(true).build();
+        let saved = Rc::new(RefCell::new(row.text().to_string()));
+        row.connect_apply(glib::clone!(#[strong] backend, #[strong] error_owner, #[strong] text,
+            #[weak] dialog, #[strong] saved, move |row| {
+                let value = row.text().to_string();
+                if value == *saved.borrow() { return; }
+                row.set_sensitive(false);
+                glib::spawn_future_local(glib::clone!(#[strong] backend, #[strong] error_owner,
+                    #[strong] text, #[strong] dialog, #[strong] row, #[strong] saved, async move {
+                        match backend.call("settings.set", json!({"key":key,"value":value})).await {
+                            Ok(_) => *saved.borrow_mut() = value,
+                            Err(e) => { row.set_text(&saved.borrow()); settings_message(&dialog, &error_owner, &text, &text.tr("Settings Error"), &e); }
+                        }
+                        row.set_sensitive(true);
+                    }));
+            }));
+        card.add(&row);
+    }
+    let pin_row = adw::ActionRow::builder().title(text.tr("PIN")).build();
+    let pin = gtk::PasswordEntry::new();
+    pin.set_show_peek_icon(false);
+    pin.set_text(values["uim_pin"].as_str().unwrap_or(""));
+    pin_row.add_suffix(&pin);
+    let pin_apply = gtk::Button::with_label(&text.tr("Apply"));
+    pin_row.add_suffix(&pin_apply);
+    pin_apply.connect_clicked(glib::clone!(#[strong] backend, #[strong] error_owner,
+        #[strong] text, #[weak] dialog, #[strong] pin, #[weak] pin_row, move |_| {
+            let value = pin.text().to_string();
+            pin_row.set_sensitive(false);
+            glib::spawn_future_local(glib::clone!(#[strong] backend, #[strong] error_owner,
+                #[strong] text, #[strong] dialog, #[strong] pin_row,
+                #[strong] value, async move {
+                    if let Err(e) = backend.call("settings.set", json!({"key":"uim_pin","value":value})).await {
+                        settings_message(&dialog, &error_owner, &text, &text.tr("Settings Error"), &e);
+                    }
+                    pin_row.set_sensitive(true);
+                }));
+        }));
+    card.add(&pin_row);
+    for (key, label) in [
+        ("uim_phonebook", "Phonebook (Name|number, one per line)"),
+        ("uim_sms", "SMS records (hex, one per line)"),
+    ] {
+        let row = adw::ExpanderRow::builder().title(text.tr(label)).build();
+        let editor_row = adw::ActionRow::new();
+        let view = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar)
+            .height_request(100).build();
+        let buffer = view.buffer();
+        buffer.set_text(values[key].as_str().unwrap_or(""));
+        let scroll = gtk::ScrolledWindow::builder().child(&view).hexpand(true).min_content_height(100).build();
+        editor_row.add_suffix(&scroll);
+        let apply = gtk::Button::with_label(&text.tr("Apply"));
+        editor_row.add_suffix(&apply);
+        row.add_row(&editor_row);
+        apply.connect_clicked(glib::clone!(#[strong] backend, #[strong] error_owner,
+            #[strong] text, #[weak] dialog, #[strong] buffer, move |apply| {
+                let value = buffer.text(&buffer.start_iter(), &buffer.end_iter(), true).to_string();
+                apply.set_sensitive(false);
+                glib::spawn_future_local(glib::clone!(#[strong] backend, #[strong] error_owner,
+                    #[strong] text, #[strong] dialog, #[strong] apply, #[strong] value, async move {
+                        if let Err(e) = backend.call("settings.set", json!({"key":key,"value":value})).await {
+                            settings_message(&dialog, &error_owner, &text, &text.tr("Settings Error"), &e);
+                        }
+                        apply.set_sensitive(true);
+                    }));
+            }));
+        card.add(&row);
     }
     let zones = gtk::StringList::new(&[]);
     zones.append(&text.tr("Automatic"));
@@ -416,6 +493,7 @@ fn build(
     boot.add(&time);
     boot.add(&time_notice);
     page.add(&boot);
+    page.add(&card);
     let battery_group = adw::PreferencesGroup::builder()
         .description(text.tr("Changes apply immediately on supported phones."))
         .build();

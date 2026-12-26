@@ -8,6 +8,7 @@
 static uint8_t uart_isr(const MSM5xxxUART *s)
 {
     return (s->tx_enabled && s->tx_count <= s->tfwr ? 1 : 0) |
+           (s->rx_enabled && s->rx_count && s->rx_stale ? 8 : 0) |
            (s->rx_enabled && s->rx_count > s->rfwr ? 0x10 : 0);
 }
 
@@ -52,6 +53,7 @@ void msm5xxx_uart_receive(MSM5xxxUART *s, uint8_t value)
 static void uart_start_character(MSM5xxxUART *s, uint64_t period)
 {
     if (!s->tx_busy && s->tx_count) {
+        s->tx_shift = s->tx[s->tx_head];
         s->tx_head = (s->tx_head + 1) % MSM5XXX_UART_FIFO_SIZE;
         s->tx_count--;
         s->tx_busy = true;
@@ -99,7 +101,9 @@ bool msm5xxx_uart_read(MSM5xxxUART *s, unsigned offset, uint16_t *value)
         if (s->rx_count) {
             *value = s->rx[s->rx_head];
             s->rx_head = (s->rx_head + 1) % MSM5XXX_UART_FIFO_SIZE;
-            s->rx_count--;
+            if (!--s->rx_count) {
+                s->rx_stale = false;
+            }
         }
         break;
     case 16: *value = uart_isr(s) & s->imr; break;
@@ -137,9 +141,13 @@ bool msm5xxx_uart_write(MSM5xxxUART *s, unsigned offset, uint16_t value)
             return false;
         }
         switch (value & 0xf0) {
-        /* Disconnected RX/CTS have no break, stale, or CTS-change latch. */
+        /* Reset the receive timeout independently of the FIFO. */
         case 0: case 0x40: case 0x70: case 0x80: case 0xd0: case 0xe0: break;
-        case 0x10: s->rx_head = s->rx_count = 0; break;
+        case 0x10:
+            s->rx_head = s->rx_count = 0;
+            s->rx_stale = false;
+            break;
+        case 0x90: case 0xc0: s->rx_stale = false; break;
         case 0x20:
             s->tx_head = s->tx_count = 0;
             s->tx_busy = false;

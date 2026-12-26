@@ -220,6 +220,15 @@ final class QEMUEngine: ObservableObject {
                             (key, UserDefaults.standard.object(forKey: key) as? Int ?? (key == "network_signal" ? 100 : key == "network_timezone" ? -33 : -1))
                         }),
                     "battery_level": UserDefaults.standard.object(forKey: "battery_level") as? Int ?? -1,
+                    "uim_card_present": UserDefaults.standard.object(forKey: "uim_card_present") as? Bool ?? true,
+                    "uim_profile": ["uim_mdn": UserDefaults.standard.string(forKey: "uim_mdn") ?? "0000000000",
+                        "uim_imsi": UserDefaults.standard.string(forKey: "uim_imsi") ?? "000000000000000",
+                        "uim_min": UserDefaults.standard.string(forKey: "uim_min") ?? "0000000000",
+                        "uim_sid": UserDefaults.standard.object(forKey: "uim_sid") as? Int ?? 0,
+                        "uim_nid": UserDefaults.standard.object(forKey: "uim_nid") as? Int ?? 0,
+                        "uim_pin": UserDefaults.standard.string(forKey: "uim_pin") ?? "",
+                        "uim_phonebook": UserDefaults.standard.string(forKey: "uim_phonebook") ?? "",
+                        "uim_sms": UserDefaults.standard.string(forKey: "uim_sms") ?? ""],
                     "experimental_rex": experimentalRex, "virtual_network": virtualNetwork,
                     "network_host_time": networkHostTime, "network_start_time": networkStartTime as Any? ?? NSNull()]
                 let json = try JSONSerialization.data(withJSONObject: request)

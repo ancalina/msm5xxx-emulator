@@ -211,6 +211,10 @@
 #include "msm5xxx-uart.h"
 
 /* split-source-end: 31060315f66f1a77 */
+/* split-source: abfb340abcdf14a6 */
+#include "msm5xxx-uim.h"
+
+/* split-source-end: abfb340abcdf14a6 */
 /* split-source: 99e1be57d1b51efd */
 #include "msm5xxx-gpio-irq.h"
 
@@ -783,7 +787,7 @@ typedef struct {
     uint64_t writes[4];
 } MSM5xxxPOCRegisterAccess;
 /* split-source-end: 1bf6c89d8e8a38ca */
-/* split-source: 3ed7df9ff7559f5d */
+/* split-source: 2f8ef67fec2961e9 */
 
 
 typedef struct {
@@ -791,12 +795,13 @@ typedef struct {
     QEMUTimer *timer;
     MSM5xxxPOCMachineState *machine;
     MSM5xxxUART registers;
+    MSM5xxxUIMSlot *uim;
     hwaddr base;
     uint64_t last_ns, accepted;
     uint8_t last_byte;
     bool enabled, irq;
 } MSM5xxxPOCUARTBlock;
-/* split-source-end: 3ed7df9ff7559f5d */
+/* split-source-end: 2f8ef67fec2961e9 */
 /* split-source: 8f4c1fdcd3b20f69 */
 
 
@@ -819,7 +824,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 66df43c0696a134a */
+/* split-source: 24995570e68fe3aa */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1320,6 +1325,9 @@ struct MSM5xxxPOCMachineState {
     MSM5xxxDisplayBridge *display_bridge;
     QEMUTimer *lcd_trace_timer;
     MSM5xxxPOCUARTBlock uart_blocks[2];
+    bool uim_present;
+    char *uim_storage;
+    MSM5xxxUIMSlot uim_slot;
     bool uart_console_enabled, uart_console_mapped, uart_console_rejected;
     bool uart_console_realized;
     bool uart_console_halfword_controls;
@@ -1656,7 +1664,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 66df43c0696a134a */
+/* split-source-end: 24995570e68fe3aa */
 /* split-source: f59cb72b52c07ddf */
 
 

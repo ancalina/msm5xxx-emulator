@@ -300,7 +300,7 @@ Source-qualified classic UART ready bridges and the `register-and` console
 dialect use the native register file at 0x030007ac or 0x03000f0c. CSR writes select baud; SR reads describe FIFO
 occupancy. TX drains against virtual elapsed time only for the verified
 c0/af/80/19 and c0/b2/7d/1c clock tuples. The latter follows the TCXO/4
-setup in [AOSP msm_serial_debugger.c](https://android.googlesource.com/kernel/msm/+/42bad328ba45ee4fe93216e7e99fe79a782d9155/drivers/serial/msm_serial_debugger.c). RX has no default host source; TX never supplies RX.
+setup in [AOSP msm_serial_debugger.c](https://android.googlesource.com/kernel/msm/+/42bad328ba45ee4fe93216e7e99fe79a782d9155/drivers/serial/msm_serial_debugger.c). Disconnected UARTs have no RX source or local echo.
 RX overrun survives draining until error reset; FIFO resets clear their own
 queues. ISR reports FIFO levels; MISR filters them through IMR. Reading MISR
 does not acknowledge a level condition. CPU interrupt routing remains owned by the chip controller.
@@ -313,3 +313,31 @@ files model status at 0x03000b14 and 0x03000e94. Status follows each UART's
 FIFO and RX state. The LCD controller at 0x02800000 starts
 a busy interval on halfword command/data writes at +8/+0xc; halfword reads at
 +0xc report bit 3 busy for 200000 guest instructions.
+
+### Removable UIM test card
+
+Card settings take effect on boot. The emulator connects the card only when
+the driver programs UART2 and the supported reset and power outputs. Clear
+**Card present** to boot with the slot empty. With a card, the UART returns
+the transmitted byte on its single wire and delivers the ATR, T=0 procedure
+bytes, file data and status words through the receive FIFO.
+
+Use artificial test data. Settings and the local card file are unencrypted.
+The default all-zero numbers leave the subscriber identity unprogrammed.
+The guest can report a damaged or unprovisioned card or enforce a handset
+lock. The card supplies no authentication keys or network service.
+
+| Setting | Format |
+| --- | --- |
+| MDN and MIN | 10 decimal digits each |
+| IMSI | 15 digits. Its first five digits also prefix the MIN in IMSI_M. |
+| Home SID and NID | 0–32767 and 0–65535 respectively |
+| Optional test PIN | 4–8 digits. Enter it in the guest. Three failed attempts block verification. |
+| Phonebook | Up to 16 lines of `Name\|number`, with 1–18 printable ASCII characters and 1–20 digits |
+| SMS records | Up to 16 lines of hexadecimal record data, 1–255 bytes per line, without spaces |
+
+With device persistence enabled the emulator stores retries and guest-edited
+records under `uim/uim.card` in the device state directory. Settings provide
+the initial records. Editing one line replaces that slot on the next boot.
+Stateless sessions discard guest edits on exit. The native `uim-card` switch
+and `uim-storage` file path are supplied by the launcher.

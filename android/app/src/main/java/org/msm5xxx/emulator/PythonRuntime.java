@@ -119,6 +119,15 @@ final class PythonRuntime {
                         .put("network_host_time", networkHostTime)
                         .put("network_start_time", networkStartTime == null ? JSONObject.NULL : networkStartTime);
                 android.content.SharedPreferences networkPreferences = context.getSharedPreferences("launcher", Context.MODE_PRIVATE);
+                request.put("uim_card_present", networkPreferences.getBoolean("uim_card_present", true));
+                JSONObject uim = new JSONObject();
+                for (String key : new String[] { "uim_mdn", "uim_imsi", "uim_min", "uim_pin", "uim_phonebook", "uim_sms" }) {
+                    String fallback = key.equals("uim_imsi") ? "000000000000000" : key.equals("uim_mdn") || key.equals("uim_min") ? "0000000000" : "";
+                    uim.put(key, networkPreferences.getString(key, fallback));
+                }
+                uim.put("uim_sid", networkPreferences.getInt("uim_sid", 0));
+                uim.put("uim_nid", networkPreferences.getInt("uim_nid", 0));
+                request.put("uim_profile", uim);
                 JSONObject networkControls = new JSONObject();
                 for (String key : new String[] { "network_signal", "network_sid", "network_nid", "network_timezone" }) {
                     int fallback = key.equals("network_signal") ? 100 : key.equals("network_timezone") ? -33 : -1;

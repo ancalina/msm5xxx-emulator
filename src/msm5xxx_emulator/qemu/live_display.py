@@ -27,6 +27,7 @@ from ..gui.worker import _prepared_profile_matches
 from .virtual_cell import virtual_cell_scenario
 from ..backend.profile import parse_network_start_time  # noqa: F401
 from ..backend.session import setting as app_setting
+from ..devices.uim import DEFAULTS as UIM_DEFAULTS
 
 
 
@@ -430,6 +431,8 @@ class LiveWindow(Window):
                 self.qemu, requested_firmware, self.state_dir if self.persistent_state_enabled else None,
                 self.experimental_c80, config=config,
                 ma_hw_backend=app_setting("ma_hw_backend"),
+                uim_card_present=app_setting("uim_card_present"),
+                uim_profile={key: app_setting(key) for key in UIM_DEFAULTS},
                 virtual_cell=virtual_cell_scenario(
                     self.virtual_network_enabled, host_time=self.network_host_time_enabled,
                     start_time=parse_network_start_time(getattr(self, "network_start_time", ""))),
@@ -459,6 +462,8 @@ class LiveWindow(Window):
                     self.qemu, self.firmware, self.state_dir if self.persistent_state_enabled else None,
                     self.experimental_c80, config=rollback,
                     ma_hw_backend=app_setting("ma_hw_backend"),
+                    uim_card_present=app_setting("uim_card_present"),
+                    uim_profile={key: app_setting(key) for key in UIM_DEFAULTS},
                     virtual_cell=virtual_cell_scenario(
                         self.virtual_network_enabled, host_time=self.network_host_time_enabled,
                         start_time=parse_network_start_time(getattr(self, "network_start_time", ""))),

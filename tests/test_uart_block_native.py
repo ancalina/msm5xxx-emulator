@@ -33,6 +33,7 @@ class UARTBlockNativeTest(unittest.TestCase):
 #include <stdio.h>
 #include <string.h>
 #include "msm5xxx-uart.h"
+#include "msm5xxx-uim.h"
 typedef uint64_t hwaddr;
 typedef struct { int unused; } MemoryRegion;
 typedef struct { uint64_t deadline; bool armed; } QEMUTimer;
@@ -48,6 +49,7 @@ typedef struct {
     QEMUTimer *timer;
     MSM5xxxPOCMachineState *machine;
     MSM5xxxUART registers;
+    MSM5xxxUIMSlot *uim;
     hwaddr base;
     uint64_t last_ns, accepted;
     uint8_t last_byte;
@@ -55,7 +57,7 @@ typedef struct {
 } MSM5xxxPOCUARTBlock;
 typedef struct { MSM5xxxPOCBlockLayout uart, uart_secondary; } MSM5xxxPOCChipLayout;
 struct MSM5xxxPOCMachineState {
-    bool rex_irq_enabled;
+    bool rex_irq_enabled, uim_present;
     uint32_t rex_irq_status_address;
     uint16_t rex_irq_pending[3];
     MSM5xxxPOCChipLayout *chip_layout;
@@ -96,6 +98,12 @@ static void memory_region_add_subregion_overlap(MemoryRegion *system,
            region == mapped_regions[map_count] && priority == 4);
     mapped_bases[map_count++] = base;
 }
+static bool card_irq;
+static void msm5xxx_poc_chip_irq_set_level(unsigned bank, uint16_t mask, bool level) {
+    assert(bank == 1 && mask == 0x200);
+    card_irq = level;
+}
+static void poc_uim_attach(MSM5xxxPOCMachineState *s) { (void)s; assert(false); }
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; }
 '''
         harness += definitions
@@ -156,6 +164,30 @@ int main(void)
         assert(map_count == 2 && mapped_bases[0] == 0x03000f0c &&
                mapped_bases[1] == 0x03000e8c);
         assert(machine.uart_blocks[0].enabled && machine.uart_blocks[1].enabled);
+        MSM5xxxUIMSlot slot = {0};
+        MSM5xxxPOCUARTBlock *port = &machine.uart_blocks[1];
+        port->uim = &slot;
+        poc_uart_write(port, 16, 5, 1);
+        poc_uart_write(port, 20, 0x1c, 1);
+        poc_uart_write(port, 24, 0x22, 1);
+        poc_uart_write(port, 32, 3, 1);
+        msm5xxx_uim_lines(&slot, &port->registers, true);
+        poc_uart_tick(port);
+        now = timers[1].deadline;
+        poc_uart_tick(port);
+        assert(!card_irq && port->registers.rx_count == 1);
+        now += 3 * msm5xxx_uart_character_ns(&port->registers);
+        poc_uart_tick(port);
+        assert(card_irq && poc_uart_read(port, 12, 1) == 0x3b);
+        assert(poc_uart_read(port, 12, 1) == 0 && !card_irq);
+        poc_uart_write(port, 32, 0, 1);
+        poc_uart_write(port, 12, 0xa0, 1);
+        assert(!card_irq);
+        now = timers[1].deadline;
+        poc_uart_tick(port);
+        assert(card_irq && poc_uart_read(port, 12, 1) == 0xa0 && !card_irq);
+        msm5xxx_uim_lines(&slot, &port->registers, false);
+        now = 0;
     }
 
     const char *variants[] = { "3ac", "7ac", "b8c", "f0c", "b0c", "800-f0c" };
@@ -207,7 +239,7 @@ int main(void)
             (path / 'test.c').write_text(harness)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                             '-I', str(root), str(path / 'test.c'),
-                            str(root / 'msm5xxx-uart.c'), '-o', str(path / 'test')],
+                            str(root / 'msm5xxx-uart.c'), str(root / 'msm5xxx-uim.c'), '-o', str(path / 'test')],
                            check=True, capture_output=True)
             subprocess.run([str(path / 'test')], check=True)
 

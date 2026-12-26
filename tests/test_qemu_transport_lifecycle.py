@@ -373,12 +373,14 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             events.append("create")
             return new_transport
 
+        profile = {**MODULE.UIM_DEFAULTS, "uim_sid": 7}
+        preferences = {"ma_hw_backend": {"enabled": "test"}, "uim_card_present": False, **profile}
         with mock.patch.object(MODULE, "_prepared_profile_matches",
                                return_value=False), \
              mock.patch.object(MODULE, "detect_profile",
                                return_value=(config, {"width": 128})) as detect, \
              mock.patch.object(MODULE, "app_setting",
-                               return_value={"enabled": "test"}) as setting, \
+                               side_effect=preferences.__getitem__) as setting, \
              mock.patch.object(MODULE, "Transport",
                                side_effect=create_transport) as transport, \
              mock.patch.object(MODULE.threading, "Thread",
@@ -386,10 +388,11 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             window._restart()
 
         detect.assert_called_once_with(firmware, {"width": 128})
-        setting.assert_called_once_with("ma_hw_backend")
+        self.assertEqual(setting.call_args_list, [mock.call(key) for key in preferences])
         transport.assert_called_once_with(
             window.qemu, firmware, window.state_dir, True, config=config,
             ma_hw_backend={"enabled": "test"}, virtual_cell=None,
+            uim_card_present=False, uim_profile=profile,
         )
         self.assertEqual(
             events, ["interrupt", "join", "close", "create", "start"]

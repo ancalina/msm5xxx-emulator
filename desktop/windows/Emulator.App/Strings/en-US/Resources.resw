@@ -570,4 +570,13 @@
   <data name="original_value" xml:space="preserve"><value>Original value</value></data>
   <data name="none" xml:space="preserve"><value>none</value></data>
   <data name="restore_original" xml:space="preserve"><value>Restore original</value></data>
+  <data name="uim_card_present" xml:space="preserve"><value>Card present</value></data>
+  <data name="uim_mdn" xml:space="preserve"><value>Test phone number (MDN)</value></data>
+  <data name="uim_imsi" xml:space="preserve"><value>Test subscriber identity (IMSI)</value></data>
+  <data name="uim_min" xml:space="preserve"><value>Test subscriber number (MIN)</value></data>
+  <data name="uim_sid" xml:space="preserve"><value>Test home SID</value></data>
+  <data name="uim_nid" xml:space="preserve"><value>Test home NID</value></data>
+  <data name="uim_pin" xml:space="preserve"><value>Card PIN</value></data>
+  <data name="uim_phonebook" xml:space="preserve"><value>Phonebook (Name|number, one per line)</value></data>
+  <data name="uim_sms" xml:space="preserve"><value>SMS records (hex, one per line)</value></data>
 </root>

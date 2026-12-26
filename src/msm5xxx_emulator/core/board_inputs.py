@@ -30,6 +30,8 @@ def board_settings(inputs: Iterable[BoardStatusInput], *, peer: bool = False) ->
             # DC0 selects the battery by mux and returns the idle sample elsewhere.
             yield "dc0-board-adc-value", str(pin.default)
             yield "dc0-battery-mux", str(pin.address)
+        elif kind == "uim":
+            yield "uim-card", "on" if pin.default else "off"
         elif kind == "power-key":
             yield "boot-power-key", "on"
         elif kind == "wake":

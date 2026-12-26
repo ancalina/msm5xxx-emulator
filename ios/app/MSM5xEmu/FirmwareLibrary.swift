@@ -540,6 +540,23 @@ struct FirmwareLibraryView: View {
     @AppStorage("network_host_time") private var networkHostTime = true
     @AppStorage("network_start_time_enabled") private var networkStartTimeEnabled = false
     @AppStorage("network_start_time") private var networkStartTime = 1037837100.0
+    @AppStorage("uim_card_present") private var uimCardPresent = true
+    @AppStorage("uim_mdn") private var uimMdn = "0000000000"
+    @AppStorage("uim_imsi") private var uimImsi = "000000000000000"
+    @AppStorage("uim_min") private var uimMin = "0000000000"
+    @AppStorage("uim_sid") private var uimSid = 0
+    @AppStorage("uim_nid") private var uimNid = 0
+    @AppStorage("uim_pin") private var uimPin = ""
+    @AppStorage("uim_phonebook") private var uimPhonebook = ""
+    @AppStorage("uim_sms") private var uimSms = ""
+    @State private var cardMdnDraft = "0000000000"
+    @State private var cardImsiDraft = "000000000000000"
+    @State private var cardMinDraft = "0000000000"
+    @State private var cardSidDraft = "0"
+    @State private var cardNidDraft = "0"
+    @State private var cardPinDraft = ""
+    @State private var cardPhonebookDraft = ""
+    @State private var cardSmsDraft = ""
 
     private var librarySettings: some View {
         NavigationView {
@@ -567,6 +584,17 @@ struct FirmwareLibraryView: View {
                 }
                 Section(header: Text(text("Library session settings"))) {
                     Toggle(text("Virtual network"), isOn: $virtualNetwork)
+                    Toggle(text("Removable test card"), isOn: $uimCardPresent)
+                    TextField(text("MDN (10 digits)"), text: $cardMdnDraft).keyboardType(.numberPad)
+                    TextField(text("IMSI (15 digits)"), text: $cardImsiDraft).keyboardType(.numberPad)
+                    TextField(text("MIN (10 digits)"), text: $cardMinDraft).keyboardType(.numberPad)
+                    TextField(text("Home SID"), text: $cardSidDraft).keyboardType(.numberPad)
+                    TextField(text("Home NID"), text: $cardNidDraft).keyboardType(.numberPad)
+                    SecureField(text("PIN (optional, hidden)"), text: $cardPinDraft).keyboardType(.numberPad)
+                    TextField(text("Phonebook, one Name|number per line"), text: $cardPhonebookDraft, axis: .vertical).lineLimit(2...5)
+                    TextField(text("SMS records, one hex record per line"), text: $cardSmsDraft, axis: .vertical).lineLimit(2...5)
+                    if !validCardDraft { Text(text("Correct card data before saving. Saved values are unchanged.")).foregroundStyle(.red) }
+                    Button(text("Save test card")) { saveCardDraft() }.disabled(!validCardDraft)
                     // One choice: device clock or a manual start time; only relevant with the virtual network.
                     Picker(text("Network time"), selection: Binding(
                         get: { networkStartTimeEnabled },
@@ -584,12 +612,47 @@ struct FirmwareLibraryView: View {
                     }
                     Toggle(text("Persistent device state"), isOn: $persistentState)
                 }
+                .onAppear { loadCardDraft() }
                 NetworkControlsView(text: text)
             }
             .navigationTitle(text("Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button(text("Done")) { showingSettings = false } }
         }
+    }
+
+    private var validCardDraft: Bool {
+        func digits(_ value: String, _ count: Int) -> Bool { value.count == count && value.allSatisfy { $0 >= "0" && $0 <= "9" } }
+        guard digits(cardMdnDraft, 10), digits(cardMinDraft, 10), digits(cardImsiDraft, 15),
+              let sid = Int(cardSidDraft), (0...32767).contains(sid), let nid = Int(cardNidDraft), (0...65535).contains(nid),
+              cardPinDraft.isEmpty || (cardPinDraft.count >= 4 && cardPinDraft.count <= 8 && cardPinDraft.allSatisfy { $0 >= "0" && $0 <= "9" }) else { return false }
+        func records(_ value: String) -> [Substring] {
+            guard !value.isEmpty else { return [] }
+            var rows = value.split(separator: "\n", omittingEmptySubsequences: false)
+            if rows.last?.isEmpty == true { rows.removeLast() }
+            return rows
+        }
+        let contacts = records(cardPhonebookDraft)
+        let messages = records(cardSmsDraft)
+        return contacts.count <= 16 && messages.count <= 16 && contacts.allSatisfy { row in
+            let parts = row.split(separator: "|", omittingEmptySubsequences: false)
+            return parts.count == 2 && (1...18).contains(parts[0].count) && parts[0].allSatisfy { $0.isASCII && $0 >= " " && $0 <= "~" } && (1...20).contains(parts[1].count) && parts[1].allSatisfy { $0 >= "0" && $0 <= "9" }
+        } && messages.allSatisfy { row in
+            row.count >= 2 && row.count <= 510 && row.count % 2 == 0 && row.allSatisfy { $0.isASCII && $0.isHexDigit }
+        }
+    }
+
+    private func loadCardDraft() {
+        cardMdnDraft = uimMdn; cardImsiDraft = uimImsi; cardMinDraft = uimMin
+        cardSidDraft = String(uimSid); cardNidDraft = String(uimNid); cardPinDraft = uimPin
+        cardPhonebookDraft = uimPhonebook; cardSmsDraft = uimSms
+    }
+
+    private func saveCardDraft() {
+        guard validCardDraft, let sid = Int(cardSidDraft), let nid = Int(cardNidDraft) else { return }
+        uimMdn = cardMdnDraft; uimImsi = cardImsiDraft; uimMin = cardMinDraft
+        uimSid = sid; uimNid = nid; uimPin = cardPinDraft
+        uimPhonebook = cardPhonebookDraft; uimSms = cardSmsDraft
     }
 
     private var groups: [LibraryGroup] {

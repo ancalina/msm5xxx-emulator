@@ -645,7 +645,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                  battery_level: int = -1,
                  virtual_time: bool = False,
                  virtual_first_ns: int = 5_000_000_000,
-                 verification_cache: Path | None = None) -> None:
+                 verification_cache: Path | None = None,
+                 uim_card_present: bool = True,
+                 uim_profile: dict | None = None) -> None:
+        if type(uim_card_present) is not bool:
+            raise ValueError("invalid UIM card setting")
         if (type(virtual_time) is not bool or type(virtual_first_ns) is not int or
                 not 0 < virtual_first_ns <= 2**63 - 65):
             raise ValueError("invalid virtual verification settings")
@@ -723,7 +727,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     virtual_cell is not None or experimental_ma5_byte_ns is not None or
                     experimental_ma5_clki_hz is not None or experimental_ma5_target_rate_hz is not None or
                     experimental_ma5_irq or experimental_ma5_pcm_output or launcher is not None or
-                    ma_hw_backend or battery_level != -1):
+                    ma_hw_backend or battery_level != -1 or not uim_card_present or uim_profile is not None):
                 raise ValueError("verification cache requires a fresh default headless launch")
             if (state_dir is None or not all(Path(path).is_absolute() for path in
                     (verification_cache, firmware, qemu, state_dir))):
@@ -2413,6 +2417,20 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     machine += f',dc0-battery-mux={battery_mux}'
                     self.config.detection_notes.append(
                         f"PMIC ADC mux 0x{battery_mux:02x} is the battery: reads full")
+            uim = device_domain("input.uim").find_uim_input(
+                detector_image, getattr(self.config, "chip_layout", None), uim_card_present)
+            if uim is not None:
+                machine += "," + board_properties([uim])[0]
+                if uim_card_present:
+                    from ..devices.uim import prepare_card
+                    directory = (state_dir or temporary) / "uim"
+                    directory.mkdir(mode=0o700, exist_ok=True)
+                    lock = exclusive_path_lock(directory / "uim.card")
+                    lock.__enter__()
+                    self._uim_lock = lock
+                    card = prepare_card(directory, {} if uim_profile is None else uim_profile)
+                    machine += ",uim-storage=" + str(card.resolve()).replace(",", ",,")
+                    cache_context = None
             sio_dte = device_domain("input.sio_dte")
             dte = (sio_dte.find_sio_dte_input(detector_image)
                    or sio_dte.find_latched_sio_dte_input(detector_image, self.config))
@@ -2508,6 +2526,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         except Exception:
             if self._network_monitor is not None:
                 self._network_monitor.close()
+            self._release_uim()
             self._discard_native_nand()
             lcd_listener.close()
             input_listener.close()
@@ -2731,6 +2750,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         return self.stderr.read().strip()
 
 
+    def _release_uim(self) -> None:
+        lock = getattr(self, "_uim_lock", None)
+        if lock is not None:
+            self._uim_lock = None
+            lock.__exit__(None, None, None)
+
     def _terminate_process(self) -> None:
         self._finish_native_nand()
         if self.process.poll() is None:
@@ -2740,6 +2765,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait()
+        self._release_uim()
 
     def interrupt(self) -> None:
         """Wake the replay worker before its owned decoder is closed."""
