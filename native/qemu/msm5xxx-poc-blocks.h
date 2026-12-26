@@ -130,15 +130,13 @@ const char *msm5xxx_poc_bank_validate_desc(const MSM5xxxPOCBankRangeDesc *desc,
 void msm5xxx_poc_bank_stat_record(MSM5xxxPOCBankRegStat *stat, bool is_write,
                                   uint64_t value, uint64_t now_ns);
 
-struct MemoryRegion;
-
 /* Machine-level overlay bank API (implemented in msm5xxx-poc-bank.c). */
 void msm5xxx_poc_bank_register(struct MSM5xxxPOCMachineState *s,
                                const MSM5xxxPOCBankRangeDesc *desc);
-uint64_t msm5xxx_poc_bank_ram_read(struct MemoryRegion *ram,
-                                   uint32_t offset, unsigned size);
-void msm5xxx_poc_bank_ram_write(struct MemoryRegion *ram,
-                                uint32_t offset, uint64_t value,
+uint64_t msm5xxx_poc_bank_ram_read(struct MSM5xxxPOCMachineState *s,
+                                   uint32_t chip_offset, unsigned size);
+void msm5xxx_poc_bank_ram_write(struct MSM5xxxPOCMachineState *s,
+                                uint32_t chip_offset, uint64_t value,
                                 unsigned size);
 void msm5xxx_poc_bank_reset(struct MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_bank_class_init(struct ObjectClass *oc);

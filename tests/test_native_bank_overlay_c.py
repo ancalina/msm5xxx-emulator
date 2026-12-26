@@ -264,7 +264,7 @@ MemoryRegionSection memory_region_find(void *root, hwaddr addr, uint64_t size)
 static uint64_t custom_read(void *opaque, uint32_t offset, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    return msm5xxx_poc_bank_ram_read(&s->msm, 0x7b8 + offset, size) | 0x80u;
+    return msm5xxx_poc_bank_ram_read(s, 0x7b8 + offset, size) | 0x80u;
 }
 
 static void expect_register_fail(const MSM5xxxPOCBankRangeDesc *desc,

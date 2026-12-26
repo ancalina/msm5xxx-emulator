@@ -16,8 +16,8 @@ struct MSM5xxxPOCBankRange {
     struct MSM5xxxPOCBankRange *next;
 };
 
-uint64_t msm5xxx_poc_bank_ram_read(MemoryRegion *ram,
-                                   uint32_t offset, unsigned size)
+static uint64_t bank_region_read(MemoryRegion *ram,
+                                 uint32_t offset, unsigned size)
 {
     uint8_t *bytes = memory_region_get_ram_ptr(ram);
     uint64_t value = 0;
@@ -31,9 +31,8 @@ uint64_t msm5xxx_poc_bank_ram_read(MemoryRegion *ram,
     return value;
 }
 
-void msm5xxx_poc_bank_ram_write(MemoryRegion *ram,
-                                uint32_t offset, uint64_t value,
-                                unsigned size)
+static void bank_region_write(MemoryRegion *ram, uint32_t offset,
+                              uint64_t value, unsigned size)
 {
     uint8_t *bytes = memory_region_get_ram_ptr(ram);
 
@@ -46,6 +45,19 @@ void msm5xxx_poc_bank_ram_write(MemoryRegion *ram,
     memory_region_set_dirty(ram, offset, size);
 }
 
+uint64_t msm5xxx_poc_bank_ram_read(MSM5xxxPOCMachineState *s,
+                                   uint32_t chip_offset, unsigned size)
+{
+    return bank_region_read(&s->msm, chip_offset, size);
+}
+
+void msm5xxx_poc_bank_ram_write(MSM5xxxPOCMachineState *s,
+                                uint32_t chip_offset, uint64_t value,
+                                unsigned size)
+{
+    bank_region_write(&s->msm, chip_offset, value, size);
+}
+
 static uint64_t msm5xxx_poc_bank_mmio_read(void *opaque, hwaddr offset,
                                            unsigned size)
 {
@@ -56,8 +68,8 @@ static uint64_t msm5xxx_poc_bank_mmio_read(void *opaque, hwaddr offset,
     if (range->read) {
         value = range->read(range->opaque, reg_offset, size);
     } else {
-        value = msm5xxx_poc_bank_ram_read(range->backing,
-                                          range->offset + reg_offset, size);
+        value = bank_region_read(range->backing,
+                                 range->offset + reg_offset, size);
     }
     if (offset < range->size) {
         msm5xxx_poc_bank_stat_record(
@@ -81,8 +93,8 @@ static void msm5xxx_poc_bank_mmio_write(void *opaque, hwaddr offset,
     if (range->write) {
         range->write(range->opaque, reg_offset, value, size);
     } else {
-        msm5xxx_poc_bank_ram_write(range->backing, range->offset + reg_offset,
-                                    value, size);
+        bank_region_write(range->backing, range->offset + reg_offset,
+                          value, size);
     }
 }
 
