@@ -86,6 +86,12 @@ class RevisionTests(unittest.TestCase):
         unaligned[0x4000] = 0xFF
         self.assertFalse(detect_msm5500_revision_f025(
             bytes(unaligned), lambda p: 0x4000 if p == 0x4001 else runtime(p), file)[0])
+        # The boot code may link its own copy of the reader; it must read the same register.
+        copied = bytearray(raw)
+        copied[0x7000:0x7040] = raw[0x1000:0x1040]
+        self.assertTrue(detect_msm5500_revision_f025(bytes(copied), runtime, file)[0])
+        copied[0x703C] ^= 4
+        self.assertFalse(detect_msm5500_revision_f025(bytes(copied), runtime, file)[0])
         duplicate = bytes(raw) + MSM5500_REVISION_RAW_GETTER
         self.assertFalse(detect_msm5500_revision_f025(duplicate, runtime, file)[0])
         raw[0x4100:0x4115] = b" UNSUPPORTED MSM REV "

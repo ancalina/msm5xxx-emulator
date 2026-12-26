@@ -50,3 +50,59 @@ diff -urN a/system/cpus.c b/system/cpus.c
      if (!cpu->halted || cpu_has_work(cpu)) {
          return false;
      }
+--- a/include/exec/icount.h
++++ b/include/exec/icount.h
+@@ -43,6 +43,9 @@
+  */
+ void icount_update(CPUState *cpu);
+ 
++/* Skip a single CPU's idle interval only if no virtual timer is due. */
++bool icount_try_pause_ns(CPUState *cpu, int64_t ns);
++
+ /* get raw icount value */
+ int64_t icount_get_raw(void);
+ 
+--- a/accel/tcg/icount-common.c
++++ b/accel/tcg/icount-common.c
+@@ -102,6 +102,41 @@
+     icount_update_locked(cpu);
+     seqlock_write_unlock(&timers_state.vm_clock_seqlock,
+                          &timers_state.vm_clock_lock);
++}
++
++bool icount_try_pause_ns(CPUState *cpu, int64_t ns)
++{
++    int64_t deadline, bias;
++
++    if (icount_enabled() != ICOUNT_PRECISE || replay_mode != REPLAY_MODE_NONE ||
++        (icount_sleep && !icount_align_option) || ns <= 0 ||
++        !qemu_in_vcpu_thread() || cpu != current_cpu || !cpu->running ||
++        !cpu->neg.can_do_io) {
++        return false;
++    }
++
++    /* Let the halted CPU path dispatch intervening timers in order. */
++    deadline = qemu_clock_deadline_ns_all(QEMU_CLOCK_VIRTUAL,
++                                          QEMU_TIMER_ATTR_ALL);
++    if (deadline >= 0 && deadline <= ns) {
++        return false;
++    }
++
++    seqlock_write_lock(&timers_state.vm_clock_seqlock,
++                       &timers_state.vm_clock_lock);
++    bias = qatomic_read_i64(&timers_state.qemu_icount_bias);
++    if (bias <= INT64_MAX - ns) {
++        qatomic_set_i64(&timers_state.qemu_icount_bias, bias + ns);
++    }
++    seqlock_write_unlock(&timers_state.vm_clock_seqlock,
++                         &timers_state.vm_clock_lock);
++    if (bias > INT64_MAX - ns) {
++        return false;
++    }
++
++    /* Recompute the instruction budget and clock alignment before resuming. */
++    cpu_exit(cpu);
++    return true;
+ }
+ 
+ static int64_t icount_get_raw_locked(void)

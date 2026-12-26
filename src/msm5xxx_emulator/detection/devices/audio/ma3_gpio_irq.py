@@ -21,11 +21,13 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
         controller = find_rex_static_controller_callback_candidate(
             image, ram_base=0x01000000, ram_size=0x00800000)
     if not isinstance(controller, dict) or controller.get('accepted') is not True:
+        controller = copied_c80_controller(image)
+    if controller is None:
         return rejected
     registrars = {entry: values[:5] for entry, values in
                   c80_gpio_registrars(image, controller).items()
-                  if audio.get('grammar') ==
-                  ('ma3-indexed-v1' if values[5] else 'ma3-readback-v1')
+                  if ('registrars' in controller or audio.get('grammar') == 'ma3-readback-v1'
+                      or values[5] and audio.get('grammar') == 'ma3-indexed-v1')
                   and values[4] == controller.get('rom_seed',
                       controller.get('descriptor_file_offset')) +
                   (72 if controller.get('status_bank_count', 2) == 2 else 88)}
@@ -75,6 +77,10 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
         fields = [pin, parent, table, callbacks, parent_table, dispatcher,
                   controller.get('handler_runtime_address', controller.get('handler_file_offset')),
                   callback, 0x2000, 0x03000C84, 0x03000C98]
+        if candidates and candidates[0]['fields'] == fields:
+            # Reopening the sound path registers the same pin and callback again.
+            candidates[0]['registration_sites'].append(call)
+            continue
         candidates.append({'status': 'candidate', 'profile': 'ma3-c80-gpio-v1',
             'reject_reason': None, 'fields': fields,
             'vector_copy': [controller.get('vector_copy_source'), controller.get('vector_target'), controller.get('vector_copy_size')],
@@ -87,5 +93,6 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
 REQUIRES = {
     'find_rex_static_controller_callback_candidate': ('rex.rules', 'find_rex_static_controller_callback_candidate'),
     '_words': ('rex.gpio_irq', 'gpio_words'),
+    'copied_c80_controller': ('rex.gpio_irq', 'copied_c80_controller'),
     'c80_gpio_registrars': ('rex.gpio_irq', 'c80_gpio_registrars'),
 }

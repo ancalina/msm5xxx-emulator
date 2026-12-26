@@ -171,6 +171,11 @@ class ChipTablesTests(unittest.TestCase):
                     r for r in rows
                     if r["addr"] < end and start < r["addr"] + r["width"]
                 ]
+                if range_name.startswith("packet-fifo."):
+                    if layout == "MSM5000-style":
+                        self.assertFalse(matching)
+                        continue
+                    self.assertEqual({row["owner"] for row in matching}, {"packet-fifo"})
                 self.assertTrue(
                     matching,
                     f"Bank range {range_name} ({src_name}) [0x{start:08x}..0x{end:08x}) "

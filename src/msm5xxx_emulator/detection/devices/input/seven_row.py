@@ -159,7 +159,7 @@ def find_seven_row_board_status(image: bytes) -> BoardStatusInput | None:
     if len(readers) != 1:
         return None
     # Descriptor+4 was independently resolved to this GPIO by the scanner.
-    return BoardStatusInput(0x03000720, 4, 4)
+    return BoardStatusInput(0x03000720, 4, 4, "fold", "seven row lid", 1)
 
 # Required evidence providers are bound by registry discovery.
 REQUIRES = {'find_rex_legacy_5ms_timer_bridge': ('rex.rules', 'find_rex_legacy_5ms_timer_bridge')}

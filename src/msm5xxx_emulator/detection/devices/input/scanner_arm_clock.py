@@ -116,4 +116,4 @@ def arm_clock_scanner_at(image: bytes, start: int) -> tuple[BoardStatusInput | N
     ring = ev[0x44]
     if (ev[0x10] != state - 0x30 or ev[0x6c] != ring or not _ram(ring - 8, 0x40) or not 0 <= ev[0x64] < len(image) or not _registration(image, start, ring)):
         return None, 'arm-clock-scanner-periodic-unclosed'
-    return BoardStatusInput(address, 8, 8), ''
+    return BoardStatusInput(address, 8, 8, "status", "ARM clock scanner"), ''

@@ -1,5 +1,6 @@
 """GUI-free QEMU MSM5xxx transport shared by desktop and Android."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import board_properties, board_settings
 
 import os
 import hashlib
@@ -101,7 +102,6 @@ find_record_amd_x16_nor = device_domain('storage.rules').find_record_amd_x16_nor
 mapped_primary_intel_x16_nor_profile = device_domain('storage.rules').mapped_primary_intel_x16_nor_profile
 primary_probe_x16_nor_profile = device_domain('storage.rules').primary_probe_x16_nor_profile
 seeded_amd_x16_nor_profile = device_domain('storage.rules').seeded_amd_x16_nor_profile
-UPPER_FLASH_ADDRESS = device_domain('storage.upper_nor').UPPER_FLASH_ADDRESS
 UPPER_FLASH_SIZE = device_domain('storage.upper_nor').UPPER_FLASH_SIZE
 find_upper_amd_x16_nor = device_domain('storage.upper_nor').find_upper_amd_x16_nor
 from msm5xxx_emulator.devices.storage.nor import NORFlash
@@ -1078,14 +1078,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.audio_native = True
         ma3_indexed_ram_profile = device_domain('audio.selection').indexed_ram_profile(audio, self.config)
         ma5_property = None
-        ma5_auto_profile = False
+        ma5_auto_pcm = False
         ma5_auto_irq = False
         # A dump may continue into a RAM copy, whose addresses are not constants.
         ma5_image = source_prefix(detector_image, self.config.flash_size)
+        audio_upper_nor = upper_nor_enabled or device_domain('storage.upper_nor').upper_x16_blocks(
+            upper_x16_profile, None if audio is None else audio.get('base'))
         if experimental_ma5_byte_ns is not None:
             ma5_property, ma5_reason = qemu_ma5_readback_property(
                 ma5_image, self.config, experimental_ma5_byte_ns,
-                upper_nor_present=upper_nor_present,
+                upper_nor_present=audio_upper_nor,
                 clki_hz=experimental_ma5_clki_hz,
                 target_rate_hz=experimental_ma5_target_rate_hz)
             if ma5_property is not None:
@@ -1109,8 +1111,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         elif experimental_ma5_clki_hz is None:
             ma5_property, ma5_reason = qemu_ma5_temporary_auto_property(
                 ma5_image, self.config, audio_pcm=audio_pcm,
-                upper_nor_present=upper_nor_present)
-            ma5_auto_profile = ma5_property is not None
+                upper_nor_present=audio_upper_nor)
+            ma5_auto_pcm = ma5_property is not None and audio_pcm
             if ma5_property is not None:
                 ma5_auto_irq = device_domain('audio.selection').automatic_irq(ma5_image)
                 self.config.detection_notes.append(
@@ -1123,7 +1125,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"QEMU temporary MA5 class rejected: {ma5_reason}; native fallback retained")
         if ma5_property is not None:
             machine += "," + ma5_property
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 machine += ",experimental-ma5-pcm-output=on"
                 self.audio_native = True
                 self.audio_native_ma5_pcm = True
@@ -1131,10 +1133,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     "QEMU MA5 PCM: bounded uploaded WT subset; 48 kHz PC-model "
                     "converted to 44.1 kHz with linear interpolation; unsupported "
                     "voices skipped locally; sample clock is not silicon-calibrated")
-                if not audio_pcm:
-                    machine += ",audio-pcm=off"
-                elif (audio_stream and (audio_listener is not None or
-                                        audio_qemu_socket is not None)):
+                if audio_stream and (audio_listener is not None or audio_qemu_socket is not None):
                     self.audio_stream_enabled = True
                     self.audio_stream_status = "pending"
                     machine += ",audio-stream-chardev=audio"
@@ -1165,10 +1164,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             audio_selection = device_domain('audio.selection').boot_transport_selection(
                 detector_image, audio, self.config,
                 ma3_indexed_ram_profile=ma3_indexed_ram_profile,
-                # A relocated upper x16 NOR blocks boot audio only where its window covers the chip.
-                upper_nor_present=upper_nor_enabled or upper_x16_profile is not None and (
-                    upper_x16_profile[0] == UPPER_FLASH_ADDRESS or audio is None or type(audio.get('base')) is not int
-                    or upper_x16_profile[0] <= audio['base'] < upper_x16_profile[0] + upper_x16_profile[1]),
+                upper_nor_present=audio_upper_nor,
                 experimental_audio_refill=experimental_audio_refill)
             for audio_property in audio_selection['properties']:
                 machine += ',' + audio_property
@@ -1222,7 +1218,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     str(audio.get("reject_reason") or "rejected")
                 )
         if ma5_property is not None:
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 if not self.audio_stream_enabled:
                     self.audio_stream_status = "native"
                     self.audio_stream_reject_reason = None
@@ -1473,12 +1469,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if (rex_timer is not None and boot_rules.find_boot_rex_timer_profile(
                     firmware_image, code_limit=self.config.flash_size) == rex_timer):
                 extensions.append(('boot-rex-timer', 'on'))
+            boot_pins = []
             if (power_key is not None and boot_rules.find_boot_power_key_profile(
                     firmware_image, code_limit=self.config.flash_size) == power_key):
-                extensions.append(('boot-power-key', 'on'))
+                boot_pins.append(BoardStatusInput(power_key["input"], power_key["mask"],
+                    power_key["released"], "power-key", "boot key debounce", 0))
             if (wake_input is not None and boot_rules.find_boot_wake_input_profile(
                     firmware_image, code_limit=self.config.flash_size) == wake_input):
-                extensions.append(('boot-wake-input', str(wake_input['mask'])))
+                boot_pins.append(BoardStatusInput(wake_input["input"], wake_input["mask"],
+                    wake_input["inactive"], "wake", "boot reason classifier", 0))
+            extensions.extend(board_settings(boot_pins))
         if extensions:
             # Keep older native binaries usable, with the missing model explicit.
             native_help = subprocess.run(
@@ -2243,6 +2243,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 and (legacy_upper_state is None or not legacy_upper_state.exists())
                 and device_domain('storage.boot_w18').has_boot_w18(detector_image)
                 and device_domain('storage.boot_w18').has_boot_w18(primary_seed))
+            shadow_rules = device_domain('memory.boot_shadow')
+            context_boot = []
+            if (bootstrap_binding is None and not high_stack_boot and not boot_inputs and
+                    'memory-profile=' in machine and 'signal-memory=' not in machine and
+                    'standalone-boot-events=' not in machine and
+                    not shadow_rules.has_boot_shadow_reset(detector_image)):
+                context_boot = shadow_rules.context_boot_properties(detector_image)
+                if context_boot and (primary_seed[:0x3000] != detector_image[:0x3000] or
+                                     (loader_exclude and loader_exclude[0] < 0x3000)):
+                    context_boot = []
             if high_stack_boot:
                 if boot_w18:
                     base, size = high_stack_ram
@@ -2312,6 +2322,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     base, size = high_stack_ram
                     machine += (f",signal-memory=ffff0000:2000,external-ram-base=0x{base:x},"
                                 f"external-ram-size=0x{size:x},standalone-boot-events=on")
+            elif context_boot:
+                machine += ',' + ','.join(context_boot)
             elif (boot_events_500 and 'memory-profile=' in machine and
                   'signal-memory=' not in machine and 'standalone-boot-events=' not in machine):
                 # shortcut: only the proven high stack and call window is mapped; upgrade when the SRAM extent is known.
@@ -2327,6 +2339,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                   'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
                 machine += ',signal-memory=ffffd000:1000'
+                copy = shadow_rules.handoff_copy(detector_image) if boot_input_shadow else None
+                if copy is not None and copy == shadow_rules.handoff_copy(primary_seed):
+                    source, target, size = copy
+                    machine += f':{source & ~0xfff:x}:1000:{target & ~0xfff:x}:1000'
+                    # Seed only the source. Guest stores initialize the destination.
+                    part = temporary / 'boot-copy-source.raw'
+                    offset = source & 0xffff
+                    part.write_bytes(primary_seed[offset:offset + size])
+                    escaped = str(part).replace(',', ',,')
+                    storage_args.extend(('-device', f'loader,file={escaped},addr=0x{source:x},force-raw=on'))
             if (bootstrap_binding is None and boot_inputs and 'memory-profile=' in machine and
                     'standalone-boot-events=' not in machine):
                 machine += ',standalone-boot-events=on'
@@ -2383,7 +2405,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             status = getattr(self.config, "board_status_input", None)
             if (dte is not None and not (status is not None and
                     status.address == dte.address and status.mask & dte.mask)):
-                machine += f",sio-dte-idle={dte.address:x}:{dte.mask:x}:{dte.default:x}"
+                machine += "," + board_properties([dte])[0]
             for block_property in block_machine_properties(detector_image, self.config):
                 if (block_property.startswith('boot-shadow=') and
                         'signal-memory=ffff0000:' in machine):
@@ -2410,7 +2432,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
-                        "arm926" if high_stack_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
+                        "arm926" if high_stack_boot or context_boot or boot_events_500 or high_handoff or device_domain("memory.irq_boot").requires_armv5(detector_image)
                         else "ti925t"),
                     "-m", qemu_ram_argument(native_ram_size),
                     *(bootstrap_loader_args if bootstrap_binding is not None else (
@@ -3257,7 +3279,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
         self._virtual_paused = True
         for bit, pressed in inputs:
-            board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
+            board_key = bool(self._status_key_mask(bit))
             already_held = bit in self.matrix_held or bit in self.sideband_held
             if board_key and self.board_status_snapshot is None:
                 raise RuntimeError('board input readback unavailable')

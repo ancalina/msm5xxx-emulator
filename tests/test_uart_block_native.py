@@ -133,6 +133,7 @@ static void select_layout(const char *variant, uint32_t base, bool has_base,
 
 int main(void)
 {
+    select_layout("3ac", 0x030003ac, true, true);
     select_layout("7ac", 0x030007ac, true, true);
     select_layout("f0c", 0x03000f0c, true, true);
     select_layout("b0c", 0x03000b0c, true, true);
@@ -157,8 +158,8 @@ int main(void)
         assert(machine.uart_blocks[0].enabled && machine.uart_blocks[1].enabled);
     }
 
-    const char *variants[] = { "7ac", "f0c", "b0c", "800-f0c" };
-    const uint32_t bases[] = { 0x030007ac, 0x03000f0c, 0x03000b0c, 0x80000f0c };
+    const char *variants[] = { "3ac", "7ac", "b8c", "f0c", "b0c", "800-f0c" };
+    const uint32_t bases[] = { 0x030003ac, 0x030007ac, 0x03000b8c, 0x03000f0c, 0x03000b0c, 0x80000f0c };
     for (unsigned i = 0; i < ARRAY_SIZE(variants); i++) {
         map_count = timer_count = 0;
         MSM5xxxPOCMachineState machine = {
@@ -187,7 +188,7 @@ int main(void)
         poc_uart_write(uart, 16, 4, 1);
         poc_uart_write(uart, 20, 1, 1);
         assert(uart->irq);
-        assert((machine.rex_irq_pending[0] & 0x400) == (i == 0 ? 0x400 : 0));
+        assert((machine.rex_irq_pending[0] & 0x400) == (bases[i] == 0x030007ac ? 0x400 : 0));
         poc_uart_write(uart, 12, 0x55, 1);
         assert(uart->accepted == 1 && uart->last_byte == 0x55);
         assert(!(poc_uart_read(uart, 8, 1) & 8) && uart->irq && timers[0].armed);

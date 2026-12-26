@@ -59,23 +59,24 @@ def _unique(image, pattern, anchor, size, calls, literals):
     return found[0] if len(found) == 1 else None
 
 
-def _island_flip_status(image, poll):
-    init = _unique(image, _ISLAND_INIT, 2, 12, (0x20, 0x26), ((0x0e, 7),))
-    if init is None:
+def _polled_flip(port, sinks, states, evidence):
+    """Both direct poll layouts share the boot state and event sink."""
+    if not 0x03000000 <= port < 0x03001000 or len(sinks) != 1 or len(states) != 1:
         return None
-    _, calls, values = poll
-    sinks = {calls[0x42], calls[0x48], calls[0x4e], *init[1].values()}
-    states = {values[0x18], values[0x20], values[0x38], init[2][0x0e]}
-    if not 0x03000000 <= values[0] < 0x03001000 or len(sinks) != 1 or len(states) != 1:
-        return None
-    return BoardStatusInput(values[0] + 8, 2, 2)
+    return BoardStatusInput(port + 8, 2, 2, "fold", evidence, 1)
+
 
 def find_flip_status(image):
     """Return the flip contact, open by default, when boot and poll post the same events."""
 
     island = _unique(image, _ISLAND_POLL, 2, 12, (0x24, 0x42, 0x48, 0x4e), ((0, 1), (0x18, 0), (0x20, 0), (0x38, 0)))
     if island is not None:
-        return _island_flip_status(image, island)
+        init = _unique(image, _ISLAND_INIT, 2, 12, (0x20, 0x26), ((0x0e, 7),))
+        if init is None:
+            return None
+        _, calls, values = island
+        return _polled_flip(values[0], {calls[0x42], calls[0x48], calls[0x4e], *init[1].values()},
+                            {values[0x18], values[0x20], values[0x38], init[2][0x0e]}, "island poll")
 
     descriptor = find_descriptor_flip(image)
     if descriptor is not None:
@@ -88,11 +89,10 @@ def find_flip_status(image):
     at, calls, values = poll
     sink = facts_for(image).thumb_call_target(at + 0x4e)
     port = values[0]
-    if (port != init[2][0] or not 0x03000000 <= port < 0x03001000
-            or {values[0x16], values[0x22], values[0x3e]} != {init[2][0x10]}
-            or sink is None or {calls[0x48], init[1][0x22]} != {sink}):
+    if port != init[2][0] or sink is None:
         return None
-    return BoardStatusInput(port + 8, 2, 2)
+    return _polled_flip(port, {calls[0x48], init[1][0x22], sink},
+                        {values[0x16], values[0x22], values[0x3e], init[2][0x10]}, "flip poll")
 
 
 def find_fold_poll(image):
@@ -111,7 +111,7 @@ def find_fold_poll(image):
             continue
         port = parts[0][1][2]
         if 0x03000000 <= port < 0x03001000:
-            found.add(BoardStatusInput(port, 8, 8))
+            found.add(BoardStatusInput(port, 8, 8, "fold", "fold poll events", 1))
     return next(iter(found)) if len(found) == 1 else None
 def find_descriptor_flip(image, config=None, *, display_task=False):
     """Return the flip contact read through an initialised port table, open by default."""
@@ -131,7 +131,7 @@ def find_descriptor_flip(image, config=None, *, display_task=False):
         if row is None or (not display_task and row['kind'] != 'validated-scatter'):
             return None
         port = int.from_bytes(image[row['source'] + 4:row['source'] + 8], 'little')
-        return BoardStatusInput(port, 1, 1) if port in (0x03000720, 0x03000724) else None
+        return BoardStatusInput(port, 1, 1, "fold", "scatter descriptor init", 1) if port in (0x03000720, 0x03000724) else None
     linker = getattr(config, 'linker', None)
     poll = _unique(image, _DESCRIPTOR_POLL, 2, 14, (0x26,), ((0, 1), (0x10, 1), (0x20, 1)))
     if poll is None or linker is None or poll[2][0x10] != poll[2][0x20]:
@@ -141,7 +141,7 @@ def find_descriptor_flip(image, config=None, *, display_task=False):
         return None
     source = linker.data_source + offset
     port = int.from_bytes(image[source:source + 4], 'little')
-    return BoardStatusInput(port, 0x10, 0x10) if 0x03000000 <= port < 0x03001000 else None
+    return BoardStatusInput(port, 0x10, 0x10, "fold", "linked descriptor poll", 1) if 0x03000000 <= port < 0x03001000 else None
 
 
 def end_key_contact(image, profile):
@@ -155,8 +155,9 @@ def end_key_contact(image, profile):
     join = match_thumb_pattern(image, entry + 0xc4, _JOIN, (0x1a, 0x3a), ())
     if start is None or join is None or start[1][0x14] != 0x03000690 or len(set(join[0].values())) != 1:
         return None
-    return {'sideband_input': {'register': 0x03000694, 'register_width': 1, 'mask': 16,
+    pin = BoardStatusInput(profile["sense_address"], 16, 16, "end", "polled-six-row-bit4-filter-v1", 0)
+    return {'sideband_input': {'register': pin.address, 'register_width': 1, 'mask': pin.mask,
                                'polarity': 'active-low', 'event': 0x51, 'release_event': 0xff,
                                'physical_identity': 'unverified', 'read_sites': [entry + 0x16]},
-            'sideband_input_contract': {'grammar': 'polled-six-row-bit4-filter-v1',
+            'sideband_input_contract': {'grammar': pin.evidence,
                                         'dependencies': [(entry, len(_END)), (entry + 0xc4, len(_JOIN))]}}

@@ -1,5 +1,6 @@
 from __future__ import annotations
 from msm5xxx_emulator.detection.contracts import fields_match
+from .task_signal import task_signal_route
 
 def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[tuple]) -> dict:
     from . import _boot_copy, _check, _direct_accessor, _indirect_call_chain, _mapping, _one, _pointer, _span, facts_for, re, struct
@@ -122,7 +123,9 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         _check(row == expected, 'gpio-row-unmatched')
         rows.append({'pending_ack': row[0], 'enable': row[1], 'polarity': row[2], 'trigger': row[3], 'cache_ram': table + bank * 24 + 16, 'initial_cache': list(row[4:])})
     nor.extend([[gpio_layout[0], 12 if any(row[0] == gpio_layout[0] for row in boot_layouts) else 20],[gpio_rom, 72],[default, 2]])
-    context_base = audio['structural_evidence']['context_pointer']
+    evidence = audio['structural_evidence']
+    signalled = task_signal_route(image, evidence['entries'], registrar) if evidence['transport_class'] == 'delay-table-readback-v1' else None
+    context_base = signalled['context'] if signalled else evidence['context_pointer']
     context = context_base + audio['structural_evidence'].get('context_word_offset', 0)
     ctx_layout = _mapping(layouts, context, 4, data=True)
     ctx_rom = ctx_layout[1] + context - ctx_layout[2]
@@ -130,7 +133,7 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
     nor.extend([[ctx_layout[0], 12 if any(row[0] == ctx_layout[0] for row in boot_layouts) else 20],[ctx_rom, 4]])
     isrs = []
     entries = audio['structural_evidence']['entries']
-    for isr in scanned['chip_isr']:
+    for isr in () if signalled else scanned['chip_isr']:
         calls = isr['calls']
         shift = 4 if isr['size'] == 88 else 0
         context_offset, selects, reads, _ = isr.get('irq_offsets',
@@ -138,10 +141,10 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         if (isr['literals'][context_offset] == context_base and all(calls[o] == entries['select'] for o in selects) and all(calls[o] ==
             entries['dataread'] for o in reads)):
             isrs.append(isr)
-    isr = _one(isrs, 'chip-isr-none-or-ambiguous')
+    isr = signalled['isr'] if signalled else _one(isrs, 'chip-isr-none-or-ambiguous')
     isr_shift = 4 if isr['size'] == 88 else 0
     wrapper_offset = isr['irq_offsets'][3] if 'irq_offsets' in isr else 0x3A + isr_shift
-    wrapper = _span(image, isr['calls'][wrapper_offset], 'chip_wrapper')
+    wrapper = signalled['wrapper'] if signalled else _span(image, isr['calls'][wrapper_offset], 'chip_wrapper')
     spans.extend([isr, wrapper])
     installers = []
     for install in scanned['install_conditional']:
@@ -199,6 +202,12 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         installers.append((install, { 'profile': 'direct-install-no-flag-v1', 'entry': install['entry'], 'pin': pin, 'polarity_argument': 0, 'trigger_argument':
             0, 'installed_flag': None, 'installed_value': None, 'direct_callback': isr['entry'] | 1, 'deferred_callback': None, 'direct_gate': None,
             'deferred_gate': None, },[],[]))
+    if signalled:
+        sense, callback = signalled['sense'], signalled['callback']
+        _check(sense['literals'][0x28] == table and sense['calls'][0x16] == lock and sense['calls'][0x48] == unlock, 'sense-table-linkage')
+        installers.append((signalled['install'], { 'profile': 'direct-install-no-flag-v1', 'entry': signalled['install']['entry'], 'pin': signalled['pin'],
+            'polarity_argument': 0, 'trigger_argument': 0, 'installed_flag': None, 'installed_value': None, 'direct_callback': callback['entry'] | 1,
+            'deferred_callback': None, 'direct_gate': None, 'deferred_gate': None, },[callback, sense],[]))
     _check(len(installers) == 1, 'audio-install-none-or-ambiguous')
     install, installation, extra, gate_ram = installers[0]
     spans.extend([install, *extra])
@@ -247,7 +256,7 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         set(), }
     bound_calls[install['entry']] = ({0x2A, 0x46} if installation['deferred_callback'] is not None else {6, 0x14 })
     if installation['profile'] == 'direct-install-no-flag-v1':
-        bound_calls[install['entry']] = {2, 14} if install['size'] == 22 else {2, 0x1E, 0x26, 0x30}
+        bound_calls[install['entry']] = set(install['calls']) if signalled else {2, 14} if install['size'] == 22 else {2, 0x1E, 0x26, 0x30}
     for companion in extra:
         bound_calls[companion['entry']] = ({4} if companion['size'] == 22 else set(companion['calls']))
     bound_calls[soc['entry']] = ({0x34, 0x94, 0xB8, 0xF4, 0x10C, 0x14A, 0x162} if soc['size'] == 392 else ({0x3E, 0x9E, 0xC2, 0xFE, 0x116, 0x178, 0x190} if soc['size']
@@ -282,7 +291,8 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
                    'exception_registrar': exception['entry'],
                    'exception_callback_slot': exception['literals'][0] + exception_offset,
                    'installed_soc_dispatcher': soc['entry'] | 1},
-        'chip': {'isr': isr['entry'], 'selector': entries['select'],
+        'chip': {'isr': isr['entry'], 'callback': installation['direct_callback'],
+                 'selector': entries['select'],
                  'data_reader': entries['dataread'],
                  'data_read_sites': audio['sites'][f"read_{audio['data_offset']}"],
                  'priority_wrapper': wrapper['entry'], 'priority_dispatcher': wrapper['calls'][2],

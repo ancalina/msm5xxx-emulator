@@ -103,6 +103,6 @@ def scanner_at(image: bytes, start: int) -> tuple[BoardStatusInput | None, str]:
         return None, 'open-event-call-missing'
     if not _required_board_contact_periodic_caller(image, start):
         return None, 'periodic-callback-unproven'
-    return BoardStatusInput(address, mask, mask), ''
+    return BoardStatusInput(address, mask, mask, "status", "debounced scanner"), ''
 
 REQUIRES = {'_required_board_contact_periodic_caller': ('board_contact', 'periodic_caller')}

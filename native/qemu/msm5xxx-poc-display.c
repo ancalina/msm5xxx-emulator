@@ -1316,7 +1316,7 @@ static MemTxResult msm5xxx_poc_dmd_program_forward(
     return result;
 }
 /* split-source-end: f12b219cb2508ff3 */
-/* split-source: 5bbf3a38d4c90ce8 */
+/* split-source: 5851519a37473db8 */
 
 
 
@@ -1361,7 +1361,7 @@ static MemTxResult msm5xxx_poc_dmd_program_write(
                s->dmd_program_phase == DMD_PROGRAM_READ_SETUP) {
         s->dmd_program_phase = DMD_PROGRAM_READ_EVEN;
         s->dmd_program_status_pending = true;
-    } else if (port->index == 4 && size == 1 &&
+    } else if (port->index == 4 && (size == 1 || size == 2) &&
                value == 0 &&
                port->index == s->dmd_program_data_port + 1 &&
                s->dmd_program_phase == DMD_PROGRAM_READ_EVEN &&
@@ -1371,7 +1371,7 @@ static MemTxResult msm5xxx_poc_dmd_program_write(
     }
     return result;
 }
-/* split-source-end: 5bbf3a38d4c90ce8 */
+/* split-source-end: 5851519a37473db8 */
 /* split-source: 2e34664b686ce862 */
 
 

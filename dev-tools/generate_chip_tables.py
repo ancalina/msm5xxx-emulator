@@ -26,6 +26,16 @@ TSV_COLUMNS = (
     "accesses",
 )
 
+_PACKET_FIFO_SLOTS = {
+    0x03000C10: (2, "packet-fifo", "endpoint-ready", "rw"),
+    0x03000C24: (2, "packet-fifo", "endpoint-command", "rw"),
+    0x03000C44: (2, "packet-fifo", "tx-count", "rw"),
+    0x03000C48: (2, "packet-fifo", "rx-count-tx-length", "rw"),
+    0x03000C4C: (2, "packet-fifo", "rx-snapshot", "rw"),
+    0x03000C5C: (1, "packet-fifo", "snapshot-command", "w"),
+    0x04800100: (4, "packet-fifo", "data", "rw"),
+}
+
 # Real hardware-block models in native/qemu/ per layout.
 REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
     "MSM5000-style": {
@@ -44,10 +54,12 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x03000788: "early-sbi-controller",
         0x0300078C: "early-sbi-controller",
         0x03000790: "early-sbi-controller",
-        **{0x030007AC + 4 * i: "uart-register-file" for i in range(14)},
+        **{base + 4 * i: "uart-register-file"
+           for base in (0x030003AC, 0x030007AC) for i in range(14)},
         0x04800020: "sleep-timer:pause",
     },
     "MSM5100-style": {
+        **dict.fromkeys(_PACKET_FIFO_SLOTS, "packet-fifo"),
         0x0300072C: "gpio-pad",
         0x03000730: "rf-synth",
         0x03000740: "sleep-timer:counter",
@@ -62,6 +74,7 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x04800020: "sleep-timer:pause",
     },
     "MSM5105-style": {
+        **dict.fromkeys(_PACKET_FIFO_SLOTS, "packet-fifo"),
         0x0300066C: "gpio-pad",
         0x03000680: "gpio-pad",
         **{0x030006B8 + 4 * i: "tone" for i in range(10)},
@@ -72,7 +85,8 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x03000788: "early-sbi-controller",
         0x0300078C: "early-sbi-controller",
         0x03000790: "early-sbi-controller",
-        **{0x030007AC + 4 * i: "uart-register-file" for i in range(14)},
+        **{base + 4 * i: "uart-register-file"
+           for base in (0x030003AC, 0x030007AC) for i in range(14)},
         0x03000FB0: "irq-controller",
         0x03000FB4: "irq-controller",
         0x03000FC4: "irq-controller",
@@ -80,6 +94,7 @@ REAL_MODEL_OWNERS: dict[str, dict[int, str]] = {
         0x04800020: "sleep-timer:pause",
     },
     "MSM5500-style": {
+        **dict.fromkeys(_PACKET_FIFO_SLOTS, "packet-fifo"),
         0x0300072C: "gpio-pad",
         0x03000730: "rf-synth",
         0x03000740: "sleep-timer:counter",
@@ -147,6 +162,8 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
                   else 0x03000F0C]
     if layout in ("MSM5100-style", "MSM5500-style"):
         uart_bases.extend((0x030007AC, 0x03000B0C, 0x03000E8C))
+    else:
+        uart_bases.append(0x030003AC)
     for uart_base in dict.fromkeys(uart_bases):
         for off, width, name, access in _UART_SLOTS:
             sem[uart_base + off] = (width, "uart", name, access)
@@ -229,6 +246,8 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
             0x03001080: (1, "watchdog", "watchdog-pulse", "rw"),
         })
 
+    if layout in ("MSM5100-style", "MSM5105-style", "MSM5500-style"):
+        sem.update(_PACKET_FIFO_SLOTS)
     return sem
 
 

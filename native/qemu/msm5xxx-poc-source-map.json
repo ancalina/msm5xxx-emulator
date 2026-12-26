@@ -1341,7 +1341,7 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "7cff2b22f01541ce",
+    "50477120aa07a714",
     ""
   ],
   [
@@ -2516,6 +2516,26 @@
   [
     "msm5xxx-poc.c",
     "cb8cbce1930adf03",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "89d8ffd645d81313",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "56eab1af4e0719ce",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "ec46b15d684ea381",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "2a68037e7c4ff78d",
     ""
   ],
   [
@@ -4075,7 +4095,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1ed1356bcee7ed9e",
+    "46b3dc5a6bdc1b1e",
     ""
   ],
   [
@@ -4470,7 +4490,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "d4642b655f4c46b9",
+    "cc0aa6b009d8a0ba",
     "static "
   ],
   [
@@ -5490,7 +5510,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "04c62147bf02a0be",
+    "c96302328746f39a",
     ""
   ],
   [
@@ -5565,7 +5585,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "5bbf3a38d4c90ce8",
+    "5851519a37473db8",
     ""
   ],
   [

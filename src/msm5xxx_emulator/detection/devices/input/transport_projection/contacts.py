@@ -1,4 +1,5 @@
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 from msm5xxx_emulator.detection.contracts import fields_match
 
 def qemu_halfword_wire_property(row_ports: object, row_masks: object, *,
@@ -47,7 +48,8 @@ def qemu_matrix_contact_property(address: object, mask: int = 0x10,
     if (type(address) is not int or address not in (0x0300066c, 0x0300072c)
             or mask != 0x10 or released_level != mask):
         return None
-    return f"matrix-contact-input={address:x}:{mask:x}:{released_level:x}"
+    pin = BoardStatusInput(address, mask, released_level, "matrix", "matrix sense contact", 0)
+    return board_properties([pin])[0]
 
 def qemu_descriptor_status_source(image: bytes, config: object, profile: dict[str, object],) -> bool:
     """Link GPIO720 bit 0 to this scanner's ordinary-key admission gate."""

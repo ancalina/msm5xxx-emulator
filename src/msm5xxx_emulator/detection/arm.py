@@ -58,6 +58,15 @@ def arm_b_word_target(word: int, address: int) -> int | None:
         displacement -= 1 << 26
     return address + 8 + displacement
 
+def thumb_veneer_pointer(image: bytes, address: int) -> int | None:
+    """Return the runtime pointer loaded by BX PC / LDR IP / BX IP."""
+    if address & 3 or not 0 <= address <= len(image) - 16:
+        return None
+    if struct.unpack_from("<3I", image, address) != (0x46C04778, 0xE59FC000, 0xE12FFF1C):
+        return None
+    return struct.unpack_from("<I", image, address + 12)[0]
+
+
 def thumb_literal_value(image: bytes, position: int, register: int) -> int | None:
     if not 0 <= position <= len(image) - 2:
         return None
