@@ -186,7 +186,9 @@ class BootNandMachinePlanTests(unittest.TestCase):
         from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project
         status = (0x52 << 23) | (0x39 << 15)
         self.profile['identity_status'] = status
-        self.assertIn(f'bootstrap-nand-id-status={status}', project(self.plan()).machine)
+        binding = project(self.plan())
+        self.assertIn(f'bootstrap-nand-id-status={status}', binding.machine)
+        self.assertNotIn('bootstrap-nand-byte-marker', binding.machine)
         self.profile['identity_status'] |= 1
         with self.assertRaises(ValueError):
             project(self.plan())

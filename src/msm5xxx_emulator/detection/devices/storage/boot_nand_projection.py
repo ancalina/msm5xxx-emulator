@@ -76,8 +76,9 @@ def byte_claims(windows, ports=(0x28000000, 0x28000100)):
               (0x63800000, 0x63801000), (0x64000000, 0x64001000),
               (0x80000000, 0x80010000),
               (ports[0], ports[0] + 2), (ports[1], ports[1] + 2), *windows]
+    stream = 'indexed44-stream' if ports == (0x30000000, 0x30000080) else 'indexed28-stream'
     return tuple(ResourceClaim('address', 'high-linked-nand-bootstrap', start, end,
-        shared_resource='indexed28-stream' if start in ports else None,
+        shared_resource=stream if start in ports else None,
         semantics='native-write-observer' if start in ports else None)
         for start, end in ranges)
 
@@ -93,9 +94,12 @@ def project(plan):
     word = parameters.pop('word_interface', False)
     dram_windows = parameters.pop('dram_windows', ())
     byte_ports = parameters.pop('byte_lcd_ports', (0x28000000, 0x28000100))
-    if (not isinstance(byte_ports, tuple) or len(byte_ports) != 2
+    byte_marker = parameters.pop('byte_spare_marker', False)
+    if (type(byte_marker) is not bool or not isinstance(byte_ports, tuple) or len(byte_ports) != 2
             or any(type(value) is not int for value in byte_ports)
-            or byte_ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100))
+            or byte_ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100),
+                                 (0x30000000, 0x30000080))
+            or byte_marker != (byte_ports == (0x30000000, 0x30000080))
             or word and byte_ports != (0x28000000, 0x28000100)):
         raise ValueError('invalid byte NAND LCD ports')
     if (not isinstance(dram_windows, tuple) or len(dram_windows) > 4
@@ -112,7 +116,8 @@ def project(plan):
              ('identity_status', 'peripherals', 'control_windows',
               'lcd_data_port', 'lcd_identity') if key in parameters}
     identity = 0 if word else extra.pop('identity_status', 0)
-    if type(identity) is not int or not 0 <= identity <= 0x7fffffff or identity & 0x7fff:
+    if (type(identity) is not int or not 0 <= identity <= 0x7fffffff or identity & 0x7fff
+            or byte_marker and (not identity & 0x7f800000 or not identity & 0x007f8000)):
         raise ValueError('invalid byte NAND identity status')
     if (set(parameters) != {'cpu', 'raw_size', 'main_size', 'high_code_size'}
             or type(word) is not bool or not word and extra):
@@ -123,6 +128,8 @@ def project(plan):
         _word_properties(extra) if word else ())
     if identity:
         properties += (('bootstrap-nand-id-status', identity),)
+    if byte_marker:
+        properties += (('bootstrap-nand-byte-marker', 1),)
     if not word and byte_ports[0] == 0x30000000:
         properties += (('bootstrap-nand-lcd-data-port', byte_ports[1]),)
     if dram_windows:

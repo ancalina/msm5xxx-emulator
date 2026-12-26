@@ -339,13 +339,16 @@ const MemoryRegionOps msm5xxx_poc_sbi_a80_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: 98d7e446c1e1f8a7 */
-/* split-source: 10b8518346e75603 */
+/* split-source: 8f4b756a79f98b12 */
 
 
 typedef struct PmicPins {
     uint16_t output, input, direction, select_port;
     uint8_t width, data, clock, select;
 } PmicPins;
+/* split-source-end: 8f4b756a79f98b12 */
+/* split-source: f68ae399f5a2fc57 */
+
 
 /* Separate select uses an active-high strobe and paired R/W bits. */
 static const PmicPins pmic_pins[] = {
@@ -355,8 +358,8 @@ static const PmicPins pmic_pins[] = {
     { 0x6e8, 0x720, 0x6f4, 0x6e8, 4, 18, 19, 16 },
     { 0x724, 0x724, 0x730, 0x728, 2, 14, 8, 9 },
 };
-/* split-source-end: 10b8518346e75603 */
-/* split-source: 6ac4e374b1f31d1d */
+/* split-source-end: f68ae399f5a2fc57 */
+/* split-source: ccf1f8222c329022 */
 
 
 static void msm5xxx_poc_pmic_control_reset(void *opaque)
@@ -373,8 +376,8 @@ static void msm5xxx_poc_pmic_control_reset(void *opaque)
         msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
     }
 }
-/* split-source-end: 6ac4e374b1f31d1d */
-/* split-source: 333b5321dc4fb64c */
+/* split-source-end: ccf1f8222c329022 */
+/* split-source: b242e54d5202410d */
 
 
 static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
@@ -407,8 +410,8 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     }
     return value;
 }
-/* split-source-end: 333b5321dc4fb64c */
-/* split-source: 7e8b24ba8f60908b */
+/* split-source-end: b242e54d5202410d */
+/* split-source: 9b2d0c8106c03289 */
 
 
 static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
@@ -451,7 +454,7 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
                       s->pmic_serial.registers[s->pmic_serial.address]);
     }
 }
-/* split-source-end: 7e8b24ba8f60908b */
+/* split-source-end: 9b2d0c8106c03289 */
 /* split-source: 8b004ec086203764 */
 
 
@@ -463,7 +466,7 @@ static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
 /* split-source-end: 8b004ec086203764 */
-/* split-source: 86aaf068275ab96c */
+/* split-source: 4fc8b2761b5bc781 */
 
 
 void msm5xxx_poc_pmic_control_init(MachineState *machine,
@@ -510,7 +513,7 @@ void msm5xxx_poc_pmic_control_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_pmic_control_reset, s);
     msm5xxx_poc_pmic_control_reset(s);
 }
-/* split-source-end: 86aaf068275ab96c */
+/* split-source-end: 4fc8b2761b5bc781 */
 /* split-source: a116bdfd5c813412 */
 
 
@@ -527,7 +530,7 @@ char *msm5xxx_poc_get_pmic_control(Object *obj, Error **errp)
     return g_string_free(value, false);
 }
 /* split-source-end: a116bdfd5c813412 */
-/* split-source: 2dfc0ad8bc697477 */
+/* split-source: fee269635560631d */
 
 
 void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
@@ -559,7 +562,7 @@ void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
     s->pmic_control_variant = value[0] - '0';
     s->pmic_control_enabled = true;
 }
-/* split-source-end: 2dfc0ad8bc697477 */
+/* split-source-end: fee269635560631d */
 /* split-source: 2c7862f283cfb179 */
 
 

@@ -916,7 +916,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "207040347934071c",
+    "48ed0b3ba6b8ba50",
     ""
   ],
   [
@@ -3536,7 +3536,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "070213ae32013298",
+    "1343ccf4ffc41ec5",
     ""
   ],
   [
@@ -3708,24 +3708,29 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "10b8518346e75603",
+    "8f4b756a79f98b12",
     ""
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "6ac4e374b1f31d1d",
+    "f68ae399f5a2fc57",
+    ""
+  ],
+  [
+    "msm5xxx-poc-sbi-pmic.c",
+    "ccf1f8222c329022",
     ""
   ],
   "\n\nstatic uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,\n                                         unsigned size);",
   "\nstatic void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,\n                                       uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "333b5321dc4fb64c",
+    "b242e54d5202410d",
     ""
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "7e8b24ba8f60908b",
+    "9b2d0c8106c03289",
     ""
   ],
   [
@@ -3735,7 +3740,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "86aaf068275ab96c",
+    "4fc8b2761b5bc781",
     "static "
   ],
   [
@@ -3745,7 +3750,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "2dfc0ad8bc697477",
+    "fee269635560631d",
     "static "
   ],
   [
@@ -4175,7 +4180,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "fdbb4aab78d7d7d3",
+    "ee373ceff077a684",
     "static "
   ],
   [
@@ -4196,6 +4201,11 @@
   [
     "msm5xxx-poc-properties.c",
     "8b7c67bfa4fb91fc",
+    ""
+  ],
+  [
+    "msm5xxx-poc-properties.c",
+    "614f87ab2ec1137c",
     ""
   ],
   [
@@ -4291,6 +4301,16 @@
   [
     "msm5xxx-poc-properties.c",
     "1129336f31f1d6d9",
+    ""
+  ],
+  [
+    "msm5xxx-poc-properties.c",
+    "2340bb45fa2aa2d4",
+    ""
+  ],
+  [
+    "msm5xxx-poc-properties.c",
+    "491afb2e4486a24a",
     ""
   ],
   [
@@ -4495,7 +4515,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "cc0aa6b009d8a0ba",
+    "628fb83a1334467c",
     "static "
   ],
   [
@@ -5510,7 +5530,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "4563374c25495c74",
+    "ad249ae8b1a9b441",
     ""
   ],
   [

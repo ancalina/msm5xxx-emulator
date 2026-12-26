@@ -824,7 +824,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 207040347934071c */
+/* split-source: 48ed0b3ba6b8ba50 */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -855,7 +855,7 @@ struct MSM5xxxPOCMachineState {
     struct { MSM5xxxPOCMachineState *machine; unsigned index; } mdsp_context[4];
     uint8_t mdsp_backing[4][0x4000];
     uint32_t boot_nand_size, boot_nand_word, boot_nand_identity, boot_nand_peripherals;
-    uint32_t boot_nand_data_port, boot_nand_lcd_id;
+    uint32_t boot_nand_data_port, boot_nand_lcd_id, boot_nand_byte_marker;
     bool a80_timer_enabled, a80_irq_level;
     uint8_t a80_arm, a80_clock_regs[0x18];
     MSM5xxxTimerIRQ a80_irq;
@@ -1666,7 +1666,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 207040347934071c */
+/* split-source-end: 48ed0b3ba6b8ba50 */
 /* split-source: f59cb72b52c07ddf */
 
 

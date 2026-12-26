@@ -185,6 +185,11 @@ EXTERNAL_U32_PROPERTY(boot_nand_identity, boot_nand_identity, 0x7fffffff,
                       "bootstrap NAND identity must be set before realization")
 
 /* split-source-end: 8b7c67bfa4fb91fc */
+/* split-source: 614f87ab2ec1137c */
+EXTERNAL_U32_PROPERTY(boot_nand_byte_marker, boot_nand_byte_marker, 1,
+                      "bootstrap-nand-byte-marker must be zero or one and set before realization")
+
+/* split-source-end: 614f87ab2ec1137c */
 /* split-source: 43eea4c0d9a5ea17 */
 EXTERNAL_U32_PROPERTY(boot_nand_peripherals, boot_nand_peripherals, 7,
                       "bootstrap NAND peripheral flags must be at most seven")
@@ -280,11 +285,17 @@ EXTERNAL_BOOL_PROPERTY(byte_dcs_lcd, byte_dcs_lcd)
 /* split-source-end: e00f22e4c3a82c61 */
 /* split-source: 1129336f31f1d6d9 */
 EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)
+
+/* split-source-end: 1129336f31f1d6d9 */
+/* split-source: 2340bb45fa2aa2d4 */
 EXTERNAL_BOOL_PROPERTY(boot_status_nor_six_bit, boot_status_nor_six_bit)
+
+/* split-source-end: 2340bb45fa2aa2d4 */
+/* split-source: 491afb2e4486a24a */
 EXTERNAL_U32_PROPERTY(boot_status_nor_base, boot_status_nor_base, 0xffff0000,
                       "boot-status-nor-base must be set before realization and identify an aligned 64 KiB sector")
 
-/* split-source-end: 1129336f31f1d6d9 */
+/* split-source-end: 491afb2e4486a24a */
 /* split-source: cdfe833593187336 */
 EXTERNAL_BOOL_PROPERTY(serial_rf_synth, serial_rf_synth)
 
@@ -727,7 +738,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: 4563374c25495c74 */
+/* split-source: ad249ae8b1a9b441 */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -931,6 +942,8 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_boot_nand_word, msm5xxx_poc_set_boot_nand_word, NULL, NULL);
     object_class_property_add(oc, "bootstrap-nand-id-status", "uint32",
         msm5xxx_poc_get_boot_nand_identity, msm5xxx_poc_set_boot_nand_identity, NULL, NULL);
+    object_class_property_add(oc, "bootstrap-nand-byte-marker", "uint32",
+        msm5xxx_poc_get_boot_nand_byte_marker, msm5xxx_poc_set_boot_nand_byte_marker, NULL, NULL);
     object_class_property_add(oc, "bootstrap-nand-word-peripherals", "uint32",
         msm5xxx_poc_get_boot_nand_peripherals, msm5xxx_poc_set_boot_nand_peripherals, NULL, NULL);
     object_class_property_add(oc, "bootstrap-nand-lcd-data-port", "uint32",
@@ -1538,4 +1551,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: 4563374c25495c74 */
+/* split-source-end: ad249ae8b1a9b441 */

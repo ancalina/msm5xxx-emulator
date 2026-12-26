@@ -415,7 +415,7 @@ static void msm5xxx_poc_companion_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_companion_reset, s);
 }
 /* split-source-end: 13b9da86744f1b96 */
-/* split-source: 070213ae32013298 */
+/* split-source: 1343ccf4ffc41ec5 */
 
 
 static void msm5xxx_poc_reset(void *opaque)
@@ -664,7 +664,7 @@ static void msm5xxx_poc_reset(void *opaque)
         }
     }
 }
-/* split-source-end: 070213ae32013298 */
+/* split-source-end: 1343ccf4ffc41ec5 */
 /* split-source: 631ff07e98b7504e */
 
 
@@ -1412,7 +1412,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: cc0aa6b009d8a0ba */
+/* split-source: 628fb83a1334467c */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -4267,7 +4267,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: cc0aa6b009d8a0ba */
+/* split-source-end: 628fb83a1334467c */
 /* split-source: a6804404495b6148 */
 
 

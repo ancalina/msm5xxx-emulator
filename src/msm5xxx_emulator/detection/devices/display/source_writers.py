@@ -24,6 +24,7 @@ from .byte_dcs_writer import find_byte_dcs_writer
 from .indexed28_boot import find_indexed28_boot
 from .indexed28_writer import find_indexed28
 from .indexed20_writer import find_indexed20
+from .nand_indexed44 import find_nand_indexed44
 from .indexed44_writer import find_indexed44, find_indexed44_boot, find_indexed44_low_boot
 from .indexed1c_writer import find_indexed1c_profile
 from .padded_gray_writer import find_padded_gray_writer
@@ -37,6 +38,10 @@ from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
+
+
+_INDEXED44_PORTS = ((0x18000000, 0x18000010), (0x28000000, 0x28000100),
+                    (0x30000000, 0x30040000), (0x30000000, 0x30000080))
 
 
 def _panel_spans(panel):
@@ -322,11 +327,11 @@ def _decision(ctx):
                 and 0x10000000 <= ram_base < ram_base + ram_size <= 0x20000000):
             indexed44 = find_indexed44(original)
         if indexed44 is None:
-            indexed44 = find_indexed44_boot(original) or find_indexed44_low_boot(original)
+            indexed44 = (find_indexed44_boot(original) or find_indexed44_low_boot(original)
+                         or find_nand_indexed44(original))
         if indexed44 is not None:
             ports = (indexed44['command_port'], indexed44['data_port'])
-            if (ports not in ((0x18000000, 0x18000010), (0x28000000, 0x28000100), (0x30000000, 0x30040000))
-                    or not _matches_panel(indexed44, original, loaded, cfg)):
+            if ports not in _INDEXED44_PORTS or not _matches_panel(indexed44, original, loaded, cfg):
                 indexed44 = None
         if indexed44 is not None:
             indexed28, indexed1c, page, window51, packed2, cursor = None, None, None, None, False, False
@@ -566,7 +571,7 @@ def machine_properties(plan):
             or not 1 < panel[0] <= 256 or not 1 < panel[1] <= 256
             or not 0 <= panel[2] <= 256 - panel[0]
             or not 0 <= panel[3] <= 256 - panel[1]
-            or panel[4:] not in ((0x18000000, 0x18000010), (0x28000000, 0x28000100), (0x30000000, 0x30040000))
+            or panel[4:] not in _INDEXED44_PORTS
             or choice.claims != tuple(ResourceClaim('address', 'source-display-writer',
                 port, port + 2, shared_resource='indexed44-stream',
                 semantics='native-write-observer') for port in panel[4:])
