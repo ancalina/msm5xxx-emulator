@@ -135,6 +135,13 @@ def _windows(facts, word, accesses, calls, stack, context):
                 mode |= 0x80
         elif halfword:
             mode |= 0x40
+            # The pin masks follow timing setup, sometimes in a separate callback.
+            halves = {addr for addr, width, _ in writes if width == 2}
+            if all(addr in halves for addr in range(0x58000020, 0x58000030, 4)):
+                options.append('boot-board-580=on')
+            if (0x60000014 in bytes_ and
+                    all(addr in words for addr in range(0x88008030, 0x88008040, 4))):
+                mode |= 0x400
     pages = set()
     if events or pins:
         pages.update((sp - 1) & ~4095 for sp in stack if 0xffff0000 < sp <= 0xfffff000)

@@ -70,6 +70,25 @@ class ResetBusTest(unittest.TestCase):
         self.emit(0x200, 0, 0x101)
         self.assertEqual(reset_bus(bytes(self.image)), (0, []))
 
+    def test_static_bus_pin_outputs_require_the_matching_store_widths(self):
+        self.store(0x80001600)
+        self.literal(1, 0x600001b0)
+        self.emit(self.pc, 0xe3a02020, 0xe1c120b0)
+        self.pc += 8
+        self.store(0x60000014, True)
+        for addr in range(0x88008030, 0x88008040, 4):
+            self.store(addr)
+        self.assertEqual(self.result()[0], 0x440)
+        self.emit(self.pc - 4, 0xe5c12000)
+        self.assertEqual(self.result()[0], 0x40)
+        for addr in range(0x58000020, 0x58000030, 4):
+            self.literal(1, addr)
+            self.emit(self.pc, 0xe1c120b0)
+            self.pc += 4
+        self.assertIn('boot-board-580=on', self.result()[1])
+        self.emit(self.pc - 4, 0xe5812000)
+        self.assertNotIn('boot-board-580=on', self.result()[1])
+
     def test_distinct_context_and_high_initializer(self):
         self.literal(12, 0xffff5e00)
         self.emit(self.pc, 0xe8ac67ff, 0xe10fb000, 0xe8ac0800, 0xe14fb000, 0xe8ac0800)

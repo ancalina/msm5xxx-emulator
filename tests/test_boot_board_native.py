@@ -39,7 +39,19 @@ int main(void) {
     assert(boot_board_write(&board, 8, 0x12345678, 4, 0) == MEMTX_OK);
     assert(boot_board_write(&board, 10, 0xabcd, 2, 0) == MEMTX_OK);
     assert(boot_board_read(&board, 8, &value, 4, 0) == MEMTX_OK && value == 0xabcd5678);
+    for (unsigned reg = 0x20; reg <= 0x2c; reg += 4) {
+        assert(boot_board_write(&board, reg, reg + 1, 2, 0) == MEMTX_OK);
+        assert(boot_board_read(&board, reg, &value, 2, 0) == MEMTX_OK && value == reg + 1);
+        assert(boot_board_read(&board, reg + 2, &value, 2, 0) == MEMTX_DECODE_ERROR);
+    }
+    assert(boot_board_write(&board, 0x40, 0x123, 1, 0) == MEMTX_OK);
+    assert(boot_board_write(&board, 0x44, 0xab, 1, 0) == MEMTX_OK);
+    assert(boot_board_read(&board, 0x40, &value, 1, 0) == MEMTX_OK && value == 0x23);
+    assert(boot_board_read(&board, 0x44, &value, 1, 0) == MEMTX_OK && value == 0xab);
+    assert(boot_board_read(&board, 0x41, &value, 1, 0) == MEMTX_DECODE_ERROR);
     assert(boot_board_read(&board, 0x40, &value, 4, 0) == MEMTX_DECODE_ERROR);
+    assert(boot_board_write(&board, 0x70, 0, 1, 0) == MEMTX_OK);
+    assert(boot_board_read(&board, 0x70, &value, 1, 0) == MEMTX_OK && value == 0x10);
     boot_board_reset(&machine);
     assert(boot_board_read(&board, 8, &value, 4, 0) == MEMTX_OK && value == 0);
 }

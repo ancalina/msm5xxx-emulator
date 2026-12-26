@@ -135,3 +135,28 @@ page extends the shadow to 16 KiB. Separate context, destination and
 stack pages use the decoded operands. Hardware retention and power-on
 input levels remain unknown. A store through an all-ones pointer provides
 no evidence for a chip select and receives no mapping.
+
+### Static bus pin outputs
+
+The initializer that programs `0x600001b0` has two observed pin layouts.
+One stores four halfwords at `0x58000020`, `0x58000024`, `0x58000028`
+and `0x5800002c`. The first pair is cleared. The second pair is built
+from an all-ones mask and its logical shift. An index loop directs one
+range of pins to byte stores at `0x58000040` and `0x58000044`. Other
+pins use the event bank. A byte load samples the existing released input
+at `0x58000070`. The byte pair retains the last index and data writes.
+The pad electrical behavior is unknown.
+
+The other initializer writes four words from `0x88008030` through
+`0x8800803c` at word stride, then a byte at `0x60000014`. Both sequences
+use the static timing layout. The reset callees also write a halfword at
+`0x60000020`, byte controls at offsets 8C, 90, A8, AC and E0, and words
+at A0, 104 and 108 in the `0x60000000` bank. A separate helper writes
+words at 10 and 14, reads a byte at 08, and writes 04 and 08 to toggle
+the low bit. Only register state is represented. No autonomous transfer,
+timer interrupt or completion bit is implied by those stores.
+
+These accesses do not establish a contiguous register file, a running
+compare clock, or the full extent of external RAM. In particular a
+copy or clear loop bounds one transfer. Rounding its destination down to
+a chip-select boundary would also map the unobserved gap.

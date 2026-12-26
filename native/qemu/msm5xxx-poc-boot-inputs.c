@@ -12,6 +12,7 @@
 #define BOOT_PAGE_BUFFER 0x80
 #define BOOT_BANK_TIMING 0x100
 #define BOOT_DRAM_CONTROL 0x200
+#define BOOT_PIN_MASKS 0x400
 
 typedef struct MSM5xxxBootInputs MSM5xxxBootInputs;
 typedef struct BootInputPort {
@@ -22,14 +23,16 @@ typedef struct BootInputPort {
 
 struct MSM5xxxBootInputs {
     Object parent;
-    BootInputPort ports[10];
+    BootInputPort ports[12];
     MemoryRegion page_buffer;
     uint32_t gpio[3];
     uint32_t controller[12];
     uint32_t auxiliary[0x280 / 4];
     uint32_t bus_output;
     uint32_t pin_output[3];
-    uint32_t timing[3];
+    uint32_t timing[0x8c / 4];
+    uint32_t bus_control[9];
+    uint32_t pin_masks[4];
     uint32_t static_config;
     uint32_t bank_timing[12];
     uint32_t mode;
@@ -66,7 +69,8 @@ static void boot_inputs_set(Object *obj, const char *value, Error **errp)
         return;
     }
     if (!value || !g_ascii_isxdigit(*value) ||
-        qemu_strtou64(value, &end, 16, &mode) < 0 || *end || mode > 0x3ff ||
+        qemu_strtou64(value, &end, 16, &mode) < 0 || *end || mode > 0x7ff ||
+        ((mode & BOOT_PIN_MASKS) && !(mode & BOOT_STATIC_CONFIG)) ||
         ((mode & BOOT_INPUT_STRAP) && !(mode & BOOT_INPUT_GPIO))) {
         error_setg(errp, "boot-inputs requires a supported input-bank mask");
         return;
@@ -79,7 +83,7 @@ static void boot_inputs_set(Object *obj, const char *value, Error **errp)
 
 /* shortcut: only reset-traced registers are exposed; extend when other pins are traced. */
 static uint32_t *boot_inputs_register(BootInputPort *port, hwaddr offset,
-                                      bool *writable, uint32_t *constant)
+                                      unsigned size, bool *writable, uint32_t *constant)
 {
     MSM5xxxBootInputs *inputs = port->inputs;
     hwaddr reg = offset & ~3ull;
@@ -142,13 +146,17 @@ static uint32_t *boot_inputs_register(BootInputPort *port, hwaddr offset,
         }
         break;
     case 7:
-        if (reg <= 8) {
+        /* Static timing base + 0x80. The adjacent byte controls are sparse. */
+        if (reg <= 8 ||
+            (size == 1 && (offset == 0xc || offset == 0x10 ||
+                           offset == 0x28 || offset == 0x2c || offset == 0x60)) ||
+            (size == 4 && (reg == 0x20 || reg == 0x84 || reg == 0x88))) {
             *writable = true;
             return &inputs->timing[reg / 4];
         }
         break;
     case 8:
-        if (reg == 0) {
+        if (!offset && size == 2) {
             *writable = true;
             return &inputs->static_config;
         }
@@ -157,6 +165,20 @@ static uint32_t *boot_inputs_register(BootInputPort *port, hwaddr offset,
         if (reg < sizeof(inputs->bank_timing)) {
             *writable = true;
             return &inputs->bank_timing[reg / 4];
+        }
+        break;
+    case 10:
+        if ((size == 4 && (reg == 4 || reg == 8 || reg == 0x10 || reg == 0x14)) ||
+            (size == 1 && (offset == 8 || offset == 0x14)) ||
+            (size == 2 && offset == 0x20)) {
+            *writable = true;
+            return &inputs->bus_control[reg / 4];
+        }
+        break;
+    case 11:
+        if (size == 4 && reg < sizeof(inputs->pin_masks)) {
+            *writable = true;
+            return &inputs->pin_masks[reg / 4];
         }
         break;
     }
@@ -171,12 +193,11 @@ static MemTxResult boot_inputs_read(void *opaque, hwaddr offset, uint64_t *value
     uint32_t constant, *reg;
     bool writable;
 
-    if ((port->kind == 8 && (offset || size != 2)) ||
-        (size != 1 && size != 2 && size != 4) || (offset & (size - 1)) ||
+    if ((size != 1 && size != 2 && size != 4) || (offset & (size - 1)) ||
         (offset & 3) + size > 4) {
         return MEMTX_DECODE_ERROR;
     }
-    reg = boot_inputs_register(port, offset, &writable, &constant);
+    reg = boot_inputs_register(port, offset, size, &writable, &constant);
     if (!reg && constant == UINT32_MAX) {
         return MEMTX_DECODE_ERROR;
     }
@@ -195,12 +216,11 @@ static MemTxResult boot_inputs_write(void *opaque, hwaddr offset, uint64_t value
     unsigned shift = (offset & 3) * 8;
     bool writable;
 
-    if ((port->kind == 8 && (offset || size != 2)) ||
-        (size != 1 && size != 2 && size != 4) || (offset & (size - 1)) ||
+    if ((size != 1 && size != 2 && size != 4) || (offset & (size - 1)) ||
         (offset & 3) + size > 4) {
         return MEMTX_DECODE_ERROR;
     }
-    reg = boot_inputs_register(port, offset, &writable, &constant);
+    reg = boot_inputs_register(port, offset, size, &writable, &constant);
     if (!reg && constant == UINT32_MAX) {
         return MEMTX_DECODE_ERROR;
     }
@@ -230,6 +250,8 @@ static void boot_inputs_reset(MSM5xxxPOCMachineState *s)
         inputs->bus_output = 0;
         memset(inputs->pin_output, 0, sizeof(inputs->pin_output));
         memset(inputs->timing, 0, sizeof(inputs->timing));
+        memset(inputs->bus_control, 0, sizeof(inputs->bus_control));
+        memset(inputs->pin_masks, 0, sizeof(inputs->pin_masks));
         inputs->static_config = 0;
         memset(inputs->bank_timing, 0, sizeof(inputs->bank_timing));
     }
@@ -249,9 +271,11 @@ static void boot_inputs_init(MSM5xxxPOCMachineState *s)
         { 0x63800000, 0x280, BOOT_INPUT_CONTROL | BOOT_DRAM_CONTROL },
         { 0x60000040, 4, BOOT_BUS_OUTPUT },
         { 0x84005700, 12, BOOT_PIN_OUTPUT },
-        { 0x60000080, 12, BOOT_STATIC_CONFIG },
+        { 0x60000080, 0x8c, BOOT_STATIC_CONFIG },
         { 0x600001b0, 2, BOOT_STATIC_CONFIG },
         { 0x60000180, 0x30, BOOT_BANK_TIMING },
+        { 0x60000000, 0x22, BOOT_STATIC_CONFIG },
+        { 0x88008030, 16, BOOT_PIN_MASKS },
     };
     MSM5xxxBootInputs *inputs = boot_inputs_state(OBJECT(s), false);
     unsigned i;
