@@ -4,6 +4,7 @@ import struct
 
 from msm5xxx_emulator.detection.arm import arm_literal_value
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from msm5xxx_emulator.detection.layout_queries.ram import _reset_called
 from msm5xxx_emulator.core.config import BoardStatusInput
 
 
@@ -48,6 +49,66 @@ def _reset_guard(image: bytes) -> BoardStatusInput | None:
     return None
 
 
+def _sampled_wake_input(image):
+    """Find the high wake input that returns from the reset contact test."""
+    facts = facts_for(image)
+    for target in _reset_called(image) or ():
+        if not target & 1 or target >= len(image):
+            continue
+        body = facts.function(CodeAddress(target - 1), budget=128)
+        if not body.complete or body.unresolved or body.truncated or body.calls:
+            continue
+        ports = [u for u in body.accesses if u.width == 2 and 0x03000600 <= u.address < 0x03000800]
+        if len(ports) < 4:
+            continue
+        if [(u.operation, u.address) for u in ports[:3]] == [
+                ('read', 0x0300066c), ('read', 0x0300066c), ('read', 0x03000668)]:
+            # High on the first sample returns immediately. The alternate path
+            # samples two lines, then pulses the service port indefinitely.
+            pc = ports[0].instruction.address
+            pulse = [u for u in body.accesses if u.operation == 'write' and u.width == 1
+                     and u.address == 0x03000600]
+            if len(pulse) < 2 or [u.value for u in pulse[-2:]] != [1, 0]:
+                continue
+            stop = pulse[-1].instruction.address + 2
+            if (pc + 6 > len(image) or stop + 4 > len(image)
+                    or struct.unpack_from('<2H', image, stop) != (0xe7f8, 0x4770)):
+                continue
+            load, shift, branch = struct.unpack_from('<3H', image, pc)
+            if (load & 7 or shift != 0x0940 or branch >> 8 != 0xd2
+                    or pc + 8 + 2 * (branch & 0xff) != stop + 2):
+                continue
+        elif [(u.operation, u.address, u.value) for u in ports[:4]] == [
+                ('write', 0x0300072c, 4), ('write', 0x03000720, 4),
+                ('read', 0x0300072c, None), ('read', 0x03000720, None)]:
+            # Save the wake bit across the debounce loop. If set, the
+            # predicate returns zero instead of requesting power down.
+            pc = ports[2].instruction.address
+            if pc + 6 > len(image):
+                continue
+            load, mask, test = struct.unpack_from('<3H', image, pc)
+            rd = mask >> 8 & 7
+            if (mask & 0xf8ff != 0x2010 or rd < 4 or test != 0x4000 | (load & 7) << 3 | rd):
+                continue
+            for site in body.instructions:
+                at = site.address
+                if at <= ports[3].instruction.address or at + 4 > len(image):
+                    continue
+                cmp, branch = struct.unpack_from('<2H', image, at)
+                clear = at + 6 + 2 * (branch & 0xff)
+                if (cmp == 0x2800 | rd << 8 and branch >> 8 == 0xd1
+                        and clear + 4 <= len(image) and image[clear:clear + 2] == b'\x00\x20'
+                        and struct.unpack_from('<3H', image, clear - 6) == (0x2001, 0xbc90, 0x4770)
+                        and struct.unpack_from('<H', image, clear + 2)[0] == 0xe7fb):
+                    break
+            else:
+                continue
+        else:
+            continue
+        return BoardStatusInput(ports[0].address, 0x10, 0x10, "power", "reset wake contact", 1)
+    return None
+
+
 def find_cold_power_guard(image: bytes) -> BoardStatusInput | None:
     # GPIO+0xc bit4 selects the boot path. GPIO+0 bit2 admits either path.
     # The other path additionally tests the external 0x04800020 bit0 input.
@@ -63,5 +124,5 @@ def find_cold_power_guard(image: bytes) -> BoardStatusInput | None:
         at += 2
     # Require the two matching guard copies to agree on this external pin.
     if not found:
-        return _reset_guard(image)
+        return _reset_guard(image) or _sampled_wake_input(image)
     return BoardStatusInput(0x03000720, 4, 4, "power", "cold power guard", 1) if found == 2 else None

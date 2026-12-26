@@ -30,6 +30,36 @@ class ColdPowerGuardTests(unittest.TestCase):
                 self.assertIsNone(find_cold_power_guard(altered))
             self.assertIsNone(find_cold_power_guard(image[:0x83]))
 
+    def test_reset_wake_sample_requires_the_high_return(self):
+        from test_external_devices import _reset_helper, ldr_literal, put16, put32
+
+        for bank in (0x03000660, 0x03000720):
+            image = bytearray(0x300)
+            put32(image, 0, 0xea000006)
+            _reset_helper(image, 0x20, 0x101, 0x80)
+            put32(image, 0x200, bank)
+            if bank == 0x03000660:
+                # High returns before the resample and service loop.
+                put16(image, 0x100, ldr_literal(1, 0x100, 0x200), 0x8988, 0x0940, 0xd20a,
+                      0x8988, 0x8908, 0x2000, 0x8208,
+                      0x2301, ldr_literal(2, 0x112, 0x204), 0x461b, 0x7013,
+                      0x2300, 0x7013, 0xe7f8, 0x4770)
+                put32(image, 0x204, 0x03000600)
+                change = 0x106
+            else:
+                # A saved high bit changes the return value from one to zero.
+                put16(image, 0x100, 0xb490, 0x2004, ldr_literal(1, 0x104, 0x200),
+                      0x8188, 0x8008, 0x8988, 0x2410, 0x4004, 0x8808, 0x2c00,
+                      0xd102, 0x2001, 0xbc90, 0x4770, 0x2000, 0xe7fb)
+                change = 0x10c
+            self.assertEqual(find_cold_power_guard(bytes(image)),
+                             BoardStatusInput(bank + 12, 0x10, 0x10))
+            for offset in (0, change, 0x200):
+                altered = image.copy()
+                altered[offset] ^= 1
+                self.assertIsNone(find_cold_power_guard(bytes(altered)))
+            self.assertIsNone(find_cold_power_guard(bytes(image[:0x202])))
+
     def test_guard_requires_instructions_and_literals(self):
         image = bytearray(0x800)
         guard = bytes.fromhex(
