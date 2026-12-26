@@ -122,3 +122,47 @@ def high_stack_irq_boot_ram(image: bytes) -> tuple[int, int] | None:
             if image[literal:literal + 4] == bytes.fromhex('00160080'):
                 return (0x30000000, 0x40000)
     return None
+
+
+def reset_irq_code_page(image: bytes, loaded: bytes, ram_end: int) -> int | None:
+    """Resolve an out-of-bank interrupt-mask routine in a linear boot capture."""
+    from ...arm import arm_b_target, arm_literal_value
+    from ...facts import CodeAddress, facts_for
+
+    reset = arm_b_target(image, 0)
+    if reset is None or not 0 <= reset <= len(loaded) - 12 or reset + 12 > len(image):
+        return None
+    # The boot ROM passes a handoff value in IP. The alternate path calls
+    # an interrupt mask routine and then waits forever. Preserve both paths.
+    _, compare, branch = struct.unpack_from('<3I', image, reset)
+    if (arm_literal_value(image, reset, 10) is None or compare != 0xE15C000A
+            or branch >> 24 != 0x1A):
+        return None
+    facts = facts_for(image)
+    boot = facts.function(CodeAddress(reset, 'arm'), budget=64)
+    pages = set()
+    for site, target in boot.calls:
+        if (site.isa != 'thumb' or target.isa != 'arm' or target.address & 3
+                or image[site.address + 4:site.address + 6] != b'\xfe\xe7'):
+            continue
+        # Follow the ARM tail call into the captured Thumb BX PC veneer.
+        address = arm_literal_value(image, target.address, 12)
+        if (address is None or address & 3 != 1
+                or image[target.address + 4:target.address + 8] != struct.pack('<I', 0xE12FFF1C)):
+            continue
+        entry = address - 1
+        page = entry & ~0xFFF
+        if (not max(len(loaded), ram_end) <= page < 0x03000000
+                or entry + 24 > page + 0x1000 or not facts.view.covers(page, 0x1000)):
+            continue
+        # BX PC, save CPSR, mask both interrupts, restore the control field,
+        # return the previous mask in r0.
+        if (struct.unpack_from('<H', image, entry)[0] != 0x4778
+                or struct.unpack_from('<5I', image, entry + 4) !=
+                (0xE10F0000, 0xE38010C0, 0xE121F001, 0xE20000C0, 0xE12FFF1E)):
+            continue
+        pages.add(page)
+    if len(pages) != 1 or not image.startswith(loaded):
+        return None
+    # shortcut: expose only the referenced page until bus setup proves a larger bank.
+    return pages.pop()
