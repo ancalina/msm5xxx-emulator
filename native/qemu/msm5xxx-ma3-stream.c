@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "msm5xxx-ma3-stream.h"
+#include "msm5xxx-ma3-render.h"
+#include "msm5xxx-ma5-fm-voice.h"
 
 #include <math.h>
 #include <string.h>
@@ -8,6 +10,10 @@
 #define MA3_STREAM_SAMPLE_OFFSET 0x20u
 #define MA3_STREAM_SAMPLE_BYTES (MA3_STREAM_BLOCK - MA3_STREAM_SAMPLE_OFFSET)
 #define MA3_STREAM_DESC_BYTES 13u
+#define MA3_NOTE_LEVEL_FULL UINT32_C(0x80000000)
+#define MA3_NOTE_LEVEL_SILENT UINT32_C(34035) /* -96 dB */
+
+enum { MA3_NOTE_RELEASE = 1, MA3_NOTE_ATTACK, MA3_NOTE_DECAY, MA3_NOTE_SUSTAIN };
 
 static uint64_t ma3_ns_to_frame(uint64_t ns)
 {
@@ -72,6 +78,71 @@ void msm5xxx_ma3_stream_reset(MSM5xxxMA3StreamEngine *engine,
     engine->epoch = epoch;
 }
 
+static bool ma3_note_start(MSM5xxxMA3StreamEngine *engine,
+                           const MSM5xxxMA3Audio *device, unsigned slot,
+                           uint8_t channel, const uint8_t *descriptor,
+                           uint64_t timestamp_ns)
+{
+    MSM5xxxMA3StreamVoice voice = {0};
+    unsigned reg_base = 96u + slot * 6u;
+    uint16_t pitch = (uint16_t)(
+        ((uint16_t)(device->reg[reg_base + 3u] & 0x7fu) << 7) |
+        (device->reg[reg_base + 4u] & 0x7fu));
+    unsigned fnum = (pitch & 0x7fu) | ((pitch >> 3) & 0x380u);
+    unsigned key_scale = 2u * ((pitch >> 7) & 7u) + (fnum >> 9);
+    unsigned rate_offset = (descriptor[2] & 1u) ? key_scale : key_scale >> 2;
+    uint32_t bytes;
+
+    voice.format = descriptor[1] & 3u;
+    voice.sample_start = ma3_be16(descriptor + 7u);
+    voice.loop = ma3_be16(descriptor + 9u);
+    voice.end = ma3_be16(descriptor + 11u);
+    bytes = voice.format == 0u ? (voice.end + 1u) / 2u :
+            voice.format == 1u ? voice.end * 2u : voice.end;
+    if (voice.sample_start < 0x4000u || voice.end == 0u ||
+        voice.loop > voice.end ||
+        voice.sample_start + bytes > MSM5XXX_MA3_ADDRESS_SPACE) {
+        engine->reject_reason = MSM5XXX_MA3_STREAM_BAD_DESCRIPTOR;
+        engine->bad_descriptor_count++;
+        return false;
+    }
+    if (!ma3_stream_rate(pitch, &voice.rate_hz)) {
+        engine->reject_reason = MSM5XXX_MA3_STREAM_BAD_RATE;
+        engine->bad_descriptor_count++;
+        return false;
+    }
+    voice.rate_hz = (uint32_t)((uint64_t)voice.rate_hz *
+                               msm5xxx_ma3_bend_q16(device, channel) >> 16);
+    voice.note = true;
+    voice.active = true;
+    voice.slot = (uint8_t)slot;
+    voice.channel = channel;
+    voice.pan = (uint8_t)((device->reg[160u + channel] & 0x7cu) * 127u / 124u);
+    voice.ignore_key_off = (descriptor[2] & 8u) != 0u;
+    voice.envelope_state = MA3_NOTE_ATTACK;
+    voice.attack_step = msm5xxx_ma5_fm_attack_step(
+        descriptor[4] >> 4, rate_offset, MSM5XXX_MA3_STREAM_OUTPUT_RATE);
+    voice.decay_factor = msm5xxx_ma3_eg_factor_q30(descriptor[3] & 15u,
+                                                   rate_offset);
+    voice.sustain_factor = msm5xxx_ma3_eg_factor_q30(descriptor[2] >> 4,
+                                                     rate_offset);
+    voice.release_factor = msm5xxx_ma3_eg_factor_q30(descriptor[3] >> 4,
+                                                     rate_offset);
+    voice.sustain_threshold =
+        msm5xxx_ma3_sustain_threshold(descriptor[4] & 15u);
+    voice.level_gain = (uint32_t)floor(
+        32768.0 * pow(10.0, -0.75 * (descriptor[5] >> 2) / 20.0) + 0.5);
+    msm5xxx_ma2_adpcm_decoder_reset(&voice.decoder);
+    voice.loop_decoder = voice.decoder;
+    engine->voice[slot] = voice;
+    if (!engine->clock_initialized) {
+        engine->output_frame = ma3_ns_to_frame(timestamp_ns);
+        engine->clock_initialized = true;
+    }
+    engine->reject_reason = MSM5XXX_MA3_STREAM_OK;
+    return true;
+}
+
 static bool ma3_stream_start(MSM5xxxMA3StreamEngine *engine,
                              const MSM5xxxMA3Audio *device,
                              unsigned slot, uint8_t channel,
@@ -98,9 +169,8 @@ static bool ma3_stream_start(MSM5xxxMA3StreamEngine *engine,
     }
     descriptor = device->memory + descriptor_address;
     if (!(descriptor[0] & 0x02u)) {
-        engine->reject_reason = MSM5XXX_MA3_STREAM_BAD_DESCRIPTOR;
-        engine->bad_descriptor_count++;
-        return false;
+        return ma3_note_start(engine, device, slot, channel, descriptor,
+                              timestamp_ns);
     }
     mode = descriptor[1] & 3u;
     start_address = ma3_be16(descriptor + 7u);
@@ -167,8 +237,93 @@ bool msm5xxx_ma3_stream_operation(MSM5xxxMA3StreamEngine *engine,
                                 operation->value & 0x0fu,
                                 operation->timestamp_ns);
     }
+    if (engine->voice[slot].note && !(operation->value & 0x30u)) {
+        if (!engine->voice[slot].ignore_key_off) {
+            engine->voice[slot].envelope_state = MA3_NOTE_RELEASE;
+        }
+        return true;
+    }
     engine->voice[slot].active = false;
     return true;
+}
+
+/* Next sample of a note; false once a one-shot sample is over. */
+static bool ma3_next_note_sample(MSM5xxxMA3StreamVoice *voice,
+                                 const MSM5xxxMA3Audio *device,
+                                 int16_t *sample)
+{
+    const uint8_t *data = device->memory + voice->sample_start;
+    uint32_t index = voice->position;
+
+    if (index >= voice->end) {
+        if (voice->loop >= voice->end) {
+            return false;
+        }
+        index = voice->loop;
+        voice->decoder = voice->loop_decoder;
+        if (voice->format == 0u && (index & 1u)) {
+            /* The saved state precedes the byte that holds this odd sample. */
+            if (!msm5xxx_ma2_adpcm_decode_byte(&voice->decoder,
+                                               data[index / 2u],
+                                               voice->decoded)) {
+                return false;
+            }
+        }
+    }
+    switch (voice->format) {
+    case 0u:
+        if (index == (voice->loop & ~1u)) {
+            voice->loop_decoder = voice->decoder;
+        }
+        if (!(index & 1u) &&
+            !msm5xxx_ma2_adpcm_decode_byte(&voice->decoder, data[index / 2u],
+                                           voice->decoded)) {
+            return false;
+        }
+        *sample = voice->decoded[index & 1u];
+        break;
+    case 1u:
+        *sample = (int16_t)(uint16_t)(data[2u * index] |
+                                      (data[2u * index + 1u] << 8));
+        break;
+    case 2u:
+        *sample = (int16_t)(((int)data[index] - 128) * 256);
+        break;
+    default:
+        *sample = (int16_t)((int)(int8_t)data[index] * 256);
+        break;
+    }
+    voice->position = index + 1u;
+    return true;
+}
+
+static void ma3_note_envelope(MSM5xxxMA3StreamVoice *voice)
+{
+    uint32_t factor;
+
+    if (voice->envelope_state == MA3_NOTE_ATTACK) {
+        if (voice->attack_step == 0u) {
+            voice->active = false;
+        } else if (voice->attack_step >=
+                   MA3_NOTE_LEVEL_FULL - voice->envelope) {
+            voice->envelope = MA3_NOTE_LEVEL_FULL;
+            voice->envelope_state = MA3_NOTE_DECAY;
+        } else {
+            voice->envelope += voice->attack_step;
+        }
+        return;
+    }
+    if (voice->envelope_state == MA3_NOTE_DECAY &&
+        voice->envelope <= voice->sustain_threshold) {
+        voice->envelope_state = MA3_NOTE_SUSTAIN;
+    }
+    factor = voice->envelope_state == MA3_NOTE_DECAY ? voice->decay_factor :
+             voice->envelope_state == MA3_NOTE_SUSTAIN ?
+             voice->sustain_factor : voice->release_factor;
+    voice->envelope = (uint32_t)((uint64_t)voice->envelope * factor >> 30);
+    if (voice->envelope <= MA3_NOTE_LEVEL_SILENT) {
+        voice->active = false;
+    }
 }
 
 static bool ma3_next_sample(MSM5xxxMA3StreamVoice *voice,
@@ -270,7 +425,9 @@ static void ma3_stream_frame(MSM5xxxMA3StreamEngine *engine,
         voice->phase += voice->rate_hz;
         while (voice->phase >= MSM5XXX_MA3_STREAM_OUTPUT_RATE) {
             voice->phase -= MSM5XXX_MA3_STREAM_OUTPUT_RATE;
-            if (!ma3_next_sample(voice, device, &sample)) {
+            if (!(voice->note ?
+                  ma3_next_note_sample(voice, device, &sample) :
+                  ma3_next_sample(voice, device, &sample))) {
                 voice->active = false;
                 break;
             }
@@ -281,6 +438,11 @@ static void ma3_stream_frame(MSM5xxxMA3StreamEngine *engine,
             continue;
         }
         sample = voice->current_sample;
+        if (voice->note) {
+            ma3_note_envelope(voice);
+            sample = (int16_t)(((int64_t)sample * (voice->envelope >> 16) *
+                                voice->level_gain) >> 30);
+        }
         voice_volume = device->reg[reg_base + 2u] & 0x7cu;
         channel_volume = device->reg[144u + voice->channel] & 0x7cu;
         if (voice_volume > 124u) {
@@ -290,10 +452,20 @@ static void ma3_stream_frame(MSM5xxxMA3StreamEngine *engine,
             channel_volume = 124u;
         }
         pan = voice->pan;
-        sample = (int16_t)((int32_t)sample * (int32_t)voice_volume *
-                           (int32_t)channel_volume / (124 * 124));
+        if (voice->note) {
+            sample = (int16_t)((int32_t)sample *
+                msm5xxx_ma3_volume_gain((uint8_t)voice_volume) *
+                msm5xxx_ma3_volume_gain((uint8_t)channel_volume) /
+                (127 * 127));
+        } else {
+            sample = (int16_t)((int32_t)sample * (int32_t)voice_volume *
+                               (int32_t)channel_volume / (124 * 124));
+        }
         left += (int32_t)sample * (int32_t)(127u - pan) / 127;
         right += (int32_t)sample * (int32_t)pan / 127;
+        if (voice->note) {
+            continue; /* the page cursor belongs to stream voices */
+        }
         if (voice->format == 0u && voice->nibble == 0u &&
             !voice->decoded_valid) {
             voice->byte_position = (uint16_t)(voice->byte_position %

@@ -77,6 +77,93 @@ static void run_format(unsigned format, uint16_t pitch,
     assert(device.reg[330] == expected_page);
 }
 
+static size_t loud_frames(MSM5xxxMA3StreamEngine *engine,
+                          MSM5xxxMA3Audio *device, uint64_t from_ms,
+                          uint64_t to_ms)
+{
+    Capture *c = engine->emit_opaque;
+    size_t loud = 0;
+    for (uint64_t ms = from_ms; ms < to_ms; ms++) {
+        c->nonzero = false;
+        assert(msm5xxx_ma3_stream_advance(engine, device, ms * 1000000));
+        loud += c->nonzero;
+    }
+    return loud;
+}
+
+/* A sampled note: 400 samples at 4 kHz last 100 ms, or loop until key-off. */
+static void run_note(unsigned format, bool loops, bool ignore_key_off)
+{
+    MSM5xxxMA3Audio device;
+    MSM5xxxMA3StreamEngine engine;
+    MSM5xxxMA3Operation op = {
+        .kind = MSM5XXX_MA3_OP_REGISTER_WRITE, .address = 101, .value = 0x40,
+    };
+    Capture captured = {0};
+    uint8_t *descriptor;
+    unsigned end = 400, loop = loops ? 101 : end;
+
+    memset(&device, 0, sizeof(device));
+    descriptor = device.memory + 0x4000;
+    descriptor[0] = 0x79;
+    descriptor[1] = (uint8_t)format;
+    descriptor[2] = ignore_key_off ? 8 : 0;
+    descriptor[3] = 0xf0;
+    descriptor[4] = 0xf0;
+    descriptor[7] = 0x40;
+    descriptor[8] = 0x20;
+    descriptor[9] = (uint8_t)(loop >> 8);
+    descriptor[10] = (uint8_t)loop;
+    descriptor[11] = (uint8_t)(end >> 8);
+    descriptor[12] = (uint8_t)end;
+    memset(device.memory + 0x4020, format == 0 ? 0x17 : 0x40, 800);
+    device.reg[96] = 0x40;
+    device.reg[98] = 0x7c;
+    device.reg[99] = 0x08d5 >> 7;
+    device.reg[100] = 0x55;
+    device.reg[144] = 0x7c;
+    device.reg[160] = 0x40;
+    msm5xxx_ma3_stream_init(&engine, capture, &captured);
+    assert(msm5xxx_ma3_stream_operation(&engine, &device, &op));
+    assert(loud_frames(&engine, &device, 1, 90) >= 85);
+    assert(device.reg[330] == 0);
+    if (!loops) {
+        assert(loud_frames(&engine, &device, 90, 300) <= 14);
+        assert(!engine.voice[0].active);
+        return;
+    }
+    assert(loud_frames(&engine, &device, 90, 300) >= 205);
+    op.value = 0; /* key-off */
+    assert(msm5xxx_ma3_stream_operation(&engine, &device, &op));
+    loud_frames(&engine, &device, 300, 400);
+    assert(engine.voice[0].active == ignore_key_off);
+    op.value = 0x30; /* reset */
+    assert(msm5xxx_ma3_stream_operation(&engine, &device, &op));
+    assert(!engine.voice[0].active);
+}
+
+static void reject_note(uint16_t start, uint16_t loop, uint16_t end)
+{
+    MSM5xxxMA3Audio device;
+    MSM5xxxMA3StreamEngine engine;
+    MSM5xxxMA3Operation op = {
+        .kind = MSM5XXX_MA3_OP_REGISTER_WRITE, .address = 101, .value = 0x40,
+    };
+    uint8_t *d;
+
+    memset(&device, 0, sizeof(device));
+    d = device.memory + 0x4000;
+    d[0] = 0x79;
+    d[1] = 2;
+    d[7] = (uint8_t)(start >> 8); d[8] = (uint8_t)start;
+    d[9] = (uint8_t)(loop >> 8); d[10] = (uint8_t)loop;
+    d[11] = (uint8_t)(end >> 8); d[12] = (uint8_t)end;
+    device.reg[96] = 0x40;
+    msm5xxx_ma3_stream_init(&engine, NULL, NULL);
+    assert(!msm5xxx_ma3_stream_operation(&engine, &device, &op));
+    assert(engine.bad_descriptor_count == 1 && !engine.voice[0].active);
+}
+
 int main(void)
 {
     MSM5xxxMA3Audio device;
@@ -93,6 +180,15 @@ int main(void)
     run_format(0, 0x0955, 4, 20000000, 882); /* 8 kHz nibble ADPCM */
     run_format(1, 0x08d5, 4, 20000000, 882); /* 4 kHz PCM16 */
     run_format(2, 0x0280, 14, 30000000, 1323); /* wraps a full PCM ring */
+    for (unsigned format = 0; format < 4; format++) {
+        run_note(format, false, false);
+        run_note(format, true, false);
+        run_note(format, true, true);
+    }
+    reject_note(0x2288, 100, 100); /* sample in the chip's own ROM */
+    reject_note(0x4020, 0, 0);
+    reject_note(0x4020, 101, 100);
+    reject_note(0x5fff, 100, 100);
 
     memset(&device, 0, sizeof(device));
     device.memory[0x4000] = 0xfa; /* STM set, PE clear (default pan=255) */
@@ -118,6 +214,10 @@ int main(void)
                 ["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                  "-I", str(native), str(source),
                  str(native / "msm5xxx-ma3-stream.c"),
+                 str(native / "msm5xxx-ma3-render.c"),
+                 str(native / "msm5xxx-ma5-fm-voice.c"),
+                 str(native / "msm5xxx-audio-synth.c"),
+                 str(native / "msm5xxx-ma5-waveform.c"),
                  str(native / "msm5xxx-ma2-audio.c"), "-lm", "-o",
                  str(binary)],
                 check=True,
