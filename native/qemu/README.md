@@ -337,7 +337,9 @@ lock. The card supplies no authentication keys or network service.
 | SMS records | Up to 16 lines of hexadecimal record data, 1–255 bytes per line, without spaces |
 
 With device persistence enabled the emulator stores retries and guest-edited
-records under `uim/uim.card` in the device state directory. Settings provide
-the initial records. Editing one line replaces that slot on the next boot.
+records in the device state's `uim/` directory. A different PIN (including
+an empty PIN) selects a separate card. Switching back restores the original
+card, including any block. Settings provide the initial records. Editing one
+line replaces that slot on the next boot.
 Stateless sessions discard guest edits on exit. The native `uim-card` switch
 and `uim-storage` file path are supplied by the launcher.

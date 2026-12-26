@@ -164,7 +164,7 @@ status. Inspection never writes guest memory. Callback-capable tasks also report
 `suspended` and the raw pending `callbacks` count. Unknown names/entries remain
 null; REX embedded names are bounded to the code-proven field size.
 
-UIM controls apply at the next boot. `uim_card_present` defaults to true. MDN and MIN require ten digits, IMSI requires fifteen digits, SID is 0–32767, and NID is 0–65535. PIN is empty or 4–8 digits. Phonebook accepts up to 16 `Name|number` lines, and SMS accepts up to 16 hexadecimal record lines. The PIN field is masked in the Tk settings window.
+UIM controls apply at the next boot. `uim_card_present` defaults to true. MDN and MIN require ten digits, IMSI requires fifteen digits, SID is 0–32767, and NID is 0–65535. PIN is empty or 4–8 digits. Phonebook accepts up to 16 `Name|number` lines, and SMS accepts up to 16 hexadecimal record lines. The PIN field is masked in the Tk settings window. Changing or clearing the test PIN selects a separate card. Each persistent card retains its own retry counter and guest edits.
 
 Network controls apply at the next boot: `network_signal` is 0–100 percent of the ideal decoded energy (default 100; the firmware determines bars); `network_sid` is -1 (signature-selected default) or 0–32767; `network_nid` is -1 (default 65535) or 0–65535; `network_timezone` is -33 (existing automatic offset) or -32–31 signed half hours from UTC. Defaults preserve existing cell messages and RF selection. An explicit offset also applies when refreshing network time.
 

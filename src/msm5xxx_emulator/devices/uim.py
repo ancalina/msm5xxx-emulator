@@ -88,13 +88,20 @@ def prepare_card(directory: Path, profile: dict) -> Path:
     seed = b''.join(_records(values))
     live = bytearray(seed)
     path = directory / 'uim.card'
-    if path.exists():
-        old = path.read_bytes()
+    # A different PIN selects a different removable card. Keep locked cards
+    # intact and keep PIN values out of the path passed to QEMU.
+    slot = 1
+    while path.exists():
+        with path.open('rb') as stream:
+            old = stream.read(len(header) + 2 * len(seed) + 1)
         if (len(old) != len(header) + 2 * len(seed) or old[:4] != header[:4] or
                 old[12] > 3):
             raise ValueError('Invalid UIM card state')
-        if old[4:12] == pin:
-            header = header[:12] + old[12:13] + header[13:]
+        if old[4:12] != pin:
+            slot += 1
+            path = directory / f'uim-{slot}.card'
+            continue
+        header = header[:12] + old[12:13] + header[13:]
         previous = old[len(header) + len(seed):]
         start = 0
         for width in (_ADN_LENGTH, _SMS_LENGTH):
@@ -103,5 +110,6 @@ def prepare_card(directory: Path, profile: dict) -> Path:
                 if previous[start:end] == seed[start:end]:
                     live[start:end] = old[len(header) + start:len(header) + end]
                 start = end
+        break
     atomic_write_bytes(path, header + live + seed)
     return path

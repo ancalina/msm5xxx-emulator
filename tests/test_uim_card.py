@@ -52,6 +52,12 @@ class UIMTest(unittest.TestCase):
             self.assertEqual(data[12], 0)
             self.assertEqual(data[49:52], b'ABC')
             self.assertEqual(data[561:563], b'\x03\x01')
+            other = prepare_card(root, {})
+            self.assertNotEqual(other, card)
+            self.assertEqual(other.read_bytes()[49:52], b'\xff' * 3)
+            self.assertEqual(prepare_card(root, {'uim_pin': '1111'}), card)
+            self.assertEqual(card.read_bytes()[12], 0)
+            self.assertEqual(card.read_bytes()[49:52], b'ABC')
             card.write_bytes(b'truncated')
             with self.assertRaises(ValueError):
                 prepare_card(root, {})
