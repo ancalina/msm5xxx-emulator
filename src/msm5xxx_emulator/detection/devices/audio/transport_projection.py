@@ -58,7 +58,7 @@ def qemu_audio_irq_property(audio: object, config: FirmwareConfig) -> tuple[str 
         return None, 'audio-transport-unavailable'
     route = audio.get('irq_controller_candidate')
     if (audio.get('family') != 'ma2' or audio.get('grammar') != 'ma2-command-v1' or not isinstance(route, dict) or route.get('status') != 'candidate' or route.get('profile')
-        not in ('two-bank-callback-descriptor-v1', 'byte-count-halfword-mask-v1')):
+        not in ('two-bank-callback-descriptor-v1', 'byte-count-halfword-mask-v1', 'unmasked-callback-slots-v1')):
         return None, 'descriptor-class-unavailable'
     link = route.get('callback_linkage')
     words = route.get('words')
@@ -73,9 +73,11 @@ def qemu_audio_irq_property(audio: object, config: FirmwareConfig) -> tuple[str 
     if (any(not start <= fields[index] <= end - size or fields[index] % alignment for index, size, alignment in ((0, 28, 4), (4, 2, 2), (5, 2, 2), (7, 8, 4), (8,
         16, 4))) or fields[1:3] !=[0x03000624, 0x0300062c] or not 0 < fields[3] <= 0x8000 or fields[3] & (fields[3] - 1) or words[6] != 0 or not ((config.rex_irq_status_address
         == 0x03000620 and config.rex_irq_enable_address == 0x03000628) or (route.get('profile') == 'byte-count-halfword-mask-v1' and (w1c_rex_irq_profile(config)
-        or '').startswith('3000620:3000628:')))):
+        or '').startswith('3000620:3000628:'))
+        # The driver's own descriptor names the controller; the native gate checks that it is the active one.
+        or route.get('profile') == 'unmasked-callback-slots-v1')):
         return None, 'audio-route-controller-unverified'
-    suffix = ':1' if route.get('profile') == 'byte-count-halfword-mask-v1' else ''
+    suffix = {'byte-count-halfword-mask-v1': ':1', 'unmasked-callback-slots-v1': ':2'}.get(route.get('profile'), '')
     return 'audio-irq-route=' + ':'.join(f'{value:x}' for value in fields) + suffix, None
 
 def qemu_ma3_gpio_irq_property(image: bytes, config: object, audio: object,) -> tuple[str | None, str | None]:
@@ -320,7 +322,7 @@ def qemu_audio_aperture(audio: object) -> str | None:
         and data_offset == 2
         and (base + data_offset < 0x02200000 or base >= 0x02201000))
     shifted_ma2 = (family == "ma2" and grammar == "ma2-command-v1" and audio.get("static_status") == "accepted"
-        and audio.get("source_class") == "shifted-paired-port-command-v1" and type(base) is int
+        and audio.get("source_class") in ("shifted-paired-port-command-v1", "saved-index-port-command-v1") and type(base) is int
         and 0x02001000 <= base <= 0x02ffff00 and data_offset == 2)
     # This class may use the chip select between the primary flash and RAM.
     shifted_ma2 = shifted_ma2 or (family == "ma2" and grammar == "ma2-command-v1" and audio.get("static_status") == "accepted"

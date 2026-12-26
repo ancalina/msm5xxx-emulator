@@ -498,6 +498,13 @@ int main(void) {
                     0x00u, 0x01u, 0x01u,
                     0x00u, 0x00u, 0x00u, 0x00u,
                 };
+                /* Program 7 is loaded but no channel is assigned to it. */
+                static const uint8_t loaded_program_fm[] = {
+                    0x00u, 0x00u, 0x30u, 0x07u,
+                    0x00u, 0x00u, 0x37u, 0xf7u,
+                    0x00u, 0x01u, 0x01u,
+                    0x00u, 0x00u, 0x00u, 0x00u,
+                };
                 static const uint8_t max_deadline_fm[] = {
                     0x01u, 0x01u, 0x00u,
                     0x00u, 0x00u, 0x00u, 0x00u,
@@ -974,6 +981,23 @@ int main(void) {
                 assert(msm5xxx_ma2_scheduler_step(
                     &audio, 4000000u, &output));
                 assert(output.kind == MSM5XXX_MA2_OUTPUT_NONE);
+
+                /* A loaded instrument plays by program number alone, and a
+                 * volume with bit 7 set keeps its seven-bit value. */
+                msm5xxx_ma2_reset(&audio);
+                audio.fm_voice[2].valid = true;
+                audio.fm_voice[2].program = 7u;
+                write_stream(&audio, MSM5XXX_MA2_FM_DATA0,
+                             loaded_program_fm, sizeof(loaded_program_fm));
+                write_register(&audio, MSM5XXX_MA2_PAGE_REG1,
+                               MSM5XXX_MA2_CONTROL, MSM5XXX_MA2_FM_START);
+                do {
+                    assert(msm5xxx_ma2_scheduler_step(&audio, 0u, &output));
+                    assert(output.kind == MSM5XXX_MA2_OUTPUT_EVENT);
+                } while (output.event.kind != MSM5XXX_MA2_COMPACT_NOTE);
+                assert(audio.fm_channel[0].volume == 0x77u);
+                assert(audio.fm_channel[0].key_on);
+                assert(audio.fm_channel[0].active_voice_slot == 2u);
 
                 /* Assigned but absent instrument keeps approximate note/gate. */
                 msm5xxx_ma2_reset(&audio);
