@@ -11,34 +11,6 @@ def _branch(at, word):
     return at + 8 + (displacement ^ 0x2000000) - 0x2000000
 
 
-def _copy_pages(word, at):
-    """Follow the first BL of the high strap handler to its bounded word copy."""
-    if word(at) != 0xe92d4008 or word(at + 4) >> 24 != 0xeb:
-        return None
-    pc = _branch(at + 4, word(at + 4))
-    # LDR dst/count, dereference both, ADD end, LDR src, CMP, LDRLO/STRLO, BLO.
-    if (not 0 <= pc < 0x3000 or
-            [word(pc + i * 4) for i in (2, 3, 4, 6, 7, 8, 9, 10, 11)] != [
-                0xe5900000, 0xe5911000, 0xe0802001, 0xe5911000, 0xe1500002,
-                0x34913004, 0x34803004, 0x3afffffb, 0xe12fff1e]):
-        return None
-    fields = []
-    for i, reg in ((5, 1), (0, 0), (1, 1)):
-        load = word(pc + i * 4)
-        if load >> 12 != 0xe59f0 + reg:
-            return None
-        pointer = word(pc + i * 4 + 8 + (load & 0xfff))
-        if not 0xffff0000 <= pointer <= 0xffff2ffc:
-            return None
-        fields.append(word(pointer - 0xffff0000))
-    src, dst, length = fields
-    if (0xffff3000 <= src < 0xffff4000 and 0 < length <= 0xffff4000 - src and
-            0xffff4000 <= dst and dst + length <= 0x100000000 and
-            not (src | dst | length) & 3 and (dst & 4095) + length <= 4096):
-        return dst & ~4095
-    return None
-
-
 def reset_bus(image: bytes) -> tuple[int, list[str]]:
     """Return extra boot-input bank bits and options proved on the reset path."""
     facts = facts_for(image)
@@ -96,10 +68,10 @@ def reset_bus(image: bytes) -> tuple[int, list[str]]:
                 callback = CodeAddress(target - 1, 'thumb', 'reset', 'primary')
                 accesses.extend(facts.function(callback, budget=128).accesses)
 
-    return _windows(facts, word, accesses, calls, stack, context)
+    return _windows(facts, accesses, calls, stack, context)
 
 
-def _windows(facts, word, accesses, calls, stack, context):
+def _windows(facts, accesses, calls, stack, context):
     writes = [(a.address, a.width, a.value) for a in accesses
               if a.operation == 'write' and a.address is not None]
     words = {address for address, width, _ in writes if width == 4}
@@ -155,17 +127,9 @@ def _windows(facts, word, accesses, calls, stack, context):
                         a.address for a in init.accesses if a.operation == 'write' and a.width == 4}:
                     mode |= 0x200
                     break
-    if calls and (events or pins or any(a.address == 0x80005320 and
-                                       a.operation == 'read' for a in accesses)):
-        destination = next((page for at in sorted(calls) if not at & 3
-                            and (page := _copy_pages(word, at))), None)
-        if destination:
-            options.append('boot-shadow=ram:4000')
-            pages.add(destination)
-            pages.update((sp - 1) & ~4095 for sp in stack if 0xffff4000 < sp <= 0xfffff000)
-        else:
-            options.append('boot-shadow=ram')
-        pages = {p for p in pages if p >= (0xffff4000 if destination else 0xffff3000)}
+    if calls and (events or pins):
+        options.append('boot-shadow=ram')
+        pages = {p for p in pages if p >= 0xffff3000}
     # The signal-memory property accepts at most eight page ranges.
     if 0 < len(pages) <= 8:
         options.append('signal-memory=' + ':'.join(f'{p:x}:1000' for p in sorted(pages)))
@@ -191,12 +155,9 @@ def add_reset_windows(image: bytes, properties: list[str], machine: str) -> bool
             signal = next((p for p in machine.split(',') if p.startswith('signal-memory=')), None)
             if signal:
                 ranges = [int(v, 16) for v in signal.split('=')[1].split(':')]
-                end = 0xffff0000 + (0x4000 if option.endswith(':4000') else 0x3000)
-                if any(base < end and base + size > 0xffff0000
+                if any(base < 0xffff3000 and base + size > 0xffff0000
                        for base, size in zip(ranges[::2], ranges[1::2])):
                     continue
-            if option.startswith('boot-shadow=ram:') and 'boot-shadow=ram' in properties:
-                properties.remove('boot-shadow=ram')
         if not any(p.startswith(key) for p in properties):
             properties.append(option)
     return any(p.startswith('boot-shadow=') for p in options)

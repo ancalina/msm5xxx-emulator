@@ -13,6 +13,7 @@ from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
+from .mode_page_window import MAIN_PORT, MODE_PORT, SUB_PORT, find_mode_page_window
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
 from .byte_register import find_byte_register_panel
 from .cursor_raster import find_cursor_raster
@@ -30,19 +31,25 @@ from .companion_window import find_companion_window
 from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
+from .index_window_writer import find_index_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
+from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
+
+
+def _matches_panel(panel, original, loaded, cfg):
+    if panel is None or (getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
+                         and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+        return False
+    return all(start + length <= len(loaded) and original[start:start + length] == loaded[start:start + length]
+               for start, length in panel['spans'])
 
 
 def _companion(original, loaded, cfg):
     """Admit the panel that a companion processor drives, with its command lane."""
     panel = find_companion_panel(original)
-    if (panel is None
-            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
-                   for start, length in panel['spans'])
-            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+    if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = tuple(panel[key] for key in ('width', 'height', 'base', 'command_port', 'data_port', 'backdrop'))
     evidence = Evidence('display-writer', ('companion', *geometry),
@@ -57,11 +64,7 @@ def _companion(original, loaded, cfg):
 def _gram_window(original, loaded, cfg):
     """Admit the panel whose boot code owns its window and index-22 stream."""
     panel = find_gram_window(original)
-    if (panel is None
-            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
-                   for start, length in panel['spans'])
-            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+    if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = tuple(panel[key] for key in ('width', 'height', 'columns', 'rows', 'command_port', 'data_port'))
     evidence = Evidence('display-writer', ('gram-window', *geometry), tuple(start for start, _ in panel['spans']), 'linkage')
@@ -73,11 +76,7 @@ def _gram_window(original, loaded, cfg):
 def _split_window(original, loaded, cfg):
     """Admit a main panel and its outside panel from their own factory test and writers."""
     panel = find_split_window(original)
-    if (panel is None
-            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
-                   for start, length in panel['spans'])
-            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+    if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = (panel['width'], panel['height'], *panel['secondary'], *panel['origin'])
     evidence = Evidence('display-writer', ('split-window', *geometry),
@@ -87,14 +86,11 @@ def _split_window(original, loaded, cfg):
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000004),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
 
+
 def _page_clock(original, loaded, cfg):
     """Admit the byte window panel and its outside panel from their initializers and writers."""
     panel = find_page_clock_panel(original)
-    if (panel is None
-            or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
-                   for start, length in panel['spans'])
-            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+    if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = (panel['width'], panel['height'], *panel['origin'], *panel['outside'])
     evidence = Evidence('display-writer', ('page-clock', *geometry),
@@ -103,6 +99,22 @@ def _page_clock(original, loaded, cfg):
         parameters=(('page_clock', geometry),),
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000003),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
+
+
+def _index_window(original, loaded, cfg):
+    """Admit the byte-indexed window panel and its paged outside panel from their writers."""
+    panel = find_index_window(original)
+    if not _matches_panel(panel, original, loaded, cfg):
+        return None
+    geometry = (panel['width'], panel['height'], *panel['outside'])
+    evidence = Evidence('display-writer', ('index-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('index_window', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000004),
+                ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
+
+
 def _companion_window(original, loaded, cfg):
     """Admit the panel pair on a companion processor's chip select."""
     panel = find_companion_window(original)
@@ -124,10 +136,7 @@ def _companion_window(original, loaded, cfg):
 def _format_window(original, loaded, cfg):
     """Admit the byte-wide window panel with its selected pixel format."""
     panel = find_format_window(original)
-    if (panel is None
-            or any(original[start:start + length] != loaded[start:start + length] for start, length in panel['spans'])
-            or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-            and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
+    if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = tuple(panel[key] for key in ('width', 'height', 'port', 'x_origin'))
     evidence = Evidence('display-writer', ('format-window', *geometry),
@@ -135,6 +144,22 @@ def _format_window(original, loaded, cfg):
     return Capability('source-display-writer', (evidence.name,), (evidence,),
         parameters=(('format_window', geometry),),
         claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 4),))
+
+
+def _mode_page_window(original, loaded, cfg):
+    """Admit the window panel and the page panel that share one mode port."""
+    panel = find_mode_page_window(original)
+    if not _matches_panel(panel, original, loaded, cfg):
+        return None
+    geometry = (panel['width'], panel['height'], *panel['secondary'])
+    evidence = Evidence('display-writer', ('mode-page-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('mode_page_window', geometry),),
+        claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + size)
+                     for port, size in ((MODE_PORT, 2), (MAIN_PORT, 2), (SUB_PORT, 1))))
+
+
 def _paired_window(original, loaded, cfg):
     """Admit the main and sub panel that sit on their own chip selects."""
     panel = find_paired_window(original)
@@ -153,6 +178,19 @@ def _paired_window(original, loaded, cfg):
                      for port in ports for offset in (COMMAND, DATA)))
 
 
+def _linear_gram(original, loaded, cfg):
+    """Admit the memory-mapped panel from its boot initializer and frame copy."""
+    panel = find_linear_gram(original)
+    if not _matches_panel(panel, original, loaded, cfg):
+        return None
+    geometry = (panel['width'], panel['height'], panel['port'])
+    evidence = Evidence('display-writer', ('linear-gram', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('linear_gram', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 0x40),))
+
+
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -164,7 +202,8 @@ def _decision(ctx):
               and not getattr(cfg, 'missing_overlays', None)
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
     companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
-                 or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)) if layout else None
+                 or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)
+                 or _mode_page_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
     gram_window = _gram_window(original, loaded, cfg) if layout else None
@@ -334,7 +373,9 @@ def _decision(ctx):
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
-        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)) if layout else None
+        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)
+                or _linear_gram(original, loaded, cfg)
+                or _index_window(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
         selected += (('indexed28', indexed28['width'], indexed28['height']),)

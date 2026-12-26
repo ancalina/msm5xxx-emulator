@@ -1,5 +1,6 @@
 """Source-qualified machine properties owned by this device domain."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 from .sharp_board_status import find_sharp_board_status_profile
 from msm5xxx_emulator.detection.contracts import fields_match
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
@@ -37,8 +38,10 @@ def qemu_sharp_board_status_property(image: bytes, loaded: bytes, config: object
     if len(inputs) != 1:
         return None, "ambiguous-board-input"
     item = inputs[0]
-    return (f"board-status-input={item['address']:x}:{item['mask']:x}:"
-            f"{item['default']:x}"), None
+    kind = "fold" if item is profile["lid"] else "rf"
+    pin = BoardStatusInput(item["address"], item["mask"], item["default"],
+                           kind, "loaded LCD and EFS " + kind)
+    return board_properties([pin])[0], None
 
 def qemu_native_nand_profile(image: bytes, config: object) -> tuple[dict | None, str | None]:
     """Bind the temporary native protocol to this loaded image and RAM gap."""

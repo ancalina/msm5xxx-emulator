@@ -51,6 +51,7 @@ typedef struct MSM5xxxMA3Audio {
     uint8_t stream_address_length;
     uint32_t stream_address;
     uint32_t stream_delta;
+    uint16_t stream_ram_count;
     uint64_t stream_ready_ns;
     uint64_t stream_cursor_ns;
     uint64_t now_ns;

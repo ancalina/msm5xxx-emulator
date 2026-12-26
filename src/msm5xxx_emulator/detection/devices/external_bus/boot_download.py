@@ -34,7 +34,7 @@ def halfword_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput |
         return None
     if struct.unpack_from("<HHH", image, at + 0x28) != (0x2000, 0xBC08, 0x4718):
         return None
-    return BoardStatusInput(0x0300066C, 4, 4)
+    return BoardStatusInput(0x0300066C, 4, 4, "boot", "download predicate", 0)
 
 
 def boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | None:
@@ -57,7 +57,7 @@ def boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | None:
     # then masks interrupts in supervisor mode. It cannot be an ordinary key.
     if struct.unpack_from('<HHII', image, loader) != (0x4778, 0, 0xE38EE001, 0xE321F0D3):
         return None
-    return BoardStatusInput(0x03000694, 4, 4)
+    return BoardStatusInput(0x03000694, 4, 4, "boot", "download predicate", 0)
 
 def direct_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | None:
     """Close a selected GPIO gate into the in-image framed downloader."""
@@ -80,7 +80,7 @@ def direct_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | N
     receiver = facts_for(image).thumb_call_target(loader + 20)
     if (any(body[index] != word for index, word in fixed.items()) or body[17] & 0xFF00 != 0xD200 or receiver is None or receiver & 1 or not 0 <= receiver < len(image)):
         return None
-    return BoardStatusInput(0x03000694, 4, 4)
+    return BoardStatusInput(0x03000694, 4, 4, "boot", "download predicate", 0)
 
 # The same halfword GPIO register accepts row configuration writes and reads
 # externally pulled input pins. Echoing 0x47f7 as an input asserts a service chord.
@@ -108,7 +108,7 @@ def chord_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | No
             not 0 <= targets[40] <= len(image) - 2 or
             (at | 1) not in (_reset_called(image) or set())):
         return None
-    return BoardStatusInput(0x0300066c, 0x0f, 0x0f)
+    return BoardStatusInput(0x0300066c, 0x0f, 0x0f, "boot", "download predicate", 0)
 
 
 def find_boot_download_inputs(image: bytes) -> set[BoardStatusInput]:

@@ -33,6 +33,33 @@ class ChipLayoutTests(unittest.TestCase):
         self.assertEqual(chip_layout(image).family, 'MSM5000-style')
         self.assertEqual(chip_layout(self.image(0x030007b4)).family, 'unknown')
 
+    def test_early_secondary_uart_needs_status_command_and_transfer(self):
+        primary = self.image(0x030007b4)
+        status = self.image(0x030003b4)
+        command = struct.pack('<HHI', 0x4800, 0x7001, 0x030003bc)
+        data = self.image(0x030003b8)
+        for partial in (primary + status, primary + command + data,
+                        status + command + data, primary + status + command):
+            self.assertIsNone(chip_layout(partial).uart_secondary.base)
+        masked = self.image(0x030003bc)
+        mask_write = struct.pack('<HHI', 0x4800, 0x7001, 0x030003c0)
+        irq = chip_layout(primary + status + command + masked + mask_write)
+        self.assertEqual(irq.uart_secondary.base, 0x030003ac)
+        layout = chip_layout(primary + status + command + data)
+        self.assertEqual(layout.uart.base, 0x030007ac)
+        self.assertEqual((layout.uart_secondary.variant, layout.uart_secondary.base),
+                         ('3ac', 0x030003ac))
+
+    def test_second_uart_on_later_pair(self):
+        image = (struct.pack('<HHI', 0x4800, 0x7901, 0x03000b10) +
+                 self.image(0x03000a80) + self.image(0x03000b94) +
+                 struct.pack('<HHI', 0x4800, 0x7001, 0x03000b9c) +
+                 self.image(0x03000b98))
+        layout = chip_layout(image)
+        self.assertEqual(layout.uart.base, 0x03000b0c)
+        self.assertEqual((layout.uart_secondary.variant, layout.uart_secondary.base),
+                         ('b8c', 0x03000b8c))
+
     def test_external_uart_linked_transmit_loop(self):
         image = bytearray(132)
         instructions = (0x481f, 0x1d01, 0x9000, 0x9101, 0x9a01,

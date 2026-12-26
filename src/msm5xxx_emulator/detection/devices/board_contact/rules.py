@@ -214,7 +214,7 @@ def indirect_scanner_at(image: bytes, start: int) -> tuple[BoardStatusInput | No
         proof = loaded.memo('indirect-contact', (start, descriptor, pointer), lambda: contact_semantics(loaded, CodeAddress(start, phase='post-copy'),
             descriptor, pointer))
         if proof is not None:
-            profiles.add(BoardStatusInput(proof.address, proof.mask, proof.mask))
+            profiles.add(BoardStatusInput(proof.address, proof.mask, proof.mask, "status", "indirect scanner"))
     if len(profiles) != 1 or not periodic_caller(image, start):
         return None, 'indirect-scanner-copy-or-contact-unclosed'
     return next(iter(profiles)), ''

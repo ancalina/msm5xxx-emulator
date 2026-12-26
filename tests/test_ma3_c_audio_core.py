@@ -276,6 +276,48 @@ int main(void) {
     }
     assert(!msm5xxx_ma3_data_write(&a, 0x80, 0));
     assert(msm5xxx_ma3_fifo_occupancy(&a) == 1024);
+
+    /* Register 352 sets the level: a short burst that never exceeds it
+     * drains silently, a longer one interrupts when it falls to it. */
+    msm5xxx_ma3_reset(&a);
+    write_reg(&a, 352, 4, 0);
+    a.running = true;
+    for (unsigned count = 92; count <= 300; count += 208) {
+        assert(msm5xxx_ma3_status_write(&a, 1, 0));
+        for (unsigned i = 0; i < count; ++i)
+            assert(msm5xxx_ma3_data_write(&a, i % 4 == 1 ? 0x11 : 0x80, 0));
+        while (a.fifo_count > (count == 92 ? 0 : 257)) {
+            assert(msm5xxx_ma3_advance(&a, 0, &op));
+            assert(!(a.interrupt_flags & 0x80));
+        }
+    }
+    assert(msm5xxx_ma3_advance(&a, 0, &op) && a.fifo_count == 256);
+    assert(a.interrupt_flags & 0x80);
+
+    /* A delayed RAM write has a byte count and raw data; bit 7 of the data
+     * does not end it and the next event follows directly. */
+    msm5xxx_ma3_reset(&a);
+    assert(msm5xxx_ma3_status_write(&a, 1, 0));
+    static const uint8_t block[] = {
+        0x80, 0x00, 0x38, 0x81, 0x83, 0x8d, 0x01, 0xff, 0x80, 0x10, 0x81, 0x85,
+    };
+    for (unsigned i = 0; i < sizeof(block); ++i)
+        assert(msm5xxx_ma3_data_write(&a, block[i], 0));
+    a.running = true;
+    while (a.fifo_count)
+        assert(msm5xxx_ma3_advance(&a, 0, &op));
+    assert(a.memory[0x5c00] == 0x8d && a.memory[0x5c01] == 0x01 && a.memory[0x5c02] == 0xff);
+    assert(a.reg[0x90] == 5 && !a.rejected);
+    /* A count past the end of the address space is refused. */
+    msm5xxx_ma3_reset(&a);
+    assert(msm5xxx_ma3_status_write(&a, 1, 0));
+    static const uint8_t past[] = { 0x80, 0x7f, 0x3f, 0x81, 0x7f, 0xff };
+    for (unsigned i = 0; i < sizeof(past); ++i)
+        assert(msm5xxx_ma3_data_write(&a, past[i], 0));
+    a.running = true;
+    while (a.fifo_count)
+        assert(msm5xxx_ma3_advance(&a, 0, &op));
+    assert(a.rejected && a.stream_phase == 0);
     return 0;
 }
 ''', encoding="utf-8")

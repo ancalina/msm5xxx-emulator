@@ -80,6 +80,11 @@ class MA5DelayTableTests(unittest.TestCase):
             self.assertEqual(found['sites'], sites)
             self.assertEqual(found['ram_dependencies'], [(STATE, 4)])
 
+    def test_a_delay_that_waits_and_saves_lr_is_accepted(self):
+        image, sites = _driver(delay=0xb5f0)
+        found = find_ma5_readback_candidate(image)
+        self.assertEqual((found['static_status'], found.get('sites')), ('candidate', sites))
+
     def test_projects_the_native_aperture(self):
         image, sites = _driver()
         config = types.SimpleNamespace(load_address=0, flash_size=len(image), ram_base=0x01000000,

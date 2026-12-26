@@ -120,24 +120,17 @@ class ResetBusTest(unittest.TestCase):
         self.emit(self.pool - 4, 0x60000180)
         self.assertEqual(self.result()[0], 0)
 
-    def test_shadow_copy_requires_a_valid_source_and_disjoint_destination(self):
-        self.literal(13, 0xffffa000)
-        self.literal(0, 0x80005320)
-        self.emit(self.pc, 0xe5901000)
+    def test_handoff_stack_requires_a_reachable_stack_assignment(self):
+        from msm5xxx_emulator.detection.devices.memory.boot_shadow import handoff_stack_page
+
+        self.literal(0, 0xfffff000)
+        self.emit(self.pc, 0xe1a0d000)
         self.pc += 4
         self.literal(0, 0xffff0100)
         self.emit(self.pc, 0xe12fff30, 0xe12fff1e)
-        self.emit(0x100, 0xe92d4008, 0xeb00003d)
-        self.emit(0x200, 0xe59f0038, 0xe59f1038, 0xe5900000, 0xe5911000,
-                  0xe0802001, 0xe59f102c, 0xe5911000, 0xe1500002,
-                  0x34913004, 0x34803004, 0x3afffffb, 0xe12fff1e)
-        self.emit(0x240, 0xffff0284, 0xffff0288, 0xffff0280)
-        self.emit(0x280, 0xffff3100, 0xffff7140, 48)
-        properties = ['boot-shadow=ram']
-        self.assertTrue(add_reset_windows(bytes(self.image), properties, 'board'))
-        self.assertEqual(properties, ['boot-shadow=ram:4000',
-                                      'signal-memory=ffff7000:1000:ffff9000:1000'])
-        self.emit(0x288, 0x1000)
-        self.assertEqual(reset_bus(bytes(self.image)), (0, ['boot-shadow=ram']))
-        self.emit(0x288, 0xffffffff)
-        self.assertNotIn('boot-shadow=ram:4000', reset_bus(bytes(self.image))[1])
+        self.assertEqual(handoff_stack_page(bytes(self.image)), 0xffffe000)
+        self.emit(0x300, 0xffff7000)
+        self.assertIsNone(handoff_stack_page(bytes(self.image)))
+        self.emit(0x300, 0xffffe000)
+        self.emit(0x24, 0xe1a01000)
+        self.assertIsNone(handoff_stack_page(bytes(self.image)))

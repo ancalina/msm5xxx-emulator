@@ -143,7 +143,7 @@ static void timer_mod_ns(QEMUTimer *timer, int64_t deadline) {
     timer_deadline = deadline;
 }
 ''' + ports.group(0) + "\n" + latency.group(0) + "\n" + functions + r'''
-int main(void) {
+static void check_upload(unsigned reset_width) {
     MSM5xxxPOCMachineState state = {0};
     uint16_t words[MSM5XXX_POC_DMD_PROGRAM_MAX_WORDS] = {0};
     MSM5xxxPOCDMDProgramPort port[5];
@@ -177,7 +177,7 @@ int main(void) {
                                              (MemTxAttrs){0}) == MEMTX_OK);
         assert(value == 0x1101 + 2 * n);
     }
-    assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, 1,
+    assert(msm5xxx_poc_dmd_program_write(&port[4], 0, 0, reset_width,
                                           (MemTxAttrs){0}) == MEMTX_OK);
     for (unsigned n = 0; n < 2; n++) {
         assert(msm5xxx_poc_dmd_program_read(&port[4], 0, &value, 2,
@@ -185,7 +185,13 @@ int main(void) {
         assert(value == 0x1100 + 2 * n);
     }
     assert(state.dmd_program_phase == DMD_PROGRAM_DONE);
+}
 
+int main(void) {
+    check_upload(1);
+    check_upload(2);
+    MSM5xxxPOCMachineState state = {0};
+    active = &state;
     QEMUTimer timer = {0};
     state.dmd_5500_timer = &timer;
     MSM5xxxPOCDMD5500Port start = {&state, true, false};

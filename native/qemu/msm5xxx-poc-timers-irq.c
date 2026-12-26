@@ -301,7 +301,7 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
 }
 /* split-source-end: 8dbe370445a713bd */
-/* split-source: 75a1b043a91e66ef */
+/* split-source: 3d7bb627a2d004f9 */
 
 
 static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
@@ -342,7 +342,7 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
     msm5xxx_poc_rex_irq_update(s);
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: 75a1b043a91e66ef */
+/* split-source-end: 3d7bb627a2d004f9 */
 /* split-source: fb6f01d6f9ed74d6 */
 
 

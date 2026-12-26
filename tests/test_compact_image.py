@@ -68,6 +68,23 @@ class CompactImageTests(unittest.TestCase):
         self.assertTrue(loaded.image_view.covers(0, SPLIT))
         self.assertFalse(loaded.image_view.covers(SPLIT, 4))
 
+    def test_directory_bounds_payload_and_confirms_sector_addresses(self):
+        _, full = fixture()
+        payload = full[:SPLIT] + full[BASE:]
+        offset = 0x180
+        raw = bytearray(b'SKD File'.ljust(offset, b'\0') + payload + b'auxiliary loader')
+        table = len(raw)
+        raw.extend(struct.pack('<4I', 0x2000, BASE, BASE + 0x10000, 0xFFFF))
+        struct.pack_into('<I12xI', raw, 0x20, offset, len(payload))
+        struct.pack_into('<II', raw, 0xA8, table, 4)
+        self.assertEqual(compact_segments(raw), ((0, full[:SPLIT]), (BASE, full[BASE:])))
+        for field, value in ((0x30, len(payload) - 2), (0xA8, offset), (0xAC, 5),
+                             (table + 4, BASE - 0x10000), (table + 12, 0)):
+            with self.subTest(field=field):
+                broken = bytearray(raw)
+                struct.pack_into('<I', broken, field, value)
+                self.assertIsNone(compact_segments(broken))
+
     def test_wrong_sum_full_image_and_truncation_stay_raw(self):
         raw, full = fixture()
         damaged = bytearray(raw)

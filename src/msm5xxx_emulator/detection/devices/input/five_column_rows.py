@@ -1,5 +1,6 @@
 """Source-derived five-column halfword keypad scanners."""
 from __future__ import annotations
+from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 
 import struct
 
@@ -440,7 +441,7 @@ def _property(image, config, profiles):
         profile["row_ports"], profile["row_masks"], five_columns=True,
         row_wire_order=profile["row_wire_order"],
         senses=profile["single_key_column_sense"])
-    for name, pin in zip(("board-status-input", "board-status-input-peer"),
-                         profile.get("released_inputs", ())):
-        value += f",{name}=" + ":".join(f"{field:x}" for field in pin)
+    pins = [BoardStatusInput(*pin, "status", "descriptor fold or accessory")
+            for pin in profile.get("released_inputs", ())]
+    value = ",".join([value, *board_properties(pins)])
     return value, profile

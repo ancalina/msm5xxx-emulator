@@ -205,7 +205,7 @@ static MSM5xxxPOCMachineState machine;
 static uint32_t expected_row, callback_value;
 static const uint32_t parent_row[7] = {
     0x03000c84, 0x03000c98, 0x2000, 0x01001000, 0x01001004,
-    0x00161f69, 0,
+    0x00161f69, 7, /* a handler may count its interrupts here */
 };
 static bool msm5xxx_poc_chip_irq_active(void) { return false; }
 static bool msm5xxx_poc_ma3_gpio_irq_ram(MSM5xxxPOCMachineState *s,

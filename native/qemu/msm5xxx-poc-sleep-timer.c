@@ -82,15 +82,17 @@ static void pause_write(void *opaque, hwaddr offset, uint64_t value,
 {
     /* shortcut: upper count bits are ignored; upgrade when their meaning is known. */
     uint64_t count = value & 0x3ff;
-    int64_t now;
+    int64_t delay;
 
     if (offset || (size != 2 && size != 4) || !count) {
         return;
     }
-    now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    timer_mod(sleep_timer.resume_timer, now +
-              (count * 64 * NANOSECONDS_PER_SECOND + sleep_timer.external_hz / 2) /
-              sleep_timer.external_hz);
+    delay = (count * 64 * NANOSECONDS_PER_SECOND + sleep_timer.external_hz / 2) /
+            sleep_timer.external_hz;
+    if (icount_try_pause_ns(sleep_timer.cpu, delay)) {
+        return;
+    }
+    timer_mod(sleep_timer.resume_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + delay);
     qatomic_set(&sleep_timer.cpu->clock_stopped, true);
     sleep_timer.cpu->halted = 1;
     cpu_exit(sleep_timer.cpu);

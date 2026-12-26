@@ -130,9 +130,10 @@ stacks and a retained flag. The context save writes registers followed by
 CPSR and SPSR. Direct BLX calls into the high alias select the existing
 writable boot shadow for paths without a higher-priority mapping. A word
 copy reached from the strap handler supplies a source, destination and
-count through three indirect loads. Only a bounded copy from the next
-page extends the shadow to 16 KiB. Separate context, destination and
-stack pages use the decoded operands. Hardware retention and power-on
+count through three indirect loads. The loader seeds only the validated
+source span of a bounded copy outside the 12 KiB shadow. The guest
+performs the copy. Separate context, destination and stack pages use
+the decoded operands. Hardware retention and power-on
 input levels remain unknown. A store through an all-ones pointer provides
 no evidence for a chip select and receives no mapping.
 
