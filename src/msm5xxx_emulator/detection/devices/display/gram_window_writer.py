@@ -1,5 +1,6 @@
 """Boot panel code that fills a 16/17 window and streams index 22 pixels."""
 from __future__ import annotations
+import re
 import struct
 from msm5xxx_emulator.detection.contracts import BodySpec
 from msm5xxx_emulator.detection.facts import facts_for
@@ -12,11 +13,40 @@ _FILL = {0x00: 0xB5FF, 0x02: 0x1C04, 0x04: 0x1C1D, 0x06: 0x2116, 0x08: 0x2005, 0
 _FILL_SPEC = BodySpec.thumb(0x6A, _FILL, {0x14: 7, 0x50: 0}, (0x0E, 0x22, 0x2A, 0x3C, 0x44, 0x52))
 _STORE = bytes.fromhex("01807047")  # STRH r1,[r0]; BX lr
 
+# clear(colour): for each row, index 21 = row<<8, then index 22 and one pixel per column.
+_ROW_CLEAR = re.compile(rb"\xb0\xb4\x22\x27\x00\x22\x01\x24\x64\x06\xe3\x1d\x21\x25(.)\x33\x25\x80\x11\x02\x19\x80\x27\x80\x00\x21\x18\x80\x01\x31"
+                        rb"\x09\x06\x09\x0e(.)\x29\xf9\xdb\x01\x32\x12\x06\x12\x0e(.)\x2a\xef\xdb\xb0\xbc\x70\x47", re.S)
+# Full window: index 16 = (width-1)<<8, index 17 = (height-1)<<8.
+_FULL_WINDOW = re.compile(rb"\x16\x20\x01\x21\x49\x06\x08\x80(.)\x20.\x4a\x00\x02\x10\x80\x17\x20\x08\x80(.)\x20\x00\x02\x10\x80\x70\x47", re.S)
+
+_VENEER = bytes.fromhex("7847c04600c09fe51cff2fe1")  # BX pc; NOP; LDR ip,[pc]; BX ip; .word target
+
+
+def _row_clear_window(image: bytes, facts) -> list[dict[str, object]]:
+    """Panel whose row-by-row clear covers exactly its full window."""
+    clears = [match for match in _ROW_CLEAR.finditer(image) if not match.start() & 1]
+    if not clears:
+        return []
+    called = {target for _, target in facts.call_candidates()}
+    called |= {struct.unpack_from("<I", image, at + 12)[0] & ~1 for at in facts.string_candidates(_VENEER) if at in called and at + 16 <= len(image)}
+    found, command = [], 1 << 25
+    for clear in clears:
+        offset, width, height = (value[0] for value in clear.groups())
+        data = command + 7 + offset  # ADD r3,r4,#7; ADD r3,#offset
+        for window in _FULL_WINDOW.finditer(image):
+            if (window.start() & 1 or not {clear.start(), window.start()} <= called or not width or not height
+                    or tuple(value[0] + 1 for value in window.groups()) != (width, height)
+                    or facts.thumb_literal_value(window.start() + 10, 2) != data):
+                continue
+            found.append({"width": width, "height": height, "columns": width, "rows": height, "command_port": command, "data_port": data,
+                "spans": [(match.start(), match.end() - match.start()) for match in (clear, window)]})
+    return found
+
 
 def find_gram_window(image: bytes) -> dict[str, object] | None:
     """Return the panel, its graphic RAM and ports, or None when ambiguous."""
     facts = facts_for(image)
-    found = []
+    found = _row_clear_window(image, facts)
     for entry in facts.string_candidates(bytes.fromhex("ffb5041c1d1c1621")):
         body = _FILL_SPEC.match(facts, entry)
         if body is None:
