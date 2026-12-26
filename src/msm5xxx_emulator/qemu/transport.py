@@ -780,11 +780,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"source-linked NOR extent 0x{extent:X}; 0x{missing:X} unprovided bytes are erased")
                 truncated_bank_profile, truncated_legacy_state = profile, state
         self.boot_format_nor_profile = find_boot_format_nor(
-            detector_image, self.config.ram_base, self.config.ram_size,
-                self.config.flash_size)
+            detector_image, self.config.ram_base, self.config.ram_size)
         self.high_fs_nor_profile = find_high_fs_nor(
-            detector_image, self.config.ram_base, self.config.ram_size,
-                self.config.flash_size)
+            detector_image, self.config.ram_base, self.config.ram_size)
         high_intel_nor = find_high_intel_fs_nor(
             detector_image, self.config.ram_base, self.config.ram_size)
         find_row734_input_profile = device_domain('input.row734').find_row734_input_profile
