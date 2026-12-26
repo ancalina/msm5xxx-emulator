@@ -215,18 +215,27 @@ from guest writes. GPIO backing and unrelated input bits are preserved. The
 selected GPIO bank must have exclusive ownership throughout machine setup.
 
 `pmic-control=VARIANT:RESET` selects the same serial core with chip-select framing
-and eight fixed reset low-five-bit values for registers 1..8 (16 hex digits).
+and eight reset bytes (16 hex digits). Variants 0..3 set the low five bits
+of registers 1..8.
 Variant 0 uses the word GPIO ports above and active-low select bit 16.
 Variant 3 uses those word ports with data bit 18, clock bit 19, and select bit 16.
 Variants 1/2 use halfword output/input `03000668`, direction `03000678`,
 data bit 3, clock bit 4, and active-low select bit 1/2 respectively.
-The detector matches complete relocated writer/reader instruction signatures,
+For these variants the detector matches relocated writer/reader signatures,
 closes their descriptor and interrupt-mask route, and decodes the expected-value
 switch linked to the readback waiter. Actual loaded source spans must match.
 An existing source-detected serial contract keeps ownership of the GPIO path.
 Reads sample before a rising clock edge and advance after its falling edge;
 repeated MMIO reads keep the current bit. Deselect or invalid turnaround aborts
 an incomplete frame. Complete writes replace the stored byte.
+
+Variant 4 uses halfword GPIO `03000724` for data bit 14 and clock bit 8,
+`03000730` for direction and `03000728` bit 9 for active-high select.
+Six address bits precede a two-bit command (`10` read, `01` write). Readers
+sample after each falling edge. The first reset byte sets power status
+register `0x20`. The remaining seven bytes must be zero. Selection requires
+the matching clock and sampling code, a copied GPIO descriptor, and the
+register's masked startup check.
 Reset low bits are a virtual policy derived from the firmware's pre-write
 requirements; physical part identity and upper reset bits are unverified.
 `pmic-control-state` reports completed read/write transaction counts.
