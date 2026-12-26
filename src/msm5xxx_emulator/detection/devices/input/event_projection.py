@@ -9,7 +9,8 @@ REQUIRES = {
 def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int, int, int] | None:
     profile = self.matrix_input_profile
     if event_code is None and 23 <= bit <= 28:
-        event_code = extra_key_events(self).get(bit)
+        named = (profile.get("handset_key_events") or {}) if isinstance(profile, dict) else {}
+        event_code = named.get(bit) or extra_key_events(self).get(bit)
         if event_code is None:
             return None
     event = event_code if event_code is not None else _firmware_key_event(bit)

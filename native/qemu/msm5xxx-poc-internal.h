@@ -824,7 +824,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 24995570e68fe3aa */
+/* split-source: 207040347934071c */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -870,6 +870,8 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion boot_low_ram, boot_high_ram, boot_control[16], boot_keys;
     MemoryRegion boot_presence, boot_nand_region, boot_events_region;
     bool boot_status_nor;
+    uint32_t boot_status_nor_base;
+    bool boot_status_nor_six_bit;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     uint32_t ldr_unaligned_start, ldr_unaligned_end;
@@ -1664,7 +1666,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 24995570e68fe3aa */
+/* split-source-end: 207040347934071c */
 /* split-source: f59cb72b52c07ddf */
 
 

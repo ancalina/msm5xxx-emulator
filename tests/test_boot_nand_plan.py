@@ -17,6 +17,36 @@ from test_boot_presence import _image as presence_image
 
 
 class BootNandSyntheticQueryTests(unittest.TestCase):
+    def test_byte_command_identity_requires_both_getters_and_status_fields(self):
+        from capstone import arm
+        from boot_nand_synthetic import put16
+
+        def detect(second_shift=9, second_getter=0x45):
+            image = bytearray(0x80)
+            # Read status into r7. Compare each extracted byte in r2 with
+            # the return of a different indirect call through the table in r4.
+            code = (0x4e17, 0x68b7, 0x6861, 0x1c20, 0x4788,
+                    0x007a, 0x0e12, 0x4290, 0xd108,
+                    0x68a1, 0x1c20, 0x4788,
+                    second_shift << 6 | 0x3a, 0x0e12, 0x4290, 0xd101,
+                    0x2000, 0x4770, 0x2001, 0x4770)
+            for i, word in enumerate(code):
+                put16(image, 2 * i, word)
+            for entry, value in ((0x40, 0x52), (0x44, 0x39)):
+                put16(image, entry, 0x2000 | value)
+                put16(image, entry + 2, 0x4770)
+            put32(image, 0x60, 0x64000300)
+            put32(image, 0x74, 0x41)
+            put32(image, 0x78, 0x45)
+            facts = facts_for(bytes(image))
+            init = facts.function(CodeAddress(0), initial_memory=True,
+                                  initial_registers={arm.ARM_REG_R4: 0x70})
+            return boot_nand._byte_identity(facts, init, (0, 0x41, second_getter))
+
+        self.assertEqual(detect()[0], (0x52 << 23) | (0x39 << 15))
+        self.assertIsNone(detect(second_shift=8))
+        self.assertIsNone(detect(second_getter=0x41))
+
     def test_uart_poll_requires_reset_linked_aliases_and_ready_bit(self):
         from msm5xxx_emulator.detection.fact_models import ReachabilityFacts
         from msm5xxx_emulator.detection.fact_context import FirmwareFacts
@@ -151,6 +181,15 @@ class BootNandMachinePlanTests(unittest.TestCase):
         self.assertEqual(dict(capability.parameters)['raw_size'], len(self.original))
         self.assertIn((0, 0x02000000),
                       {(claim.start, claim.end) for claim in capability.claims})
+
+    def test_byte_identity_is_projected_only_with_valid_status_bits(self):
+        from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project
+        status = (0x52 << 23) | (0x39 << 15)
+        self.profile['identity_status'] = status
+        self.assertIn(f'bootstrap-nand-id-status={status}', project(self.plan()).machine)
+        self.profile['identity_status'] |= 1
+        with self.assertRaises(ValueError):
+            project(self.plan())
 
     def test_alternate_byte_lcd_ports_are_source_bound_and_projected(self):
         from msm5xxx_emulator.detection.devices.storage.boot_nand_projection import project

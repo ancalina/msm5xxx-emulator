@@ -11,6 +11,7 @@ eraser takes its unlock base from the chip that holds the address.
 import struct
 from ...facts import facts_for
 from ...signatures import find_all
+from .device_bank_nor import find_device_bank_nor
 from .upper_nor import _UPPER_X16_ERASE_COMMAND, _UPPER_X16_MAPPER_PREFIX
 
 RAM_BASE = 0x01800000
@@ -123,6 +124,12 @@ def find_banked_nor(image):
     return None if identity is None else _chips(data, _FILESYSTEM, identity)
 
 
+def _device_chips(image):
+    """The same chip list for drivers that take each chip address from a RAM table."""
+    return tuple(dict(zip(("base", "size", "data", "id0", "id1"), chip))
+                 for chip in find_device_bank_nor(image) or ()) or None
+
+
 def standalone_upper(profile, banked_data):
     """An admitted bank map already backs its filesystem chip with pflash2."""
     if profile is None or banked_data is None:
@@ -134,10 +141,12 @@ def standalone_upper(profile, banked_data):
 
 def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
     """Back each chip with its own state; the supplied ROM is never written."""
-    chips = find_banked_nor(original)
-    if chips is None or find_banked_nor(loaded) != chips:
+    chips = find_banked_nor(original) or _device_chips(original)
+    if chips is None or (loaded is not original and (find_banked_nor(loaded) or _device_chips(loaded)) != chips):
         return "", (), None
-    if (config.load_address != 0 or pflash_unit or config.ram_base != RAM_BASE
+    if (config.load_address != 0 or pflash_unit
+            or any(chip["base"] < config.ram_base + config.ram_size and config.ram_base < chip["base"] + chip["size"]
+                   for chip in chips)
             or config.secondary_flash_address is not None or config.upper_flash_address is not None
             or config.nand_image is not None):
         config.detection_notes.append("banked AMD x16 NOR rejected: memory map or another storage owner")
@@ -154,7 +163,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
             seed = bytes(loaded[start:min(config.flash_size, chip["base"] + chip["size"])])
             state.write_bytes((b"\xff" * chip["data"] + seed).ljust(chip["size"], b"\xff"))
         arguments += ["-drive", f"file={state},if=pflash,format=raw,unit={unit}"]
-    config.detection_notes.append("banked AMD x16 NOR map selected from linked mapper and bank eraser")
+    config.detection_notes.append("banked AMD x16 NOR map selected from linked bank drivers")
     fields = ("base", "size", "data", "id0", "id1")
     value = "+".join(":".join(f"{chip[key]:x}" for key in fields) for chip in chips)
-    return ",banked-nor=" + value, arguments, chips[0]["data"]
+    return ",banked-nor=" + value, arguments, chips[0]["base"] + chips[0]["data"]

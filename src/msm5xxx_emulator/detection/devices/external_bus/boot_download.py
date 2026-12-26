@@ -1,9 +1,10 @@
 """Released boot-download input from a closed GPIO consumer and loader route."""
 from __future__ import annotations
-from msm5xxx_emulator.detection.facts import facts_for
+from msm5xxx_emulator.detection.arm import arm_literal_value
+from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 import struct
 from msm5xxx_emulator.detection.contracts import BodySpec
-from .observations.reset import _reset_called
+from msm5xxx_emulator.detection.layout_queries.ram import _reset_called, _reset_call_target
 from msm5xxx_emulator.core.config import BoardStatusInput
 
 # GPIO+0xC bit 2: high skips the UART framed downloader.
@@ -111,6 +112,81 @@ def chord_boot_download_input_at(image: bytes, at: int) -> BoardStatusInput | No
     return BoardStatusInput(0x0300066c, 0x0f, 0x0f, "boot", "download predicate", 0)
 
 
+def _supervisor_entry(image, veneer):
+    # BX PC, optional Thumb return fixup, enter supervisor mode and switch stacks.
+    if (veneer & 3 or not 0 <= veneer <= len(image) - 36
+            or struct.unpack_from('<I', image, veneer)[0] != 0x4778):
+        return None
+    pc = veneer + 4
+    if struct.unpack_from('<I', image, pc)[0] == 0xe38ee001:
+        pc += 4
+    entry = _reset_call_target(image, pc + 8, allow_even_lr=True)
+    if (struct.unpack_from('<I', image, pc)[0] != 0xe321f0d3
+            or not arm_literal_value(image, pc + 4, 13)
+            or not entry or not entry & 1 or entry + 7 > len(image)):
+        return None
+    return entry
+
+
+def _serial_loader(image, veneer, bank):
+    entry = _supervisor_entry(image, veneer)
+    if entry is None:
+        return False
+    # Loader disables the adjacent halfword block before serial initialization.
+    push, zero, _, store = struct.unpack_from('<4H', image, entry - 1)
+    return (push & 0xff00 == 0xb500 and zero == 0x2000 and store == 0x8008
+            and facts_for(image).thumb_literal_value(entry + 3, 1) == bank + 0x20)
+
+
+def _row_download_inputs(image):
+    facts = facts_for(image)
+    for target in _reset_called(image, allow_even_lr=True) or ():
+        if not target & 1 or target >= len(image):
+            continue
+        body = facts.function(CodeAddress(target - 1), budget=128)
+        if not body.complete or body.unresolved or body.truncated:
+            continue
+        for read in body.accesses:
+            if (read.operation != 'read' or read.width != 1
+                    or read.address not in (0x0300066c, 0x0300072c)):
+                continue
+            bank = read.address - 12
+            pc = read.instruction.address
+            if pc + 20 > len(image):
+                continue
+            setup = [(u.address - bank, u.value) for u in body.accesses
+                     if u.operation == 'write' and u.width == 2 and bank <= u.address < bank + 24
+                     and body.dominates(u.instruction, read.instruction)]
+            if len(setup) < 2 or setup[-1] != (8, 0) or setup[-2] not in (
+                    (20, 4), (20, 8), (20, 16)):
+                continue
+            load, shift, branch, following = struct.unpack_from('<4H', image, pc)
+            if load & 7:
+                continue
+            if shift in (0x0880, 0x08c0):  # LSRS r0,r0,#2 or #3
+                mask = 1 << ((shift >> 6 & 31) - 1)
+                if branch == 0xd201:  # carry set skips BL
+                    call = pc + 6
+                elif (branch, following) == (0xd300, 0xe001):  # carry clear enters BL
+                    call = pc + 8
+                else:
+                    continue
+            elif (shift, branch, following) == (0x07c7, 0x0fff, 0xd105):
+                # Shift bit zero into and back out of the sign bit. High skips
+                # the two row-release stores as well as the loader call.
+                mask = 1
+                call = pc + 16
+                if [(u.address - bank, u.value) for u in body.accesses
+                        if u.operation == 'write' and u.width == 2
+                        and pc < u.instruction.address < call] != [(16, 2), (4, 2)]:
+                    continue
+            else:
+                continue
+            if any(site.site.address == call and _serial_loader(image, site.target.address, bank)
+                   for site in body.call_sites):
+                yield BoardStatusInput(read.address, mask, mask, "boot", "serial loader row", 0)
+
+
 def find_boot_download_inputs(image: bytes) -> set[BoardStatusInput]:
     found, at = set(), 0
     marker = struct.pack('<H', 0xB500)  # PUSH {lr}.
@@ -135,4 +211,5 @@ def find_boot_download_inputs(image: bytes) -> set[BoardStatusInput]:
         if result is not None:
             found.add(result)
         at += 2
+    found.update(_row_download_inputs(image))
     return found

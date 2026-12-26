@@ -28,6 +28,8 @@ class ExternalDeviceNativeTests(unittest.TestCase):
                 cursor += 1
             return source[match.start():cursor]
 
+        pins = source.index('typedef struct PmicPins')
+        pin_table = source[pins:source.index('\n};', pins) + 3]
         harness = r'''
 #include "msm5xxx-pmic-serial.h"
 #include <assert.h>
@@ -71,6 +73,7 @@ struct MSM5xxxPOCMachineState {
     bool experimental_contract_gpio_pmic_serial;
     MSM5xxxPmicSerial pmic_serial;
     unsigned pmic_control_variant;
+    uint8_t pmic_control_defaults[8];
     struct { MSM5xxxPOCMachineState *machine; uint32_t offset; } pmic_control_context[3];
     uint32_t uart_console_base;
     bool board_status_input_enabled, board_status_input_descriptor;
@@ -161,7 +164,7 @@ static uint64_t pmic_read_value(MSM5xxxPOCMachineState *s, unsigned offset,
                                 unsigned size) {
     return msm5xxx_poc_gpio_bank_read(s, offset, size);
 }
-''' + '\n'.join(function(name) for name in (
+''' + pin_table + '\n' + '\n'.join(function(name) for name in (
             'msm5xxx_poc_external_lcd_18_window_reset',
             'msm5xxx_poc_external_lcd_register_reset',
             'msm5xxx_poc_external_lcd_18_window_command',
@@ -182,7 +185,7 @@ static uint64_t pmic_read_value(MSM5xxxPOCMachineState *s, unsigned offset,
             'msm5xxx_poc_gpio_pmic_serial_edge',
             'msm5xxx_poc_gpio_bank_read',
             'msm5xxx_poc_gpio_bank_write',
-            'msm5xxx_poc_pmic_offset',
+            'msm5xxx_poc_pmic_control_reset',
             'msm5xxx_poc_pmic_control_read',
             'msm5xxx_poc_pmic_control_write',
             'msm5xxx_poc_experimental_status_read',
@@ -199,6 +202,38 @@ int main(void) {
         assert(pmic.msm.bytes[0x722] == 0x20);
         assert(msm5xxx_poc_pmic_control_read(
             &pmic.pmic_control_context[1], 0, 4) == (1u << 21));
+    }
+    {
+        MSM5xxxPOCMachineState pmic = {0};
+        pmic.pmic_control_variant = 4;
+        pmic.pmic_control_defaults[0] = 2;
+        msm5xxx_poc_pmic_control_reset(&pmic);
+        const unsigned ports[] = { 0x724, 0x728, 0x730 };
+        for (unsigned i = 0; i < 3; i++) {
+            pmic.pmic_control_context[i].machine = &pmic;
+            pmic.pmic_control_context[i].offset = ports[i];
+        }
+        void *lines = &pmic.pmic_control_context[0];
+        void *select = &pmic.pmic_control_context[1];
+        void *direction = &pmic.pmic_control_context[2];
+        msm5xxx_poc_pmic_control_write(direction, 0, 0x4100, 2);
+        msm5xxx_poc_pmic_control_write(select, 0, 0x200, 2);
+        for (int i = 7; i >= 0; i--) {
+            unsigned bit = ((0x82 >> i) & 1) << 14;
+            msm5xxx_poc_pmic_control_write(lines, 0, bit | 0x100, 2);
+            msm5xxx_poc_pmic_control_write(lines, 0, bit, 2);
+        }
+        msm5xxx_poc_pmic_control_write(direction, 0, 0x100, 2);
+        unsigned status = 0;
+        for (unsigned i = 0; i < 8; i++) {
+            msm5xxx_poc_pmic_control_write(lines, 0, 0x100, 2);
+            msm5xxx_poc_pmic_control_write(lines, 0, 0, 2);
+            status = status * 2 + ((msm5xxx_poc_pmic_control_read(lines, 0, 2) >> 14) & 1);
+        }
+        msm5xxx_poc_pmic_control_write(select, 0, 0, 2);
+        assert(status == 2 && pmic.pmic_serial.reads == 1);
+        assert(strstr(log_text, "variant=4 read reg=20 value=02") != NULL);
+        log_text[0] = 0;
     }
     MSM5xxxPOCMachineState s = {0};
     assert(msm5xxx_poc_external_lcd_18_data_configuration_valid(&s));

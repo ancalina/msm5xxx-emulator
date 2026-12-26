@@ -1,14 +1,76 @@
 """Code-qualified C80 GPIO callback and bank descriptor discovery."""
 from __future__ import annotations
 import struct
+from msm5xxx_emulator.detection.arm import thumb_veneer_pointer
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.startup_layouts import layouts, StartupLayoutError
+from .block import enabled_controller_layout
 
 
 def gpio_words(image: bytes, offset: int, count: int, width: int = 2):
     if offset < 0 or offset + count * width > len(image):
         return ()
     return struct.unpack_from('<' + ('H' if width == 2 else 'I') * count, image, offset)
+
+
+def veneer_target(image: bytes, address: int) -> int:
+    """Follow a BX PC / LDR R12 / BX R12 veneer to its code address."""
+    pointer = thumb_veneer_pointer(image, address)
+    return pointer & ~1 if pointer is not None and pointer & 1 else address
+
+
+def copied_c80_controller(image: bytes) -> dict | None:
+    """Close a three-bank parent table whose registrar runs from code RAM.
+
+    The reset copy supplies the RAM table. The registrar is matched in the
+    file by its body and its table and default-callback literals, and tied to
+    the code address that the GPIO setup calls through a veneer.
+    """
+    if enabled_controller_layout(image) != (0x03000C80, 3):
+        return None
+    try:
+        copies = layouts(image)
+    except StartupLayoutError:
+        return None
+    prefix = struct.pack('<3I', 0x03000C80, 0x03000C94, 0x200)
+    matched = []
+    for _, source, target, size, _ in copies:
+        at = source + 43 * 28
+        while (at := image.find(prefix, at, source + size)) >= 0:
+            row = gpio_words(image, at, 7, 4)
+            table = target + at - source - 43 * 28
+            if (not table & 3 and at + 28 <= source + size and len(row) == 7
+                    and row[3:5] == (table - 16, table - 8) and row[5] & 1 and not row[6]):
+                matched.append((source, target, size, at, table, row[5]))
+            at += 1
+    if len(matched) != 1:
+        return None
+    source, target, size, seed, table, default = matched[0]
+    facts = facts_for(image)
+    bodies = []
+    offset = 0
+    while (offset := image.find(struct.pack('<3H', 0xB5F0, 0x1C04, 0x1C0F), offset)) >= 0:
+        words = gpio_words(image, offset, 30)
+        if (not offset & 1 and len(words) == 30 and words[5:7] == (0x1C05, 0x2F00) and
+                words[8:14] == (0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C2C, 0xDB05) and
+                (words[20], *words[22:24]) == (0x201C, 0x4360, 0x1840) and
+                words[27:30] == (0x620F, 0xE000, 0x6147) and
+                facts.thumb_literal_value(offset + 14, 6) == default and
+                facts.thumb_literal_value(offset + 42, 1) == table):
+            bodies.append(offset)
+        offset += 1
+    if len(bodies) != 1:
+        return None
+    # The default callback only counts; it sits at the same file-to-code distance.
+    registrars = {code for _, callee in facts.call_candidates()
+                  if (code := veneer_target(image, callee)) != callee and
+                  gpio_words(image, bodies[0] + default + 1 - code, 4) ==
+                  (0x8848, 0x3001, 0x8048, 0x4770)}
+    if len(registrars) != 1:
+        return None
+    return {'accepted': True, 'status': 0x03000C80, 'status_bank_count': 3,
+            'rom_seed': seed, 'registrars': registrars, 'handler_runtime_address': 0,
+            'vector_copy_source': source, 'vector_target': target, 'vector_copy_size': size}
 
 
 def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
@@ -87,14 +149,11 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
             continue
         # Setup registers the GPIO dispatcher through the controller registrar.
         parents = []
-        parent_registrar = controller.get('registrar', controller.get('registrar_file_offset'))
+        parent_registrars = controller.get('registrars', {
+            controller.get('registrar', controller.get('registrar_file_offset'))})
         for site, callee in calls:
-            resolved = callee
-            veneer = gpio_words(image, callee, 8)
-            if len(veneer) == 8 and veneer[:6] == (0x4778, 0x46C0, 0xC000, 0xE59F, 0xFF1C, 0xE12F):
-                resolved = (veneer[6] | veneer[7] << 16) & ~1
             index_word = gpio_words(image, site - 2, 1)
-            if (resolved != parent_registrar or not index_word or
+            if (veneer_target(image, callee) not in parent_registrars or not index_word or
                     index_word[0] & 0xFF00 != 0x2000 or
                     facts.thumb_literal_value(site - 4, 1) != dispatcher):
                 continue

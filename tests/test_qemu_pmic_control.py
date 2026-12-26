@@ -1,4 +1,4 @@
-"""Optional native MMIO clock/readback checks for all four wiring variants."""
+"""Optional native MMIO clock/readback checks for all wiring variants."""
 import os
 import select
 import subprocess
@@ -9,12 +9,13 @@ import unittest
 @unittest.skipUnless(os.environ.get('MSM5XXX_TEST_QEMU'), 'native QEMU not selected')
 class PmicControlQemuTests(unittest.TestCase):
     def test_all_wirings(self):
-        for variant in range(4):
-            halfword = variant in (1, 2)
+        for variant in range(5):
+            halfword = variant in (1, 2, 4)
+            defaults = "0200000000000000" if variant == 4 else "151803181c1a1818"
             with self.subTest(variant=variant), tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_TEST_QEMU'], '-M',
-                    f'msm5xxx-poc,pmic-control={variant}:151803181c1a1818' +
+                    f'msm5xxx-poc,pmic-control={variant}:{defaults}' +
                     (',gpio-ready-bit21=on,experimental-contract-gpio-bit9-low=on'
                      if not halfword else ''),
                     '-S', '-display', 'none', '-serial', 'none', '-monitor', 'none',
@@ -63,6 +64,24 @@ class PmicControlQemuTests(unittest.TestCase):
                     line(1 << cs)
                     return value
                 try:
+                    if variant == 4:
+                        # Paired command strobes a separate active-high select.
+                        command('writew', 0x03000730, 0x4100)
+                        command('writew', 0x03000728, 0x200)
+                        for n in range(7, -1, -1):
+                            level = ((0x82 >> n) & 1) << 14
+                            command('writew', 0x03000724, level | 0x100)
+                            command('writew', 0x03000724, level)
+                        command('writew', 0x03000730, 0x100)
+                        status = 0
+                        for _ in range(8):
+                            command('writew', 0x03000724, 0x100)
+                            command('writew', 0x03000724, 0)
+                            sample = command('readw', 0x03000724)
+                            status = (status << 1) | ((sample >> 14) & 1)
+                        self.assertEqual(status, 2)
+                        command('writew', 0x03000728, 0)
+                        continue
                     self.assertEqual(receive(4), 24)
                     frame(4, 0)
                     for n in range(7, -1, -1):

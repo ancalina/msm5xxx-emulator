@@ -7,7 +7,7 @@
 typedef struct MSM5xxxPmicSerial {
     uint8_t registers[64];
     uint8_t command, data, command_bits, data_bits, address, read_bits;
-    bool read, read_started;
+    bool read, read_started, paired_command;
     uint64_t reads, writes;
 } MSM5xxxPmicSerial;
 

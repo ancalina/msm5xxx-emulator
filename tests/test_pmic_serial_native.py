@@ -11,6 +11,7 @@ class PmicSerialNativeTests(unittest.TestCase):
         program = r'''
 #include "msm5xxx-pmic-serial.h"
 #include <assert.h>
+#include <stddef.h>
 static void bit(MSM5xxxPmicSerial *s, bool value) {
     msm5xxx_pmic_serial_step(s, false, true, true, true, value, true);
     msm5xxx_pmic_serial_step(s, true, false, true, true, value, true);
@@ -35,7 +36,33 @@ static unsigned read_byte(MSM5xxxPmicSerial *s, unsigned reg) {
     assert(!msm5xxx_pmic_serial_input(s, &level));
     return value;
 }
+static void send_byte(MSM5xxxPmicSerial *s, unsigned value) {
+    for (int n = 7; n >= 0; n--) bit(s, (value >> n) & 1);
+}
+static void paired_frame(void) {
+    MSM5xxxPmicSerial s;
+    bool high;
+    msm5xxx_pmic_serial_reset(&s, NULL);
+    s.paired_command = true;
+    send_byte(&s, (12 << 2) | 1);
+    send_byte(&s, 0xa5);
+    assert(s.registers[12] == 0xa5 && s.writes == 1);
+    send_byte(&s, (12 << 2) | 3);
+    assert(!s.read && !s.command_bits);
+    send_byte(&s, (12 << 2) | 2);
+    msm5xxx_pmic_serial_step(&s, false, false, true, false, false, true);
+    assert(!msm5xxx_pmic_serial_input(&s, &high));
+    for (int i = 7; i >= 0; i--) {
+        msm5xxx_pmic_serial_step(&s, false, true, false, false, false, true);
+        msm5xxx_pmic_serial_step(&s, true, false, false, false, false, true);
+        assert(msm5xxx_pmic_serial_input(&s, &high) && high == ((0xa5 >> i) & 1));
+    }
+    assert(s.reads == 1);
+    msm5xxx_pmic_serial_step(&s, false, false, false, false, false, false);
+    assert(!msm5xxx_pmic_serial_input(&s, &high));
+}
 int main(void) {
+    paired_frame();
     MSM5xxxPmicSerial s;
     const uint8_t defaults[8] = {21,24,3,24,28,26,24,24};
     msm5xxx_pmic_serial_reset(&s, defaults);
