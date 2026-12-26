@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import struct
+from .adjacent_fs_nor import find_adjacent_fs_nor
 from .banked_nor import find_banked_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
 from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
@@ -171,6 +172,15 @@ def select_overlay(self, detector_image, primary_seed, direct_protocol_conflict,
             amd_profile = profile
         self.config.detection_notes.append("temporary source-closed missing NV NOR bank enabled; " "physical geometry and logical bounds kept distinct; "
             "compatible virtual device, original chip identity unverified")
+    adjacent = (find_adjacent_fs_nor(detector_image, self.config.flash_size, self.config.ram_base, self.config.ram_size)
+                if (legacy_nv_profile is None and not legacy_nv_claimed and self.config.load_address == 0
+                    and self.config.secondary_flash_address is None) else None)
+    if adjacent is not None:
+        base, size, id0, id1 = (adjacent[key] for key in ("base", "size", "id0", "id1"))
+        legacy_nv_profile = "byte-offset-boot-sectors", (base, size, id0, id1)
+        legacy_nv_properties = {"fujitsu-x16-nor": f"{base:x}:{base:x}:{size:x}:{id0:x}:{id1:x}:bottom"}
+        self.config.detection_notes.append(
+            f"filesystem driver: missing 0x{base:08x} AMD x16 NOR enabled with source-described erase sectors")
     native_ram_size = self.config.ram_size
     high_nor = self.boot_format_nor_profile or self.high_fs_nor_profile
     if high_nor is not None:
