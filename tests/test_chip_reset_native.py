@@ -34,7 +34,7 @@ class ChipResetTests(unittest.TestCase):
             with tempfile.TemporaryFile() as errors:
                 process = subprocess.Popen([
                     os.environ['MSM5XXX_CHIP_QEMU'], '-M',
-                    'msm5xxx-poc,sbi=on,'
+                    'msm5xxx-poc,sbi=on,chip-layout-uart=f0c:03000f0c,'
                     'board-adc-value=194,dc0-board-adc-value=49,'
                     'dc0-board-adc-mux=115,dc0-battery-mux=19' + profile + irq,
                     '-icount', 'shift=6,sleep=off',
@@ -103,7 +103,8 @@ class ChipResetTests(unittest.TestCase):
                             access('writew', 0x03000dd0, 1)
                             self.assertEqual(access('readw', base + 4), 1)
                         access('writeb', 0x03000100, 0xa5)
-                        access('writeb', 0x03000f14, 0xff)
+                        access('writeb', 0x03000f1c, 4)  # Enable TX on the mapped UART.
+                        self.assertEqual(access('readb', 0x03000f14), 0x0c)
                         for op, offset, value in (
                             ('writeb', 0, 0x45), ('writeb', 0, 0xc5),
                             ('writew', 4, 0x085f), ('writew', 12, 0x041f),
@@ -125,7 +126,7 @@ class ChipResetTests(unittest.TestCase):
                         self.assertEqual(state, 1)
                         for address in (0x10000018, 0x1000001c, 0x10000020):
                             self.assertEqual(access('readl', address), 0)
-                        self.assertEqual(access('readb', 0x03000f14), 0)
+                        self.assertEqual(access('readb', 0x03000f14), 0x08)
                         for address in masks:
                             self.assertEqual(access('readw', address), 0)
                         for offset in ([0, 4, 0x30] if banks == 3 else [0, 4]):
