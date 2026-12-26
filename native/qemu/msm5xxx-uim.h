@@ -24,7 +24,7 @@ typedef struct {
     MSM5xxxUIMImage image;
     uint16_t directory, file;
     uint8_t header[5], data[255];
-    unsigned received;
+    unsigned received, record;
     bool verified;
     bool (*save)(void *opaque, const MSM5xxxUIMImage *image);
     void *opaque;

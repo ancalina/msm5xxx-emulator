@@ -14,8 +14,11 @@ typedef struct {
 static CardFile lookup(MSM5xxxUIM *card, uint16_t id)
 {
     MSM5xxxUIMImage *image = &card->image;
+    if (card->directory == MF && id == 0x2fe2) {
+        return (CardFile){ NULL, 10, 0, false }; /* Unassigned ICCID. */
+    }
     if (card->directory == TELECOM && id == 0x6f3a) {
-        return (CardFile){ image->records.contacts[0], sizeof(image->records.contacts),
+        return (CardFile){ (uint8_t *)image->records.contacts, sizeof(image->records.contacts),
                            sizeof(image->records.contacts[0]), true };
     }
     if (card->directory == CDMA) {
@@ -23,7 +26,7 @@ static CardFile lookup(MSM5xxxUIM *card, uint16_t id)
         case 0x6f22: return (CardFile){ image->imsi_m, 10, 0, false };
         case 0x6f23: return (CardFile){ image->imsi_t, 10, 0, false };
         case 0x6f28: return (CardFile){ image->home, 5, 5, false };
-        case 0x6f3c: return (CardFile){ image->records.sms[0], sizeof(image->records.sms),
+        case 0x6f3c: return (CardFile){ (uint8_t *)image->records.sms, sizeof(image->records.sms),
                                         sizeof(image->records.sms[0]), true };
         case 0x6f44: return (CardFile){ image->mdn, 11, 11, false };
         /* Unprogrammed files have no keys, operator name or assigned ID. */
@@ -42,7 +45,7 @@ size_t msm5xxx_uim_reset(MSM5xxxUIM *card, uint8_t *reply)
     card->directory = MF;
     card->file = 0;
     card->verified = false;
-    card->received = 0;
+    card->received = card->record = 0;
     reply[0] = 0x3b; /* Direct convention, default T=0, no historical bytes. */
     reply[1] = 0;
     return 2;
@@ -82,12 +85,12 @@ static size_t describe(MSM5xxxUIM *card, uint8_t *reply, unsigned count)
                (file.writable ? (protected_card(card) ? 1 : 0) : 15);
         f[9] = f[10] = 0xff;
         f[11] = 1;
-        f[13] = file.record ? 1 : 0;
+        f[13] = id == 0x6f21 ? 3 : file.record ? 1 : 0;
         f[14] = file.record;
     } else {
         f[13] = protected_card(card) ? 0 : 0x80;
         f[14] = id == MF ? 2 : 0;
-        f[15] = id == TELECOM ? 1 : id == CDMA ? 12 : 0;
+        f[15] = id == CDMA ? 11 : 1;
         f[16] = 1;
         f[18] = 0x80 | card->image.attempts;
     }
@@ -120,6 +123,7 @@ static size_t command(MSM5xxxUIM *card, uint8_t *reply)
     uint8_t ins = card->header[1], p1 = card->header[2], p2 = card->header[3];
     unsigned count = card->header[4] ? card->header[4] : 256;
     unsigned offset = (p1 << 8) | p2;
+    unsigned record = card->record;
     CardFile file = lookup(card, card->file);
 
     switch (ins) {
@@ -133,6 +137,7 @@ static size_t command(MSM5xxxUIM *card, uint8_t *reply)
         if (!lookup(card, id).size) {
             return status(reply, 0x9404);
         }
+        card->record = 0;
         card->file = id;
         return status(reply, 0x9f0f);
     }
@@ -157,13 +162,29 @@ static size_t command(MSM5xxxUIM *card, uint8_t *reply)
             return status(reply, 0x9408);
         }
     } else { /* READ RECORD / UPDATE RECORD */
-        if (!file.record || !p1 || p2 != 4) {
+        if (!file.record) {
             return status(reply, 0x9408);
+        }
+        unsigned records = file.size / file.record;
+        if (p2 == 4) {
+            record = p1 ? p1 : record;
+        } else if (!p1 && p2 == 2) {
+            record++;
+        } else if (!p1 && p2 == 3) {
+            record = record ? record - 1 : records;
+        } else {
+            return status(reply, 0x6b00);
+        }
+        if (card->file == 0x6f21 && p2 != 4) {
+            record = 1; /* Single cyclic counter. */
+        }
+        if (!record || record > records) {
+            return status(reply, 0x9402);
         }
         if (count != file.record) {
             return status(reply, 0x6700);
         }
-        offset = (p1 - 1) * file.record;
+        offset = (record - 1) * file.record;
     }
     if (offset + count > file.size) {
         return status(reply, 0x9402);
@@ -179,13 +200,15 @@ static size_t command(MSM5xxxUIM *card, uint8_t *reply)
             memcpy(file.data + offset, old, count);
             return status(reply, 0x9240);
         }
+        card->record = record;
         return status(reply, 0x9000);
     }
+    card->record = record;
     reply[0] = ins;
     if (file.data) {
         memcpy(reply + 1, file.data + offset, count);
     } else {
-        memset(reply + 1, 0, count);
+        memset(reply + 1, card->file == 0x2fe2 ? 0xff : 0, count);
     }
     return 1 + count + status(reply + 1 + count, 0x9000);
 }
@@ -207,7 +230,7 @@ size_t msm5xxx_uim_tx(MSM5xxxUIM *card, uint8_t byte, uint8_t *reply)
             return command(card, reply);
         case 0xa4: case 0x20: case 0xdc: case 0xde:
             if (!h[4] || (h[1] == 0xa4 && h[4] != 2) ||
-                (h[1] == 0x20 && h[4] != 8)) {
+                ((h[1] == 0x20 || h[1] == 0xde) && h[4] != 8)) {
                 return status(reply, 0x6700);
             }
             if (h[1] == 0x20 && (h[2] || h[3] != 1)) {
