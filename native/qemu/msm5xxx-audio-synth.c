@@ -9,7 +9,7 @@
 #define MSM5XXX_AUDIO_RELEASE_FRAMES 882u
 #define MSM5XXX_AUDIO_TIMBRE_MODULATION_SCALE 65536
 
-static int16_t audio_timbre_waves[8][MSM5XXX_MA5_WAVEFORM_BINS];
+static int16_t audio_timbre_waves[32][MSM5XXX_MA5_WAVEFORM_BINS];
 static bool audio_timbre_waves_initialized;
 
 static void
@@ -20,7 +20,7 @@ audio_timbre_waves_init(void)
     if (audio_timbre_waves_initialized) {
         return;
     }
-    for (waveform = 0u; waveform < 8u; waveform++) {
+    for (waveform = 0u; waveform < 32u; waveform++) {
         if (!msm5xxx_ma5_waveform_build((uint8_t)waveform,
                                         audio_timbre_waves[waveform],
                                         MSM5XXX_MA5_WAVEFORM_BINS)) {
@@ -199,7 +199,7 @@ audio_timbre_operator(MSM5xxxAudioVoice *voice, size_t index,
     if (!voice->timbre_operator_feedback_valid) {
         sample = audio_sine(phase);
     } else {
-        sample = audio_timbre_waves[voice->timbre_waveform[index] & 7u]
+        sample = audio_timbre_waves[voice->timbre_waveform[index] & 31u]
                  [(phase >> 22u) & 1023u];
     }
 
@@ -366,9 +366,10 @@ audio_timbre_valid(const MSM5xxxAudioEvent *event)
     unsigned expected_operators;
 
     if (event->timbre_decay_threshold_valid &&
-        (!event->timbre_valid || event->timbre_operator_count != 2u ||
+        (!event->timbre_valid ||
          (!event->timbre_operator_feedback_valid &&
-          event->timbre_algorithm != 0u))) {
+          (event->timbre_operator_count != 2u ||
+           event->timbre_algorithm != 0u)))) {
         return false;
     }
     if (!event->timbre_valid) {
@@ -394,7 +395,8 @@ audio_timbre_valid(const MSM5xxxAudioEvent *event)
         return false;
     }
     for (index = 0u; index < event->timbre_operator_count; index++) {
-        if (event->timbre_waveform[index] > 7u ||
+        if (event->timbre_waveform[index] >
+                (event->timbre_operator_feedback_valid ? 31u : 7u) ||
             event->timbre_operator_feedback[index] > 7u ||
             (event->timbre_operator_feedback_valid &&
              event->timbre_operator_feedback[index] != 0u &&
@@ -456,7 +458,8 @@ audio_release(MSM5xxxAudioVoice *voice)
         if (voice->timbre_valid) {
             for (index = 0u; index < MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT;
                  index++) {
-                if (voice->timbre_envelope_state[index] != 0u) {
+                if (voice->timbre_envelope_state[index] != 0u &&
+                    !(voice->timbre_ignore_key_off & (1u << index))) {
                     voice->timbre_envelope_state[index] = 1u;
                 }
             }
@@ -819,6 +822,7 @@ msm5xxx_audio_synth_event(MSM5xxxAudioSynth *synth,
         voice->timbre_algorithm = event->timbre_algorithm;
         voice->timbre_operator_count = event->timbre_operator_count;
         voice->timbre_feedback = event->timbre_feedback;
+        voice->timbre_ignore_key_off = event->timbre_ignore_key_off;
         voice->timbre_operator_feedback_valid =
             event->timbre_operator_feedback_valid;
         memcpy(voice->timbre_waveform, event->timbre_waveform,
@@ -859,7 +863,9 @@ msm5xxx_audio_synth_event(MSM5xxxAudioSynth *synth,
     case MSM5XXX_AUDIO_EVENT_CONTROL:
         for (index = 0u; index < MSM5XXX_AUDIO_VOICE_COUNT; index++) {
             voice = &synth->voice[index];
-            if (!voice->active || voice->channel != event->channel) {
+            if (!voice->active || voice->channel != event->channel ||
+                (event->control_one_voice &&
+                 voice->voice_id != event->voice_id)) {
                 continue;
             }
             voice->volume = event->volume;

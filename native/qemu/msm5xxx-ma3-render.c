@@ -6,6 +6,7 @@
 #include <string.h>
 
 #define MA3_FM_SLOT_COUNT 32u
+#define MA3_VOICE_ID(slot) ((uint8_t)((slot) + 1u)) /* the synth reads 0 as "any" */
 #define MA3_WT_SLOT_FIRST 32u
 #define MA3_REGISTER_FM_FIRST 0u
 #define MA3_REGISTER_FM_EXT 224u
@@ -18,41 +19,45 @@ static uint8_t ma3_scale_7bit(uint8_t value)
     return (uint8_t)(scaled > 127u ? 127u : scaled);
 }
 
-static bool ma3_pitch_to_note(uint16_t pitch, unsigned base_octave,
-                              uint8_t *note)
+uint8_t msm5xxx_ma3_volume_gain(uint8_t value)
 {
-    unsigned fnum;
-    unsigned block;
-    double freq;
-    double midi;
-    long rounded;
+    unsigned code = value & 0x7cu ? (value & 0x7cu) + 3u : 0u;
 
-    if (note == NULL) {
+    return (uint8_t)((code * code + 63u) / 127u);
+}
+
+uint32_t msm5xxx_ma3_bend_q16(const MSM5xxxMA3Audio *device, unsigned channel)
+{
+    uint32_t bend = ((uint32_t)(device->reg[192u + channel * 2u] & 31u) << 13) |
+                    ((uint32_t)(device->reg[193u + channel * 2u] & 126u) << 6);
+
+    return bend ? bend : UINT32_C(65536); /* not programmed yet */
+}
+
+static uint32_t ma3_bent_step(uint32_t step, uint32_t bend_q16)
+{
+    uint64_t bent = (uint64_t)step * bend_q16 >> 16;
+
+    return bent > UINT32_MAX ? UINT32_MAX : (uint32_t)bent;
+}
+
+static bool ma3_pitch_to_step(unsigned fnum, unsigned octave,
+                              uint32_t *step, uint8_t *note)
+{
+    /* FM F-numbers are linear: f = fnum * 2^octave * 48 kHz / 2^20. */
+    double freq = ldexp((double)fnum, (int)octave) * 48000.0 / 1048576.0;
+    double midi;
+
+    if (fnum == 0u) {
         return false;
     }
-    fnum = (unsigned)(pitch & 0x007fu) |
-           (unsigned)((pitch >> 3) & 0x0380u);
-    block = (unsigned)(pitch >> 7) & 7u;
-    /* Firmware pitch words encode (1024 + fnum) * 2^(block + 1)
-     * in the sequencer's 48 kHz fixed-point scale. */
-    freq = ldexp((double)(1024u + fnum),
-                 (int)block + 1 - (int)base_octave) /
-           (4096.0 * 4096.0 / (48000.0 * 256.0));
-    if (!isfinite(freq) || freq <= 0.0) {
-        return false;
-    }
-    midi = 69.0 + 12.0 * log2(freq / 440.0);
-    rounded = lround(midi);
-    if (rounded < 0) {
-        rounded = 0;
-    } else if (rounded > 127) {
-        rounded = 127;
-    }
-    *note = (uint8_t)rounded;
+    *step = (uint32_t)(freq * 4294967296.0 / MSM5XXX_AUDIO_SAMPLE_RATE + 0.5);
+    midi = floor(69.5 + 12.0 * log2(freq / 440.0));
+    *note = (uint8_t)(midi < 0.0 ? 0.0 : midi > 127.0 ? 127.0 : midi);
     return true;
 }
 
-static uint32_t ma3_eg_factor_q30(unsigned setting, unsigned offset)
+uint32_t msm5xxx_ma3_eg_factor_q30(unsigned setting, unsigned offset)
 {
     static const double base_ms[4] = {5.25, 4.2, 3.5, 3.0};
     unsigned rate;
@@ -76,7 +81,7 @@ static uint32_t ma3_eg_factor_q30(unsigned setting, unsigned offset)
     return (uint32_t)floor(factor * (UINT32_C(1) << 30u) + 0.5);
 }
 
-static uint32_t ma3_sustain_threshold(unsigned level)
+uint32_t msm5xxx_ma3_sustain_threshold(unsigned level)
 {
     double attenuation = level == 15u ? 93.0 : 3.0 * level;
     double threshold = pow(10.0, -attenuation / 20.0) * 2147483648.0;
@@ -97,6 +102,7 @@ static bool ma3_decode_voice(const MSM5xxxMA3Audio *device,
     unsigned fnum;
     unsigned block;
     unsigned key_scale;
+    int adjusted;
     bool half_multiplier = false;
     const uint8_t *patch;
 
@@ -108,20 +114,18 @@ static bool ma3_decode_voice(const MSM5xxxMA3Audio *device,
         return false;
     }
     patch = device->memory + address;
-    if ((patch[0] & 0x80u) == 0u) {
-        renderer->reject_reason =
-            MSM5XXX_MA3_RENDER_UNSUPPORTED_ROM_VOICE;
-        renderer->unsupported_rom_voices++;
-        return false;
-    }
     algorithm = patch[1] & 7u;
     operator_count = algorithm < 2u ? 2u : 4u;
 
     fnum = (unsigned)(pitch & 0x007fu) |
            (unsigned)((pitch >> 3) & 0x0380u);
     block = (unsigned)(pitch >> 7) & 7u;
+    /* Base octave offsets are +1, 0, -1 and -2. */
+    adjusted = (int)block + 1 - (int)(patch[0] & 3u);
+    block = adjusted < 0 ? 0u : adjusted > 7 ? 7u : (unsigned)adjusted;
     key_scale = 2u * block + (fnum >> 9);
-    if (!ma3_pitch_to_note(pitch, patch[0] & 3u, &event->note)) {
+    if (!ma3_pitch_to_step(fnum, block, &event->direct_phase_step,
+                           &event->note)) {
         renderer->reject_reason = MSM5XXX_MA3_RENDER_INVALID_PITCH;
         renderer->invalid_pitches++;
         return false;
@@ -131,7 +135,7 @@ static bool ma3_decode_voice(const MSM5xxxMA3Audio *device,
     event->timbre_algorithm = (uint8_t)algorithm;
     event->timbre_operator_count = (uint8_t)operator_count;
     event->timbre_operator_feedback_valid = true;
-    event->timbre_decay_threshold_valid = operator_count == 2u;
+    event->timbre_decay_threshold_valid = true;
     for (index = 0u; index < operator_count; index++) {
         const uint8_t *op = patch + 2u + index * 7u;
         unsigned sustain_level = op[2] & 0x0fu;
@@ -149,16 +153,18 @@ static bool ma3_decode_voice(const MSM5xxxMA3Audio *device,
         unsigned ksl_steps;
         unsigned total_level = (op[3] >> 2) & 0x3fu;
 
-        if (waveform > 7u) {
+        if (waveform == 15u || waveform == 23u || waveform == 31u) {
             renderer->reject_reason = MSM5XXX_MA3_RENDER_UNSUPPORTED_WAVEFORM;
             renderer->unsupported_waveforms++;
             return false;
         }
-        if (feedback != 0u && index != 0u &&
-            !(algorithm == 5u && index == 2u)) {
-            renderer->reject_reason = MSM5XXX_MA3_RENDER_UNSUPPORTED_ALGORITHM;
-            renderer->unsupported_algorithms++;
-            return false;
+        /* Real ring tones leave feedback bits set on operators without a
+         * modelled feedback path; play the note without them. */
+        if (index != 0u && !(algorithm == 5u && index == 2u)) {
+            feedback = 0u;
+        }
+        if (op[0] & 8u) {
+            event->timbre_ignore_key_off |= (uint8_t)(1u << index);
         }
         event->timbre_waveform[index] = (uint8_t)waveform;
         event->timbre_operator_feedback[index] = (uint8_t)feedback;
@@ -180,26 +186,23 @@ static bool ma3_decode_voice(const MSM5xxxMA3Audio *device,
             msm5xxx_ma5_fm_attack_step(attack_rate, rate_offset,
                                        MSM5XXX_AUDIO_SAMPLE_RATE);
         event->timbre_decay_factor[index] =
-            ma3_eg_factor_q30(decay_rate, rate_offset);
+            msm5xxx_ma3_eg_factor_q30(decay_rate, rate_offset);
         event->timbre_sustain_factor[index] =
-            ma3_eg_factor_q30(sustain_rate, rate_offset);
+            msm5xxx_ma3_eg_factor_q30(sustain_rate, rate_offset);
         event->timbre_release_factor[index] =
-            ma3_eg_factor_q30(release_rate, rate_offset);
-        if (operator_count == 2u) {
-            event->timbre_decay_threshold[index] =
-                ma3_sustain_threshold(sustain_level);
+            msm5xxx_ma3_eg_factor_q30(release_rate, rate_offset);
+        if (event->timbre_release_factor[index] == UINT32_C(1) << 30u) {
+            event->timbre_release_factor[index]--; /* rate 0: practically held */
         }
+        event->timbre_decay_threshold[index] =
+            msm5xxx_ma3_sustain_threshold(sustain_level);
     }
     if (half_multiplier) {
-        if (event->note < 12u) {
-            renderer->reject_reason = MSM5XXX_MA3_RENDER_INVALID_PITCH;
-            renderer->invalid_pitches++;
-            return false;
-        }
-        event->note = (uint8_t)(event->note - 12u);
+        event->direct_phase_step /= 2u;
         for (index = 0u; index < operator_count; index++) {
             event->timbre_multiplier[index] =
-                (uint8_t)(event->timbre_multiplier[index] * 2u);
+                (uint8_t)((patch[2u + index * 7u + 5u] >> 4) == 0u ? 1u :
+                          event->timbre_multiplier[index] * 2u);
         }
     }
     return true;
@@ -242,15 +245,11 @@ static void ma3_fill_channel_event(const MSM5xxxMA3Audio *device,
                                    MSM5xxxAudioEvent *event,
                                    uint8_t channel)
 {
-    unsigned bend = 8192u;
-
     event->channel = channel;
-    event->volume = ma3_scale_7bit(device->reg[144u + channel]);
+    event->volume = msm5xxx_ma3_volume_gain(device->reg[144u + channel]);
     event->pan = ma3_scale_7bit(device->reg[160u + channel]);
     event->expression = 127u;
-    bend = ((unsigned)(device->reg[192u + channel * 2u] & 0x7fu) << 7) |
-           (unsigned)(device->reg[193u + channel * 2u] & 0x7fu);
-    event->pitch_bend = (uint8_t)(bend >> 7);
+    event->pitch_bend = 64u; /* bend is folded into the phase step */
 }
 
 static bool ma3_emit_note(MSM5xxxMA3Renderer *renderer,
@@ -277,8 +276,8 @@ static bool ma3_emit_note(MSM5xxxMA3Renderer *renderer,
                        (device->reg[base + 4u] & 0x7fu));
     memset(&event, 0, sizeof(event));
     event.kind = MSM5XXX_AUDIO_EVENT_NOTE_ON;
-    event.voice_id = (uint8_t)slot;
-    event.velocity = ma3_scale_7bit(device->reg[base + 2u]);
+    event.voice_id = MA3_VOICE_ID(slot);
+    event.velocity = msm5xxx_ma3_volume_gain(device->reg[base + 2u]);
     if (event.velocity == 0u) {
         event.velocity = 1u;
     }
@@ -286,6 +285,9 @@ static bool ma3_emit_note(MSM5xxxMA3Renderer *renderer,
     if (!ma3_decode_voice(device, address, pitch, &event, renderer)) {
         return false;
     }
+    renderer->voice[slot].phase_step = event.direct_phase_step;
+    event.direct_phase_step = ma3_bent_step(
+        event.direct_phase_step, msm5xxx_ma3_bend_q16(device, channel));
     if (!msm5xxx_audio_synth_event(synth, operation->timestamp_ns, &event)) {
         renderer->reject_reason = MSM5XXX_MA3_RENDER_SYNTH_REJECTED;
         return false;
@@ -315,7 +317,7 @@ static bool ma3_emit_note_off(MSM5xxxMA3Renderer *renderer,
     }
     memset(&event, 0, sizeof(event));
     event.kind = MSM5XXX_AUDIO_EVENT_NOTE_OFF;
-    event.voice_id = (uint8_t)slot;
+    event.voice_id = MA3_VOICE_ID(slot);
     event.channel = voice->channel;
     event.note = voice->note;
     event.volume = 127u;
@@ -336,17 +338,28 @@ static bool ma3_emit_control(MSM5xxxMA3Renderer *renderer,
                              const MSM5xxxMA3Operation *operation,
                              MSM5xxxAudioSynth *synth, uint8_t channel)
 {
-    MSM5xxxAudioEvent event;
+    uint32_t bend = msm5xxx_ma3_bend_q16(device, channel);
+    unsigned slot;
 
-    memset(&event, 0, sizeof(event));
-    event.kind = MSM5XXX_AUDIO_EVENT_CONTROL;
-    ma3_fill_channel_event(device, &event, channel);
-    event.note = 0u;
-    event.velocity = 0u;
-    event.pitch_bend = event.pitch_bend > 127u ? 127u : event.pitch_bend;
-    if (!msm5xxx_audio_synth_event(synth, operation->timestamp_ns, &event)) {
-        renderer->reject_reason = MSM5XXX_MA3_RENDER_SYNTH_REJECTED;
-        return false;
+    /* Released voices still ring, so follow the slot's last channel. */
+    for (slot = 0u; slot < MA3_FM_SLOT_COUNT; slot++) {
+        const MSM5xxxMA3RenderVoice *voice = &renderer->voice[slot];
+        MSM5xxxAudioEvent event;
+
+        if (voice->phase_step == 0u || voice->channel != channel) {
+            continue;
+        }
+        memset(&event, 0, sizeof(event));
+        event.kind = MSM5XXX_AUDIO_EVENT_CONTROL;
+        event.voice_id = MA3_VOICE_ID(slot);
+        event.control_one_voice = true;
+        event.direct_phase_step = ma3_bent_step(voice->phase_step, bend);
+        ma3_fill_channel_event(device, &event, channel);
+        if (!msm5xxx_audio_synth_event(synth, operation->timestamp_ns,
+                                       &event)) {
+            renderer->reject_reason = MSM5XXX_MA3_RENDER_SYNTH_REJECTED;
+            return false;
+        }
     }
     renderer->reject_reason = MSM5XXX_MA3_RENDER_OK;
     return true;

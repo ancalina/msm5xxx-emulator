@@ -38,6 +38,22 @@ typedef struct MSM5xxxMA3StreamVoice {
     bool active;
     bool decoded_valid;
     MSM5xxxMA2AdpcmDecoder decoder;
+    /* A sampled note plays once or loops through RAM under an envelope;
+     * a stream voice instead reads a page the firmware keeps refilling. */
+    bool note;
+    bool ignore_key_off;
+    uint8_t envelope_state;
+    uint32_t position;
+    uint32_t loop;
+    uint32_t end;
+    uint32_t envelope;
+    uint32_t attack_step;
+    uint32_t decay_factor;
+    uint32_t sustain_factor;
+    uint32_t release_factor;
+    uint32_t sustain_threshold;
+    uint32_t level_gain;
+    MSM5xxxMA2AdpcmDecoder loop_decoder;
 } MSM5xxxMA3StreamVoice;
 
 typedef struct MSM5xxxMA3StreamEngine {
