@@ -290,7 +290,7 @@ typedef struct {
     void *boot_rex_deadline, *boot_legacy_deadline, *boot_legacy_key_deadline;
     bool boot_legacy_map;
     unsigned signal_memory_count;
-    bool external_indexed_18;
+    bool external_indexed_18, primary_x16_page_program;
     bool external_lcd_18_window, external_lcd_18_dcs;
     unsigned external_lcd_18_register_offset;
     CharFrontend audio_stream_chr;
@@ -470,11 +470,19 @@ static void msm5xxx_poc_a80_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_watchdog_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_external_lcd_18_window_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_external_lcd_register_reset(void *opaque) { assert(false); }
+static void msm5xxx_poc_page_nor_reset(void *opaque) { assert(false); }
+static unsigned page_reset_removals;
 static void msm5xxx_poc_indexed_18_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_reset(void *opaque) { (void)opaque; assert(false); }
 static void memory_region_unref(void *region) { (void)region; }
 static void qemu_unregister_reset(void (*reset)(void *), void *opaque) {
-    assert(reset == msm5xxx_poc_reset && opaque == &s);
+    assert(opaque == &s);
+    if (reset == msm5xxx_poc_page_nor_reset) {
+        assert(s.primary_x16_page_program);
+        page_reset_removals++;
+    } else {
+        assert(reset == msm5xxx_poc_reset);
+    }
 }
 static bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *state,
                                       uint64_t now) { assert(false); return false; }
@@ -749,8 +757,10 @@ int main(void) {
     assert(!s.ma3_gpio_irq_qualified && !s.ma3_gpio_irq_level &&
            !s.ma3_gpio_irq_callback_seen);
     assert(s.rex_irq_pending[1] == 0x4000);
+    s.primary_x16_page_program = true;
     lifecycle_lock = true;
     msm5xxx_poc_instance_finalize(&s);
+    assert(page_reset_removals == 1);
     lifecycle_lock = false;
     return 0;
 }

@@ -403,7 +403,8 @@ bool msm5xxx_ma5_device_set_target_rate(MSM5xxxMA5Device *device,
 static bool ma5_pll_supported(int b30, int b31)
 {
     static const uint8_t pairs[][2] = {
-        {0x14, 0x4b}, {0x95, 0x51}, {0x0c, 0x2d}, {0x10, 0x3c},
+        {0x14, 0x4b}, {0x94, 0x4b}, {0x95, 0x51},
+        {0x0c, 0x2d}, {0x10, 0x3c},
     };
 
     for (size_t i = 0; i < sizeof(pairs) / sizeof(pairs[0]); i++) {

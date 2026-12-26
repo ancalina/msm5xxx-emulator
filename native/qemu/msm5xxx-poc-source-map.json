@@ -911,7 +911,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "66df43c0696a134a",
+    "d6c09c491271b032",
     ""
   ],
   [
@@ -1016,7 +1016,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "60588b6a0a1b0bd9",
+    "9d906a772cd67371",
     ""
   ],
   "\n\nstatic void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);",
@@ -1027,7 +1027,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "0549863cdc5d0605",
+    "04602858970d8180",
     "static "
   ],
   "\n\nstatic bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);",
@@ -1341,7 +1341,7 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "7cff2b22f01541ce",
+    "50477120aa07a714",
     ""
   ],
   [
@@ -1401,17 +1401,17 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "1d06255de650f138",
+    "ee331d104a0f25e1",
     ""
   ],
   [
     "msm5xxx-poc-input.c",
-    "9528dd1cdce2379b",
+    "99e6701cca6f38e6",
     ""
   ],
   [
     "msm5xxx-poc-input.c",
-    "0042fcae855e47da",
+    "853c9b9e39b48214",
     "static "
   ],
   [
@@ -1821,7 +1821,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "6198f2e01981fea0",
+    "fdff87644394451e",
     ""
   ],
   [
@@ -1866,7 +1866,7 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "75a1b043a91e66ef",
+    "3d7bb627a2d004f9",
     ""
   ],
   [
@@ -2516,6 +2516,26 @@
   [
     "msm5xxx-poc.c",
     "cb8cbce1930adf03",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "89d8ffd645d81313",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "56eab1af4e0719ce",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "ec46b15d684ea381",
+    ""
+  ],
+  [
+    "msm5xxx-poc.c",
+    "2a68037e7c4ff78d",
     ""
   ],
   [
@@ -3511,7 +3531,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "070213ae32013298",
+    "1343ccf4ffc41ec5",
     ""
   ],
   [
@@ -3683,24 +3703,24 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "10b8518346e75603",
+    "5a1b95b885e226f7",
     ""
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "6ac4e374b1f31d1d",
+    "ccf1f8222c329022",
     ""
   ],
   "\n\nstatic uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,\n                                         unsigned size);",
   "\nstatic void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,\n                                       uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "333b5321dc4fb64c",
+    "b242e54d5202410d",
     ""
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "7e8b24ba8f60908b",
+    "9b2d0c8106c03289",
     ""
   ],
   [
@@ -3710,7 +3730,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "86aaf068275ab96c",
+    "4fc8b2761b5bc781",
     "static "
   ],
   [
@@ -3720,7 +3740,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "2dfc0ad8bc697477",
+    "fee269635560631d",
     "static "
   ],
   [
@@ -4075,7 +4095,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1ed1356bcee7ed9e",
+    "46b3dc5a6bdc1b1e",
     ""
   ],
   [
@@ -4150,7 +4170,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "fdbb4aab78d7d7d3",
+    "e63b350729e11bd9",
     "static "
   ],
   [
@@ -4265,7 +4285,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "1129336f31f1d6d9",
+    "d140107d944a4dd4",
     ""
   ],
   [
@@ -4470,7 +4490,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1757b229743ae291",
+    "628fb83a1334467c",
     "static "
   ],
   [
@@ -5420,12 +5440,12 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "355f119df1ec95a1",
+    "e6685538764a57b2",
     "static "
   ],
   [
     "msm5xxx-poc-input.c",
-    "7798d9b4e3c5fc14",
+    "1699ac80b095ee14",
     "static "
   ],
   [
@@ -5485,12 +5505,12 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "f265e75d5def49d5",
+    "62bd2780049bf92e",
     ""
   ],
   [
     "msm5xxx-poc.c",
-    "04c62147bf02a0be",
+    "c96302328746f39a",
     ""
   ],
   [
@@ -5565,7 +5585,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "5bbf3a38d4c90ce8",
+    "5851519a37473db8",
     ""
   ],
   [

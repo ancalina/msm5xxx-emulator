@@ -339,27 +339,42 @@ const MemoryRegionOps msm5xxx_poc_sbi_a80_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: 98d7e446c1e1f8a7 */
-/* split-source: 10b8518346e75603 */
+/* split-source: 5a1b95b885e226f7 */
 
 
-static uint32_t msm5xxx_poc_pmic_offset(MSM5xxxPOCMachineState *s, unsigned n)
-{
-    static const uint32_t offsets[2][3] = {
-        { 0x6e8, 0x720, 0x6f4 }, { 0x668, 0x668, 0x678 }
-    };
-    return offsets[s->pmic_control_variant == 1 || s->pmic_control_variant == 2][n];
-}
-/* split-source-end: 10b8518346e75603 */
-/* split-source: 6ac4e374b1f31d1d */
+typedef struct PmicPins {
+    uint16_t output, input, direction, select_port;
+    uint8_t width, data, clock, select;
+} PmicPins;
+
+/* Separate select uses an active-high strobe and paired R/W bits. */
+static const PmicPins pmic_pins[] = {
+    { 0x6e8, 0x720, 0x6f4, 0x6e8, 4, 9, 10, 16 },
+    { 0x668, 0x668, 0x678, 0x668, 2, 3, 4, 1 },
+    { 0x668, 0x668, 0x678, 0x668, 2, 3, 4, 2 },
+    { 0x6e8, 0x720, 0x6f4, 0x6e8, 4, 18, 19, 16 },
+    { 0x724, 0x724, 0x730, 0x728, 2, 14, 8, 9 },
+};
+/* split-source-end: 5a1b95b885e226f7 */
+/* split-source: ccf1f8222c329022 */
 
 
 static void msm5xxx_poc_pmic_control_reset(void *opaque)
 {
     MSM5xxxPOCMachineState *s = opaque;
-    msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
+    const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
+
+    if (pins->select_port != pins->output) {
+        msm5xxx_pmic_serial_reset(&s->pmic_serial, NULL);
+        s->pmic_serial.paired_command = true;
+        /* shortcut: only the power status is known until more readers are traced. */
+        s->pmic_serial.registers[0x20] = s->pmic_control_defaults[0];
+    } else {
+        msm5xxx_pmic_serial_reset(&s->pmic_serial, s->pmic_control_defaults);
+    }
 }
-/* split-source-end: 6ac4e374b1f31d1d */
-/* split-source: 333b5321dc4fb64c */
+/* split-source-end: ccf1f8222c329022 */
+/* split-source: b242e54d5202410d */
 
 
 static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
@@ -369,16 +384,15 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = context->machine;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     uint32_t address = context->offset + offset;
-    uint32_t input = msm5xxx_poc_pmic_offset(s, 1);
-    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
-    unsigned data_bit = s->pmic_control_variant == 3 ? 18 : halfword ? 3 : 9;
-    bool output = msm5xxx_poc_backing_read(msm,
-        msm5xxx_poc_pmic_offset(s, 2), halfword ? 2 : 4) & (1u << data_bit);
+    const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
+    unsigned data_bit = pins->data;
+    bool output = msm5xxx_poc_backing_read(msm, pins->direction, pins->width) &
+                  (1u << data_bit);
     bool high;
     uint64_t value;
-    uint32_t byte = input + data_bit / 8;
+    uint32_t byte = pins->input + data_bit / 8;
 
-    if (!halfword && context->offset == 0x720) {
+    if (context->offset == 0x720) {
         value = msm5xxx_poc_gpio_bank_read(s, offset, size);
     } else {
         value = msm5xxx_poc_backing_read(msm, address, size);
@@ -393,8 +407,8 @@ static uint64_t msm5xxx_poc_pmic_control_read(void *opaque, hwaddr offset,
     }
     return value;
 }
-/* split-source-end: 333b5321dc4fb64c */
-/* split-source: 7e8b24ba8f60908b */
+/* split-source-end: b242e54d5202410d */
+/* split-source: 9b2d0c8106c03289 */
 
 
 static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
@@ -403,29 +417,32 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
     typeof(((MSM5xxxPOCMachineState *)0)->pmic_control_context[0]) *context = opaque;
     MSM5xxxPOCMachineState *s = context->machine;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
-    unsigned width = halfword ? 2 : 4;
-    uint32_t port = msm5xxx_poc_pmic_offset(s, 0);
-    uint32_t direction = msm5xxx_poc_pmic_offset(s, 2);
-    unsigned data = s->pmic_control_variant == 3 ? 18 : halfword ? 3 : 9;
-    unsigned clock = s->pmic_control_variant == 3 ? 19 : halfword ? 4 : 10;
-    unsigned select = halfword ? s->pmic_control_variant : 16;
+    const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
+    unsigned width = pins->width;
+    uint32_t port = pins->output;
+    uint32_t direction = pins->direction;
+    unsigned data = pins->data;
+    unsigned clock = pins->clock;
+    bool selected;
     uint32_t old_lines = msm5xxx_poc_backing_read(msm, port, width);
     uint32_t old_direction = msm5xxx_poc_backing_read(msm, direction, width);
     uint64_t reads = s->pmic_serial.reads, writes = s->pmic_serial.writes;
     uint32_t lines, dirs;
 
-    if (!halfword && context->offset == 0x720) {
+    if (context->offset == 0x720) {
         msm5xxx_poc_gpio_bank_write(s, offset, value, size);
         return;
     }
     msm5xxx_poc_backing_write(msm, context->offset + offset, value, size);
     lines = msm5xxx_poc_backing_read(msm, port, width);
     dirs = msm5xxx_poc_backing_read(msm, direction, width);
+    selected = pins->select_port == port ?
+        !(lines & (1u << pins->select)) :
+        (msm5xxx_poc_backing_read(msm, pins->select_port, width) & (1u << pins->select));
     msm5xxx_pmic_serial_step(&s->pmic_serial,
         old_lines & (1u << clock), lines & (1u << clock),
         old_direction & (1u << data), dirs & (1u << data),
-        lines & (1u << data), !(lines & (1u << select)));
+        lines & (1u << data), selected);
     if (s->pmic_serial.reads != reads || s->pmic_serial.writes != writes) {
         qemu_log_mask(LOG_UNIMP, "pmic-serial variant=%u %s reg=%02x value=%02x\n",
                       s->pmic_control_variant,
@@ -434,7 +451,7 @@ static void msm5xxx_poc_pmic_control_write(void *opaque, hwaddr offset,
                       s->pmic_serial.registers[s->pmic_serial.address]);
     }
 }
-/* split-source-end: 7e8b24ba8f60908b */
+/* split-source-end: 9b2d0c8106c03289 */
 /* split-source: 8b004ec086203764 */
 
 
@@ -446,14 +463,17 @@ static const MemoryRegionOps msm5xxx_poc_pmic_control_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4 },
 };
 /* split-source-end: 8b004ec086203764 */
-/* split-source: 86aaf068275ab96c */
+/* split-source: 4fc8b2761b5bc781 */
 
 
 void msm5xxx_poc_pmic_control_init(MachineState *machine,
                                          MSM5xxxPOCMachineState *s)
 {
-    bool halfword = s->pmic_control_variant == 1 || s->pmic_control_variant == 2;
-    unsigned width = halfword ? 2 : 4;
+    const PmicPins *pins = &pmic_pins[s->pmic_control_variant];
+    const uint16_t ports[] = { pins->output, pins->input == pins->output ?
+                               pins->select_port : pins->input, pins->direction };
+    unsigned width = pins->width;
+
     if (!s->pmic_control_enabled) {
         return;
     }
@@ -462,15 +482,15 @@ void msm5xxx_poc_pmic_control_init(MachineState *machine,
         exit(EXIT_FAILURE);
     }
     for (unsigned n = 0; n < 3; n++) {
-        uint32_t offset = msm5xxx_poc_pmic_offset(s, n);
-        if (n == 1 && halfword) {
+        uint32_t offset = ports[n];
+        if (n == 1 && offset == pins->output) {
             continue;
         }
         for (unsigned i = 0; i < width; i++) {
             MemoryRegionSection section = memory_region_find(get_system_memory(),
                 MSM5XXX_POC_MSM_BASE + offset + i, 1);
             bool conflict = section.mr != &s->msm &&
-                !(!halfword && n == 1 &&
+                !(offset == 0x720 && n == 1 &&
                   section.mr == &s->gpio_bank_region);
             memory_region_unref(section.mr);
             if (conflict) {
@@ -490,7 +510,7 @@ void msm5xxx_poc_pmic_control_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_pmic_control_reset, s);
     msm5xxx_poc_pmic_control_reset(s);
 }
-/* split-source-end: 86aaf068275ab96c */
+/* split-source-end: 4fc8b2761b5bc781 */
 /* split-source: a116bdfd5c813412 */
 
 
@@ -507,7 +527,7 @@ char *msm5xxx_poc_get_pmic_control(Object *obj, Error **errp)
     return g_string_free(value, false);
 }
 /* split-source-end: a116bdfd5c813412 */
-/* split-source: 2dfc0ad8bc697477 */
+/* split-source: fee269635560631d */
 
 
 void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
@@ -518,8 +538,8 @@ void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
         error_setg(errp, "pmic-control must be selected before realization");
         return;
     }
-    if (!value || strlen(value) != 18 || value[0] < '0' || value[0] > '3' || value[1] != ':') {
-        error_setg(errp, "pmic-control requires variant 0..3 and eight reset bytes");
+    if (!value || strlen(value) != 18 || value[0] < '0' || value[0] > '4' || value[1] != ':') {
+        error_setg(errp, "pmic-control requires variant 0..4 and eight reset bytes");
         return;
     }
     for (unsigned i = 0; i < 8; i++) {
@@ -530,12 +550,16 @@ void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp)
             return;
         }
         defaults[i] = high * 16 + low;
+        if (value[0] == '4' && i && defaults[i]) {
+            error_setg(errp, "paired PMIC only accepts one power status byte");
+            return;
+        }
     }
     memcpy(s->pmic_control_defaults, defaults, 8);
     s->pmic_control_variant = value[0] - '0';
     s->pmic_control_enabled = true;
 }
-/* split-source-end: 2dfc0ad8bc697477 */
+/* split-source-end: fee269635560631d */
 /* split-source: 2c7862f283cfb179 */
 
 

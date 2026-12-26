@@ -442,6 +442,15 @@ class DeviceStateMixin:
                     # strap byte; its other bits retain their seeded values.
                     if (label == "board status input"
                             and other_label == "stable MSM MMIO"
+                            and start == other_start == 0x0300072C
+                            and end == other_end == start + 1
+                            and config.board_status_input.mask in (1, 0x10)):
+                        from msm5xxx_emulator.detection.registry import device_domain
+                        detect_input = device_domain('input.rules').find_board_status_input
+                        if detect_input(available[:config.flash_size]) == config.board_status_input:
+                            continue
+                    if (label == "board status input"
+                            and other_label == "stable MSM MMIO"
                             and start == other_start == 0x03000694
                             and end == other_end == start + 1
                             and config.board_status_input.mask == 0x04):
@@ -867,11 +876,15 @@ class DeviceStateMixin:
                 self._lcd_secondary_panel = ArmPagePanel(profile["command_port"], profile)
                 self._lcd_secondary_reason = reason
         if self._lcd_secondary_panel is None:
-            sub565_port = device_domain('display.indexed_sub565').find_indexed_sub565_port(self.image)
-            if sub565_port is not None:
+            sub565 = device_domain('display.indexed_sub565').find_indexed_sub565(self.image)
+            if sub565 is not None:
                 from ..devices.display.indexed_sub565 import IndexedSub565
-                self._lcd_secondary_panel = IndexedSub565(sub565_port)
+                self._lcd_secondary_panel = IndexedSub565(**sub565)
                 self._lcd_secondary_reason = "indexed-sub565-awaiting-frame"
+            elif (gray := device_domain('display.gray_pair_window').find_gray_pair_window(self.image)) is not None:
+                from ..devices.display.gray_pair_window import GrayPairWindow
+                self._lcd_secondary_panel = GrayPairWindow(*gray)
+                self._lcd_secondary_reason = "gray-pair-awaiting-frame"
         indexed_cursor = find_indexed_byte_panel(self.image)
         self._lcd_indexed_byte_panel = (
             IndexedBytePanel(indexed_cursor) if indexed_cursor is not None else None)

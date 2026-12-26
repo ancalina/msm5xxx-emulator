@@ -4,6 +4,7 @@
 
 #include "system/memory.h"
 
-void msm5xxx_boot_status_nor_create(MemoryRegion *primary);
+void msm5xxx_boot_status_nor_create(MemoryRegion *primary, uint32_t base,
+                                   bool six_bit);
 
 #endif

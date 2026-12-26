@@ -119,6 +119,14 @@ class ColumnScanTests(unittest.TestCase):
                 sense = 31 ^ (1 << (4 - row if flip else row))
                 self.assertEqual(packets[-1], bytes((0x80, 1, column, sense)))
                 self.assertTrue(t.set_key(key, False))
+            t.board_status_snapshot = {"level": 0x10} if flip else None
+            t.board_status_peer_snapshot = None
+            self.assertFalse(t.can_set_key(7))
+            self.assertFalse(t.set_key(7, True))
+            if flip:
+                t.board_status_peer_snapshot = {"level": 0}
+            else:
+                t.board_status_snapshot = {"level": 0}
             self.assertTrue(t.can_set_key(7))
             for down in (True, False):
                 self.assertTrue(t.set_key(7, down))

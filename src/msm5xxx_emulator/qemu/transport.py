@@ -103,7 +103,6 @@ find_record_amd_x16_nor = device_domain('storage.rules').find_record_amd_x16_nor
 mapped_primary_intel_x16_nor_profile = device_domain('storage.rules').mapped_primary_intel_x16_nor_profile
 primary_probe_x16_nor_profile = device_domain('storage.rules').primary_probe_x16_nor_profile
 seeded_amd_x16_nor_profile = device_domain('storage.rules').seeded_amd_x16_nor_profile
-UPPER_FLASH_ADDRESS = device_domain('storage.upper_nor').UPPER_FLASH_ADDRESS
 UPPER_FLASH_SIZE = device_domain('storage.upper_nor').UPPER_FLASH_SIZE
 find_upper_amd_x16_nor = device_domain('storage.upper_nor').find_upper_amd_x16_nor
 from msm5xxx_emulator.devices.storage.nor import NORFlash
@@ -1080,14 +1079,16 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.audio_native = True
         ma3_indexed_ram_profile = device_domain('audio.selection').indexed_ram_profile(audio, self.config)
         ma5_property = None
-        ma5_auto_profile = False
+        ma5_auto_pcm = False
         ma5_auto_irq = False
         # A dump may continue into a RAM copy, whose addresses are not constants.
         ma5_image = source_prefix(detector_image, self.config.flash_size)
+        audio_upper_nor = upper_nor_enabled or device_domain('storage.upper_nor').upper_x16_blocks(
+            upper_x16_profile, None if audio is None else audio.get('base'))
         if experimental_ma5_byte_ns is not None:
             ma5_property, ma5_reason = qemu_ma5_readback_property(
                 ma5_image, self.config, experimental_ma5_byte_ns,
-                upper_nor_present=upper_nor_present,
+                upper_nor_present=audio_upper_nor,
                 clki_hz=experimental_ma5_clki_hz,
                 target_rate_hz=experimental_ma5_target_rate_hz)
             if ma5_property is not None:
@@ -1111,8 +1112,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         elif experimental_ma5_clki_hz is None:
             ma5_property, ma5_reason = qemu_ma5_temporary_auto_property(
                 ma5_image, self.config, audio_pcm=audio_pcm,
-                upper_nor_present=upper_nor_present)
-            ma5_auto_profile = audio_pcm and ma5_property is not None
+                upper_nor_present=audio_upper_nor)
+            ma5_auto_pcm = ma5_property is not None and audio_pcm
             if ma5_property is not None:
                 ma5_auto_irq = device_domain('audio.selection').automatic_irq(ma5_image)
                 self.config.detection_notes.append(
@@ -1125,7 +1126,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"QEMU temporary MA5 class rejected: {ma5_reason}; native fallback retained")
         if ma5_property is not None:
             machine += "," + ma5_property
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 machine += ",experimental-ma5-pcm-output=on"
                 self.audio_native = True
                 self.audio_native_ma5_pcm = True
@@ -1133,10 +1134,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     "QEMU MA5 PCM: bounded uploaded WT subset; 48 kHz PC-model "
                     "converted to 44.1 kHz with linear interpolation; unsupported "
                     "voices skipped locally; sample clock is not silicon-calibrated")
-                if not audio_pcm:
-                    machine += ",audio-pcm=off"
-                elif (audio_stream and (audio_listener is not None or
-                                        audio_qemu_socket is not None)):
+                if audio_stream and (audio_listener is not None or audio_qemu_socket is not None):
                     self.audio_stream_enabled = True
                     self.audio_stream_status = "pending"
                     machine += ",audio-stream-chardev=audio"
@@ -1167,10 +1165,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             audio_selection = device_domain('audio.selection').boot_transport_selection(
                 detector_image, audio, self.config,
                 ma3_indexed_ram_profile=ma3_indexed_ram_profile,
-                # A relocated upper x16 NOR blocks boot audio only where its window covers the chip.
-                upper_nor_present=upper_nor_enabled or upper_x16_profile is not None and (
-                    upper_x16_profile[0] == UPPER_FLASH_ADDRESS or audio is None or type(audio.get('base')) is not int
-                    or upper_x16_profile[0] <= audio['base'] < upper_x16_profile[0] + upper_x16_profile[1]),
+                upper_nor_present=audio_upper_nor,
                 experimental_audio_refill=experimental_audio_refill)
             for audio_property in audio_selection['properties']:
                 machine += ',' + audio_property
@@ -1224,7 +1219,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     str(audio.get("reject_reason") or "rejected")
                 )
         if ma5_property is not None:
-            if experimental_ma5_pcm_output or ma5_auto_profile:
+            if experimental_ma5_pcm_output or ma5_auto_pcm:
                 if not self.audio_stream_enabled:
                     self.audio_stream_status = "native"
                     self.audio_stream_reject_reason = None
@@ -1984,10 +1979,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             boot_nor_args = []
             boot_nor = device_domain('storage.boot_status_nor')
             self.boot_status_nor_profile = boot_nor.find_boot_status_nor(
-                detector_image, self.config.ram_base, self.config.ram_size)
+                detector_image, self.config.ram_base, self.config.ram_size,
+                self.config.flash_size)
             if (self.boot_status_nor_profile is not None
                     and self.config.load_address == 0
-                    and self.config.flash_size >= 0x800000 and not self.config.nand_enabled
+                    and self.boot_status_nor_profile['address'] + self.boot_status_nor_profile['size']
+                    <= self.config.flash_size and not self.config.nand_enabled
                     and not storage_args and not upper_nor_present
                     and secondary_base is None and not secondary_ids
                     and self.protected_nor_source_profile is None
@@ -2004,7 +2001,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                                 if name != 'boot-status-nor.raw')
                 base, size = profile['address'], profile['size']
                 prepare_protected_nor_state(nor_state, primary_seed[base:base + size], inputs)
-                machine += ',boot-status-nor=on'
+                machine += f',boot-status-nor=on,boot-status-nor-base=0x{base:x}'
+                if profile.get('index_mask') == 0x3f:
+                    machine += ',boot-status-nor-six-bit=on'
                 boot_nor_args = ['-drive',
                     f'file={nor_state},if=none,format=raw,id=msm5xxx-boot-status-nor-state']
                 self.config.detection_notes.append(
@@ -3293,12 +3292,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
         self._virtual_paused = True
         for bit, pressed in inputs:
-            board_key = bit == 7 and bool((self.matrix_input_profile or {}).get('end_status_levels'))
             already_held = bit in self.matrix_held or bit in self.sideband_held
+            board_key = self._status_key(bit) if pressed or not already_held else None
             if board_key:
-                snapshot = ('board_status_peer_snapshot' if self.matrix_input_profile.get('end_status_endpoint')
-                            else 'board_status_snapshot')
-                before = getattr(self, snapshot)
+                before = self._board_input_snapshot(board_key[0])
                 if before is None:
                     raise RuntimeError('board input readback unavailable')
             events = before['events'] if board_key else self.input_host_events
@@ -3310,7 +3307,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if board_key or not (pressed and already_held):
                 with self._virtual_condition:
                     while True:
-                        after = getattr(self, snapshot) if board_key else None
+                        after = self._board_input_snapshot(board_key[0]) if board_key else None
                         new_events = after['events'] if board_key else self.input_host_events
                         new_rejected = after['rejections'] if board_key else self.input_rejections
                         if new_rejected != rejected:

@@ -19,7 +19,7 @@ class Tests(unittest.TestCase):
                 if y!=159 or x!=127:self.assertIsNone(frame)
         self.assertEqual(frame,b'\xff'*(128*160*3))
         for address,v in ((0x2000000,3),(0x2000002,1),(0x2000000,5),
-                          (0x2000002,2),(0x2000000,11),(0x2000002,0xf8)):
+                          (0x2000002,2),(0x2000000,11),(0x2000002,0xf0)):
             self.assertIsNone(p.write(address,1,v)[1])
         _,frame=p.write(0x2000002,1,0)
         at=(2*128+1)*3
@@ -40,9 +40,13 @@ class Tests(unittest.TestCase):
         return frame
 
     def test_row_may_be_selected_before_the_column(self):
-        frame=self.draw(m.Row565(),lambda x,y:0xf800 if y==3 else 0x1f,(5,3))
+        frame=self.draw(m.Row565(),lambda x,y:0xf000 if y==3 else 0xf0,(5,3))
         self.assertEqual(frame[3*128*3:3*128*3+3],b'\xff\x00\x00')
         self.assertEqual(frame[:3],b'\x00\x00\xff')
+
+    def test_each_colour_has_four_bits(self):
+        frame=self.draw(m.Row565(),lambda x,y:0x1230,(3,5))
+        self.assertEqual(frame[:3],b'\x11\x22\x33')
 
     def test_sequence_and_interrupted_pixels(self):
         p=m.Row565()

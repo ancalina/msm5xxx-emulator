@@ -1,5 +1,6 @@
 """Firmware boot and guarded-HLE signature detection."""
 from __future__ import annotations
+from msm5xxx_emulator.detection.arm import thumb_veneer_pointer
 from msm5xxx_emulator.detection.facts import facts_for
 import re
 import struct
@@ -28,11 +29,12 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
     """Recognise firmware whose complete revision consumers accept real F025."""
     transformers = find_all(image, MSM5500_REVISION_TRANSFORMER)
     getters = find_all(image, MSM5500_REVISION_RAW_GETTER)
-    if len(transformers) != 1 or len(getters) != 1:
-        return False, "revision transformer/raw-getter count is not unique"
-    transformer, getter = transformers[0], getters[0]
-    if (transformer < 4 or facts_for(image).thumb_literal_value(transformer - 4, 0) != MSM5500_REVISION_BLOCK or facts_for(image).thumb_literal_value(getter, 0)
-        != MSM5500_REVISION_BLOCK):
+    # The boot code and the main program may each link their own copy of the reader.
+    if not transformers or len(getters) != 1:
+        return False, "revision transformer is missing or raw getter is not unique"
+    getter = getters[0]
+    if (any(site < 4 or facts_for(image).thumb_literal_value(site - 4, 0) != MSM5500_REVISION_BLOCK for site in transformers)
+        or facts_for(image).thumb_literal_value(getter, 0) != MSM5500_REVISION_BLOCK):
         return False, "revision reader MMIO literal mismatch"
     reads = []
     for match in MSM5500_REVISION_LITERAL_LOAD.finditer(image):
@@ -52,7 +54,7 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
     # This cached reader discards the low revision nibble; 0x20F5 becomes 0xF020.
     qualified_masked = {site - 4 for site in masked if site >= 14 and site - 4 in reads and
                         image[site - 14:site - 4] == bytes.fromhex("107900280ed101201071")}
-    if set(reads) != {transformer - 4, getter} | qualified_masked or len(qualified_masked) > 1:
+    if set(reads) != {site - 4 for site in transformers} | {getter} | qualified_masked or len(qualified_masked) > 1:
         return False, "0x0300075C has unqualified or missing direct consumers"
     callers = []
     for match in MSM5500_REVISION_BL.finditer(image):
@@ -69,6 +71,7 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
                 stored_fields.add(store >> 6 & 0x1F)
     if len(callers) != 2 or stored_fields != {1, 3}:
         return False, "raw revision getter is not byte-truncated at fields 1 and 3"
+    entries = {site - 18 for site in transformers if site >= 18}
     def relocated_gate(call: int, compare: int) -> bool:
         # New diagnostic spellings require the actual copied getter call and
         # failure-string relation, rather than marker presence alone.
@@ -80,12 +83,13 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
             return False
         target_address = caller_address + raw_target - call
         target = runtime_to_file(target_address)
-        if (not isinstance(target, int) or target & 3 or not 0 <= target <= len(image) - 16 or file_to_runtime(target) != target_address or target_address & 3
-            or image[target:target + 12] != bytes.fromhex("7847c04600c09fe51cff2fe1")):
+        if not isinstance(target, int) or target_address & 3 or file_to_runtime(target) != target_address:
             return False
-        pointer = struct.unpack_from("<I", image, target + 12)[0]
-        entry = transformer - 18
-        if (not pointer & 1 or entry < 0 or runtime_to_file(pointer & ~1) != entry or file_to_runtime(entry) != pointer & ~1 or image[entry + 4:entry + 14] !=
+        pointer = thumb_veneer_pointer(image, target)
+        if pointer is None or not pointer & 1:
+            return False
+        entry = runtime_to_file(pointer & ~1)
+        if (entry not in entries or file_to_runtime(entry) != pointer & ~1 or image[entry + 4:entry + 14] !=
             bytes.fromhex("0879002811d101200871")):
             return False
         diagnostic = compare + 4
@@ -112,7 +116,7 @@ def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: 
         load, call = compare - 2, compare - 6
         target = facts_for(image).thumb_call_target(call) if call >= 0 else None
         if (target is not None and facts_for(image).thumb_literal_value(load, 3) == 0xF022 and (legacy_diagnostic
-            or relocated_gate(call, compare)) and (not qualified_masked or target == transformer - 18 or relocated_gate(call, compare))):
+            or relocated_gate(call, compare)) and (not qualified_masked or target in entries or relocated_gate(call, compare))):
             boot_gate = True
             break
     if not boot_gate:

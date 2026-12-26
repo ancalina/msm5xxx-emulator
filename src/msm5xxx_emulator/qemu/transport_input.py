@@ -123,7 +123,9 @@ class TransportInput:
         peer = self._fold_peer()
         if peer is not None:
             return self.board_status_peer_snapshot["level"] == peer.default
-        return self.board_status_snapshot["level"] == self.config.board_status_input.default
+        profile = self.config.board_status_input
+        mask = _fold_mask(getattr(self, 'matrix_input_profile', None), profile)
+        return not (self.board_status_snapshot["level"] ^ profile.default) & mask
 
     def can_set_fold(self) -> bool:
         peer = self._fold_peer()
@@ -184,7 +186,10 @@ class TransportInput:
             level = peer.default if opened else peer.default ^ peer.mask
             return self._set_board_input_level(level, 1)
         profile = self.config.board_status_input
-        level = profile.default if opened else profile.default ^ _fold_mask(getattr(self, 'matrix_input_profile', None), profile)
+        mask = _fold_mask(getattr(self, 'matrix_input_profile', None), profile)
+        level = (self.board_status_snapshot["level"] & ~mask) | (profile.default & mask)
+        if not opened:
+            level ^= mask
         if self.list_contacts():
             return self.set_contact_level(0, bool(level))
         return self._set_board_input_level(level)
@@ -211,10 +216,27 @@ class TransportInput:
         self.decoder.input_error = ""
         return True
 
+    def _status_key(self, bit: int, event_code: int | None = None) -> tuple[int, int, int] | None:
+        """Board endpoint, mask and pressed bits for a key outside the matrix."""
+        profile = getattr(self, 'matrix_input_profile', None) or {}
+        levels = profile.get("end_status_levels")
+        if bit == 7 and levels and event_code in (None, 0x51):
+            mask = levels[0] ^ levels[1]
+            return profile.get("end_status_endpoint", 0), mask, levels[0] & mask
+        if event_code is None or bit == 7 and event_code == 0x51:
+            mask = (profile.get("status_key_masks") or {}).get(bit)
+            if mask:
+                return 0, mask, 0
+        return None
+
+    def _board_input_snapshot(self, endpoint: int):
+        return self.board_status_peer_snapshot if endpoint else self.board_status_snapshot
+
     def can_set_key(self, bit: int, event_code: int | None = None) -> bool:
         profile = self.matrix_input_profile
-        if bit == 7 and profile is not None and profile.get("end_status_levels"):
-            return event_code in (None, 0x51)
+        key = self._status_key(bit, event_code)
+        if key:
+            return self._board_input_snapshot(key[0]) is not None
         return (profile is not None and
                 (self._sideband_input_producer(bit, event_code) is not None
                  or self._matrix_input_position(bit, event_code)
@@ -292,11 +314,18 @@ class TransportInput:
 
     def set_key(self, bit: int, pressed: bool,
                 event_code: int | None = None) -> bool:
-        levels = (self.matrix_input_profile or {}).get("end_status_levels")
-        if bit == 7 and levels and event_code in (None, 0x51):
-            # The end key is a status pin, not a matrix contact.
-            endpoint = self.matrix_input_profile.get("end_status_endpoint", 0)
-            return self._set_board_input_level(levels[0 if pressed else 1], endpoint)
+        # A remapped key releases the contact that handled its press.
+        if not pressed and (bit in getattr(self, "matrix_held", ()) or bit in getattr(self, "sideband_held", ())):
+            return self._set_input_contact(bit, False, None, None)
+        key = self._status_key(bit, event_code)
+        if key:
+            endpoint, mask, active = key
+            snapshot = self._board_input_snapshot(endpoint)
+            if snapshot is None:
+                return False
+            # Preserve neighboring pins, including the fold switch.
+            level = (snapshot["level"] & ~mask) | (active if pressed else active ^ mask)
+            return self._set_board_input_level(level, endpoint)
         sideband = self._sideband_input_producer(bit, event_code) if pressed else None
         position = self._matrix_input_position(bit, event_code) if pressed else None
         return self._set_input_contact(bit, pressed, position, sideband)

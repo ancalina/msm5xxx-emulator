@@ -82,6 +82,11 @@ class MA5DelayTableTests(unittest.TestCase):
             self.assertEqual(found['sites'], sites)
             self.assertEqual(found['ram_dependencies'], [(STATE, 4)])
 
+    def test_a_delay_that_waits_and_saves_lr_is_accepted(self):
+        image, sites = _driver(delay=0xb5f0)
+        found = find_ma5_readback_candidate(image)
+        self.assertEqual((found['static_status'], found.get('sites')), ('candidate', sites))
+
     def test_projects_the_native_aperture(self):
         image, sites = _driver()
         config = types.SimpleNamespace(load_address=0, flash_size=len(image), ram_base=0x01000000,
@@ -92,7 +97,7 @@ class MA5DelayTableTests(unittest.TestCase):
             'audio-aperture=2a00000:2:ma5,experimental-ma5-byte-ns=1000,'
             'experimental-ma5-target-rate-hz=48000')
         self.assertEqual(qemu_ma5_temporary_auto_property(image, config, audio_pcm=False),
-            (value, None))
+            (value + ",audio-pcm=off", None))
         self.assertEqual(qemu_ma5_temporary_auto_property(_driver(wait_bit=1)[0], config, audio_pcm=False),
             (None, None))
         config.ram_size = 0x1000  # The delay state is outside RAM.

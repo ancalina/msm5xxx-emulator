@@ -121,6 +121,8 @@ def find_rex_static_controller_callback_candidate(image: bytes, *, ram_base: int
                 if literal + 4 <= len(image):
                     wrappers.append((position, struct.unpack_from("<I", image, literal)[0], literal + 4 - position))
         position += 4
+    if len(wrappers) > 1:  # a second kernel copy may carry its own wrapper; the vector names the live one
+        wrappers = [item for item in wrappers if item[0] == vector_copy[3]]
     if len(wrappers) != 1:
         return rejected("irq-wrapper-not-unique")
     wrapper, handler_slot, wrapper_size = wrappers[0]

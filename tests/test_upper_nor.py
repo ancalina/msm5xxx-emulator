@@ -22,6 +22,15 @@ from corpus import FIRMWARE_ROOT
 
 
 class UpperNorTests(unittest.TestCase):
+    def test_relocated_chip_blocks_only_what_it_covers(self):
+        blocks, relocated = upper_nor.upper_x16_blocks, (0x02000000, 0x800000, 0x10000)
+        self.assertFalse(blocks(None, 0x02E00000))
+        self.assertFalse(blocks(relocated, 0x02E00000))
+        self.assertFalse(blocks(relocated, 0x02800000))
+        self.assertTrue(blocks(relocated, 0x027FFFFF))
+        self.assertTrue(blocks(relocated, None))
+        self.assertTrue(blocks((0x02800000, 0x800000, 0x10000), 0x02400000))
+
     @staticmethod
     def _bl(raw: bytearray, site: int, target: int) -> None:
         offset = target - site - 4
