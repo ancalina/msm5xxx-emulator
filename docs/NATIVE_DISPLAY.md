@@ -268,6 +268,11 @@ controller reported as `auto` still uses the existing runtime probes. Port
 numbers describe the board bus. For example, the native 0x1c002000 alias emits
 0x1c000002 in the trace.
 
+On boards with a shared mode register, both entries report it as the command
+port and identify the main and outer lanes separately. A linear GRAM panel has
+a pixel port and no single command port. The page and packed grayscale panels
+report visible pixel dimensions even when one write transfers several pixels.
+
 The two halfword FIFOs at 0x02800000 and 0x02000000 are independent only
 when the main initializer, outside clear and byte-to-halfword rectangle
 writer agree. Both controllers keep the 0x43 column and 0x42 row bounds.

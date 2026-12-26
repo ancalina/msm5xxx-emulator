@@ -35,7 +35,31 @@ def _thumb_literal(image: bytes, at: int, register: int) -> int | None:
     return facts_for(image).thumb_literal_value(at, register)
 
 
-def _reset_called(image: bytes) -> set[int] | None:
+def _reset_call_target(image: bytes, pc: int, *, allow_even_lr: bool) -> int | None:
+    """Resolve an interworking call only if both return literals agree."""
+    if pc < 0 or pc + 24 > len(image):
+        return None
+    load, test, thumb, arm, jump = struct.unpack_from("<5I", image, pc)
+    if (load >> 12 != 0xe59f4 or test != 0xe3140001 or thumb >> 12 != 0x159fe
+            or arm >> 12 != 0x059fe or jump != 0xe12fff14):
+        return None
+    literal = pc + 8 + (load & 0xfff)
+    arm_return = pc + 20 + (arm & 0xfff)
+    if max(literal, arm_return) > len(image) - 4 or _u32(image, arm_return) != pc + 24:
+        return None
+    target = _u32(image, literal)
+    if target & 1:
+        thumb_return = pc + 16 + (thumb & 0xfff)
+        if thumb_return > len(image) - 4 or _u16(image, pc + 20) != 0x4778:
+            return None
+        # Thumb MOV PC,LR can return to BX PC without setting the ISA bit.
+        lr = _u32(image, thumb_return)
+        if lr != (pc + 20) | 1 and not (allow_even_lr and lr == pc + 20):
+            return None
+    return target
+
+
+def _reset_called(image: bytes, *, allow_even_lr: bool = False) -> set[int] | None:
     """Thumb/ARM targets of the reset helper's interworking BX, or None."""
     if len(image) < 8:
         return None
@@ -50,20 +74,9 @@ def _reset_called(image: bytes) -> set[int] | None:
         return None
     called: set[int] = set()
     for pc in range(reset, min(reset + 0x400, len(image) - 24), 4):
-        words = struct.unpack_from("<5I", image, pc)
-        if not (words[0] & 0xFFFFF000 == 0xE59F4000 and words[1] == 0xE3140001 and words[2] & 0xFFFFF000 == 0x159FE000 and words[3] & 0xFFFFF000 == 0x059FE000
-            and words[4] == 0xE12FFF14):
-            continue
-        literal = pc + 8 + (words[0] & 0xFFF)
-        return_literal = pc + 20 + (words[3] & 0xFFF)
-        if not (literal <= len(image) - 4 and return_literal <= len(image) - 4 and _u32(image, return_literal) == pc + 24):
-            continue
-        target = _u32(image, literal)
-        if target & 1:
-            thumb_return = pc + 16 + (words[2] & 0xFFF)
-            if (thumb_return > len(image) - 4 or _u32(image, thumb_return) != (pc + 20) | 1 or _u16(image, pc + 20) != 0x4778):
-                continue
-        called.add(target)
+        target = _reset_call_target(image, pc, allow_even_lr=allow_even_lr)
+        if target is not None:
+            called.add(target)
     return called
 
 

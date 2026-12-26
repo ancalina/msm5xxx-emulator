@@ -72,9 +72,9 @@ def bind_geometry(config, image):
 
     config.displays = [BoardDisplay('auto', config.width, config.height)]
     if config.display_geometry_source == 'source-window-fifo-clear':
-        pair = find_fifo_pair(image, image)
+        pair = find_fifo_pair(image)
         if pair is not None:
-            config.displays = fifo_displays(pair[0])
+            config.displays = fifo_displays(pair['geometry'])
     elif panel is not None and config.display_geometry_source == 'source-byte-window-clear':
         protocol = panel['protocol']
         command, data = {

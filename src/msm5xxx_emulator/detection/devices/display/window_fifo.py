@@ -7,6 +7,7 @@ from capstone import arm as a
 from msm5xxx_emulator.core.config import BoardDisplay
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from ...capabilities import ResourceClaim
 from .mode_window_writer import _clear_count
 
 
@@ -130,7 +131,7 @@ def _outside_blit(image, facts):
         yield body, width, height, x & 255, y & 255
 
 
-def find_fifo_pair(image, loaded):
+def find_fifo_pair(image):
     """Require both chip selects and agreement between clear RAM and visible rectangle."""
     main = _main_clear(image)
     if main is None:
@@ -148,11 +149,12 @@ def find_fifo_pair(image, loaded):
     for body in (main, clear, writer):
         first = min(pc.address for pc in body.instructions)
         last = max(pc.address + facts.decode(pc).size for pc in body.instructions)
-        spans.append((first, last))
-        spans.extend((literal.pool, literal.pool + 4) for literal in body.literals)
-    if any(not 0 <= a < b <= min(len(image), len(loaded)) or image[a:b] != loaded[a:b] for a, b in spans):
+        spans.append((first, last - first))
+        spans.extend((literal.pool, 4) for literal in body.literals)
+    if any(not 0 <= start < start + length <= len(image) for start, length in spans):
         return None
-    return (width, height, x, y, top, bottom - top + 1), tuple(a for a, _ in spans)
+    return {'width': 128, 'height': 128, 'spans': tuple(spans),
+            'geometry': (width, height, x, y, top, bottom - top + 1)}
 
 
 def fifo_displays(geometry):
@@ -164,3 +166,9 @@ def fifo_displays(geometry):
         raise ValueError('invalid FIFO display geometry')
     return [BoardDisplay('window51-rgb565', 128, 128, 0x02800000, 0x02800004),
             BoardDisplay('window-byte-preview', width, height, 0x02000000, 0x02000004, x, y)]
+
+
+def fifo_claims(geometry):
+    return tuple(ResourceClaim('address', 'source-display-writer', port, port + 2)
+                 for display in fifo_displays(geometry)
+                 for port in (display.command_port, display.data_port))

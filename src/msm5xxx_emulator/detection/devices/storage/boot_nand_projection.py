@@ -111,6 +111,9 @@ def project(plan):
     extra = {key: parameters.pop(key) for key in
              ('identity_status', 'peripherals', 'control_windows',
               'lcd_data_port', 'lcd_identity') if key in parameters}
+    identity = 0 if word else extra.pop('identity_status', 0)
+    if type(identity) is not int or not 0 <= identity <= 0x7fffffff or identity & 0x7fff:
+        raise ValueError('invalid byte NAND identity status')
     if (set(parameters) != {'cpu', 'raw_size', 'main_size', 'high_code_size'}
             or type(word) is not bool or not word and extra):
         raise ValueError('invalid NAND bootstrap parameters')
@@ -118,6 +121,8 @@ def project(plan):
     raw, main, high = (parameters[key] for key in ('raw_size', 'main_size', 'high_code_size'))
     properties = (('bootstrap-nand-main-size', main),) + (
         _word_properties(extra) if word else ())
+    if identity:
+        properties += (('bootstrap-nand-id-status', identity),)
     if not word and byte_ports[0] == 0x30000000:
         properties += (('bootstrap-nand-lcd-data-port', byte_ports[1]),)
     if dram_windows:

@@ -61,6 +61,51 @@ def _commands(function):
                  and use.width == 1 and use.predicate == a.ARM_CC_AL)
 
 
+def _byte_identity(facts, init, entries):
+    """Recover both status fields compared with the operation table's getters."""
+    reads = [use for use in init.accesses if use.operation == 'read'
+             and use.address == 0x64000308 and use.width == 4]
+    if len(reads) != 1:
+        return None
+    read = reads[0].instruction
+    status = facts.decode(read).operands[0].reg
+    if not a.ARM_REG_R4 <= status <= a.ARM_REG_R7:
+        return None
+    calls = sorted((site for site in init.call_sites if init.dominates(read, site.site)),
+                   key=lambda site: site.site.address)
+    if len(calls) != 2:
+        return None
+    identity = 0
+    targets = set()
+    getters = []
+    code = {pc.address: facts.decode(pc) for pc in init.instructions}
+    for index, (site, shift) in enumerate(zip(calls, (1, 9)), 1):
+        if site.target.isa != 'thumb' or entries[index] != site.target.address | 1:
+            return None
+        left, right, cmp, branch = (code.get(site.site.address + delta)
+                                    for delta in (2, 4, 6, 8))
+        if (not all((left, right, cmp, branch)) or left.id != a.ARM_INS_LSL
+                or right.id != a.ARM_INS_LSR or cmp.id != a.ARM_INS_CMP
+                or branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_NE):
+            return None
+        field = left.operands[0].reg
+        if (field in (status, a.ARM_REG_R0)
+                or any(len(ins.operands) != 3 or ins.operands[0].reg != field
+                       or ins.operands[1].reg != src or ins.operands[2].type != a.ARM_OP_IMM
+                       or ins.operands[2].imm != amount
+                       for ins, src, amount in ((left, status, shift), (right, field, 24)))
+                or cmp.operands[0].reg != a.ARM_REG_R0
+                or cmp.operands[1].type != a.ARM_OP_REG or cmp.operands[1].reg != field):
+            return None
+        targets.add(branch.operands[0].imm & 0xffffffff)
+        result = _constant_result(facts, site.target)
+        if result is None or not 0 < result[0] <= 0xff:
+            return None
+        identity |= result[0] << (24 - shift)
+        getters.append(result[1])
+    return (identity, getters) if len(targets) == 1 else None
+
+
 def _released_input(stage, facts):
     for target in _reset_called(stage) or ():
         if not target & 1:
@@ -344,7 +389,11 @@ def find_boot_nand(image: bytes):
                     *[_span(stage_facts, body, source) for body in uart_poll],
                     *[_span(stage_facts, body, source) for body in presence[:2]],
                     *[{'span': [source + start, size]} for start, size in presence[2]]]
+        identity = _byte_identity(high, init, entries)
+        if identity:
+            evidence.extend(_span(high, getter) for getter in identity[1])
         found.append({'version': 1, 'blocks': blocks, 'page_size': data, 'spare_size': raw - data,
+                      'identity_status': identity[0] if identity else 0,
                       'pages_per_block': pages, 'stage_source': source, 'stage_size': length,
                       'high_code_size': 0x2000, 'input_address': 0x58000070,
                       'input_value': 31, 'evidence': evidence})
@@ -412,6 +461,9 @@ def machine_plan(original: bytes, loaded: bytes, config):
         return resolve_proposals(()).plan
     ranges.extend(dram_windows)
     properties = (('bootstrap-nand-main-size', main_size),)
+    identity = profile.get('identity_status', 0)
+    if identity:
+        properties += (('bootstrap-nand-id-status', identity),)
     if ports[0] == 0x30000000:
         properties += (('bootstrap-nand-lcd-data-port', ports[1]),)
     if dram_windows:
@@ -422,6 +474,7 @@ def machine_plan(original: bytes, loaded: bytes, config):
         parameters=(('cpu', 'arm926,reset-hivecs=on'),
                     ('high_code_size', profile.get('high_code_size', 0x2000)),
                     ('raw_size', size), ('main_size', main_size),
+                    ('identity_status', identity),
                     ('dram_windows', dram_windows),
                     ('byte_lcd_ports', ports)),
         claims=byte_claims(dram_windows, ports))

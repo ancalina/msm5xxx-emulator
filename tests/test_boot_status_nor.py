@@ -1,7 +1,7 @@
 """Synthetic instruction contracts exercise linking and supplied-media guards."""
 import struct
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from msm5xxx_emulator.detection.contracts import BodySpec
 from msm5xxx_emulator.detection.devices.storage import boot_status_nor
@@ -82,6 +82,25 @@ def image():
     return bytes(data)
 
 
+def status_wait_image(base=0x53):
+    data = bytearray(0x580000)
+    entry, caller, erase = 0x1000, 0x2000, 0x3000
+    # Small synthetic contracts isolate relocation, retry and mapping checks.
+    for at, ops in ((entry, {0: 0x4a0a, 18: 0xd309, 34: 0xd201, 40: 0x2001}),
+                    (erase, {0: 0xb500, 2: 0x4c17, 4: 0x1c07})):
+        for offset, op in ops.items():
+            struct.pack_into('<H', data, at + offset, op)
+    for offset in (entry + 44, erase + 0x60):
+        struct.pack_into('<I', data, offset, RAM + 0x180)
+    struct.pack_into('<HHH', data, caller, 0x2700 | base, 0x043f, 0x1c38)
+    for site, target in ((caller + 6, erase), (caller + 10, entry)):
+        delta = target - site - 4
+        struct.pack_into('<HH', data, site, 0xf000 | ((delta >> 12) & 0x7ff),
+                         0xf800 | ((delta >> 1) & 0x7ff))
+    struct.pack_into('<HH', data, caller + 14, 0x2800, 0xd1fb)
+    return bytes(data)
+
+
 class BootStatusNorTests(unittest.TestCase):
     def setUp(self):
         self.production = {name: getattr(boot_status_nor, name) for name in
@@ -90,6 +109,25 @@ class BootStatusNorTests(unittest.TestCase):
             '_' + name.upper(): spec
             for name, (_, spec) in synthetic_contracts().items()
         }))
+
+    def test_source_linked_status_wait_selects_one_sector(self):
+        data = status_wait_image()
+        with patch.multiple(boot_status_nor,
+                _STATUS_LEAF=BodySpec(44, ((40, 0x2001, 0xffff),), literals=((0, 2),)),
+                _SECTOR_ERASE=BodySpec(6, ((4, 0x1c07, 0xffff),), literals=((2, 4),)),
+                _unlock=Mock(return_value=(0x3f, [(0x3010, 0x3020)]))):
+            profile = find_boot_status_nor(data, RAM, 0x800000, 0x540000)
+            self.assertEqual((profile['address'], profile['size'], profile['index_mask']),
+                             (0x530000, 0x10000, 0x3f))
+            self.assertTrue(loaded_source_matches(profile, data, data))
+            self.assertIsNone(find_boot_status_nor(data, RAM, 0x180, 0x540000))
+            self.assertIsNone(find_boot_status_nor(data, RAM, 0x800000, 0x53ffff))
+            for address in (0x2000, 0x3010, 0x3060):
+                changed = bytearray(data)
+                changed[address] ^= 1
+                self.assertFalse(loaded_source_matches(profile, data, bytes(changed)))
+            struct.pack_into('<I', changed, 0x3060, RAM + 0x100)
+            self.assertIsNone(find_boot_status_nor(bytes(changed), RAM, 0x800000, 0x540000))
 
     def test_synthetic_contracts_do_not_match_production_signatures(self):
         with patch.multiple(boot_status_nor, **self.production):

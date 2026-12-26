@@ -44,7 +44,7 @@ def outside_blit(stride=4, row=8, data=0x80b2, right_store=0x6082, branch=0xd9fa
 class FifoWindowTests(unittest.TestCase):
     def test_both_writers_and_the_loaded_spans_are_required(self):
         image = fixture() + outside_clear() + outside_blit()
-        self.assertEqual(find_fifo_pair(image, image)[0], (4, 2, 3, 8, 7, 4))
+        self.assertEqual(find_fifo_pair(image)['geometry'], (4, 2, 3, 8, 7, 4))
         for bad in (fixture() + outside_clear(15) + outside_blit(),
                     fixture() + outside_clear() + outside_blit(stride=3),
                     fixture() + outside_clear() + outside_blit(row=10),
@@ -52,13 +52,14 @@ class FifoWindowTests(unittest.TestCase):
                     fixture() + outside_clear() + outside_blit(right_store=0x6042),
                     fixture() + outside_clear() + outside_blit(branch=0xd3fa),
                     image + outside_blit(), image[:-4], outside_clear() + outside_blit()):
-            self.assertIsNone(find_fifo_pair(bad, bad))
-        self.assertIsNone(find_fifo_pair(image, image[:-4] + bytes(4)))
+            self.assertIsNone(find_fifo_pair(bad))
 
     def test_contract_requires_both_buses_and_a_bounded_viewport(self):
         image = fixture() + outside_clear() + outside_blit()
         config = SimpleNamespace(load_address=0, entry=0, image_offset=0, image_kind='firmware',
                                  display_geometry_source='auto-default', width=176, height=220)
+        for loaded in (image[:-2], image[:-4] + bytes(4)):
+            self.assertFalse(machine_plan(image, loaded, config).capabilities)
         plan = machine_plan(image, image, config)
         choice, = plan.capabilities
         self.assertEqual(len(choice.claims), 4)

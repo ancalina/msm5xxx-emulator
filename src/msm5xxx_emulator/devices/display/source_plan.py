@@ -11,6 +11,7 @@ from .source_packed12 import SourcePacked12
 from .window51 import FifoWindows, Window51
 from .dcs_window import DcsWindow
 from .mode_window import ModeWindow
+from .mode_page_window import ModePageWindow
 from .byte_dcs_window import ByteDcsWindow
 from .indexed28 import Indexed28
 from .indexed44 import Indexed44
@@ -29,6 +30,8 @@ from .packed_pair import PackedPair
 from .split_window import SplitWindow
 
 from .page_clock import PageClock
+from .linear_gram import LinearGram, PIXEL as GRAM_PIXEL
+from .index_window import IndexWindow
 
 
 
@@ -68,6 +71,8 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = DcsWindow(*choices['dcs_window'])
     elif choices.get('mode_window'):
         decoder._lcd_b0_source_page = ModeWindow(*choices['mode_window'])
+    elif choices.get('mode_page_window'):
+        decoder._lcd_b0_source_page = ModePageWindow(*choices['mode_page_window'])
     elif choices.get('byte_dcs'):
         decoder._lcd_b0_source_page = ByteDcsWindow(*choices['byte_dcs'])
     elif choices.get('gram_window'):
@@ -93,6 +98,12 @@ def apply_source_plan(decoder, plan):
     elif choices.get('page_clock'):
         decoder._lcd_b0_source_page = PageClock(*choices['page_clock'])
 
+    elif choices.get('linear_gram'):
+        decoder._lcd_b0_source_page = LinearGram(*choices['linear_gram'])
+
+    elif choices.get('index_window'):
+        decoder._lcd_b0_source_page = IndexWindow(*choices['index_window'])
+
     if hasattr(getattr(decoder, 'config', None), 'displays'):
         decoder.config.displays = _board_displays(decoder)
 
@@ -109,6 +120,14 @@ def _board_displays(decoder):
     if isinstance(panel, ModeWindow):
         return [BoardDisplay(panel.protocol, p.width, p.height, panel.port, panel.port + offset)
                 for p, offset in ((panel.main, 2), (panel.secondary, 4))]
+    if isinstance(panel, ModePageWindow):
+        return [BoardDisplay(panel.protocol, panel.width, panel.height, panel.port, panel.main_port),
+                BoardDisplay('mono-page', panel.columns, panel.pages * 8,
+                             panel.port, panel.secondary_port, panel.column_origin)]
+    if isinstance(panel, IndexWindow):
+        return [BoardDisplay(panel.protocol, panel.width, panel.height, panel.port, panel.port + 2),
+                BoardDisplay('mono-page', panel.columns, panel.pages * 8,
+                             panel.secondary_port, panel.secondary_port + 2)]
     if isinstance(panel, (CompanionWindow, SplitWindow, PageClock)):
         if isinstance(panel, PageClock):
             outside = BoardDisplay('mono-page', panel.pages * 8, panel.columns,
@@ -126,6 +145,8 @@ def _board_displays(decoder):
         data = getattr(panel, 'data_port', None)
         if isinstance(panel, ByteDcsWindow):
             command, data = 0x40000000, 0x401e0004
+        elif isinstance(panel, LinearGram):
+            data = panel.port + GRAM_PIXEL
         elif data == 0x1c000002 and getattr(panel, 'selector', None) is None:
             data = 0x1c002000
         main = BoardDisplay(getattr(panel, 'protocol', 'page'), panel.width, panel.height, command, data,
@@ -136,4 +157,5 @@ def _board_displays(decoder):
     if secondary is None:
         return [main]
     return [main, BoardDisplay(secondary.controller, secondary.width, secondary.height,
-                               secondary.port, secondary.port + secondary.data_offset)]
+                               secondary.port, secondary.port + secondary.data_offset,
+                               getattr(secondary, 'left', 0))]

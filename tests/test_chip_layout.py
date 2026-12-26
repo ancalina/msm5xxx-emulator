@@ -2,7 +2,7 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from msm5xxx_emulator.detection.chip_layout import (chip_layout, _detect_layout,
+from msm5xxx_emulator.detection.chip_layout import (chip_layout, display_family, _detect_layout,
                                                     _thumb_literal_roots,
                                                     _b0c_status_offset_evidence)
 from msm5xxx_emulator.detection.fact_register_access_discovery import RegisterAccess
@@ -81,6 +81,8 @@ class ChipLayoutTests(unittest.TestCase):
         layout = chip_layout(image + self.image(0x03000a80))
         self.assertEqual((layout.family, layout.uart.variant, layout.irq.variant),
                          ('MSM6000-style', 'b0c', 'a80'))
+        for chipset in ('MSM5000', 'MSM5100', 'MSM5105', 'MSM5500'):
+            self.assertEqual(display_family(layout, image, chipset, 'high')[:2], (chipset, 'high'))
         competing = chip_layout(image + self.image(0x03000f14) +
                                 self.image(0x03000a80))
         self.assertEqual((competing.family, competing.uart.variant),
@@ -225,6 +227,12 @@ class ChipLayoutTests(unittest.TestCase):
         result = chip_layout(image)
         self.assertEqual((result.family, result.uart.variant, result.irq.variant),
                          ('MSM6xxx-style', '800-f0c', '800-c80'))
+        control = struct.pack('<3I', 0xee110f10, 0xe3800d40, 0xee010f10)
+        for partial in (image, image + control[:-4], image + b' ' + control):
+            self.assertEqual(display_family(result, partial, 'MSM5100', 'high')[0], 'MSM5100')
+        family, confidence, evidence = display_family(result, image + control, 'MSM5100', 'high')
+        self.assertEqual((family, confidence), ('MSM6xxx-class', 'medium'))
+        self.assertIn('CP15', evidence)
         broken_uart = bytearray(image)
         struct.pack_into('<H', broken_uart, 6, 0xd500)
         self.assertEqual(chip_layout(bytes(broken_uart)).family, 'unknown')

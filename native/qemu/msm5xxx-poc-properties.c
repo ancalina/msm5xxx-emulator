@@ -280,6 +280,9 @@ EXTERNAL_BOOL_PROPERTY(byte_dcs_lcd, byte_dcs_lcd)
 /* split-source-end: e00f22e4c3a82c61 */
 /* split-source: 1129336f31f1d6d9 */
 EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)
+EXTERNAL_BOOL_PROPERTY(boot_status_nor_six_bit, boot_status_nor_six_bit)
+EXTERNAL_U32_PROPERTY(boot_status_nor_base, boot_status_nor_base, 0xffff0000,
+                      "boot-status-nor-base must be set before realization and identify an aligned 64 KiB sector")
 
 /* split-source-end: 1129336f31f1d6d9 */
 /* split-source: cdfe833593187336 */
@@ -724,7 +727,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: f265e75d5def49d5 */
+/* split-source: 4563374c25495c74 */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -866,6 +869,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_serial_rf_synth, msm5xxx_poc_set_serial_rf_synth);
     object_class_property_add_bool(oc, "boot-status-nor",
         msm5xxx_poc_get_boot_status_nor, msm5xxx_poc_set_boot_status_nor);
+    object_class_property_add_bool(oc, "boot-status-nor-six-bit",
+        msm5xxx_poc_get_boot_status_nor_six_bit, msm5xxx_poc_set_boot_status_nor_six_bit);
+    object_class_property_add(oc, "boot-status-nor-base", "uint32",
+        msm5xxx_poc_get_boot_status_nor_base, msm5xxx_poc_set_boot_status_nor_base,
+        NULL, NULL);
     object_class_property_add_bool(oc, "boot-w18",
         msm5xxx_poc_get_boot_w18, msm5xxx_poc_set_boot_w18);
     object_class_property_add_bool(oc, "byte-dcs-lcd",
@@ -1530,4 +1538,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: f265e75d5def49d5 */
+/* split-source-end: 4563374c25495c74 */

@@ -1,8 +1,11 @@
-"""Find a copied ARM writer of a 96x64 RGB565 sub display behind an indexed byte port."""
+"""Find the writers of an RGB565 sub display behind an indexed byte port."""
 from __future__ import annotations
 
 import re
 import struct
+
+from msm5xxx_emulator.detection.arm import _thumb_function_start
+from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
 
 _MOV_PORT = re.compile(rb"[\x00-\xff]{2}\xa0\xe3[\x00-\xff]{2}[\xc0-\xcf]\xe5\x21[\x00-\xf0]\xa0\xe3")
 WIDTH, HEIGHT = 96, 64
@@ -56,3 +59,59 @@ def find_indexed_sub565_port(image: bytes) -> int | None:
             if port is not None:
                 ports.add(port)
     return ports.pop() if len(ports) == 1 else None
+
+
+# index = 0x16; data = RIGHT; data = LEFT: the column window of a Thumb fill
+_COLUMNS = re.compile(rb"\x16[\x20-\x27][\x00-\x3f]\x70(?:.[\x20-\x27][\x80-\xbf]\x70){2}", re.S)
+
+
+def _fill_registers(accesses, port: int) -> dict[int, int] | None:
+    """Decode index 0,R then data high,low byte pairs that end in the pixel register."""
+    sent = [(use.address - port, use.value) for use in accesses
+            if use.operation == "write" and port <= use.address < port + 0x100 and use.width == 1]
+    registers = {}
+    for at in range(0, len(sent), 4):
+        row = sent[at:at + 4]
+        if len(row) != 4 or [offset for offset, _ in row] != [0, 0, 2, 2] or row[0][1] != 0 or row[1][1] is None:
+            return None
+        if row[1][1] == 0x22:
+            return registers if at + 4 == len(sent) else None
+        if None in (row[2][1], row[3][1]):
+            return None
+        registers[row[1][1]] = row[2][1] << 8 | row[3][1]
+    return None
+
+
+def _thumb_fill(image: bytes) -> dict[str, int] | None:
+    """Return the panel that one whole-screen clear programs, counting down from the far corner."""
+    facts, panels = facts_for(image), set()
+    for match in _COLUMNS.finditer(image):
+        entry = None if match.start() & 1 else _thumb_function_start(image, match.start())
+        if entry is None:
+            continue
+        # The compiler may load arguments before the push; the code then starts after the last return.
+        for start in range(entry, max(entry - 16, 0), -2):
+            if image[start - 2:start] == b"\x70\x47":  # bx lr
+                entry = start
+                break
+        fill = facts.function(CodeAddress(entry, "thumb"), budget=128)
+        ports = {use.address & ~0xFFF for use in fill.accesses if 0x02000000 < use.address < 0x03000000}
+        if not fill.complete or fill.truncated or len(ports) != 1 or len(fill.back_edges) != 1:
+            continue
+        registers = _fill_registers(fill.accesses, port := ports.pop())
+        if registers is None or registers.keys() != {0x05, 0x16, 0x17, 0x21} or registers[0x05]:
+            continue
+        right, left = divmod(registers[0x16], 256)
+        bottom, top = divmod(registers[0x17], 256)
+        if left < right and top == 0 < bottom and registers[0x21] == bottom << 8 | right:
+            panels.add((port, right - left + 1, bottom + 1, left))
+    if len(panels) != 1:
+        return None
+    port, width, height, left = panels.pop()
+    return {"port": port, "width": width, "height": height, "data_offset": 2, "left": left, "flipped": True}
+
+
+def find_indexed_sub565(image: bytes) -> dict[str, int] | None:
+    """Return the arguments of the sub panel model, or None unless exactly one panel is proven."""
+    port = find_indexed_sub565_port(image)
+    return _thumb_fill(image) if port is None else {"port": port}

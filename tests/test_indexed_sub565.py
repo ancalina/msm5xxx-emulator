@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import unittest
 
 from msm5xxx_emulator.detection.devices.display.block import machine_properties
-from msm5xxx_emulator.detection.devices.display.indexed_sub565 import find_indexed_sub565_port
+from msm5xxx_emulator.detection.devices.display.indexed_sub565 import find_indexed_sub565, find_indexed_sub565_port
 from msm5xxx_emulator.devices.display.controller import DisplayControllerMixin
 from msm5xxx_emulator.devices.display.indexed_sub565 import IndexedSub565
 
@@ -20,6 +20,19 @@ def writer(port_word=0xE3A0662A, width=96):
              0xE3A02022, store(5), store(2), 0xE1A03420, store(3, 0x80), store(0, 0x80),
              0xE3570000 | width, 0xE3580040]
     return struct.pack("<32I", *words, *([0xE1A00000] * (32 - len(words))))
+
+
+def thumb_clear(entry=0, right=0x69, left=0x1A, bottom=0x3B, start=None, cursor=0x21):
+    """r2 = 0x2E00000; entry mode, window, cursor at the far corner; then a white pixel loop."""
+    def register(index, *data):
+        code = [0x7013, 0x2100 | index, 0x7011]  # r3 is zero
+        for value in data:
+            code += [0x2100 | value, 0x7091]
+        return code
+    words = [0x4770, 0x2300, 0x2217, 0x0552, 0xB490, *register(0x05, 0, entry), *register(0x16, right, left),
+             *register(0x17, bottom, 0), *register(cursor, bottom, right if start is None else start),
+             *register(0x22), 0x21FF, 0x7091, 0x7091, 0x3801, 0xD1FB, 0xBC90, 0x4770]
+    return struct.pack(f"<{len(words)}H", *words).ljust(256, b"\0")
 
 
 class IndexedSub565Tests(unittest.TestCase):
@@ -51,6 +64,34 @@ class IndexedSub565Tests(unittest.TestCase):
         main, updated = decoder.config.displays
         self.assertEqual((main.width, main.height), (128, 160))
         self.assertIs(updated, outer)
+        decoder._lcd_secondary_panel = IndexedSub565(**find_indexed_sub565(thumb_clear()))
+        apply_source_plan(decoder, SimpleNamespace(capabilities=()))
+        _, outer = decoder.config.displays
+        self.assertEqual((outer.width, outer.height, outer.data_port, outer.x_origin),
+                         (80, 60, 0x02E00002, 26))
+
+    def test_detects_a_thumb_clear_that_counts_down(self):
+        panel = {"port": 0x02E00000, "width": 80, "height": 60, "data_offset": 2, "left": 26, "flipped": True}
+        for image in (thumb_clear(), thumb_clear() * 2):
+            self.assertEqual(find_indexed_sub565(image), panel)
+            self.assertEqual(machine_properties(image, None), ["sub-lcd=2e00000"])
+        for image in (thumb_clear(entry=0x30), thumb_clear(start=0x1A), thumb_clear(cursor=0x20), thumb_clear(left=0x69),
+                      thumb_clear()[:60], thumb_clear() + thumb_clear(bottom=0x3F)):
+            self.assertIsNone(find_indexed_sub565(image))
+
+    def test_flipped_panel_counts_from_the_far_corner(self):
+        panel = IndexedSub565(PORT, width=3, height=2, data_offset=2, left=26, flipped=True)
+
+        def register(index, *data):
+            for address, byte in ((0, 0), (0, index), *((2, value) for value in data)):
+                panel.write(PORT + address, 1, byte)
+        register(0x05, 0, 0)
+        register(0x16, 28, 26)
+        register(0x17, 1, 0)
+        register(0x21, 1, 28)
+        register(0x22, 0xF8, 0, 0x07, 0xE0, 0, 0x1F, 0, 0, 0, 0, 0xFF, 0xFF)
+        self.assertEqual(panel.sequence, 1)
+        self.assertEqual(panel.frame, b"\xff\0\0\0\xff\0\0\0\xff" + bytes(6) + b"\xff" * 3)
 
     def test_window_pixels_and_power(self):
         panel = IndexedSub565(PORT)
