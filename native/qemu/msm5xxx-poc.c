@@ -1850,7 +1850,8 @@ void msm5xxx_poc_init(MachineState *machine)
             error_report("primary boot NOR conflicts with another storage route");
             exit(EXIT_FAILURE);
         }
-        msm5xxx_boot_status_nor_create(&s->nor);
+        msm5xxx_boot_status_nor_create(&s->nor, s->boot_status_nor_base,
+                                       s->boot_status_nor_six_bit);
     }
     if ((s->boot_dual_nor_wide_lcd || s->boot_dual_nor_low_lcd) && !s->boot_dual_nor ||
             (s->boot_dual_nor_wide_lcd && s->boot_dual_nor_low_lcd)) {

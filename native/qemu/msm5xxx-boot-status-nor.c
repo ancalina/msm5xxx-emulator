@@ -18,7 +18,6 @@
 #include "msm5xxx-protected-nor.h"
 
 #define TYPE_BOOT_STATUS_NOR "msm5xxx-boot-status-nor"
-#define BOOT_BASE 0x7f0000
 #define BOOT_SIZE 0x10000
 OBJECT_DECLARE_SIMPLE_TYPE(BootStatusNOR, BOOT_STATUS_NOR)
 
@@ -28,6 +27,8 @@ struct BootStatusNOR {
     BlockBackend *blk;
     MSM5xxxProtectedNOR core;
     int64_t clock;
+    uint32_t base;
+    bool six_bit;
 };
 
 static void boot_status_persist(BootStatusNOR *s, uint64_t programs, uint64_t erases)
@@ -37,7 +38,7 @@ static void boot_status_persist(BootStatusNOR *s, uint64_t programs, uint64_t er
     int ret;
 
     if (programs != p->programs) {
-        at = p->target - BOOT_BASE;
+        at = p->target - s->base;
         length = p->staged_length;
     } else if (erases != p->erases) {
         at = 0;
@@ -74,8 +75,8 @@ static uint64_t boot_status_read(void *opaque, hwaddr offset, unsigned size)
     boot_status_sync(s);
     if (size == 2 && !(offset & 1) &&
         s->core.phase == MSM5XXX_PROTECTED_NOR_STATUS &&
-        !s->core.array_selected && s->core.target == BOOT_BASE + offset &&
-        msm5xxx_protected_nor_read(&s->core, BOOT_BASE + offset, size, &half)) {
+        !s->core.array_selected && s->core.target == s->base + offset &&
+        msm5xxx_protected_nor_read(&s->core, s->base + offset, size, &half)) {
         return half;
     }
     /* Unowned reads retain array bytes without consuming a command cycle.
@@ -97,7 +98,7 @@ static void boot_status_write(void *opaque, hwaddr offset, uint64_t value, unsig
     if (value > UINT32_MAX) {
         msm5xxx_protected_nor_reject(&s->core, MSM5XXX_PROTECTED_NOR_REJECT_WIDTH);
     } else {
-        msm5xxx_protected_nor_write(&s->core, BOOT_BASE + offset, size, value);
+        msm5xxx_protected_nor_write(&s->core, s->base + offset, size, value);
     }
     boot_status_persist(s, programs, erases);
 }
@@ -132,7 +133,8 @@ static void boot_status_realize(DeviceState *dev, Error **errp)
     const uint32_t sector = BOOT_SIZE;
     int ret;
 
-    if (!s->blk || !blk_supports_write_perm(s->blk) ||
+    if ((s->base & (BOOT_SIZE - 1)) ||
+        !s->blk || !blk_supports_write_perm(s->blk) ||
         blk_getlength(s->blk) != BOOT_SIZE) {
         error_setg(errp, "primary boot NOR requires a private writable 64 KiB backend");
         return;
@@ -148,10 +150,11 @@ static void boot_status_realize(DeviceState *dev, Error **errp)
     }
     s->core.image = g_malloc(BOOT_SIZE);
     if (!msm5xxx_protected_nor_init(&s->core, seed, s->core.image,
-            BOOT_SIZE, BOOT_BASE, &sector, 1, 1000000)) {
+            BOOT_SIZE, s->base, &sector, 1, 1000000)) {
         error_setg(errp, "primary boot NOR geometry initialization failed");
         return;
     }
+    s->core.sector_mask = s->six_bit ? 0x3f : 0x7f;
     s->core.idle_status_reads = true;
     s->clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     memory_region_init_io(&s->region, OBJECT(dev), &boot_status_ops, s,
@@ -161,6 +164,8 @@ static void boot_status_realize(DeviceState *dev, Error **errp)
 
 static const Property boot_status_properties[] = {
     DEFINE_PROP_DRIVE("drive", BootStatusNOR, blk),
+    DEFINE_PROP_UINT32("base", BootStatusNOR, base, 0),
+    DEFINE_PROP_BOOL("six-bit", BootStatusNOR, six_bit, false),
 };
 
 /* shortcut: migration is disabled; serialize media, staging and remaining
@@ -200,13 +205,19 @@ static void boot_status_register_types(void)
 }
 type_init(boot_status_register_types)
 
-void msm5xxx_boot_status_nor_create(MemoryRegion *primary)
+void msm5xxx_boot_status_nor_create(MemoryRegion *primary, uint32_t base,
+                                   bool six_bit)
 {
-    MemoryRegionSection section = memory_region_find(get_system_memory(), BOOT_BASE, BOOT_SIZE);
+    MemoryRegionSection section;
     BlockBackend *blk = blk_by_name("msm5xxx-boot-status-nor-state");
-    bool owned = section.mr == primary && int128_ge(section.size, int128_make64(BOOT_SIZE));
+    bool owned;
     DeviceState *dev;
 
+    if (!base) {
+        base = 0x7f0000;
+    }
+    section = memory_region_find(get_system_memory(), base, BOOT_SIZE);
+    owned = section.mr == primary && int128_ge(section.size, int128_make64(BOOT_SIZE));
     if (section.mr) {
         memory_region_unref(section.mr);
     }
@@ -216,6 +227,8 @@ void msm5xxx_boot_status_nor_create(MemoryRegion *primary)
     }
     dev = qdev_new(TYPE_BOOT_STATUS_NOR);
     qdev_prop_set_drive(dev, "drive", blk);
+    qdev_prop_set_uint32(dev, "base", base);
+    qdev_prop_set_bit(dev, "six-bit", six_bit);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
-    sysbus_mmio_map_overlap(SYS_BUS_DEVICE(dev), 0, BOOT_BASE, 2);
+    sysbus_mmio_map_overlap(SYS_BUS_DEVICE(dev), 0, base, 2);
 }

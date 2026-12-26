@@ -865,6 +865,8 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion boot_low_ram, boot_high_ram, boot_control[16], boot_keys;
     MemoryRegion boot_presence, boot_nand_region, boot_events_region;
     bool boot_status_nor;
+    uint32_t boot_status_nor_base;
+    bool boot_status_nor_six_bit;
     bool serial_rf_synth;
     bool byte_dcs_lcd, boot_w18, boot_legacy_clock, boot_legacy_map, boot_legacy_services;
     uint32_t ldr_unaligned_start, ldr_unaligned_end;

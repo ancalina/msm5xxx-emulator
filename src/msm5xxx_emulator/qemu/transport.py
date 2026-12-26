@@ -780,9 +780,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     f"source-linked NOR extent 0x{extent:X}; 0x{missing:X} unprovided bytes are erased")
                 truncated_bank_profile, truncated_legacy_state = profile, state
         self.boot_format_nor_profile = find_boot_format_nor(
-            detector_image, self.config.ram_base, self.config.ram_size)
+            detector_image, self.config.ram_base, self.config.ram_size,
+                self.config.flash_size)
         self.high_fs_nor_profile = find_high_fs_nor(
-            detector_image, self.config.ram_base, self.config.ram_size)
+            detector_image, self.config.ram_base, self.config.ram_size,
+                self.config.flash_size)
         high_intel_nor = find_high_intel_fs_nor(
             detector_image, self.config.ram_base, self.config.ram_size)
         find_row734_input_profile = device_domain('input.row734').find_row734_input_profile
@@ -1979,10 +1981,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             boot_nor_args = []
             boot_nor = device_domain('storage.boot_status_nor')
             self.boot_status_nor_profile = boot_nor.find_boot_status_nor(
-                detector_image, self.config.ram_base, self.config.ram_size)
+                detector_image, self.config.ram_base, self.config.ram_size,
+                self.config.flash_size)
             if (self.boot_status_nor_profile is not None
                     and self.config.load_address == 0
-                    and self.config.flash_size >= 0x800000 and not self.config.nand_enabled
+                    and self.boot_status_nor_profile['address'] + self.boot_status_nor_profile['size']
+                    <= self.config.flash_size and not self.config.nand_enabled
                     and not storage_args and not upper_nor_present
                     and secondary_base is None and not secondary_ids
                     and self.protected_nor_source_profile is None
@@ -1999,7 +2003,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                                 if name != 'boot-status-nor.raw')
                 base, size = profile['address'], profile['size']
                 prepare_protected_nor_state(nor_state, primary_seed[base:base + size], inputs)
-                machine += ',boot-status-nor=on'
+                machine += f',boot-status-nor=on,boot-status-nor-base=0x{base:x}'
+                if profile.get('index_mask') == 0x3f:
+                    machine += ',boot-status-nor-six-bit=on'
                 boot_nor_args = ['-drive',
                     f'file={nor_state},if=none,format=raw,id=msm5xxx-boot-status-nor-state']
                 self.config.detection_notes.append(

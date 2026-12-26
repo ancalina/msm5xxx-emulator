@@ -251,14 +251,18 @@ Automatic selection requires paired serial routines with register-readback
 consumers, and a separate selector/window/pixel-clear grammar for the display.
 The clear extent supplies display dimensions when no explicit geometry exists.
 
-The source-linked Sanyo boot-sector route uses `boot-status-nor=on` with the
-named private `msm5xxx-boot-status-nor-state` backend. Its independent instance
-of the protected x16 protocol owns only [0x007f0000, 0x00800000); the existing
-secondary NOR remains separate. Admission requires the linked erase, ready
-poll, clear/read-array, four-byte program and address-unlock consumers plus
-supplied sector bytes. Erase takes 1 ms of virtual time. Reset preserves
-committed private media; migration is unsupported. No physical IDs or missing
-media are supplied. T4NVZV02's different 0x60/0xd0 bus is not admitted.
+The source-linked boot-sector route uses `boot-status-nor=on` with the
+private `msm5xxx-boot-status-nor-state` backend. Its protected x16 instance
+owns one supplied 64 KiB sector at `boot-status-nor-base` (default
+`0x007f0000`). The secondary NOR remains separate. The detector checks
+the linked erase, ready poll and address unlock. A caller can establish
+the sector through its erase argument and shared status descriptor or
+through the original four-byte program path. An unlock routine that masks
+the sector index and complement to six bits selects
+`boot-status-nor-six-bit=on`. The default width is seven bits. Erase takes
+1 ms of virtual time. Reset preserves committed private media. Migration
+is unsupported. No physical IDs or missing media are supplied. The
+distinct 0x60/0xd0 bus is excluded.
 
 `mdocplus=BASE` maps a DiskOnChip Millennium Plus register window (0x2000
 bytes, `DoC_Mplus_*` layout) with the named private `msm5xxx-mdocplus` backend:
