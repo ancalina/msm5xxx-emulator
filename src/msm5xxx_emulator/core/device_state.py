@@ -442,6 +442,15 @@ class DeviceStateMixin:
                     # strap byte; its other bits retain their seeded values.
                     if (label == "board status input"
                             and other_label == "stable MSM MMIO"
+                            and start == other_start == 0x0300072C
+                            and end == other_end == start + 1
+                            and config.board_status_input.mask in (1, 0x10)):
+                        from msm5xxx_emulator.detection.registry import device_domain
+                        detect_input = device_domain('input.rules').find_board_status_input
+                        if detect_input(available[:config.flash_size]) == config.board_status_input:
+                            continue
+                    if (label == "board status input"
+                            and other_label == "stable MSM MMIO"
                             and start == other_start == 0x03000694
                             and end == other_end == start + 1
                             and config.board_status_input.mask == 0x04):
