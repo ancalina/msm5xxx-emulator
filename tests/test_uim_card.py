@@ -105,6 +105,9 @@ int main(int argc, char **argv) {
     card.save = store;
     assert(msm5xxx_uim_reset(&card, r) == 2 && r[0] == 0x3b && r[1] == 0);
     select_file(0x2fe2, 0x9f0f);
+    header(0xc0, 0, 0, 15, 18); assert(r[9] == 0x0f);
+    header(0xb0, 0, 0, 10, 13);
+    assert(!card.verified && r[1] == 0xff && r[10] == 0xff && r[11] == 0x90);
     select_file(0x6f22, 0x9404);
     select_file(0x7f25, 0x9f16);
     header(0xc0, 0, 0, 22, 25);

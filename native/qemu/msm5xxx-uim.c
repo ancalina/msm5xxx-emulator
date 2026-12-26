@@ -65,6 +65,12 @@ static bool protected_card(const MSM5xxxUIM *card)
     return card->image.pin[0] != 0xff;
 }
 
+static bool requires_pin(const MSM5xxxUIM *card)
+{
+    /* The terminal reads the public ICCID before asking for a PIN. */
+    return card->file != 0x2fe2 && protected_card(card);
+}
+
 static size_t describe(MSM5xxxUIM *card, uint8_t *reply, unsigned count)
 {
     bool ef = card->file && card->header[1] == 0xc0;
@@ -83,8 +89,8 @@ static size_t describe(MSM5xxxUIM *card, uint8_t *reply, unsigned count)
         CardFile file = lookup(card, id);
         f[2] = file.size >> 8;
         f[3] = file.size;
-        f[8] = (protected_card(card) ? 0x10 : 0) |
-               (file.writable ? (protected_card(card) ? 1 : 0) : 15);
+        f[8] = (requires_pin(card) ? 0x10 : 0) |
+               (file.writable ? (requires_pin(card) ? 1 : 0) : 15);
         f[9] = f[10] = 0xff;
         f[11] = 1;
         f[13] = id == 0x6f21 ? 3 : file.record ? 1 : 0;
@@ -156,7 +162,7 @@ static size_t command(MSM5xxxUIM *card, uint8_t *reply)
     if (!file.size) {
         return status(reply, 0x9400);
     }
-    if (protected_card(card) && !card->verified) {
+    if (requires_pin(card) && !card->verified) {
         return status(reply, card->image.attempts ? 0x9804 : 0x9840);
     }
     if (ins == 0xb0) { /* READ BINARY */
