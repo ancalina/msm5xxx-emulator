@@ -45,6 +45,13 @@ class BootStatusNorNativeTests(unittest.TestCase):
             self.assertIn('supplied ROM aperture', result.stderr)
 
     def test_transactions_keep_secondary_source_and_reset_independent(self):
+        self._transactions(0x7f0000, 0x7f, '')
+
+    def test_six_bit_index_on_a_relocated_sector(self):
+        self._transactions(0x530000, 0x3f,
+                           'boot-status-nor-base=0x530000,boot-status-nor-six-bit=on,')
+
+    def _transactions(self, base, mask, options):
         with tempfile.TemporaryDirectory(prefix='boot-status-') as directory:
             root = Path(directory)
             seed = b'\x00\x00' + b'\xff' * (0x10000 - 2)
@@ -58,7 +65,7 @@ class BootStatusNorNativeTests(unittest.TestCase):
                 process = subprocess.Popen([
                     'taskset', '-c', os.environ.get('MSM5XXX_TEST_CPU', '6'), os.environ['MSM5XXX_BOOT_STATUS_QEMU'],
                     '-M', 'msm5xxx-poc,memory-profile=1000000:14000000:147ffffc,'
-                    'boot-status-nor=on,experimental-protected-nor=12000000:10000:10000:f4240,'
+                    f'boot-status-nor=on,{options}experimental-protected-nor=12000000:10000:10000:f4240,'
                     'protected-nor-bank=12000000:0',
                     '-device', f'loader,file={root / "loop.bin"},addr=0,force-raw=on',
                     '-m', '8M', '-nographic', '-S', '-monitor', 'none', '-serial', 'none',
@@ -96,20 +103,22 @@ class BootStatusNorNativeTests(unittest.TestCase):
                         reply = channel.readline().decode().split()
                         self.assertEqual(reply[0], 'OK', reply)
                         return int(reply[1], 0) if len(reply) > 1 else None
-                    def write(value, address=0x7F0000):
+                    def write(value, address=base):
                         command(f'writew 0x{address:x} 0x{value:x}')
-                    def read(address=0x7F0000):
+                    def read(address=base):
                         return command(f'readw 0x{address:x}')
                     def prefix():
-                        for value in (0x60, 0x7F, 0xAC, 0, 0x7B): write(value)
+                        index = (base >> 16) & mask
+                        for value in (0x60, index, 0xAC, mask ^ index, 0x7B):
+                            write(value)
                     def array():
                         write(0x50); write(0xFF)
                     self.assertEqual(read(), 0)
                     self.assertEqual(read(0x12000000), 0x4321)
                     prefix(); write(0x20); write(0xD0)
                     self.assertEqual(read(), 0)
-                    self.assertEqual(command('readq 0x7f0000'), 0xFFFFFFFFFFFF0000)
-                    self.assertEqual(read(0x7F0002), 0xFFFF)
+                    self.assertEqual(command(f'readq {base:#x}'), 0xFFFFFFFFFFFF0000)
+                    self.assertEqual(read(base + 2), 0xFFFF)
                     qmp('cont'); time.sleep(.02); qmp('stop')
                     self.assertEqual(read(), 0x80)
                     array(); self.assertEqual(read(), 0xFFFF)
@@ -122,7 +131,7 @@ class BootStatusNorNativeTests(unittest.TestCase):
                     self.assertEqual(read(), 0x80)
                     array(); self.assertEqual(read(), 0x1234)
                     self.assertEqual(read(0x12000000), 0x4321)
-                    command('writeb 0x7f0000 0x60')
+                    command(f'writeb {base:#x} 0x60')
                     self.assertEqual(read(), 0x1234)
                     qmp('system_reset')
                     self.assertEqual(read(), 0x1234)

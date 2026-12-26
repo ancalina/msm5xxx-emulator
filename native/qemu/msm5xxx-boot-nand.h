@@ -19,7 +19,7 @@ typedef struct {
     size_t main_size;
     size_t media_size;
     uint32_t identity_status;
-    bool raw_spare_window;
+    bool raw_spare_window, byte_spare_marker;
     uint8_t data[MSM5XXX_BOOT_NAND_PAGE_SIZE];
     uint8_t spare[MSM5XXX_BOOT_NAND_SPARE_SIZE];
     uint8_t registers[0x30];

@@ -1,7 +1,8 @@
-"""Source signatures for the seven-command-bit PMIC control link."""
+"""Source evidence for GPIO PMIC control links."""
 import hashlib
 import struct
 from .gpio_pmic import _instructions, _body_end, _literal, _irq_pair_closed
+from ...facts import CodeAddress, facts_for
 from ...fact_memory_map import detect_linker_memory_map
 
 # Complete instruction bodies, with relocation operands normalized; constants,
@@ -100,10 +101,123 @@ def _defaults(image, start):
     return values, spans
 
 
+def _gpio_serial_descriptor(image, descriptor):
+    """Resolve the three GPIO pointers through the initialized-data copy."""
+    memory, _ = detect_linker_memory_map(image)
+    if memory is None:
+        return None
+    if type(descriptor) is not int or descriptor < 0:
+        return None
+    regions = [r for r in memory['regions']
+               if r['load'] is not None and r['exec'] <= descriptor
+               and descriptor + 0x24 <= r['exec'] + r['size']]
+    if len(regions) != 1:
+        return None
+    region = regions[0]
+    table_offset = region['evidence'].get('table_offset')
+    if type(table_offset) is not int or table_offset < 0 or table_offset + 20 > len(image):
+        return None
+    raw = region['load'] + descriptor - region['exec']
+    if raw < 0 or raw + 0x24 > len(image):
+        return None
+    ports = tuple(struct.unpack_from('<I', image, raw + offset)[0]
+                  for offset in (0x10, 0x18, 0x20))
+    if ports != (0x03000724, 0x03000730, 0x03000728):
+        return None
+    return raw, region, ports
+
+
+def _paired_link(facts, wrapper, check):
+    """Follow the masked status read through select, transfer and release."""
+    if not wrapper.complete or len(wrapper.calls) != 5:
+        return None
+    select, reader, release = (facts.function(target, budget=128)
+                               for _, target in wrapper.calls[1:4])
+    if len(reader.calls) != 2 or len(reader.literals) != 1:
+        return None
+    writer, sampler = (facts.function(target, budget=128) for _, target in reader.calls)
+    bodies = (wrapper, select, reader, release, writer, sampler)
+    if any(not body.complete or body.unresolved or body.truncated
+           or body.entry.isa != 'thumb' for body in bodies):
+        return None
+    descriptor = reader.literals[0].value
+    if any({lit.value for lit in body.literals} != {descriptor}
+           for body in (select, release, writer, sampler)):
+        return None
+
+    def operations(body):
+        return [f'{ins.mnemonic} {ins.op_str}'
+                for pc in body.instructions if (ins := facts.decode(pc)) is not None]
+
+    if (not {'lsls r2, r2, #9', 'orrs r0, r2', 'ldr r1, [r1, #0x20]',
+             'strh r0, [r1]'}.issubset(operations(select))
+            or not {'lsls r3, r3, #9', 'bics r1, r3', 'ldr r2, [r0, #0x20]',
+                    'strh r1, [r2]'}.issubset(operations(release))):
+        return None
+    # Command is (reg << 2) | 2. Turn around the bit-14 direction line
+    # before sampling, then apply the caller's mask.
+    read = operations(reader)
+    if (read[1:5] != ['adds r7, r1, #0', 'lsls r0, r0, #2', 'movs r1, #2', 'orrs r0, r1']
+            or not {'lsls r3, r3, #0xe', 'bics r1, r3', 'ldr r0, [r0, #0x18]',
+                    'strh r1, [r0]', 'ands r0, r7'}.issubset(read)):
+        return None
+    write, sample = operations(writer), operations(sampler)
+    # The writer builds high and low clock versions of each data level.
+    # Each of the eight samples follows a high/low pair on the same port.
+    shifts = [op.split(', ', 1)[1] for op in write if op.startswith('lsrs ')
+              and ', r0, #' in op]
+    if (not {'ldr r1, [r2, #0x10]', 'ldrh r2, [r2, #0x1c]', 'movs r3, #0x41',
+             'lsls r3, r3, #8', 'orrs r2, r3', 'bics r4, r3',
+             'lsls r3, r3, #6', 'bics r7, r3'}.issubset(write)
+            or shifts != [f'r0, #{bit}' for bit in range(8, 0, -1)]
+            or 'ldr r0, [r2, #0x10]' not in sample
+            or sum(sample[i:i + 2] == ['strh r7, [r0]', 'strh r2, [r0]']
+                   and sample[i + 2].startswith('ldrh ') and sample[i + 2].endswith('[r0]')
+                   and sample[i + 3].startswith('lsrs ') and sample[i + 3].endswith(', #0xf')
+                   for i in range(len(sample) - 3)) != 8):
+        return None
+    copied = _gpio_serial_descriptor(facts.image, descriptor)
+    if copied is None:
+        return None
+    raw, region, _ = copied
+    spans = [check, (raw + 0x10, 0x14), (region['evidence']['table_offset'], 20)]
+    for body in bodies:
+        start = body.entry.address
+        end = max(pc.address + facts.decode(pc).size for pc in body.instructions)
+        spans.append((start, end - start))
+        spans.extend((lit.pool, 4) for lit in body.literals)
+    return dict(variant=4, reset=[2] + [0] * 7, writer=writer.entry.address,
+                reader=reader.entry.address, expected=None, waiter=check[0],
+                spans=sorted(set(spans)))
+
+
+def _gpio_serial_control_profile(image):
+    facts = facts_for(image)
+    # MOVS r1,#2; MOVS r0,#0x20. Follow the call only when a zero result
+    # selects the shutdown branch.
+    for start in facts.string_candidates(struct.pack('<HH', 0x2102, 0x2020)):
+        if start & 1:
+            continue
+        call, test, branch = (facts.decode(CodeAddress(start + offset))
+                              for offset in (4, 8, 10))
+        if (call is None or call.mnemonic != 'bl' or test is None or
+                test.mnemonic != 'cmp' or test.op_str != 'r0, #0' or
+                branch is None or branch.mnemonic != 'beq'):
+            continue
+        wrapper = facts.function(CodeAddress(call.operands[0].imm), budget=64)
+        profile = _paired_link(facts, wrapper, (start, 12))
+        if profile is not None:
+            return profile
+    return None
+
+
 def find_pmic_control(image):
-    """Return only a matched writer/reader pair and its local low-five-bit waiter."""
+    """Return a linked writer, reader and status consumer."""
     if not isinstance(image, bytes):
         return None
+    variant4 = _gpio_serial_control_profile(image)
+    if variant4 is not None:
+        return variant4
     cursor = 0
     while (cursor := image.find(b'\xf8\xb5\x0e\x1c\x40\x06\x04\x0e', cursor)) >= 0:
         start = cursor

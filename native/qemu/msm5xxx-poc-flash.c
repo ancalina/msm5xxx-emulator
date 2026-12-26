@@ -2916,7 +2916,7 @@ void msm5xxx_poc_boot_control_init(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 052849fba52afc29 */
-/* split-source: 4fe4eda320ce673f */
+/* split-source: ee373ceff077a684 */
 
 
 void msm5xxx_poc_boot_nand_init(MachineState *machine,
@@ -2927,7 +2927,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     unsigned i;
 
     if (!s->boot_nand_size) {
-        if (s->boot_nand_word || s->boot_nand_identity ||
+        if (s->boot_nand_word || s->boot_nand_identity || s->boot_nand_byte_marker ||
             s->boot_nand_peripherals || (s->boot_control_count && !s->boot_dual_nor) || s->boot_nand_data_port ||
             s->boot_nand_lcd_id) {
             error_report("bootstrap NAND peripherals require split-page media");
@@ -2935,21 +2935,20 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
         }
         return;
     }
-    if ((s->boot_nand_word ?
+    if ((s->boot_nand_identity & 0x80007fff) ||
+        s->boot_nand_byte_marker != (s->boot_nand_data_port == 0x30000080) ||
+        (s->boot_nand_word ?
          (s->boot_nand_size != 0x04000000 && s->boot_nand_size != 0x08000000) ||
-         !s->boot_nand_identity || (s->boot_nand_identity & 0x80007fff) ||
+         !s->boot_nand_identity ||
          ((s->boot_nand_peripherals & 1) ?
           (s->boot_nand_data_port != 0x20040000 && s->boot_nand_data_port != 0x20080000) :
           s->boot_nand_data_port != 0 || s->boot_nand_lcd_id) ||
          (s->boot_nand_lcd_id && s->boot_nand_lcd_id != 0x7068) :
          s->boot_nand_peripherals || s->boot_control_count ||
          !msm5xxx_boot_byte_lcd_valid(s->boot_nand_data_port) || s->boot_nand_lcd_id ||
-         (s->boot_nand_identity &&
-          (s->boot_nand_data_port != 0x30000080 ||
-           (s->boot_nand_identity & ~UINT32_C(0x7fff8000)) ||
-           !(s->boot_nand_identity & UINT32_C(0x7f800000)) ||
-           !(s->boot_nand_identity & UINT32_C(0x007f8000)))) ||
-         (s->boot_nand_data_port == 0x30000080 && !s->boot_nand_identity)) ||
+         (s->boot_nand_byte_marker &&
+          (!(s->boot_nand_identity & UINT32_C(0x7f800000)) ||
+           !(s->boot_nand_identity & UINT32_C(0x007f8000))))) ||
         s->boot_nand_size % 16384 || !s->memory_profile_enabled ||
         s->ram_base != 0x01000000 || s->ram_reserved_size ||
         s->external_ram_size || s->primary_x16_nor_enabled ||
@@ -2988,6 +2987,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     }
     s->boot_nand.identity_status = s->boot_nand_identity;
     s->boot_nand.raw_spare_window = s->boot_nand_word;
+    s->boot_nand.byte_spare_marker = s->boot_nand_byte_marker;
     memory_region_init_ram(&s->boot_low_ram, NULL,
         "boot-low-ram", s->boot_nand_word ? 0x04000000 : 0x02000000,
         &error_fatal);
@@ -3062,7 +3062,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     }
     qemu_register_reset(msm5xxx_poc_boot_nand_reset, s);
 }
-/* split-source-end: 4fe4eda320ce673f */
+/* split-source-end: ee373ceff077a684 */
 /* split-source: b94b6d1b7edd5a6d */
 
 

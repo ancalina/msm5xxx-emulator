@@ -7,6 +7,7 @@ from test_gpio_pmic import _function, _bl, _h, _literal_load
 from msm5xxx_emulator.detection.registry import device_domain
 _body = device_domain('external_bus.pmic_control')._body
 _defaults = device_domain('external_bus.pmic_control')._defaults
+_gpio_serial_descriptor = device_domain('external_bus.pmic_control')._gpio_serial_descriptor
 
 
 class PmicControlTests(unittest.TestCase):
@@ -47,3 +48,20 @@ class PmicControlTests(unittest.TestCase):
         self.assertEqual(defaults[0], [24] * 8)
         image[20] = 80  # selector4 jumps outside the bounded return arms
         self.assertIsNone(_defaults(bytes(image), 0))
+
+    def test_gpio_serial_descriptor_is_resolved_from_its_consumer(self):
+        image = bytearray(0x100)
+        raw = 0x20
+        descriptor = len(image) + 0x1000
+        region = {'load': raw - 0x10, 'exec': descriptor - 0x10,
+                  'size': 0x40, 'evidence': {'table_offset': 4}}
+        ports = (0x03000724, 0x03000730, 0x03000728)
+        for offset, value in zip((0x10, 0x18, 0x20), ports):
+            struct.pack_into('<I', image, raw + offset, value)
+        memory = {'regions': [region]}
+        with patch('msm5xxx_emulator.detection.devices.external_bus.pmic_control.detect_linker_memory_map',
+                   return_value=(memory, 'accepted')):
+            self.assertEqual(_gpio_serial_descriptor(bytes(image), descriptor),
+                             (raw, region, ports))
+            struct.pack_into('<I', image, raw + 0x18, ports[0])
+            self.assertIsNone(_gpio_serial_descriptor(bytes(image), descriptor))

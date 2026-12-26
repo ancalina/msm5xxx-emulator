@@ -1,4 +1,8 @@
-"""Byte row writer with source-linked RGB565 pixels."""
+"""Byte row writer whose two-byte pixels hold left-aligned RGB444.
+
+The matched writer draws its red text as F0 00: pure red with four bits a
+colour, but not with five.
+"""
 from __future__ import annotations
 
 
@@ -16,8 +20,7 @@ class Row565:
         self.stage=0;self.pending=None;self.column=None;self.row=None;self.high=None
 
     def _colour(self,rgb):
-        red=(rgb>>11)&31;green=(rgb>>5)&63;blue=rgb&31
-        return bytes(((red<<3)|(red>>2),(green<<2)|(green>>4),(blue<<3)|(blue>>2)))
+        return bytes((rgb>>shift&15)*17 for shift in (12,8,4))
 
     def write(self,address,size,value):
         if address not in (0x02000000,0x02000002):return False,None

@@ -37,7 +37,12 @@ class RelocatedNandTests(unittest.TestCase):
              patch.object(storage, 'find_nand_indexed44', return_value=panel) as writer:
             plan = storage.machine_plan(image, image, cfg)
             binding = device_domain('storage.boot_nand_projection').project(plan)
+            self.assertIn('bootstrap-nand-byte-marker=1', binding.machine)
+            self.assertEqual(binding.machine.count('bootstrap-nand-id-status='), 1)
             self.assertIn('bootstrap-nand-id-status=305430528', binding.machine)
+            self.assertEqual([claim.start for claim in plan.capabilities[0].claims
+                              if claim.shared_resource == 'indexed44-stream'],
+                             [0x30000000, 0x30000080])
             for pos in (1000, 16384, 40000, 66581):
                 other = self.image.copy()
                 other[pos] ^= 1

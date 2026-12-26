@@ -10,7 +10,8 @@ from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_f
 SOURCE_CLASS = "linked-byte-port-readback-v1"
 
 
-def _leaf(image, entry):
+def _leaf(image, entry, delay=None):
+    """Describe one byte-port accessor; `delay` is a wait helper it may call after the access."""
     if entry is None or entry & 1 or not 0 <= entry <= len(image) - 2:
         return None
     facts = facts_for(image)
@@ -29,6 +30,9 @@ def _leaf(image, entry):
         if ins.id in (a.ARM_INS_BL, a.ARM_INS_BLX):
             target = calls.get(pc.address)
             callee = facts.decode(target) if target is not None else None
+            if target is not None and target.isa == 'thumb' and target.address == delay and ins.size == 4:
+                call_dependencies.add((delay, 2))
+                continue
             if (ins.size != 4 or callee is None or target.isa != 'thumb'
                     or callee.size != 2 or callee.id != a.ARM_INS_BX
                     or len(callee.operands) != 1
@@ -68,13 +72,29 @@ def _leaf(image, entry):
         "site": port.instruction.address, "nor": dependencies, "ram": ram}
 
 
+def _shared_delay(image, entries):
+    """Return the one helper that all accessors call when it touches no byte port itself."""
+    facts = facts_for(image)
+    helpers = set()
+    for entry in entries:
+        if entry is None or not 0 <= entry <= len(image) - 2:
+            return None
+        region = facts.function(CodeAddress(entry), budget=64, stop_at_initial_return=True)
+        helpers.add(tuple(target.address for _, target in region.calls))
+    if len(helpers) != 1 or len(calls := helpers.pop()) != 1:
+        return None
+    region = facts.function(CodeAddress(calls[0]), budget=64)
+    touched = any(0x02000000 <= access.address < 0x03000000 for access in region.accesses)
+    return None if not region.complete or touched else calls[0]
+
+
 def find_linked_ma3_readback(image):
     from .ma3 import _thumb_readback_verifiers
     from .ma5 import _thumb_bl_targets
     facts = facts_for(image)
     found = []
     for verifier, reader in _thumb_readback_verifiers(image):
-        if not 0 <= reader <= len(image) - 0xc8:
+        if not 0 <= reader <= len(image) - 0xdc:
             continue
         word = lambda off: struct.unpack_from("<H", image, reader + off)[0]
         if tuple(word(off) for off in (0, 2, 4, 6, 0xc, 0x14, 0x16, 0x18)) != (
@@ -83,7 +103,13 @@ def find_linked_ma3_readback(image):
         entries = {"write_0": facts.thumb_call_target(reader + 8),
                    "write_2": facts.thumb_call_target(reader + 0x84),
                    "read_2": facts.thumb_call_target(reader + 0xc4)}
-        leaves = {name: _leaf(image, entry) for name, entry in entries.items()}
+        # A build that reports a failed wait has one more call, 0x14 bytes, before the read.
+        reports = word(0xb8) & 0xf800 == 0xf000 and entries["read_2"] is None
+        size = 0xdc if reports else 0xc8
+        if reports:
+            entries["read_2"] = facts.thumb_call_target(reader + 0xd8)
+        delay = _shared_delay(image, entries.values())
+        leaves = {name: _leaf(image, entry, delay) for name, entry in entries.items()}
         if any(leaf is None for leaf in leaves.values()):
             continue
         base = leaves["write_0"]["address"]
@@ -95,15 +121,17 @@ def find_linked_ma3_readback(image):
                 or stride not in (2, 4)
                 or leaves["read_2"]["address"] != base + stride):
             continue
-        calls = set(_thumb_bl_targets(image, reader, 0xc8))
+        calls = set(_thumb_bl_targets(image, reader, size))
         if not set(entries.values()) <= calls:
             continue
         pollers = calls - set(entries.values())
+        if reports:
+            pollers.discard(facts.thumb_call_target(reader + 0xb8))
         if len(pollers) != 2 or any(target is None or not 0 <= target <= len(image) - 0x90 for target in pollers):
             continue
         statuses = []
         for poller in sorted(pollers):
-            candidates = [_leaf(image, target) for target in set(_thumb_bl_targets(image, poller, 0x50))]
+            candidates = [_leaf(image, target, delay) for target in set(_thumb_bl_targets(image, poller, 0x50))]
             candidates = [leaf for leaf in candidates if leaf is not None and leaf["kind"] == "read" and leaf["address"] == base]
             if len(candidates) != 1:
                 break
@@ -113,7 +141,7 @@ def find_linked_ma3_readback(image):
         leaves["read_0"] = statuses[0]
         if len({leaf["entry"] for leaf in leaves.values()}) != 4:
             continue
-        nor = {(verifier, 90), (reader, 0xc8), *((poller, 0x90) for poller in pollers)}
+        nor = {(verifier, 90), (reader, size), *((poller, 0x90) for poller in pollers)}
         ram = set()
         for leaf in leaves.values():
             nor.update(leaf["nor"]); ram.update(leaf["ram"])

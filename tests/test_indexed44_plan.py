@@ -57,6 +57,9 @@ class Indexed44PlanTests(unittest.TestCase):
 
     def test_topology_ports_source_evidence_and_explicit_geometry_are_guarded(self):
         for profile in (_profile(evidence=[]),
+                        _profile(evidence=[{'span': [-2, 1]}]),
+                        _profile(evidence=[{'span': [8, 0]}]),
+                        _profile(evidence=[{'span': [16, 8], 'extra_spans': [[0xffff, 2]]}]),
                         _profile(data_port=0x18000012)):
             self.assertFalse(self.plan(profile=profile).capabilities)
         self.assertFalse(self.plan(config=_config(ram_base=0x01000000)).capabilities)

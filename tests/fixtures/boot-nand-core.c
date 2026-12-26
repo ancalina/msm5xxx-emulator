@@ -110,7 +110,13 @@ int main(void)
     CHECK(value == UINT32_C(0xffffff3c));
     nand.raw_spare_window = false;
     CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
+    CHECK(value == UINT32_C(0xffffff3c));
+    nand.byte_spare_marker = true;
+    CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
     CHECK(value == 0x3c);
+    CHECK(msm5xxx_boot_nand_read(&nand, 0x321, 4, &value));
+    CHECK(value == UINT32_MAX);
+    nand.byte_spare_marker = false;
     nand.identity_status = 0;
     CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
     CHECK(value == UINT32_C(0xffffff3c));
@@ -187,7 +193,9 @@ int main(void)
     CHECK(msm5xxx_boot_nand_read(&nand, 0x308, 4, &value));
     CHECK(value == UINT32_C(0xa5400080));
     CHECK(memcmp(before, media, sizeof(media)) == 0);
+    nand.byte_spare_marker = true;
     msm5xxx_boot_nand_reset(&nand);
+    CHECK(nand.byte_spare_marker);
     CHECK(nand.media == media && nand.main_size == MAIN_SIZE);
     CHECK(nand.address == 0 && nand.status == 0 && nand.command == 0);
     CHECK(nand.pending == 0 && nand.data[0] == 0xff && nand.spare[0] == 0xff);

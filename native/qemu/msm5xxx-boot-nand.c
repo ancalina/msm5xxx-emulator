@@ -40,7 +40,7 @@ void msm5xxx_boot_nand_reset(MSM5xxxBootNand *nand)
     uint8_t *media;
     size_t main_size, media_size;
     uint32_t completion_mask, read_complete_mask, identity_status;
-    bool raw_spare_window;
+    bool raw_spare_window, byte_spare_marker;
 
     if (nand == NULL) {
         return;
@@ -52,6 +52,7 @@ void msm5xxx_boot_nand_reset(MSM5xxxBootNand *nand)
     read_complete_mask = nand->read_complete_mask;
     identity_status = nand->identity_status;
     raw_spare_window = nand->raw_spare_window;
+    byte_spare_marker = nand->byte_spare_marker;
     memset(nand, 0, sizeof(*nand));
     nand->media = media;
     nand->main_size = main_size;
@@ -60,6 +61,7 @@ void msm5xxx_boot_nand_reset(MSM5xxxBootNand *nand)
     nand->read_complete_mask = read_complete_mask;
     nand->identity_status = identity_status;
     nand->raw_spare_window = raw_spare_window;
+    nand->byte_spare_marker = byte_spare_marker;
     clear_page_buffers(nand);
 }
 
@@ -274,8 +276,8 @@ bool msm5xxx_boot_nand_read(const MSM5xxxBootNand *nand, uint32_t offset,
     }
     if (offset >= 0x320 && offset < 0x330 && size <= 0x330 - offset) {
         /* Byte-command block scans compare the entire marker register to 0xff. */
-        if (!nand->raw_spare_window && nand->identity_status &&
-            nand->command == 2 && offset == 0x320 && size == 4) {
+        if (nand->byte_spare_marker && nand->command == 2 &&
+            nand->spare_column == 5 && offset == 0x320 && size == 4) {
             size = 1;
         }
         return read_spare(nand, offset, size, value);

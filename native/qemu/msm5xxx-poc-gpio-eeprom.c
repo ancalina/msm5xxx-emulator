@@ -498,7 +498,7 @@ static bool msm5xxx_poc_ma3_gpio_irq_w1c(uint16_t *pending, uint16_t mask)
     return acknowledged;
 }
 /* split-source-end: 5b585e99905505cd */
-/* split-source: 7cff2b22f01541ce */
+/* split-source: 50477120aa07a714 */
 
 
 /* Qualify the GPIO source from its live pin and parent-controller registers. */
@@ -537,6 +537,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     }
     {
         uint32_t parent_row[7];
+        /* The last word is free: some handlers count their interrupts in it. */
         cpu_physical_memory_read(descriptor, parent_row, sizeof(parent_row));
         for (unsigned i = 0; i < 7; i++) {
             parent_row[i] = le32_to_cpu(parent_row[i]);
@@ -544,8 +545,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
         if (parent_row[0] != 0x03000c84 || parent_row[1] != 0x03000c98 ||
             parent_row[2] != 0x2000 || !msm5xxx_poc_ma3_gpio_irq_ram(s, parent_row[3], 2, 2) ||
             !msm5xxx_poc_ma3_gpio_irq_ram(s, parent_row[4], 2, 2) ||
-            parent_row[5] != r[MA3G_GPIO_DISPATCH] ||
-            parent_row[6] != 0) {
+            parent_row[5] != r[MA3G_GPIO_DISPATCH]) {
             return 3;
         }
         enable_cache = parent_row[3];
@@ -583,7 +583,7 @@ static unsigned msm5xxx_poc_ma3_gpio_irq_gate(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
-/* split-source-end: 7cff2b22f01541ce */
+/* split-source-end: 50477120aa07a714 */
 /* split-source: 47565898b641a862 */
 
 
