@@ -28,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -86,6 +87,22 @@ class SettingsActivity : ComponentActivity() {
         var storedTimeText by rememberSaveable { mutableStateOf(preferences.getString("network_start_time", "").orEmpty()) }
         var language by rememberSaveable { mutableStateOf(preferences.getString("ui_language", "auto") ?: "auto") }
         var virtualNetwork by remember { mutableStateOf(preferences.getBoolean("virtual_network", false)) }
+        var showUim by rememberSaveable { mutableStateOf(false) }
+        val cardFields = mapOf(
+            "uim_mdn" to R.string.uim_mdn, "uim_imsi" to R.string.uim_imsi,
+            "uim_min" to R.string.uim_min, "uim_sid" to R.string.uim_sid,
+            "uim_nid" to R.string.uim_nid, "uim_pin" to R.string.uim_pin,
+            "uim_phonebook" to R.string.uim_phonebook, "uim_sms" to R.string.uim_sms
+        )
+        fun cardValues() = cardFields.keys.associateWith { key ->
+            when (key) {
+                "uim_sid", "uim_nid" -> preferences.getInt(key, 0).toString()
+                "uim_mdn", "uim_min" -> preferences.getString(key, "0000000000").orEmpty()
+                "uim_imsi" -> preferences.getString(key, "000000000000000").orEmpty()
+                else -> preferences.getString(key, "").orEmpty()
+            }
+        }
+        var uimDraft by remember { mutableStateOf(cardValues()) }
         var batteryLevel by rememberSaveable { mutableStateOf(preferences.getInt("battery_level", -1)) }
         var batteryDraft by rememberSaveable { mutableStateOf(batteryLevel) }
         var showBattery by rememberSaveable { mutableStateOf(false) }
@@ -184,6 +201,13 @@ class SettingsActivity : ComponentActivity() {
                     modifier = Modifier.clickable { batteryDraft = batteryLevel; showBattery = true }
                 )
                 PreferenceSwitch(preferences, "virtual_network", false, R.string.virtual_network) { virtualNetwork = it }
+                PreferenceSwitch(preferences, "uim_card_present", true, R.string.uim_card_present)
+                ListItem(headlineContent = { Text(stringResource(R.string.uim_profile)) },
+                    supportingContent = { Text(stringResource(R.string.uim_profile_help)) },
+                    modifier = Modifier.clickable {
+                        uimDraft = cardValues()
+                        showUim = true
+                    })
                 NetworkControls(preferences)
                 ListItem(
                     headlineContent = { Text(stringResource(R.string.network_time)) },
@@ -228,6 +252,26 @@ class SettingsActivity : ComponentActivity() {
                 HorizontalDivider()
             }
         }
+        if (showUim) AlertDialog(onDismissRequest = { showUim = false },
+            title = { Text(stringResource(R.string.uim_profile)) },
+            text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                cardFields.forEach { (key, label) ->
+                    OutlinedTextField(
+                        value = uimDraft[key].orEmpty(),
+                        onValueChange = { uimDraft = uimDraft + (key to it) },
+                        label = { Text(stringResource(label)) },
+                        singleLine = key != "uim_phonebook" && key != "uim_sms",
+                        visualTransformation = if (key == "uim_pin")
+                            androidx.compose.ui.text.input.PasswordVisualTransformation()
+                        else androidx.compose.ui.text.input.VisualTransformation.None
+                    )
+                }
+                if (!validUimDraft(uimDraft)) Text(stringResource(R.string.uim_invalid), color = MaterialTheme.colorScheme.error)
+            } }, confirmButton = { TextButton(onClick = {
+                val editor = preferences.edit()
+                uimDraft.forEach { (key, value) -> if (key == "uim_sid" || key == "uim_nid") editor.putInt(key, value.toInt()) else editor.putString(key, value) }
+                editor.apply(); showUim = false
+            }, enabled = validUimDraft(uimDraft)) { Text(stringResource(R.string.save)) } }, dismissButton = { TextButton(onClick = { showUim = false }) { Text(stringResource(R.string.cancel)) } })
 
         if (showBattery) {
             val title = stringResource(R.string.battery_level)
@@ -302,6 +346,26 @@ class SettingsActivity : ComponentActivity() {
         const val ACTION_IMPORT_FILE = "file"
         private const val PREFS = "launcher"
     }
+}
+
+private fun validUimDraft(values: Map<String, String>): Boolean {
+    fun digits(key: String, count: Int) = values[key]?.let { it.length == count && it.all { c -> c in '0'..'9' } } == true
+    val sid = values["uim_sid"]?.toIntOrNull() ?: return false
+    val nid = values["uim_nid"]?.toIntOrNull() ?: return false
+    if (!digits("uim_mdn", 10) || !digits("uim_min", 10) || !digits("uim_imsi", 15) || sid !in 0..32767 || nid !in 0..65535) return false
+    val pin = values["uim_pin"].orEmpty()
+    if (pin.isNotEmpty() && (pin.length !in 4..8 || pin.any { it !in '0'..'9' })) return false
+    fun records(key: String): List<String> {
+        val value = values[key].orEmpty()
+        if (value.isEmpty()) return emptyList()
+        val rows = value.split('\n')
+        return if (rows.last().isEmpty()) rows.dropLast(1) else rows
+    }
+    val contacts = records("uim_phonebook")
+    val sms = records("uim_sms")
+    return contacts.size <= 16 && sms.size <= 16 && contacts.all { line ->
+        val parts = line.split('|'); parts.size == 2 && parts[0].length in 1..18 && parts[0].all { it.code in 32..126 } && parts[1].length in 1..20 && parts[1].all { it in '0'..'9' }
+    } && sms.all { it.length in 2..510 && it.length % 2 == 0 && it.all { c -> c in '0'..'9' || c.lowercaseChar() in 'a'..'f' } }
 }
 
 @Composable

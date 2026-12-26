@@ -557,7 +557,9 @@ static void poc_uart_update_irq(MSM5xxxPOCUARTBlock *u)
         return;
     }
     u->irq = irq;
-    if (u->base == 0x030007ac && s->rex_irq_enabled &&
+    if (u->uim) {
+        msm5xxx_poc_chip_irq_set_level(1, 0x200, irq);
+    } else if (u->base == 0x030007ac && s->rex_irq_enabled &&
         s->rex_irq_status_address == 0x03000620) {
         if (irq) {
             s->rex_irq_pending[0] |= 1U << 10;
@@ -571,12 +573,21 @@ static void poc_uart_update_irq(MSM5xxxPOCUARTBlock *u)
 static void poc_uart_tick(MSM5xxxPOCUARTBlock *u)
 {
     uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
-    msm5xxx_uart_advance(&u->registers, now - u->last_ns);
+    uint64_t elapsed = now - u->last_ns;
+    uint64_t next = 0;
+    if (u->uim) {
+        next = msm5xxx_uim_advance(u->uim, &u->registers, elapsed);
+    } else {
+        msm5xxx_uart_advance(&u->registers, elapsed);
+        if (u->registers.tx_busy && u->registers.tx_enabled &&
+            !(u->registers.mr1 & 0x40)) {
+            next = u->registers.remaining_ns;
+        }
+    }
     u->last_ns = now;
     poc_uart_update_irq(u);
-    if (u->registers.tx_busy && u->registers.tx_enabled &&
-        !(u->registers.mr1 & 0x40)) {
-        timer_mod_ns(u->timer, now + u->registers.remaining_ns);
+    if (next) {
+        timer_mod_ns(u->timer, now + next);
     } else {
         timer_del(u->timer);
     }
@@ -652,8 +663,110 @@ static char *poc_uart_get_state(Object *obj, Error **errp)
     return g_string_free(state, false);
 }
 
+static bool poc_uim_get_present(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->uim_present;
+}
+
+static void poc_uim_set_present(Object *obj, bool present, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->cpu) {
+        error_setg(errp, "uim-card must be set before realization");
+        return;
+    }
+    s->uim_present = present;
+}
+
+static char *poc_uim_get_storage(Object *obj, Error **errp)
+{
+    return g_strdup(MSM5XXX_POC_MACHINE(obj)->uim_storage);
+}
+
+static void poc_uim_set_storage(Object *obj, const char *path, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    if (s->cpu || !path || !*path) {
+        error_setg(errp, "uim-storage requires a path before realization");
+        return;
+    }
+    g_free(s->uim_storage);
+    s->uim_storage = g_strdup(path);
+}
+
+static bool poc_uim_save(void *opaque, const MSM5xxxUIMImage *image)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    return g_file_set_contents(s->uim_storage, (const char *)image,
+                               sizeof(*image), NULL);
+}
+
+static void poc_uim_gpio(MSM5xxxPOCUARTBlock *u, unsigned address,
+                         uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = u->machine;
+    poc_uart_tick(u);
+    msm5xxx_poc_bank_ram_write(s, address, value, size);
+    bool powered = !(msm5xxx_poc_bank_ram_read(s, 0x724, 1) & 0x40);
+    bool released = msm5xxx_poc_bank_ram_read(s, 0x721, 1) & 2;
+    msm5xxx_uim_lines(u->uim, &u->registers, powered && released);
+    poc_uart_tick(u);
+}
+
+static void poc_uim_reset_write(void *opaque, uint32_t offset, uint64_t value,
+                                unsigned size)
+{
+    poc_uim_gpio(opaque, 0x721 + offset, value, size);
+}
+
+static void poc_uim_power_write(void *opaque, uint32_t offset, uint64_t value,
+                                unsigned size)
+{
+    poc_uim_gpio(opaque, 0x724 + offset, value, size);
+}
+
+static void poc_uim_attach(MSM5xxxPOCMachineState *s)
+{
+    MSM5xxxPOCUARTBlock *u = &s->uart_blocks[1];
+    MSM5xxxUIM *card = &s->uim_slot.card;
+    g_autofree char *image = NULL;
+    gsize size = 0;
+
+    if (!u->enabled || u->base != 0x03000e8c || !s->uim_storage ||
+        !g_file_get_contents(s->uim_storage, &image, &size, NULL) ||
+        size != sizeof(card->image) || memcmp(image, "UIM1", 4) ||
+        (uint8_t)image[12] > 3) {
+        error_report("uim-card requires UART2 and a valid card image");
+        exit(EXIT_FAILURE);
+    }
+    memcpy(&card->image, image, size);
+    card->save = poc_uim_save;
+    card->opaque = s;
+    u->uim = &s->uim_slot;
+    /* The adjacent low GPIO byte can belong to an existing board input. */
+    const MSM5xxxPOCBankRangeDesc reset = {
+        .offset = 0x721, .size = 1, .name = "uim.reset",
+        .write = poc_uim_reset_write, .opaque = u,
+    };
+    const MSM5xxxPOCBankRangeDesc power = {
+        .offset = 0x724, .size = 1, .name = "uim.power",
+        .write = poc_uim_power_write, .opaque = u,
+    };
+    msm5xxx_poc_bank_register(s, &reset);
+    msm5xxx_poc_bank_register(s, &power);
+}
+
+static void poc_uart_finalize(MSM5xxxPOCMachineState *s)
+{
+    g_free(s->uim_storage);
+}
+
 static void poc_uart_block_class_init(ObjectClass *oc)
 {
+    object_class_property_add_bool(oc, "uim-card", poc_uim_get_present,
+                                   poc_uim_set_present);
+    object_class_property_add_str(oc, "uim-storage", poc_uim_get_storage,
+                                  poc_uim_set_storage);
     object_class_property_add_str(oc, "uart-block-state", poc_uart_get_state,
                                   NULL);
 }
@@ -678,6 +791,9 @@ static void poc_uart_block_init(MSM5xxxPOCMachineState *s)
         memory_region_add_subregion_overlap(get_system_memory(), u->base,
                                             &u->region, 4);
     }
+    if (s->uim_present) {
+        poc_uim_attach(s);
+    }
 }
 
 static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
@@ -689,6 +805,9 @@ static void poc_uart_block_reset(MSM5xxxPOCMachineState *s)
         }
         timer_del(u->timer);
         msm5xxx_uart_reset(&u->registers);
+        if (u->uim) {
+            msm5xxx_uim_lines(u->uim, &u->registers, false);
+        }
         poc_uart_update_irq(u);
         u->accepted = 0;
         u->last_byte = 0;
@@ -701,5 +820,6 @@ static MSM5xxxPOCBlock poc_uart_block = {
     .class_init = poc_uart_block_class_init,
     .init = poc_uart_block_init,
     .reset = poc_uart_block_reset,
+    .finalize = poc_uart_finalize,
 };
 MSM5XXX_POC_BLOCK(poc_uart_block)

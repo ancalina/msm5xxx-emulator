@@ -311,7 +311,8 @@ offset	width	block	register_name	access	reset_value	owner	images	reads	writes	ac
 0x03000700	1	gpio	unknown	r	unknown	legacy:gpio-bank	10	10	0	10
 0x03000704	1	gpio	unknown	rw	unknown	legacy:gpio-bank	11	1	11	12
 0x03000708	2	gpio	unknown	w	unknown	legacy:gpio-bank	39	0	104	104
-0x03000720	1	gpio	gpio-bank	rw	unknown	legacy:gpio-bank	52	0	185	185
+0x03000720	2	gpio	gpio-bank	rw	unknown	legacy:gpio-bank	52	0	185	185
+0x03000724	1	gpio	gpio-output	rw	unknown	ram	0	0	0	0
 0x03000730	1	rf-synth	rf-synth-lock	rw	unknown	rf-synth	52	0	78	78
 0x03000734	4	unknown	unknown	w	unknown	ram	4	0	5	5
 0x03000740	2	unknown	unknown	w	unknown	ram	54	0	224	224

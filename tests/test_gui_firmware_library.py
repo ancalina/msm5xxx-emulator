@@ -145,16 +145,24 @@ class FirmwareLibraryTest(unittest.TestCase):
         from msm5xxx_emulator.gui.library_view import save_session_settings
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / 'settings.json'
-            path.write_text('{"profiles": {"test": {}}}', encoding='utf-8')
-            save_session_settings(path, True, False, '2024-01-02 03:04', False)
+            path.write_text('{"profiles": {"test": {}}, "uim_pin": "1234", "uim_sid": 12}', encoding='utf-8')
+            save_session_settings(path, True, False, '2024-01-02 03:04', False, False)
             values = json.loads(path.read_text(encoding='utf-8'))
             self.assertEqual(values['profiles'], {'test': {}})
             self.assertEqual(values['network_start_time'], '2024-01-02 03:04')
             self.assertTrue(values['virtual_network'])
             self.assertFalse(values['persistent_state'])
+            self.assertFalse(values['uim_card_present'])
+            self.assertEqual(values['uim_pin'], '1234')
+            self.assertEqual(values['uim_sid'], 12)
             with self.assertRaises(ValueError):
                 save_session_settings(path, True, False, 'bad', True)
             self.assertEqual(json.loads(path.read_text(encoding='utf-8')), values)
+            save_session_settings(path, True, True, '', True)
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['uim_pin'], '1234')
+            with self.assertRaises(ValueError):
+                save_session_settings(path, True, True, '', True, uim_profile={'uim_pin': '12'})
+            self.assertEqual(json.loads(path.read_text(encoding='utf-8'))['uim_pin'], '1234')
 
     def test_hash_read_is_bounded(self):
         with TemporaryDirectory() as tmp:

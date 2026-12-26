@@ -456,3 +456,36 @@ msgstr ""
 
 msgid "Restore original"
 msgstr ""
+
+msgid "UIM Card"
+msgstr ""
+
+msgid "Test card profile. Values are stored in the user settings."
+msgstr ""
+
+msgid "Card Present"
+msgstr ""
+
+msgid "MDN"
+msgstr ""
+
+msgid "IMSI"
+msgstr ""
+
+msgid "MIN"
+msgstr ""
+
+msgid "Home SID"
+msgstr ""
+
+msgid "Home NID"
+msgstr ""
+
+msgid "PIN"
+msgstr ""
+
+msgid "Phonebook (Name|number, one per line)"
+msgstr ""
+
+msgid "SMS records (hex, one per line)"
+msgstr ""

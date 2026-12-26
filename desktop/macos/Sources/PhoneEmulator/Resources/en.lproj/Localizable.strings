@@ -189,6 +189,15 @@
 "icon_simple" = "Simple (MSM5)";
 "power_on_action" = "Power on";
 "power_off_action" = "Power off";
+"uim_card_present" = "Card present";
+"uim_mdn" = "Test phone number (MDN)";
+"uim_imsi" = "Test subscriber identity (IMSI)";
+"uim_min" = "Test subscriber number (MIN)";
+"uim_sid" = "Test home SID";
+"uim_nid" = "Test home NID";
+"uim_pin" = "Card PIN";
+"uim_phonebook" = "Phonebook (Name|number, one per line)";
+"uim_sms" = "SMS records (hex, one per line)";
 
 "backend_shutdown_timeout" = "The emulator did not respond while closing.";
 "import_partial_failure" = "Some files could not be imported.";

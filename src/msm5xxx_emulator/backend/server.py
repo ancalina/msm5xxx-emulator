@@ -89,6 +89,12 @@ class Backend:
             minimum, maximum = NETWORK_CONTROL_RANGES[key]
             if not minimum <= value <= maximum:
                 raise Failure("invalid_setting", key)
+        from ..devices.uim import DEFAULTS as UIM_DEFAULTS, validate_profile as validate_uim_profile
+        if key in UIM_DEFAULTS:
+            try:
+                value = validate_uim_profile({key: value})[key]
+            except (TypeError, ValueError) as error:
+                raise Failure("invalid_setting", str(error)) from None
         if key == "ma_hw_backend":
             from ..qemu.ma_hw import validate_ma_hw_settings
             try:

@@ -155,7 +155,10 @@ def build_semantics(layout: str) -> dict[int, tuple[int, str, str, str]]:
         0x03000130: (1, "modem", "pn-reset", "w"),
         0x03000298: (1, "modem", "encoder-fifo", "w"),
         0x03000660: (1, "gpio", "gpio-lcd-spi", "rw"),
-        0x03000720: (1, "gpio", "gpio-bank", "rw"),
+        # UART card wiring consumes bit 9 of the first output halfword
+        # and bit 6 of the second. Accessory owners below refine the latter.
+        0x03000720: (2, "gpio", "gpio-bank", "rw"),
+        0x03000724: (1, "gpio", "gpio-output", "rw"),
     }
 
     uart_bases = [0x030007AC if layout in ("MSM5000-style", "MSM5105-style")

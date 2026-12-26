@@ -81,7 +81,9 @@ TIMER_IRQ_HEADER="$ROOT/msm5xxx-timer-irq.h"
 GPIO_IRQ_HEADER="$ROOT/msm5xxx-gpio-irq.h"
 IRQ_HEADER="$ROOT/msm5xxx-irq.h"
 UART_CORE="$ROOT/msm5xxx-uart.c"
+UIM_CORE="$ROOT/msm5xxx-uim.c"
 UART_HEADER="$ROOT/msm5xxx-uart.h"
+UIM_HEADER="$ROOT/msm5xxx-uim.h"
 PROTECTED_NOR_CORE="$ROOT/msm5xxx-protected-nor.c"
 BOOT_STATUS_NOR_CORE="$ROOT/msm5xxx-boot-status-nor.c"
 PROTECTED_NOR_HEADER="$ROOT/msm5xxx-protected-nor.h"
@@ -155,6 +157,7 @@ for file in "$ARCHIVE" "$PATCH" "$CFI02_PATCH" "$CFI01_SHARP_PCR_PATCH" "$CFI01_
         "$TIMER_IRQ_CORE" "$TIMER_IRQ_HEADER" "$GPIO_IRQ_HEADER" \
         "$IRQ_CORE" "$IRQ_HEADER" \
         "$UART_CORE" "$UART_HEADER" \
+        "$UIM_CORE" "$UIM_HEADER" \
         "$SPI_NV_CORE" "$SPI_NV_HEADER" \
         "$PROTECTED_NOR_CORE" "$PROTECTED_NOR_HEADER" \
         "$RF_SYNTH_CORE" \
@@ -229,7 +232,9 @@ MSM5XXX_TIMER_IRQ_HEADER_SHA256=$(sha256 "$TIMER_IRQ_HEADER")
 MSM5XXX_GPIO_IRQ_HEADER_SHA256=$(sha256 "$GPIO_IRQ_HEADER")
 MSM5XXX_IRQ_HEADER_SHA256=$(sha256 "$IRQ_HEADER")
 MSM5XXX_UART_CORE_SHA256=$(sha256 "$UART_CORE")
+MSM5XXX_UIM_CORE_SHA256=$(sha256 "$UIM_CORE")
 MSM5XXX_UART_HEADER_SHA256=$(sha256 "$UART_HEADER")
+MSM5XXX_UIM_HEADER_SHA256=$(sha256 "$UIM_HEADER")
 MSM5XXX_SPI_NV_CORE_SHA256=$(sha256 "$SPI_NV_CORE")
 MSM5XXX_PMIC_SERIAL_CORE_SHA256=$(sha256 "$PMIC_SERIAL_CORE")
 MSM5XXX_PMIC_SERIAL_HEADER_SHA256=$(sha256 "$PMIC_SERIAL_HEADER")
@@ -326,7 +331,9 @@ check_sha256 "$MSM5XXX_TIMER_IRQ_HEADER_SHA256" "$TIMER_IRQ_HEADER"
 check_sha256 "$MSM5XXX_GPIO_IRQ_HEADER_SHA256" "$GPIO_IRQ_HEADER"
 check_sha256 "$MSM5XXX_IRQ_HEADER_SHA256" "$IRQ_HEADER"
 check_sha256 "$MSM5XXX_UART_CORE_SHA256" "$UART_CORE"
+check_sha256 "$MSM5XXX_UIM_CORE_SHA256" "$UIM_CORE"
 check_sha256 "$MSM5XXX_UART_HEADER_SHA256" "$UART_HEADER"
+check_sha256 "$MSM5XXX_UIM_HEADER_SHA256" "$UIM_HEADER"
 check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$SPI_NV_CORE"
 check_sha256 "$MSM5XXX_PMIC_SERIAL_CORE_SHA256" "$PMIC_SERIAL_CORE"
 check_sha256 "$MSM5XXX_PMIC_SERIAL_HEADER_SHA256" "$PMIC_SERIAL_HEADER"
@@ -433,7 +440,9 @@ cp "$TIMER_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-timer-irq.h"
 cp "$GPIO_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-gpio-irq.h"
 cp "$IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 cp "$UART_CORE" "$OUTPUT/hw/arm/msm5xxx-uart.c"
+cp "$UIM_CORE" "$OUTPUT/hw/arm/msm5xxx-uim.c"
 cp "$UART_HEADER" "$OUTPUT/hw/arm/msm5xxx-uart.h"
+cp "$UIM_HEADER" "$OUTPUT/hw/arm/msm5xxx-uim.h"
 cp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 cp "$PMIC_SERIAL_CORE" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
 cp "$PMIC_SERIAL_HEADER" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
@@ -478,12 +487,12 @@ check_sha256 "$MSM5XXX_DISPLAY_BRIDGE_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-dis
     cat "$OUTPUT/hw/arm/meson.build"
 } > "$OUTPUT/hw/arm/meson.build.msm5xxx"
 mv "$OUTPUT/hw/arm/meson.build.msm5xxx" "$OUTPUT/hw/arm/meson.build"
-printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-uim.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
-test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
-printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-uim.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-mdocplus.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+printf "\narm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-uim.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))\n" >> "$OUTPUT/hw/arm/meson.build"
 
-test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
+test "$(grep -Fc "arm_common_ss.add(files('msm5xxx-poc.c', 'msm5xxx-ma-hw-bridge.c', 'msm5xxx-ma-hw-translate.c', 'msm5xxx-ma2-hw-translate.c', 'msm5xxx-ma3-hw-translate.c', 'msm5xxx-ma7-native.c', 'msm5xxx-ma7-hw-translate.c', 'msm5xxx-audio-request.c', 'msm5xxx-audio-synth.c', 'msm5xxx-ma2-audio.c', 'msm5xxx-ma3-audio.c', 'msm5xxx-ma3-render.c', 'msm5xxx-ma3-stream.c', 'msm5xxx-ma5-audio.c', 'msm5xxx-ma5-gain.c', 'msm5xxx-ma5-wt-engine.c', 'msm5xxx-ma5-fm-voice.c', 'msm5xxx-ma5-operator.c', 'msm5xxx-ma5-waveform.c', 'msm5xxx-ma5-pcm-queue.c', 'msm5xxx-ma5-rateconv.c', 'msm5xxx-ma5-pcm-output.c', 'msm5xxx-tone.c', 'msm5xxx-search2.c', 'msm5xxx-small-page-nand.c', 'msm5xxx-boot-nand.c', 'msm5xxx-boot-control.c', 'msm5xxx-timer-irq.c', 'msm5xxx-irq.c', 'msm5xxx-uart.c', 'msm5xxx-uim.c', 'msm5xxx-spi-nv.c', 'msm5xxx-pmic-serial.c', 'msm5xxx-protected-nor.c', 'msm5xxx-rf-synth-device.c', 'msm5xxx-rf-synth.c', 'msm5xxx-boot-status-nor.c', 'msm5xxx-companion-link.c'))" "$OUTPUT/hw/arm/meson.build")" -eq 1
 for file in "$ROOT"/msm5xxx-poc-*.c; do
     [ -f "$file" ] || continue
     printf "arm_common_ss.add(files('%s'))\n" "$(basename "$file")" >> "$OUTPUT/hw/arm/meson.build"
@@ -544,7 +553,9 @@ cmp "$TIMER_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-timer-irq.h"
 cmp "$GPIO_IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-gpio-irq.h"
 cmp "$IRQ_HEADER" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 cmp "$UART_CORE" "$OUTPUT/hw/arm/msm5xxx-uart.c"
+cmp "$UIM_CORE" "$OUTPUT/hw/arm/msm5xxx-uim.c"
 cmp "$UART_HEADER" "$OUTPUT/hw/arm/msm5xxx-uart.h"
+cmp "$UIM_HEADER" "$OUTPUT/hw/arm/msm5xxx-uim.h"
 cmp "$SPI_NV_CORE" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 cmp "$PMIC_SERIAL_CORE" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
 cmp "$PMIC_SERIAL_HEADER" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
@@ -622,7 +633,9 @@ check_sha256 "$MSM5XXX_TIMER_IRQ_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-timer-ir
 check_sha256 "$MSM5XXX_GPIO_IRQ_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-gpio-irq.h"
 check_sha256 "$MSM5XXX_IRQ_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-irq.h"
 check_sha256 "$MSM5XXX_UART_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-uart.c"
+check_sha256 "$MSM5XXX_UIM_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-uim.c"
 check_sha256 "$MSM5XXX_UART_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-uart.h"
+check_sha256 "$MSM5XXX_UIM_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-uim.h"
 check_sha256 "$MSM5XXX_SPI_NV_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-spi-nv.c"
 check_sha256 "$MSM5XXX_PMIC_SERIAL_CORE_SHA256" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.c"
 check_sha256 "$MSM5XXX_PMIC_SERIAL_HEADER_SHA256" "$OUTPUT/hw/arm/msm5xxx-pmic-serial.h"
@@ -718,7 +731,9 @@ MSM5XXX_TIMER_IRQ_HEADER_SHA256=$MSM5XXX_TIMER_IRQ_HEADER_SHA256
 MSM5XXX_GPIO_IRQ_HEADER_SHA256=$MSM5XXX_GPIO_IRQ_HEADER_SHA256
 MSM5XXX_IRQ_HEADER_SHA256=$MSM5XXX_IRQ_HEADER_SHA256
 MSM5XXX_UART_CORE_SHA256=$MSM5XXX_UART_CORE_SHA256
+MSM5XXX_UIM_CORE_SHA256=$MSM5XXX_UIM_CORE_SHA256
 MSM5XXX_UART_HEADER_SHA256=$MSM5XXX_UART_HEADER_SHA256
+MSM5XXX_UIM_HEADER_SHA256=$MSM5XXX_UIM_HEADER_SHA256
 MSM5XXX_SPI_NV_CORE_SHA256=$MSM5XXX_SPI_NV_CORE_SHA256
 MSM5XXX_PMIC_SERIAL_CORE_SHA256=$MSM5XXX_PMIC_SERIAL_CORE_SHA256
 MSM5XXX_PMIC_SERIAL_HEADER_SHA256=$MSM5XXX_PMIC_SERIAL_HEADER_SHA256

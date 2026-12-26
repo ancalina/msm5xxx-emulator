@@ -89,6 +89,18 @@
     <string name="virtual_network_unavailable">이 펌웨어는 가상 통신망 미지원</string>
     <string name="save">저장</string>
     <string name="cancel">취소</string>
+    <string name="uim_card_present">분리형 테스트 카드</string>
+    <string name="uim_profile">테스트 카드 데이터</string>
+    <string name="uim_profile_help">테스트 가입자 정보, PIN, 전화번호부 및 SMS 레코드</string>
+    <string name="uim_mdn">MDN (숫자 10자리)</string>
+    <string name="uim_imsi">IMSI (숫자 15자리)</string>
+    <string name="uim_min">MIN (숫자 10자리)</string>
+    <string name="uim_sid">홈 SID</string>
+    <string name="uim_nid">홈 NID</string>
+    <string name="uim_pin">PIN (선택, 숨김)</string>
+    <string name="uim_phonebook">전화번호부, 줄마다 Name|number</string>
+    <string name="uim_sms">SMS 레코드, 줄마다 16진수</string>
+    <string name="uim_invalid">저장하기 전에 카드 데이터를 수정하세요. 기존 값은 변경되지 않았습니다.</string>
 
     <string name="mapping_title">%1$s 키 설정</string>
     <string name="mapping_value">0x%1$02X</string>

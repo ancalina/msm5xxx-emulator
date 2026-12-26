@@ -189,6 +189,15 @@
 "icon_simple" = "간단히 (MSM5)";
 "power_on_action" = "전원 켜기";
 "power_off_action" = "전원 끄기";
+"uim_card_present" = "카드 삽입";
+"uim_mdn" = "테스트 전화번호 (MDN)";
+"uim_imsi" = "테스트 가입자 식별자 (IMSI)";
+"uim_min" = "테스트 가입자 번호 (MIN)";
+"uim_sid" = "테스트 홈 SID";
+"uim_nid" = "테스트 홈 NID";
+"uim_pin" = "카드 PIN";
+"uim_phonebook" = "전화번호부 (이름|번호, 한 줄에 하나)";
+"uim_sms" = "SMS 기록 (16진수, 한 줄에 하나)";
 
 "backend_shutdown_timeout" = "에뮬레이터가 종료 요청에 응답하지 않았습니다.";
 "import_partial_failure" = "일부 파일을 가져오지 못했습니다.";

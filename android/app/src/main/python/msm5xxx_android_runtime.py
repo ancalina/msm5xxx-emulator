@@ -208,8 +208,12 @@ def start_session(request_json):
     request = json.loads(request_json)
     required = {"experimental_rex", "firmware", "profile", "qemu", "state"}
     if (not isinstance(request, dict) or not required <= request.keys()
-            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "network_controls", "session_log", "settings", "ma_hw_backend", "battery_level"}):
+            or request.keys() - required - {"virtual_network", "network_host_time", "network_start_time", "network_controls", "session_log", "settings", "ma_hw_backend", "battery_level", "uim_card_present", "uim_profile"}):
         raise ValueError("invalid session request")
+    if type(request.get("uim_card_present", True)) is not bool:
+        raise ValueError("invalid UIM presence setting")
+    from msm5xxx_emulator.devices.uim import validate_profile
+    uim_profile = validate_profile(request.get("uim_profile", {}))
     virtual_network = request.get("virtual_network", False)
     if type(virtual_network) is not bool:
         raise ValueError("invalid virtual network setting")
@@ -249,6 +253,7 @@ def start_session(request_json):
         ma_hw_backend=request.get("ma_hw_backend", {}),
         audio_stream=True, battery_level=request.get('battery_level', -1), virtual_cell=virtual_cell_scenario(virtual_network, host_time=request.get("network_host_time", True),
                                           start_time=request.get("network_start_time"), **controls),
+        uim_card_present=request.get("uim_card_present", True), uim_profile=uim_profile,
     )
     input_bits = [
         bit for bit in KEYS.values()

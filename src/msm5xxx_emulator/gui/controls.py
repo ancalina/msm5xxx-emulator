@@ -668,7 +668,8 @@ class ControlsMixin:
                 "profiles": profiles,
                 "manual_keymaps": manual_keymaps,
             }
-            for key in ("ma_hw_backend", "battery_level"):
+            for key in ("ma_hw_backend", "battery_level", "uim_card_present", "uim_mdn", "uim_imsi",
+                        "uim_min", "uim_sid", "uim_nid", "uim_pin", "uim_phonebook", "uim_sms"):
                 if key in data:
                     settings[key] = data[key]
             for key in ("virtual_network", "network_host_time", "persistent_state"):

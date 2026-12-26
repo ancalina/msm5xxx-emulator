@@ -699,5 +699,14 @@
     2,
     4,
     3
-  ]
+  ],
+  "uim_card_present": "UIM card present",
+  "uim_mdn": "UIM phone number (MDN)",
+  "uim_imsi": "UIM IMSI",
+  "uim_min": "UIM MIN",
+  "uim_sid": "Home system ID (SID)",
+  "uim_nid": "Home network ID (NID)",
+  "uim_pin": "UIM PIN",
+  "uim_phonebook": "Phonebook (one Name|number per line)",
+  "uim_sms": "SMS records (one hex record per line)"
 }

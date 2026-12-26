@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+from ..devices.uim import DEFAULTS as UIM_DEFAULTS, validate_profile
 from ..detection import detect
 from .profile import (KEYS, _clean_saved_model, detect_profile, manual_keymap, merge_settings_overrides,
                       parse_network_start_time)
@@ -20,9 +21,10 @@ from msm5xxx_emulator.detection.registry import device_domain
 
 STATE_ROOT = device_domain('storage.configuration').DEFAULT_STATE_ROOT
 LAST_CONFIG = STATE_ROOT / "last_config.json"
-DEFAULTS = {"persistent_state": True, "virtual_network": False, "network_host_time": True,
+
+DEFAULTS = {**UIM_DEFAULTS, "persistent_state": True, "virtual_network": False, "network_host_time": True,
             "network_signal": 100, "network_sid": -1, "network_nid": -1, "network_timezone": -33,
-            "network_start_time": "", "experimental_rex": False, "ui_language": "auto", "check_updates_on_start": True,
+            "network_start_time": "", "experimental_rex": False, "uim_card_present": True, "ui_language": "auto", "check_updates_on_start": True,
             "ma_hw_backend": {}, "battery_level": -1}
 
 
@@ -45,6 +47,8 @@ def setting(key: str):
             return device_domain('sbi').validate_level(value)
         except ValueError:
             return -1
+    if key in UIM_DEFAULTS:
+        return validate_profile({key: value})[key]
     return value if type(value) is type(DEFAULTS[key]) else DEFAULTS[key]
 
 
@@ -108,7 +112,8 @@ class Session:
             self.qemu, self.firmware, STATE_ROOT / "qemu-state" if setting("persistent_state") else None,
             setting("experimental_rex"), config=config,
             ma_hw_backend=setting("ma_hw_backend"),
-            battery_level=setting("battery_level"),
+            battery_level=setting("battery_level"), uim_card_present=setting("uim_card_present"),
+            uim_profile={key: setting(key) for key in UIM_DEFAULTS},
             virtual_cell=virtual_cell_scenario(setting("virtual_network"), host_time=setting("network_host_time"),
                                                **{key: setting(key) for key in ("network_signal", "network_sid", "network_nid", "network_timezone")},
                                                start_time=parse_network_start_time(setting("network_start_time"))))

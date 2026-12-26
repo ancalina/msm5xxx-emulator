@@ -58,6 +58,17 @@
 "UI language" = "화면 언어";
 "Use device clock for network time" = "통신망 시간에 기기 시계 사용";
 "Virtual network" = "가상 통신망";
+"Removable test card" = "분리형 테스트 카드";
+"MDN (10 digits)" = "MDN (숫자 10자리)";
+"IMSI (15 digits)" = "IMSI (숫자 15자리)";
+"MIN (10 digits)" = "MIN (숫자 10자리)";
+"Home SID" = "홈 SID";
+"Home NID" = "홈 NID";
+"PIN (optional, hidden)" = "PIN (선택, 숨김)";
+"Phonebook, one Name|number per line" = "전화번호부, 줄마다 Name|number";
+"SMS records, one hex record per line" = "SMS 레코드, 줄마다 16진수";
+"Save test card" = "테스트 카드 저장";
+"Correct card data before saving. Saved values are unchanged." = "저장하기 전에 카드 데이터를 수정하세요. 저장된 값은 변경되지 않았습니다.";
 "Virtual network (calls unavailable)" = "가상 통신망 (통화 미지원)";
 "Vol+" = "볼륨+";
 "Vol-" = "볼륨-";

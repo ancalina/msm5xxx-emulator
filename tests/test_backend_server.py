@@ -37,6 +37,21 @@ class BackendServerTests(unittest.TestCase):
         self.assertEqual(replies[3]["error"]["code"], "bad_params")
         self.assertEqual(replies[4]["error"]["code"], "bad_request")
 
+    def test_uim_card_setting_defaults_present_and_accepts_boolean(self):
+        from msm5xxx_emulator.backend.server import Backend
+        backend = Backend(Path('/nonexistent/qemu'))
+        self.assertTrue(backend.settings_get()['uim_card_present'])
+        backend.settings_set('uim_card_present', False)
+        self.assertFalse(backend.settings_get()['uim_card_present'])
+        with self.assertRaises(Exception):
+            backend.settings_set('uim_card_present', 'false')
+
+    def test_invalid_saved_uim_pin_is_not_replaced_with_default(self):
+        from msm5xxx_emulator.backend import session
+        session.save_setting('uim_pin', 'bad')
+        with self.assertRaises(ValueError):
+            session.setting('uim_pin')
+
     def test_layout_covers_every_key_once(self):
         layout = self.run_lines({"id": 1, "method": "ui.layout"})[0]["result"]
         self.assertEqual(sorted(k["bit"] for k in layout["keys"]), list(range(28)))

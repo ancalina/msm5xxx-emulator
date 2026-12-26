@@ -32,8 +32,8 @@ one for the library window.
 | --- | --- | --- |
 | `hello` | – | `{protocol, language, state_root}` |
 | `ui.layout` | `all_keys=false` | `{language, keys:[{label, bit, row, column, column_span, group?, text, accessible_name}], navigation:{row, column, column_span, row_span}, metrics:[{key, title, description}], keyboard:{keysym: bit}, key_hold_ms}` |
-| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language, battery_level}` |
-| `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM` |
+| `settings.get` | – | `{persistent_state, virtual_network, network_host_time, network_start_time, network_signal, network_sid, network_nid, network_timezone, experimental_rex, ui_language, battery_level, uim_card_present, uim_mdn, uim_imsi, uim_min, uim_sid, uim_nid, uim_pin, uim_phonebook, uim_sms}` |
+| `settings.set` | `key, value` | `null`; value type must match `settings.get`; `ui_language` ∈ `auto, ko, en`; `network_start_time` is `""` or `YYYY-MM-DD HH:MM`; UIM fields are validated by the card profile rules |
 | `library.scan` | – | `{folders:[path], entries:[{path, name, model, chipset, size, available, last_booted, thumbnail, sha256}]}` (hashes and detects new files: slow) |
 | `library.add_file` | `path` | `null` |
 | `library.add_folder` | `path` | `null` |
@@ -163,6 +163,8 @@ returns the task/wait/timer stall line, including unsupported/unavailable
 status. Inspection never writes guest memory. Callback-capable tasks also report
 `suspended` and the raw pending `callbacks` count. Unknown names/entries remain
 null; REX embedded names are bounded to the code-proven field size.
+
+UIM controls apply at the next boot. `uim_card_present` defaults to true. MDN and MIN require ten digits, IMSI requires fifteen digits, SID is 0–32767, and NID is 0–65535. PIN is empty or 4–8 digits. Phonebook accepts up to 16 `Name|number` lines, and SMS accepts up to 16 hexadecimal record lines. The PIN field is masked in the Tk settings window. Changing or clearing the test PIN selects a separate card. Each persistent card retains its own retry counter and guest edits.
 
 Network controls apply at the next boot: `network_signal` is 0–100 percent of the ideal decoded energy (default 100; the firmware determines bars); `network_sid` is -1 (signature-selected default) or 0–32767; `network_nid` is -1 (default 65535) or 0–65535; `network_timezone` is -33 (existing automatic offset) or -32–31 signed half hours from UTC. Defaults preserve existing cell messages and RF selection. An explicit offset also applies when refreshing network time.
 

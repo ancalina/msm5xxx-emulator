@@ -58,6 +58,17 @@
 "UI language" = "Language";
 "Use device clock for network time" = "Use device clock for network time";
 "Virtual network" = "Virtual network";
+"Removable test card" = "Removable test card";
+"MDN (10 digits)" = "MDN (10 digits)";
+"IMSI (15 digits)" = "IMSI (15 digits)";
+"MIN (10 digits)" = "MIN (10 digits)";
+"Home SID" = "Home SID";
+"Home NID" = "Home NID";
+"PIN (optional, hidden)" = "PIN (optional, hidden)";
+"Phonebook, one Name|number per line" = "Phonebook, one Name|number per line";
+"SMS records, one hex record per line" = "SMS records, one hex record per line";
+"Save test card" = "Save test card";
+"Correct card data before saving. Saved values are unchanged." = "Correct card data before saving. Saved values are unchanged.";
 "Virtual network (calls unavailable)" = "Virtual network (calls unavailable)";
 "Vol+" = "Vol+";
 "Vol-" = "Vol-";

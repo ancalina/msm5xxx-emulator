@@ -8,10 +8,10 @@
 
 typedef struct MSM5xxxUART {
     uint16_t mr1, ipr, tfwr, rfwr, hcr;
-    uint8_t mr2, csr, imr, clock[4];
+    uint8_t mr2, csr, imr, clock[4], tx_shift;
     uint8_t rx[MSM5XXX_UART_FIFO_SIZE], tx[MSM5XXX_UART_FIFO_SIZE];
     unsigned rx_head, rx_count, tx_head, tx_count;
-    bool rx_enabled, tx_enabled, overrun, tx_busy;
+    bool rx_enabled, tx_enabled, overrun, tx_busy, rx_stale;
     uint64_t remaining_ns;
 } MSM5xxxUART;
 

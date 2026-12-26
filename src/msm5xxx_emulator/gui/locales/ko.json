@@ -699,5 +699,14 @@
     2,
     4,
     3
-  ]
+  ],
+  "uim_card_present": "UIM 카드 삽입",
+  "uim_mdn": "UIM 전화번호 (MDN)",
+  "uim_imsi": "UIM IMSI",
+  "uim_min": "UIM MIN",
+  "uim_sid": "홈 시스템 ID (SID)",
+  "uim_nid": "홈 네트워크 ID (NID)",
+  "uim_pin": "UIM PIN",
+  "uim_phonebook": "전화번호부 (줄마다 이름|번호)",
+  "uim_sms": "SMS 레코드 (줄마다 16진수 레코드)"
 }

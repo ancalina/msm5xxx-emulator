@@ -25,6 +25,7 @@ struct GeneralSettings: View {
     @ObservedObject private var appearance = AppPreferences.shared
     @ObservedObject var library: LibraryModel
     @State private var networkDraft: [String: String] = [:]
+    @State private var uimDraft: [String: String] = [:]
     var body: some View {
         Form {
             Section {
@@ -67,6 +68,13 @@ struct GeneralSettings: View {
                 settingToggle("experimental_rex")
             } footer: { Text(L("settings_notice")) }
             Section {
+                settingToggle("uim_card_present")
+                ForEach(["uim_mdn", "uim_imsi", "uim_min", "uim_sid", "uim_nid",
+                         "uim_pin", "uim_phonebook", "uim_sms"], id: \.self) { key in
+                    cardField(key)
+                }
+            } footer: { Text(L("settings_notice")) }
+            Section {
                 Picker(L("battery_level"), selection: Binding(
                     get: { library.settings["battery_level"]?.int ?? -1 },
                     set: { save("battery_level", .integer($0)) })) {
@@ -101,6 +109,33 @@ struct GeneralSettings: View {
                 do { try await library.loadSettings() }
                 catch { library.generalSettingsError = error.localizedDescription }
             }
+    }
+    private func cardField(_ key: String) -> some View {
+        let numeric = key == "uim_sid" || key == "uim_nid"
+        let text = Binding<String>(
+            get: { uimDraft[key] ?? (numeric ? String(library.settings[key]?.int ?? 0)
+                                             : library.settings[key]?.string ?? "") },
+            set: { uimDraft[key] = $0 })
+        return LabeledContent(L(key)) {
+            HStack {
+                Group {
+                    if key == "uim_pin" {
+                        SecureField("", text: text)
+                    } else if key == "uim_phonebook" || key == "uim_sms" {
+                        TextEditor(text: text).frame(height: 66)
+                    } else {
+                        TextField("", text: text)
+                    }
+                }.accessibilityLabel(Text(L(key)))
+                Button(L("apply")) {
+                    if numeric {
+                        if let number = Int(text.wrappedValue) { save(key, .integer(number)) }
+                    } else {
+                        save(key, .string(text.wrappedValue))
+                    }
+                }.disabled(uimDraft[key] == nil || (numeric && Int(text.wrappedValue) == nil))
+            }
+        }.disabled(library.generalSettingsSaving)
     }
     private func settingToggle(_ key: String) -> some View {
         Toggle(L(key), isOn: Binding(get: { library.settings[key]?.bool ?? false }, set: { save(key, .bool($0)) })).disabled(library.generalSettingsSaving)
