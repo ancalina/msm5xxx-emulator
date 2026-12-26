@@ -662,6 +662,10 @@ uint64_t msm5xxx_poc_ma3_gpio_irq_read(MSM5xxxPOCMachineState *s,
                 continue;
             }
             pending = s->ma3_gpio_pending[bank];
+            if (!bank && s->gpio_input_edge_irq_enabled) {
+                /* The board input latches its own pins of the first bank. */
+                pending |= msm5xxx_poc_backing_read(s->rex_irq_backing, 8, 2);
+            }
             shift = (byte - base) * 8;
         }
         result = (result & ~(UINT64_C(255) << (i * 8))) |
@@ -715,6 +719,9 @@ void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
             uint16_t ack = incoming << shift;
             if (msm5xxx_poc_ma3_gpio_irq_w1c(&s->ma3_gpio_pending[bank], ack)) {
                 s->ma3_gpio_acks++;
+            }
+            if (!bank && s->gpio_input_edge_irq_enabled) {
+                s->rex_irq_backing[byte] &= ~incoming;
             }
         } else {
             s->rex_irq_backing[byte] = incoming;

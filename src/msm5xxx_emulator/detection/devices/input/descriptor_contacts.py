@@ -17,6 +17,8 @@ _END = 0x51
 # menu, up, left, OK, right, volume down, down, volume up.
 _NAVIGATION = ({0: 0x09, 1: 0x13, 4: 0x11, 5: 0x15, 6: 0x10, 8: 0x0e, 9: 0x12, 10: 0x0f},
                {0: 0x09, 1: 0x83, 4: 0x85, 5: 0x8b, 6: 0x86, 8: 0x8a, 9: 0x84, 10: 0x89})
+# The scan with an END cell sends another set; volume and list behavior name it.
+END_CELL_NAVIGATION = {0: 0x09, 1: 0x14, 4: 0x12, 5: 0x16, 6: 0x11, 8: 0x0f, 9: 0x13, 10: 0x10}
 _PORTS = (0x03000720, 0x03000724, 0x03000728)
 
 
@@ -105,10 +107,10 @@ def _accessory_reads(image, scanner, descriptor, sink):
                 yield shift - 1
 
 
-def _inverted_accessory_reads(image, scanner, descriptor, sink):
-    """The scanner clears a preset 1 on a high pin and sends 0x70 or 0x71."""
+def _inverted_accessory_reads(image, scanner, descriptor, sink, offset=0x14, connected=0x70):
+    """The scanner clears a preset 1 on a high pin and sends the connected event or the next one."""
     facts = facts_for(image)
-    for value, pc in _pin_reads(image, scanner, descriptor, 0x14):
+    for value, pc in _pin_reads(image, scanner, descriptor, offset):
         shift, cleared = _word(image, pc) >> 6 & 31, _word(image, pc + 4) >> 8 & 7
         extended = _word(image, pc + 6)
         if (_word(image, pc) & 0xf83f != 0x0800 | value * 9 or not 1 <= shift <= 16
@@ -118,13 +120,19 @@ def _inverted_accessory_reads(image, scanner, descriptor, sink):
                 or extended & 0xfff8 != 0x0600 | cleared << 3):
             continue
         for at in range(pc + 8, min(pc + 0x40, len(image) - 0x28), 2):
-            if (_word(image, at) == 0x2070
+            if (_word(image, at) == 0x2000 | connected
                     and _word(image, at + 2) == 0x2800 | (extended & 7) << 8
                     and _branch(image, at + 4, 0xd1) == at + 8
-                    and _word(image, at + 6) == 0x2071
+                    and _word(image, at + 6) == 0x2001 + connected
                     and any(facts.thumb_call_target(call) == sink
                             for call in range(at + 8, at + 0x28, 2))):
                 yield shift - 1
+
+
+def accessory_beside_fold(image, scanner, descriptor, sink):
+    """Return the mask of an active-low accessory pin on the fold's own port."""
+    pins = list(_inverted_accessory_reads(image, scanner, descriptor, sink, 4, _ACCESSORY_ON))
+    return 1 << pins[0] if len(pins) == 1 and 0 < pins[0] < 8 else 0
 
 
 def released_inputs(image, scanner, descriptor, descriptor_source, sink):
@@ -139,9 +147,9 @@ def released_inputs(image, scanner, descriptor, descriptor_source, sink):
     return found
 
 
-def navigation_events(events):
+def navigation_events(events, sets=_NAVIGATION):
     """Name navigation keys only when the table holds one whole set once."""
-    complete = [keys for keys in _NAVIGATION
+    complete = [keys for keys in sets
                 if all(events.count(event) == 1 for event in (*keys.values(), 0x50, 0x52))]
     return dict(complete[0]) if len(complete) == 1 else {}
 
