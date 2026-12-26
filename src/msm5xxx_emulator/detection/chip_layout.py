@@ -6,6 +6,8 @@ from dataclasses import dataclass
 import re
 import struct
 
+from .arm import arm_literal_value
+
 
 @dataclass(frozen=True, slots=True)
 class Evidence:
@@ -389,3 +391,36 @@ def _build_layout(found):
               if family == 'MSM5100-style' else '')
     return ChipLayout(family, *blocks, 'medium' if family != 'unknown' else 'unknown',
                       evidence + extra, reason, secondary_block)
+
+
+def display_family(layout: ChipLayout, image: bytes, chipset: str, confidence: str) -> tuple[str, str, str]:
+    """Describe the hardware evidence without selecting a machine or chipset."""
+    # Both ORR encodings set the instruction-cache bit in CP15 c1.
+    # Register layouts alone can be shared across core generations.
+    for mask in (0xe3800d40, 0xe3800a01):
+        control = struct.pack('<3I', 0xee110f10, mask, 0xee010f10)
+        cp = next((m.start() for m in re.finditer(re.escape(control), image)
+                   if not m.start() % 4), None)
+        if cp is None:
+            continue
+        evidence = f'CP15 instruction cache enable at {cp:#x}'
+        if layout.uart.variant == '800-f0c' and layout.irq.variant == '800-c80':
+            return ('MSM6xxx-class', 'medium',
+                    f'{evidence}, UART 0x80000f0c and IRQ 0x80000c80')
+        for reg, sequence, addresses in (
+            # Write one repeatedly, or combine adjacent status fields.
+            (0, (0xe3a01001, 0xe5801000, 0xeafffffb), (0x8003400c, 0x8001800c, 0xb800010c)),
+            (0, (0xe5902518, 0xe590051c, 0xe1a02222, 0xe1820e00), (0x80005000,)),
+            # Three bank writes using the same data register.
+            (4, (0xe5845000, 0xe59f4030, 0xe5845000, 0xe59f402c, 0xe5845000), (0x80001120,)),
+        ):
+            pattern = struct.pack(f'<{len(sequence)}I', *sequence)
+            for match in re.finditer(re.escape(pattern), image):
+                pc = match.start() - 4
+                address = arm_literal_value(image, pc, reg)
+                if address in addresses:
+                    return ('MSM6xxx-class', 'medium',
+                            f'{evidence}, register {address:#x} via LDR at {pc:#x}')
+    if chipset in ('MSM5000', 'MSM5100', 'MSM5105', 'MSM5500'):
+        return chipset, confidence, f'detected chipset {chipset}'
+    return 'unknown', 'unknown', 'no specific chipset or independent core evidence'
