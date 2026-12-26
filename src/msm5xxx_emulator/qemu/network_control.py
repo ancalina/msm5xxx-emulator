@@ -173,14 +173,20 @@ class MachineMonitor:
                 if running:
                     self._command("cont")
 
-    def update(self, timestamp=None, refresh=False, ltm_off=None):
+    def update(self, timestamp=None, refresh=False, ltm_off=None, *, legacy=False):
         with self.lock:
-            args = {"path": "/machine", "property": "decoder-sync-source"}
+            args = {"path": "/machine", "property": "legacy-decoder" if legacy else "decoder-sync-source"}
             source = self._command("qom-get", args)
-            if not isinstance(source, str) or source.count(":") != 3:
+            if not isinstance(source, str) or source.count(":") != (5 if legacy else 3):
                 raise RuntimeError("network time update unavailable")
-            route, message = source.rsplit(":", 1)
-            self._command("qom-set", {**args, "value": route + ":" + replace_sync_time(message, timestamp, ltm_off)})
+            fields = source.split(":")
+            index = 1 if legacy else 3
+            fields[index] = replace_sync_time(fields[index], timestamp, ltm_off)
+            if legacy:
+                # The legacy clock advances SYS_TIME from the supplied epoch.
+                epoch = (int(fields[index], 16) >> (26 * 8 - 114 - 36)) & ((1 << 36) - 1)
+                fields[0] = format(epoch, "x")
+            self._command("qom-set", {**args, "value": ":".join(fields)})
             if refresh:
                 service = {"path": "/machine", "property": "virtual-service"}
                 self._command("qom-set", {**service, "value": "off"})

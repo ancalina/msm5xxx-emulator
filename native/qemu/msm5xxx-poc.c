@@ -366,7 +366,7 @@ static void msm5xxx_poc_companion_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_companion_reset, s);
 }
 /* split-source-end: 13b9da86744f1b96 */
-/* split-source: 070213ae32013298 */
+/* split-source: 47d0e3b478d8df03 */
 
 
 static void msm5xxx_poc_reset(void *opaque)
@@ -407,6 +407,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->tx_frame_fires = s->tx_frame_overruns = 0;
     msm5xxx_access_init(&s->tx_access);
     s->tx_fifo_rejections = 0;
+    s->tx_power_level = 0;
     s->tx_fifo_reject_reason = s->tx_fifo_reject_pc = 0;
     msm5xxx_paging_stream_init(&s->access_paging);
     s->access_ack_queued = s->access_ack_encoded = s->access_ack_rejections = 0;
@@ -419,6 +420,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->decoder_sync_epoch = s->decoder_sync_roll = s->decoder_sync_frames = 0;
     s->decoder_radio_tick = s->decoder_paging_frames = s->decoder_paging_bootstraps = 0;
     s->decoder_paging_started = false;
+    s->decoder_register_command_cursor = s->decoder_register_word_count = 0;
     s->decoder_sync_reads = s->decoder_sync_overruns = s->combiner_position_latches = 0;
     s->combiner_position_snapshot = 0;
     s->decoder_sync_cursor = 8;
@@ -462,7 +464,9 @@ static void msm5xxx_poc_reset(void *opaque)
     s->legacy_search_hits = 0;
     s->legacy_rf_shift = s->legacy_rf_integer = 0;
     s->legacy_rf_bits = s->legacy_rf_reference = 0;
-    s->legacy_rf_integer_valid = s->legacy_rf_tuned = false;
+    s->legacy_rf_integer_valid = false;
+    /* shortcut: use a decoded pilot until the indexed receiver's tuning bus is known. */
+    s->legacy_rf_tuned = s->legacy_cdma && s->search1_enabled;
     s->search2_rejections = 0;
     s->search2_reject_reason = s->search2_reject_pc = 0;
     s->search2_reject_value = s->search2_reject_expected_pc = 0;
@@ -611,7 +615,7 @@ static void msm5xxx_poc_reset(void *opaque)
         }
     }
 }
-/* split-source-end: 070213ae32013298 */
+/* split-source-end: 47d0e3b478d8df03 */
 /* split-source: 631ff07e98b7504e */
 
 
@@ -1139,7 +1143,7 @@ static void msm5xxx_poc_a80_update(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 8edc37204b168789 */
-/* split-source: 1ed1356bcee7ed9e */
+/* split-source: 46b3dc5a6bdc1b1e */
 
 
 void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
@@ -1151,7 +1155,7 @@ void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s)
     s->a80_clock_ns = now;
     msm5xxx_poc_a80_update(s);
 }
-/* split-source-end: 1ed1356bcee7ed9e */
+/* split-source-end: 46b3dc5a6bdc1b1e */
 /* split-source: fed25cf38c77cd72 */
 
 
@@ -1359,7 +1363,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: 1757b229743ae291 */
+/* split-source: 49a8cc20b368f2ea */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -3678,11 +3682,23 @@ void msm5xxx_poc_init(MachineState *machine)
                               "msm5xxx-poc.legacy-finger-status", 4);
         memory_region_add_subregion_overlap(get_system_memory(), 0x030000e4,
                                             &s->legacy_finger_status, 1);
-        memory_region_init_io(&s->legacy_rf_gpio, OBJECT(machine),
-                              &msm5xxx_poc_legacy_rf_ops, s,
-                              "msm5xxx-poc.legacy-rf-gpio", 2);
-        memory_region_add_subregion_overlap(get_system_memory(), 0x03000724,
-                                            &s->legacy_rf_gpio, 1);
+        if (s->legacy_profile_enabled && !s->legacy_profile[7]) {
+            if (!s->chip_layout || !s->chip_layout->has_family ||
+                strcmp(s->chip_layout->family, "MSM5100-style") ||
+                !s->legacy_decoder_enabled || s->searcher_register_model) {
+                error_report("indexed search requires the detected C80 decoder layout");
+                exit(EXIT_FAILURE);
+            }
+            s->search1_enabled = true;
+            s->searcher_irq_mask = 0x80;
+            s->search2_delay_ns = 1000000;
+        } else {
+            memory_region_init_io(&s->legacy_rf_gpio, OBJECT(machine),
+                                  &msm5xxx_poc_legacy_rf_ops, s,
+                                  "msm5xxx-poc.legacy-rf-gpio", 2);
+            memory_region_add_subregion_overlap(get_system_memory(), 0x03000724,
+                                                &s->legacy_rf_gpio, 1);
+        }
         if (s->legacy_decoder_enabled) {
             s->legacy_decoder_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                              msm5xxx_poc_legacy_decoder_tick, s);
@@ -3740,7 +3756,7 @@ void msm5xxx_poc_init(MachineState *machine)
                                             &s->search2_region, 1);
     }
     if (s->search1_enabled) {
-        if (!s->search2_virtual || !s->search2_timer) {
+        if ((!s->search2_virtual && !s->legacy_cdma) || !s->search2_timer) {
             error_report("searcher-register-inputs requires the virtual pilot");
             exit(EXIT_FAILURE);
         }
@@ -3907,7 +3923,15 @@ void msm5xxx_poc_init(MachineState *machine)
         error_report("access-response-probe requires the legacy paging layout");
         exit(EXIT_FAILURE);
     }
-    if (s->tx_init_enabled) {
+    if (s->tx_init_enabled && s->legacy_cdma) {
+        if (!s->legacy_profile_enabled || s->legacy_profile[7] ||
+            !s->legacy_masks_i || !s->legacy_masks_q || !s->search1_enabled ||
+            !s->tx_fifo_enabled || s->tx_init_route[0] || s->tx_fifo_writer ||
+            s->access_assignment_code || s->decoder_traffic_enabled) {
+            error_report("indexed encoder requires the matching C80 access profile");
+            exit(EXIT_FAILURE);
+        }
+    } else if (s->tx_init_enabled) {
         const unsigned code_fields[] = {0, 4, 5, 6};
         const unsigned spans[] = {0x24, 4, 4, 4};
         const unsigned ram_fields[] = {1, 2, 3};
@@ -3947,12 +3971,16 @@ void msm5xxx_poc_init(MachineState *machine)
                 error_report("tx-init-probe FIFO class outside mapped code/state");
                 exit(EXIT_FAILURE);
             }
+        }
+    }
+    if (s->tx_init_enabled) {
+        if (s->tx_fifo_enabled) {
             msm5xxx_access_init(&s->tx_access);
             memory_region_init_io(&s->tx_fifo_region, OBJECT(machine),
                                   &msm5xxx_poc_tx_fifo_ops, s,
                                   "msm5xxx-poc.encoder-fifo", 2);
-            memory_region_add_subregion_overlap(get_system_memory(), 0x03000298,
-                                                &s->tx_fifo_region, 1);
+            memory_region_add_subregion_overlap(get_system_memory(),
+                s->legacy_cdma ? 0x03000484 : 0x03000298, &s->tx_fifo_region, 1);
         }
         s->tx_init_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
                                        msm5xxx_poc_tx_init_fire, s);
@@ -4207,7 +4235,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: 1757b229743ae291 */
+/* split-source-end: 49a8cc20b368f2ea */
 /* split-source: a6804404495b6148 */
 
 

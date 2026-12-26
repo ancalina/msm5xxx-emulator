@@ -153,8 +153,8 @@ def find_traffic_decoder_profile(image: bytes, tick_position: int) -> dict[str, 
         ("descriptor_template", "irq_callback_slot", "irq_status", "irq_enable", "irq_mask")}, "code_dependencies": sorted(set(code_dependencies)),
         "ram_dependencies": sorted(set(ram_dependencies))}
 
-def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
-    """Bind a C80, six-word searcher and dec5000 decoded FIFO to one image."""
+def find_legacy_cdma_profile(image: bytes, *, indexed: bool = False) -> dict[str, object]:
+    """Bind legacy or indexed C80 search and D00 register evidence to one image."""
     from . import _literal, _load_store, _mov_imm, _u16, facts_for, struct
     def occurrences(value: bytes):
         at = 0
@@ -177,20 +177,27 @@ def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
     try:
         users = literal_users(0x030002a0, 1)
         writers = []
-        consumers = []
+        consumers = ([pc for pc in literal_users(0x030002a0, 3)
+                      if _indexed_consumer_at(image, pc)] if indexed else [])
         for pc in users:
             if _u16(image, pc + 2) != 0x3920:  # SUBS r1, #32
                 continue
             stores = [at for at in range(pc + 4, min(pc + 48, len(image) - 1), 2) if (op := _load_store(_u16(image, at))) is not None and op[0] == 'strh' and op[2:]
                 == (1, 20)]
             if len(stores) == 6:
-                tables = (_literal(image, pc - 18, 1, 0), _literal(image, pc - 12, 1, 0))
-                if all(t is not None and 0 <= t <= len(image) - 1024 for t in tables):
+                for q_delta in ((-12, -14) if indexed else (-12,)):
+                    tables = (_literal(image, pc - 18, 1, 0),
+                              _literal(image, pc + q_delta, 1, 0))
+                    if not all(t is not None and 0 <= t <= len(image) - 1024
+                               for t in tables):
+                        continue
                     values = [struct.unpack_from('<512H', image, t) for t in tables]
-                    if (all(0 < v < 0x8000 for table in values for v in table) and len(set(zip(*values))) == 512):
+                    if (all(0 < v < 0x8000 for table in values for v in table)
+                            and len(set(zip(*values))) == 512):
                         writers.append((pc, *tables))
             at = pc + 4
-            if (_load_store(_u16(image, at)) == ('ldrh', 5, 1, 28)
+            if (not indexed and
+                    _load_store(_u16(image, at)) == ('ldrh', 5, 1, 28)
                     and _load_store(_u16(image, at + 2)) == ('ldrh', 3, 1, 28)
                     and _load_store(_u16(image, at + 14)) == ('strh', 5, 1, 56)
                     and _load_store(_u16(image, at + 16)) == ('strh', 3, 1, 48)
@@ -235,6 +242,16 @@ def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
         paging_mode = one((pc for pc in modes.get(0x20,[]) if sync_mode < pc < sync_mode + 0xd0), 'legacy-paging-mode')
         if not all(struct.pack('<I', value) in image for value in (0x6030b9c7, 0x0b105aa5)):
             raise ValueError('legacy-decoder-crc-missing')
+        if indexed:
+            low_writer = _find_indexed_low_writer(image)
+            if low_writer is None:
+                raise ValueError('indexed-low-writer-unmatched')
+            return {'signature': 'indexed-c80-d00-v1', 'accepted': True, 'writer': writer,
+                    'consumer': consumer, 'descriptor': descriptor,
+                    'decoder': decoder, 'fifo_copy': fifo_copy,
+                    'sync_mode': sync_mode, 'paging_mode': paging_mode,
+                    'mask_i': masks_i, 'mask_q': masks_q,
+                    'low_writer': low_writer}
         fixed24 = list(occurrences(struct.pack('<HHH', 0x2701, 0x05ff, 0x0b3e)))
         serial22 = set()
         for pc in occurrences(struct.pack('<H', 0x2116)):
@@ -289,4 +306,81 @@ def find_legacy_cdma_profile(image: bytes) -> dict[str, object]:
             'descriptor': descriptor, 'decoder': decoder, 'fifo_copy': fifo_copy, 'sync_mode': sync_mode, 'paging_mode': paging_mode, 'pll_bits': pll_bits,
             'pll': pll, **({'pll_lsb': True} if pll_lsb else {})}
     except ValueError as exc:
-        return {'signature': 'legacy-c80-search2-dec5000-v1', 'accepted': False, 'reject_reason': str(exc)}
+        return {'signature': 'indexed-c80-d00-v1' if indexed else 'legacy-c80-search2-dec5000-v1', 'accepted': False, 'reject_reason': str(exc)}
+
+
+
+def _indexed_consumer_at(image: bytes, pc: int) -> bool:
+    """Recognize the indexed result reader used by the later modem path."""
+    # shortcut: two observed Thumb action grammars; upgrade with bounded
+    # dataflow when another compiler layout appears.
+    from . import _literal, _load_store, _u16
+    return (
+        _literal(image, pc, 3, 0) == 0x030002a0 and
+        _u16(image, pc + 2) == 0x3b20 and
+        _load_store(_u16(image, pc + 4)) == ('ldrh', 1, 3, 28) and
+        _load_store(_u16(image, pc + 6)) == ('ldrh', 3, 3, 28) and
+        _u16(image, pc + 8) == 0x0055 and
+        _u16(image, pc + 10) == 0x182d and
+        _load_store(_u16(image, pc + 12)) == ('strh', 1, 5, 56) and
+        _load_store(_u16(image, pc + 14)) == ('strh', 3, 5, 48))
+
+
+def _find_indexed_low_writer(image: bytes) -> int | None:
+    """Follow the low register base to all fourteen byte stores."""
+    from msm5xxx_emulator.detection.arm import _thumb_writes_register
+    from . import _literal, _load_store, _u16, struct
+
+    sequence = (0x40, 0x44, 0x10, 0x3c, 0x04, 0x18, 0x1c, 0x20,
+                0x24, 0x28, 0x2c, 0x30, 0x34, 0x38)
+
+    def matches(start):
+        bases = {}
+        index = 0
+        # Calls clobber the base registers. The writer reloads the literal
+        # before each group and subtracts the bank displacement.
+        # shortcut: bounded Thumb writer, extend if a longer register sequence appears.
+        for pc in range(start, min(start + 256, len(image) - 1), 2):
+            word = _u16(image, pc)
+            if word & 0xf800 == 0xf000:
+                bases.clear()
+                continue
+            if word & 0xff00 == 0xbd00 or word == 0x4770:
+                break
+            reg = word >> 8 & 7
+            if word & 0xf800 == 0x4800 and _literal(image, pc, reg, 0) == 0x03000040:
+                bases[reg] = 0x40
+            elif word & 0xf800 == 0x3800 and reg in bases:
+                bases[reg] -= word & 0xff
+            else:
+                access = _load_store(word)
+                if access and access[0] == 'strb' and access[2] in bases:
+                    if bases[access[2]] + access[3] != sequence[index]:
+                        return False
+                    index += 1
+                    if index == len(sequence):
+                        return True
+                for base in tuple(bases):
+                    if _thumb_writes_register(word, base):
+                        del bases[base]
+        return False
+
+    found = set()
+    pos = 0
+    needle = struct.pack('<I', 0x03000040)
+    while (pos := image.find(needle, pos)) >= 0:
+        for pc in range(max(0, pos - 1024) & ~1, pos, 2):
+            if (_literal(image, pc, 1, 0) == 0x03000040 and
+                    _load_store(_u16(image, pc + 4)) == ('strb', 0, 1, 0) and matches(pc)):
+                found.add(pc)
+        pos += 1
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def find_indexed_modem_profile(image: bytes) -> dict[str, object]:
+    """Bind indexed search, D00 receive, and low request evidence together."""
+    profile = find_legacy_cdma_profile(image, indexed=True)
+    if profile.get('accepted'):
+        from .decoder import has_indexed_encoder
+        profile['encoder'] = has_indexed_encoder(image, profile['descriptor'])
+    return profile

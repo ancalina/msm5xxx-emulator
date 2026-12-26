@@ -724,7 +724,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: f265e75d5def49d5 */
+/* split-source: 015e7e77a90525dc */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -812,7 +812,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_get_tx_init_probe,
                                   msm5xxx_poc_set_tx_init_probe);
     object_class_property_set_description(oc, "tx-init-probe",
-        "Explicit one-shot encoder initialization event; no physical period or call completion claim");
+        "Encoder IRQ delay and optional frame period in hex nanoseconds, with a bounded callback profile for diagnostic mode");
     object_class_property_add_bool(oc, "access-response-probe",
                                   msm5xxx_poc_get_access_response_probe,
                                   msm5xxx_poc_set_access_response_probe);
@@ -1530,4 +1530,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: f265e75d5def49d5 */
+/* split-source-end: 015e7e77a90525dc */

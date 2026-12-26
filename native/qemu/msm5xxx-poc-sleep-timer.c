@@ -123,6 +123,12 @@ static void counter_write(void *opaque, hwaddr offset, uint64_t value,
 {
     MSM5xxxPOCMachineState *s = opaque;
 
+    /* The indexed encoder drives the output latch at the counter's
+     * read address. The read side remains the free-running counter. */
+    if (s->legacy_cdma && s->tx_fifo_enabled) {
+        uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
+        msm[0x740] = value;
+    }
     if (s->watchdog_timer && s->watchdog_register == 0x03000740) {
         msm5xxx_poc_watchdog_ops.write(s, offset, value, size);
     }

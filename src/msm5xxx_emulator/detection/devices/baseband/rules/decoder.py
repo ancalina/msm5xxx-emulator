@@ -307,6 +307,21 @@ _TX_FRAME_DATA_SHAPE = (bytes.fromhex('f0b5004e051c307b0c1c171c0138032803d900490
 _TX_FRAME_TABLE = bytes.fromhex('1800000024000000180000002400000000000000000000000800b0090c00130f0600c0010800b0090a00640f0c00130f0600c0090600c0090800b0090c00130f0600c0090800b0090a00640f0c00130f0600009c0600009c0800009b0c0030f1100067c8100067c8100067c8100067c8000000000000000000000000000000000000000000000000001500150015001500000000000000000000000000000000000880000000000045144514451445140100020200010001')
 _TX_FRAME_FIXED_WRITER = bytes.fromhex('b0b5002357087c0006e0cf5c5d1c6b1c4d5d2d022f4307809c42f6dc520801d3c95c0180b0bd')
 
+def _tx_frame_diagnostic(image: bytes, entry: int):
+    """Account for the optional extra Thumb instruction building the first diagnostic ID."""
+    from . import _literal, _u16
+    if not 0 <= entry <= len(image) - 0x18:
+        return None
+    # BLS over MOVS r0, #imm / LSLS r0, r0, #shift / LDR r1 / BL.
+    if _u16(image, entry + 0x10) == 0xd904:
+        mov = _u16(image, entry + 0x12)
+        shift = _u16(image, entry + 0x14)
+        if mov >> 8 != 0x20 or shift & 0xf83f or not shift:
+            return None
+        return 2, (mov & 0xff) << (shift >> 6)
+    return 0, _literal(image, entry + 0x14, 0, 0)
+
+
 def find_tx_frame_profile(image: bytes, tick_position: int) -> dict[str, object]:
     """Bind an explicit local frame IRQ/FIFO class without selecting timing."""
     from . import _TX_FRAME_DATA_SHAPE, _TX_FRAME_FIXED_WRITER, _TX_FRAME_TABLE, _literal, _tx_init_code_matches, facts_for, find_tx_init_profile
@@ -318,41 +333,51 @@ def find_tx_frame_profile(image: bytes, tick_position: int) -> dict[str, object]
     callback = init["callback"]
     data_call = callback + (0xa2 if init["callback_size"] == 0x102 else 0xa0)
     data = facts_for(image).thumb_call_target(data_call)
-    if data is None or not _tx_init_code_matches(image, data, _TX_FRAME_DATA_SHAPE):
+    layout = _tx_frame_diagnostic(image, data) if data is not None else None
+    if layout is None:
         return {**result, "reject_reason": "tx-frame-data-shape-unclosed"}
-    writer = facts_for(image).thumb_call_target(data + 0x10a)
-    if (writer is None or image[writer:writer + 38] != _TX_FRAME_FIXED_WRITER or _literal(image, data + 0x108, 0, 0) != 0x03000298):
+    extra, diagnostic = layout
+    shape, calls, literals = _TX_FRAME_DATA_SHAPE
+    if extra:
+        # The second diagnostic, rate setup and output loop move together.
+        shape = shape[:0x10] + image[data + 0x10:data + 0x16] + shape[0x12:0x14] + shape[0x16:]
+        calls = tuple(at + extra for at in calls)
+        literals = (2, 0x16, *(at + extra for at in literals if at > 0x14))
+    if not _tx_init_code_matches(image, data, (shape, calls, literals)):
+        return {**result, "reject_reason": "tx-frame-data-shape-unclosed"}
+    body = data + extra
+    writer = facts_for(image).thumb_call_target(body + 0x10a)
+    if (writer is None or image[writer:writer + 38] != _TX_FRAME_FIXED_WRITER or _literal(image, body + 0x108, 0, 0) != 0x03000298):
         return {**result, "reject_reason": "tx-frame-fixed-writer-unclosed"}
     mode = _literal(image, data + 2, 6, 0)
-    shadow = _literal(image, data + 0xbc, 1, 0)
+    shadow = _literal(image, body + 0xbc, 1, 0)
     working = init["counter_address"] - 0xa4
-    if (mode is None or mode & 3 or not 0x01000000 <= mode <= 0x02000000 - 16 or shadow != init["control_shadow"] + 0x140 or any(_literal(image, data + at,
+    if (mode is None or mode & 3 or not 0x01000000 <= mode <= 0x02000000 - 16 or shadow != init["control_shadow"] + 0x140 or any(_literal(image, body + at,
         register, 0) != mode for at, register in ((0x26, 6), (0x72, 7), (0x88, 7), (0x9c, 7), (0xda, 0))) or _literal(image, callback + (0x7c if init["callback_size"]
         == 0x102 else 0x7a), 7, 0) != working):
         return {**result, "reject_reason": "tx-frame-state-alias-unclosed"}
-    table = _literal(image, data + 0x28, 1, 0)
-    if (table is None or table & 3 or table < 8 or image[table:table + len(_TX_FRAME_TABLE)] != _TX_FRAME_TABLE or any(_literal(image, data + at, register, 0)
+    table = _literal(image, body + 0x28, 1, 0)
+    if (table is None or table & 3 or table < 8 or image[table:table + len(_TX_FRAME_TABLE)] != _TX_FRAME_TABLE or any(_literal(image, body + at, register, 0)
         != table + offset for at, register, offset in ((0x46, 0, 0xb4), (0x56, 3, 0x10), (0x78, 7, 0x70), (0x8a, 4, 0x90), (0x9e, 3, 0xb0))) or _literal(image,
-        data + 0x12, 1, 0) != table - 8 or _literal(image, data + 0x1e, 1, 0) != table - 8):
+        data + literals[1], 1, 0) != table - 8 or _literal(image, body + 0x1e, 1, 0) != table - 8):
         return {**result, "reject_reason": "tx-frame-table-unclosed"}
-    diagnostic = _literal(image, data + 0x14, 0, 0)
     # Diagnostic record IDs vary independently of the device protocol.
-    if (diagnostic is None or not 0 <= diagnostic < 0xffff or _literal(image, data + 0x20, 0, 0) != diagnostic + 1 or any(_literal(image, data + at, register, 0)
+    if (diagnostic is None or not 0 <= diagnostic < 0xffff or _literal(image, body + 0x20, 0, 0) != diagnostic + 1 or any(_literal(image, body + at, register, 0)
         != value for at, register, value in ((0x6a, 7, 0x030002a0), (0x74, 4, 0x03000220), (0x98, 4, 0x03000220), (0xbe, 3, 0xf083), (0xc4, 3, 0xf7c), (0xce, 2,
-        0x03000280))) or facts_for(image).thumb_call_target(data + 0x16) != facts_for(image).thumb_call_target (data + 0x22) or facts_for(image).thumb_call_target(data
-        + 0xe4) != facts_for(image).thumb_call_target(data + 0xee) or facts_for(image).thumb_call_target(data + 0xb8) != facts_for(image).thumb_call_target(init["control_helper"]
-        + 0x18) or facts_for(image).thumb_call_target(data + 0xd6) != facts_for(image).thumb_call_target(init["control_helper"] + 0x2c)):
+        0x03000280))) or facts_for(image).thumb_call_target(body + 0x16) != facts_for(image).thumb_call_target(body + 0x22) or facts_for(image).thumb_call_target(body
+        + 0xe4) != facts_for(image).thumb_call_target(body + 0xee) or facts_for(image).thumb_call_target(body + 0xb8) != facts_for(image).thumb_call_target(init["control_helper"]
+        + 0x18) or facts_for(image).thumb_call_target(body + 0xd6) != facts_for(image).thumb_call_target(init["control_helper"] + 0x2c)):
         return {**result, "reject_reason": "tx-frame-call-literal-alias-unclosed"}
-    targets = tuple(dict.fromkeys(facts_for(image).thumb_call_target(data + at) for at in _TX_FRAME_DATA_SHAPE[1]))
-    pools = tuple((((data + at + 4) & ~3) + (image[data + at] * 4), 4) for at in _TX_FRAME_DATA_SHAPE[2])
+    targets = tuple(dict.fromkeys(facts_for(image).thumb_call_target(data + at) for at in calls))
+    pools = tuple((((data + at + 4) & ~3) + (image[data + at] * 4), 4) for at in literals)
     # Two-byte target spans express map bounds only, not auxiliary semantics.
-    code = init["code_dependencies"] + ((data, 0x110), (writer, 38), (table - 8, len(_TX_FRAME_TABLE) + 8)) + pools + tuple((target, 2) for target in targets)
+    code = init["code_dependencies"] + ((data, len(shape)), (writer, 38), (table - 8, len(_TX_FRAME_TABLE) + 8)) + pools + tuple((target, 2) for target in targets)
     ram = init["ram_dependencies"] + ((working, 0xa4), (mode, 16), (shadow, 16))
     if (any(not 0 <= address <= len(image) - size for address, size in code) or any(not 0x01000000 <= address <= 0x02000000 - size for address, size in ram)):
         return {**result, "reject_reason": "tx-frame-dependency-unmapped"}
     return {**result, "accepted": True, "reject_reason": None, "data_helper": data, "data_call": data_call, "fixed_writer": writer, "fifo_port": 0x03000298,
         "mode_base": mode, "mode_address": mode + 12, "mode_literal_load": data + 2, "mode_byte_load": data + 6, "mode_range": (1, 4), "working_base": working,
-        "working_buffer": working + 0x25, "table": table, "table_size": len(_TX_FRAME_TABLE), "maximum_buffer_bytes": 18, "unclosed_auxiliary_calls": tuple(facts_for(image).thumb_call_target(data
+        "working_buffer": working + 0x25, "table": table, "table_size": len(_TX_FRAME_TABLE), "maximum_buffer_bytes": 18, "unclosed_auxiliary_calls": tuple(facts_for(image).thumb_call_target(body
         + at) for at in (0x16, 0xe4, 0xf4, 0xfa, 0x100)), "code_dependencies": code, "ram_dependencies": ram}
 
 _TRAFFIC_READER_SHAPE = (bytes.fromhex("f0b5041c171c0048c9000818c51f093d002a004e01d0012f0cd1287a40083083287b40080204120c211c004800000000002f01d0022f0dd1687a40083083687b40080204120ce11d1d31004800000000002f01d0032f0dd1a87a40083083a87b40080204120ce11d2f31004800000000002f01d0042f0bd1e87a40083083e87b40080204120ce11d3931004800000000f0bd"),
@@ -362,3 +387,60 @@ _TRAFFIC_METRICS_SHAPE = (bytes.fromhex("b0b5004ac0008018c21f093a507a004b4008023
 _TRAFFIC_INIT_SHAPE = (bytes.fromhex("b0b5071c0000000000000000004c004ba188004d194020231943a180a1882981002801d10000000000000000a188004b1940a180a1882981002801d100000000004d004c032f0cdb00000000218a004b1940022319432182218a298000280cd109e000000000218a004b19402182218a2980002801d100000000004800000000002807d1381c000000000121381c00000000b0bd00210172004a0773011c101c00000000b0bd"),
     (4, 8, 36, 40, 60, 72, 98, 118, 124, 134, 142, 160), (12, 14, 18, 46, 64, 66, 78, 104, 122, 152))
 _TRAFFIC_REGISTRATION_SHAPE = (bytes.fromhex("00484078000000000048012100000000004905200000000004e0"), (4, 12, 20), (0, 8, 16))
+
+
+def has_indexed_encoder(image: bytes, descriptor: int) -> bool:
+    """Require the TX interrupt row and the ARM fixed-port output loop."""
+    from capstone import arm as a
+    from msm5xxx_emulator.detection.arm import arm_b_target
+    from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+    import struct
+
+    # The search descriptor is two interrupt rows after the encoder.
+    if (descriptor < 56 or descriptor > len(image) or
+            struct.unpack_from('<III', image, descriptor - 56) !=
+            (0x03000c80, 0x03000c94, 8)):
+        return False
+    facts = facts_for(image)
+    port = struct.pack('<I', 0x03000484)
+    offset = image.find(port)
+    while offset >= 0:
+        # LDR r0, =port; B write_halfwords. Resolve the branch within the
+        # copied code so neither its flash location nor its run address matters.
+        for pc in range(max(0, offset - 4100) & ~3, offset - 4, 4):
+            if struct.unpack_from('<I', image, pc)[0] & 0xfffff000 != 0xe59f0000:
+                continue
+            literal = facts.literal(CodeAddress(pc, 'arm'))
+            target = arm_b_target(image, pc + 4)
+            if (literal is None or literal.value != 0x03000484 or
+                    target is None or not 0 <= target <= len(image) - 48):
+                continue
+            # Two byte loads from r1, ORR high byte shifted by 8, repeated
+            # STRH through r0 with a backward branch over the body.
+            for at in range(target, target + 48, 4):
+                store = facts.decode(CodeAddress(at, 'arm'))
+                if (not store or store.id != a.ARM_INS_STRH or store.writeback or
+                        len(store.operands) != 2 or store.operands[1].type != a.ARM_OP_MEM):
+                    continue
+                dest = store.operands[1].mem
+                if dest.base != a.ARM_REG_R0 or dest.index or dest.disp:
+                    continue
+                branch = facts.decode(CodeAddress(at + 8, 'arm'))
+                if (not branch or branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_LT
+                        or not target <= branch.operands[0].imm < at):
+                    continue
+                body = [facts.decode(CodeAddress(q, 'arm'))
+                        for q in range(branch.operands[0].imm, at, 4)]
+                loads = [ins.operands[0].reg for ins in body
+                         if ins and ins.id == a.ARM_INS_LDRB and len(ins.operands) >= 2
+                         and ins.operands[1].type == a.ARM_OP_MEM
+                         and ins.operands[1].mem.base == a.ARM_REG_R1]
+                combine = body[-1]
+                if (combine and combine.id == a.ARM_INS_ORR and len(combine.operands) == 3
+                        and combine.operands[0].reg == store.operands[0].reg
+                        and loads == [combine.operands[1].reg, combine.operands[2].reg]
+                        and combine.operands[2].shift.type == a.ARM_SFT_LSL
+                        and combine.operands[2].shift.value == 8):
+                    return True
+        offset = image.find(port, offset + 4)
+    return False

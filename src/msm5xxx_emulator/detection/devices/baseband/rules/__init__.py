@@ -19,5 +19,5 @@ from .decoder import (find_combiner_clock_profile, find_paging_decoder_profile, 
     _tx_init_code_matches, find_tx_init_profile, _TX_FRAME_DATA_SHAPE, _TX_FRAME_TABLE, _TX_FRAME_FIXED_WRITER, find_tx_frame_profile, _TRAFFIC_READER_SHAPE,
     _TRAFFIC_METRICS_SHAPE, _TRAFFIC_INIT_SHAPE, _TRAFFIC_REGISTRATION_SHAPE)
 from .traffic import (_TRAFFIC_CALLBACK_SHAPE, _TRAFFIC_DATA_CALL_SHAPE, _TRAFFIC_EMIT_SHAPE, _TRAFFIC_QUALITY_SHAPE, _TRAFFIC_ORDINARY_SHAPE,
-    _TRAFFIC_VARIANT_SHAPE, _TRAFFIC_COEFFICIENTS_SHAPE, _TRAFFIC_SELECTORS_SHAPE, find_traffic_decoder_profile, find_legacy_cdma_profile)
+    _TRAFFIC_VARIANT_SHAPE, _TRAFFIC_COEFFICIENTS_SHAPE, _TRAFFIC_SELECTORS_SHAPE, find_traffic_decoder_profile, find_legacy_cdma_profile, find_indexed_modem_profile)
 REQUIRES = {'find_rex_5ms_irq_route': ('rex.rules', 'find_rex_5ms_irq_route'), 'rex_5ms_registration_targets': ('rex.rules', 'rex_5ms_registration_targets')}

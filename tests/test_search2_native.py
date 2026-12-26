@@ -26,6 +26,8 @@ class Search2NativeTests(unittest.TestCase):
         mmio_start = source.index("static bool msm5xxx_poc_mmio_access_pc(")
         mmio_end = source.index("\n}", mmio_start) + len("\n}")
         mmio = source[mmio_start:mmio_end] + "\n"
+        latch = source.index("static void msm5xxx_poc_legacy_finger_latch(")
+        functions = source[latch:source.index("\n}", latch) + 2] + "\n" + functions
         harness = r'''
 #include <assert.h>
 #include <stdio.h>
@@ -64,10 +66,11 @@ static int64_t now=1000000;
 static int64_t qemu_clock_get_ns(int unused) { (void)unused; return now; }
 static void timer_mod(QEMUTimer *t, int64_t deadline) { t->armed=true; t->deadline=deadline; }
 static void timer_del(QEMUTimer *t) { t->armed=false; }
-static uint8_t rom[0x4000], ram[0x1000], backing[0x1000];
+static uint8_t rom[0x4000], ram[0x1000], backing[0x1000], gpio_67c;
 static uint16_t lduw_le_p(const uint8_t *p) { return p[0]|(p[1]<<8); }
 static void *memory_region_get_ram_ptr(void *mr) { (void)mr; return backing; }
 static void cpu_physical_memory_read(uint32_t address, void *out, size_t size) {
+    if (address==0x0300067c && size==1) { *(uint8_t *)out=gpio_67c; return; }
     if (address<sizeof(rom) && size<=sizeof(rom)-address) memcpy(out,rom+address,size);
     else {
         assert(address>=0x1000000 && address-0x1000000<=sizeof(ram)-size);
@@ -155,7 +158,7 @@ typedef struct {
     uint8_t traffic_service_request_sequence,traffic_service_next_sequence,traffic_service_revision;
     uint16_t traffic_service_option;
     uint64_t traffic_service_requests,traffic_service_rejections,traffic_service_duplicates;
-    uint8_t tx_traffic_bytes[24],tx_traffic_length;
+    uint8_t tx_traffic_bytes[24],tx_traffic_length,tx_traffic_expected;
     bool tx_traffic_open;
     uint8_t decoder_traffic_frame[24];
     uint32_t decoder_traffic_route[8], decoder_traffic_reject_reason;
@@ -193,8 +196,14 @@ typedef struct {
     uint32_t search1_reject_reason,search1_reject_pc,search1_reject_access,search1_reject_value;
     uint64_t search1_aborts;
     bool searcher_register_model,search1_cancel_pending;
+    bool legacy_cdma,legacy_rf_tuned,legacy_profile_valid;
+    bool legacy_decoder_enabled;
+    uint16_t legacy_decoder_mode;
+    uint8_t legacy_sync[26],legacy_paging_lengths[4],tx_power_level;
+    uint32_t legacy_masks_i,legacy_masks_q;
     MSM5xxxPOCRegisterAccess searcher_register_access[3][0x88];
 } MSM5xxxPOCMachineState;
+static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s) { return s->legacy_profile_valid; }
 static void msm5xxx_poc_decoder_register_access_record(
     MSM5xxxPOCMachineState *,hwaddr,unsigned,bool);
 static uint64_t msm5xxx_poc_decoder_init_read(void *,hwaddr,unsigned);
@@ -358,6 +367,31 @@ int main(void) {
     s.finger_enabled=true;
     msm5xxx_poc_fingers_ops.write(&s,0x10,0x100,2);
     assert(!s.fingers.bank[0].seen && s.finger_fallback_writes==1);
+
+    /* Indexed C80 requests omit +08/+0c/+14 and use dump status bit zero. */
+    initialize(&s,&timer);
+    s.legacy_cdma=s.search1_enabled=true;
+    s.search1_timer=&register_search1_timer;
+    s.legacy_masks_i=0x1000100;s.legacy_masks_q=0x1000500;
+    s.legacy_rf_tuned=true;s.search2.dump_enable=1;
+    s.search2_peak_energy=64000;s.search2_pilot_phase=0x1fc28;
+    msm5xxx_poc_search1_write(&s,0x40,0,1);
+    assert(!s.search1_sub);
+    s.legacy_profile_valid=true;
+    for(unsigned i=0;i<17;i++) {
+        if(i>=5 && i<8)continue;
+        msm5xxx_poc_search1_write(&s,search1_offsets[i],register_bytes[i],1);
+        if(i<16)assert(!s.search1_active);
+    }
+    assert(s.search1_active&&s.search1_submits==1);
+    msm5xxx_poc_search1_complete(&s);
+    assert(s.search1_completions==1&&s.search2.status==1&&s.rex_irq_pending[0]==0x80);
+    for(unsigned i=0;i<4;i++) {
+        msm5xxx_poc_search1_write(&s,0x48,i,1);
+        assert(msm5xxx_poc_search1_read(&s,0x44,2)==s.search1_results[2*i]);
+        assert(msm5xxx_poc_search1_read(&s,0x4c,2)==s.search1_results[2*i+1]);
+    }
+    assert(s.search1_result_reads==8 && s.finger_latches==1);
 
     initialize(&s,&timer);s.search2_virtual=true;s.primary_nor_size=sizeof(rom);
     QEMUTimer decoder_timer={0};s.decoder_init_timer=&decoder_timer;
@@ -924,64 +958,86 @@ static const uint8_t lengths[4]={33,19,9,9};
     memcpy(rom+0x1396,"\x01\x22\x00\x21\x78\x73\xf8\x1d\x1e\x30",10);
     bl(0x13a0,0x1800);assert(msm5xxx_poc_tx_init_ready(&s));
     puts("tx frame explicit cadence / init prerequisite / backpressure / clock withdrawal / IRQ ownership / rearm / overflow PASS");
-    /* Collector adds no data or state until the full native class is bound. */
+    /* The FIFO follows register mode and enable state, independent of MMIO PC. */
     assert(msm5xxx_poc_tx_fifo_ops.read==msm5xxx_poc_tx_fifo_read&&msm5xxx_poc_tx_fifo_ops.write==msm5xxx_poc_tx_fifo_write);
     literal(0x1802,0x1984,6,0x1000500);set16(rom+0x1806,0x7b30);
     s.tx_fifo_mode_base=0x1000500;s.tx_fifo_writer=0x1b00;
+    s.decoder_register_model=false;
     s.tx_fifo_enabled=true;s.tx_frame_running=true;ram[0x50c]=1;
     assert(msm5xxx_poc_tx_init_ready(&s));
-    set32(rom+0x1984,0x1000504);assert(!msm5xxx_poc_tx_init_ready(&s));
-    set32(rom+0x1984,0x1000500);
+    set32(rom+0x1984,0x1000504);assert(!msm5xxx_poc_tx_init_ready(&s));set32(rom+0x1984,0x1000500);
+    set16(backing+0x2a8,0);set16(backing+0x2c0,4);set16(backing+0x2ac,1);gpio_67c=0x10;
     uint8_t access_piece[12]={0x09,0x04,0x14,0x40,0x00,0x16,0x04,0x27,0x93,0,0,0xa5};
-    msm5xxx_access_init(&s.tx_access);current_pc=0x1b16;raw_pc_delta=6;
-    set16(backing+8,0); /* IRQ delivery pauses; the in-flight callback still writes. */
-    assert(!msm5xxx_poc_tx_init_ready(&s)&&msm5xxx_poc_tx_context_ready(&s));
-    msm5xxx_poc_tx_fifo_begin(&s);
+    msm5xxx_access_init(&s.tx_access);
+    current_pc=0xdeadbeef;raw_pc_delta=0x21;unwind_available=true;
+    set16(backing+0x29c,0x20);msm5xxx_poc_tx_fifo_begin(&s);
+    msm5xxx_poc_tx_fifo_write(&s,0,0x1234,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==2&&msm5xxx_poc_tx_fifo_read(&s,0,2)==0x1234);
+    set16(backing+0x29c,0x28);backing[0x1e4]=0x44;msm5xxx_poc_tx_fifo_begin(&s);
+    assert(msm5xxx_poc_tx_context_ready(&s));
     for(unsigned i=0;i<6;i++) {
         msm5xxx_poc_tx_fifo_write(&s,0,access_piece[2*i]|access_piece[2*i+1]<<8,2);
+        if(i==0)backing[0x1e4]=0x99;
     }
-    assert(!s.tx_access.pieces&&!s.tx_access.packets); /* Wait for the frame boundary. */
-    assert(!s.tx_fifo_rejected&&s.tx_fifo_length==12);
+    assert(!s.tx_fifo_rejected&&s.tx_fifo_length==12&&s.tx_power_level==0x44);
     assert(msm5xxx_poc_tx_fifo_read(&s,0,2)==(access_piece[10]|0xa500));
-    set16(backing+8,8);
-    msm5xxx_poc_tx_fifo_begin(&s);
+    set16(backing+8,8);msm5xxx_poc_tx_fifo_begin(&s);
     assert(s.tx_access.pieces==1&&s.tx_access.packets==1);
     assert(s.tx_access.last.length==9&&s.tx_access.last.sequence==5);
-    /* A seventh word invalidates the entire frame, including a complete prefix. */
-    for(unsigned i=0;i<6;i++) msm5xxx_poc_tx_fifo_write(&s,0,access_piece[2*i]|access_piece[2*i+1]<<8,2);
-    msm5xxx_poc_tx_fifo_write(&s,0,0xffff,2);
-    assert(s.tx_fifo_rejected&&s.tx_fifo_rejections==1&&!s.tx_access.window_length);
-    assert(s.tx_fifo_reject_reason==6&&s.tx_fifo_reject_pc==current_pc);
-    msm5xxx_poc_tx_fifo_begin(&s);assert(s.tx_access.packets==1);
-    ram[0x50c]=2;msm5xxx_poc_tx_fifo_write(&s,0,0x1234,2);
-    assert(s.tx_fifo_rejected&&msm5xxx_poc_tx_fifo_read(&s,0,2)==0x1234);
-    assert(s.tx_fifo_reject_reason==2&&s.tx_fifo_reject_pc==0);
-    ram[0x50c]=1;msm5xxx_poc_tx_fifo_begin(&s);current_pc=0x1b18;
-    msm5xxx_poc_tx_fifo_write(&s,0,0x5678,2);assert(s.tx_fifo_rejected);
-    assert(s.tx_fifo_reject_reason==5&&s.tx_fifo_reject_pc==current_pc);
-    current_pc=0x1b16;msm5xxx_poc_tx_fifo_begin(&s);unwind_available=false;
-    msm5xxx_poc_tx_fifo_write(&s,0,0x9abc,2);assert(s.tx_fifo_rejected);
-    assert(s.tx_fifo_reject_reason==4);
-    unwind_available=true;msm5xxx_poc_tx_fifo_begin(&s);
-    msm5xxx_poc_tx_fifo_write(&s,1,0x55,1);assert(s.tx_fifo_rejected);
-    assert(s.tx_fifo_reject_reason==1);
-    msm5xxx_poc_tx_fifo_begin(&s);set16(backing+0x2a8,0x80);
-    msm5xxx_poc_tx_fifo_write(&s,0,0x7777,2);
-    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==3&&s.tx_fifo_reject_pc==0);
+
+    /* Each register gate independently blocks the access mode. */
+    set16(backing+0x2c0,0);msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x1111,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==3);
+    set16(backing+0x2c0,4);set16(backing+0x2ac,0);msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x2222,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==3);
+    set16(backing+0x2ac,1);gpio_67c=0;msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x3333,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==3);
+    gpio_67c=0x10;
+    set16(backing+0x29c,0x2c);msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x4444,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==2); /* Rate zero cannot enter access collector. */
+    s.decoder_traffic_response_enabled=true;s.traffic_service_enabled=true;s.traffic_service_tx_seen=false;
+    backing[0x1e4]=0x34;msm5xxx_poc_tx_fifo_begin(&s);
+    for(unsigned i=0;i<12;i++) {
+        msm5xxx_poc_tx_fifo_write(&s,0,0x1212+i,2);
+        if(i==0)backing[0x1e4]=0xab;
+    }
+    assert(s.traffic_service_tx_seen&&!s.tx_traffic_open&&!s.tx_traffic_length&&
+           !s.tx_fifo_length&&s.tx_power_level==0x34);
+    s.decoder_traffic_response_seen=true;s.traffic_service_tx_seen=false;
+    for(unsigned rate=1;rate<=3;rate++){
+        unsigned length=24>>rate;
+        set16(backing+0x29c,0x2d-(rate<<2));msm5xxx_poc_tx_fifo_begin(&s);
+        for(unsigned i=0;i<length;i+=2){
+            msm5xxx_poc_tx_fifo_write(&s,0,0x5678,2);
+            assert(s.tx_traffic_expected==length&&s.tx_traffic_open==(i+2<length));
+        }
+        assert(!s.tx_fifo_open&&!s.traffic_service_tx_seen&&!s.tx_traffic_length);
+    }
+    unsigned rejected=s.decoder_traffic_ack_rejections;
+    msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x1212,2);
+    assert(s.tx_traffic_length==2);
+    set16(backing+0x29c,0x24);msm5xxx_poc_tx_fifo_write(&s,0,0x3434,2);
+    assert(s.decoder_traffic_ack_rejections==rejected+1&&!s.tx_traffic_open);
+    msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x1212,2);
+    msm5xxx_poc_tx_fifo_begin(&s);assert(!s.tx_traffic_open&&!s.tx_traffic_length);
+    s.decoder_traffic_response_seen=false;
+    s.decoder_traffic_response_enabled=false;s.traffic_service_enabled=false;
+    set16(backing+0x29c,0x28);
+
+    set16(backing+0x2a8,0x80);msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x5555,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==3); /* Clock-off ready gate. */
     set16(backing+0x2a8,0);
-    msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x4444,2);
-    msm5xxx_poc_tx_fifo_begin(&s);assert(!s.tx_access.window_length&&s.tx_access.packets==1);
-    /* A delayed/coalesced interrupt cannot join bytes across missing frames. */
-    msm5xxx_poc_tx_fifo_write(&s,0,0x2222,2);
-    s.tx_init_active=true;s.tx_init_deadline=now;s.rex_irq_pending[0]|=8;
-    msm5xxx_poc_tx_init_fire(&s);assert(!s.tx_fifo_open&&!s.tx_fifo_length);
-    s.rex_irq_pending[0]&=~8;msm5xxx_poc_tx_fifo_begin(&s);
-    msm5xxx_poc_tx_fifo_write(&s,0,0x3333,2);
-    s.tx_init_deadline=now-3*(int64_t)s.tx_frame_period_ns;
-    msm5xxx_poc_tx_init_fire(&s);assert(s.tx_fifo_open&&!s.tx_fifo_length);
-    msm5xxx_poc_tx_init_cancel(&s);assert(!s.tx_fifo_open&&!s.tx_access.window_length);
-    assert(s.tx_access.packets==1); /* Last metadata/counters survive normal cancellation. */
-    puts("native access FIFO / backing / precise-PC / mode / full-frame / overflow / gaps / cancel PASS");
+    msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,1,0x55,1);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_reject_reason==1);
+    msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x6666,2);
+    assert(s.tx_fifo_length==2);msm5xxx_poc_tx_fifo_begin(&s);
+    assert(!s.tx_access.window_length&&s.tx_access.packets==1); /* Short frame is discarded. */
+    for(unsigned i=0;i<7;i++) msm5xxx_poc_tx_fifo_write(&s,0,0x7777,2);
+    assert(s.tx_fifo_rejected&&s.tx_fifo_rejections>=7&&s.tx_fifo_reject_reason==6);
+    s.tx_frame_running=false;msm5xxx_poc_tx_fifo_begin(&s);msm5xxx_poc_tx_fifo_write(&s,0,0x8888,2);
+    assert(!s.tx_fifo_length&&!s.tx_fifo_rejected); /* No frame, no FIFO capture. */
+    s.tx_frame_running=true;current_pc=0x1b16;raw_pc_delta=0;unwind_available=true;
+    puts("native TX register mode / enables / PC independence / clock / full-frame / overflow / error paths PASS");
 
     {
         const uint8_t reverse[26]={0x1a,0x04,0x08,0x02,0x44,0x8d,0x15,0xaa,0xb1,0x35,0x79,0xbd,0xf0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x34,0x7b,0x96,0xbf}, expected_ack[14]={0x0e,0x07,0x41,0x0a,0x24,0x68,0xad,0x55,0x80,0x80,0x22,0x67,0x73,0xeb};
@@ -1059,6 +1115,50 @@ static const uint8_t lengths[4]={33,19,9,9};
             msm5xxx_poc_access_response_reset(&s);assert(!s.access_paging.reply_pending);
             puts("native fresh FIFO -> explicit assignment / clock-independent reply / reset PASS");
         }
+    }
+
+    /* IRQ selection and fixed-port capture must work without a callback
+     * address, task flag, caller PC, or encoder-mode byte in guest RAM. */
+    for(unsigned indexed=0;indexed<2;indexed++) {
+        initialize_virtual(&s,&timer);
+        memset(backing,0,sizeof(backing));s.tx_init_timer=&tx_timer;
+        s.tx_fifo_enabled=s.tx_init_enabled=true;
+        s.tx_init_delay_ns=100;s.tx_frame_period_ns=2000;s.tx_init_last_mode=UINT8_MAX;
+        s.legacy_cdma=indexed;s.legacy_profile_valid=s.legacy_rf_tuned=true;
+        s.decoder_register_model=!indexed;s.decoder_init_active=true;
+        s.legacy_decoder_mode=0x20;backing[0xa08]=0x20;
+        s.rex_irq_status_address=indexed?0x3000c80:0x3000620;
+        unsigned enable=indexed?0x14:8;
+        s.rex_irq_enable_address=s.rex_irq_status_address+enable;
+        now=50000;msm5xxx_poc_tx_init_poll(&s);assert(!s.tx_init_active);
+        set16(backing+enable,8);
+        msm5xxx_poc_tx_init_poll(&s);assert(tx_timer.deadline==now+100);
+        now=tx_timer.deadline;msm5xxx_poc_tx_init_fire(&s);
+        assert(s.tx_init_fires==1&&s.tx_init_owned_pending);
+        msm5xxx_poc_tx_init_poll(&s);assert(!s.tx_frame_running);
+        s.rex_irq_pending[0]=0;msm5xxx_poc_tx_init_poll(&s);
+        assert(s.tx_frame_running&&tx_timer.deadline==now+2000);
+        now=tx_timer.deadline;msm5xxx_poc_tx_init_fire(&s);
+        assert(s.tx_frame_fires==1&&s.tx_fifo_open);
+        if(indexed){
+            unsigned offsets[]={0x47c,0x4ec,0x4b0,0x740,0x480,0x408,0x4f8};
+            uint8_t values[]={0x28,0,1,2,6,3,0x40};
+            for(unsigned j=0;j<G_N_ELEMENTS(offsets);j++)backing[offsets[j]]=values[j];
+            for(unsigned j=0;j<G_N_ELEMENTS(offsets);j++){
+                backing[offsets[j]]=values[j]?0:4;
+                msm5xxx_poc_tx_fifo_write(&s,0,0x1234,2);assert(s.tx_fifo_rejected);
+                backing[offsets[j]]=values[j];msm5xxx_poc_tx_fifo_begin(&s);
+            }
+        }else{
+            backing[0x29c]=0x28;backing[0x2c0]=4;backing[0x2ac]=1;gpio_67c=0x10;
+        }
+        unwind_available=false;
+        for(unsigned j=0;j<12;j+=2)
+            msm5xxx_poc_tx_fifo_write(&s,0,access_piece[j]|access_piece[j+1]<<8,2);
+        assert(backing[indexed?0x485:0x299]==0xa5&&!backing[indexed?0x299:0x485]);
+        msm5xxx_poc_tx_fifo_begin(&s);assert(s.tx_access.packets==1);
+        s.virtual_service_off=true;msm5xxx_poc_tx_init_poll(&s);
+        assert(!s.tx_frame_running&&!s.tx_fifo_open&&!s.tx_init_active);
     }
 
     initialize_virtual(&s,&timer);

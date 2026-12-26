@@ -301,7 +301,7 @@ static uint64_t msm5xxx_poc_rex_irq_read(void *opaque, hwaddr offset,
     return msm5xxx_poc_backing_read(s->rex_irq_backing, offset, size);
 }
 /* split-source-end: 8dbe370445a713bd */
-/* split-source: 75a1b043a91e66ef */
+/* split-source: 3d7bb627a2d004f9 */
 
 
 static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
@@ -342,7 +342,7 @@ static void msm5xxx_poc_rex_irq_write(void *opaque, hwaddr offset,
     msm5xxx_poc_rex_irq_update(s);
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: 75a1b043a91e66ef */
+/* split-source-end: 3d7bb627a2d004f9 */
 /* split-source: fb6f01d6f9ed74d6 */
 
 
@@ -515,7 +515,7 @@ const MemoryRegionOps msm5xxx_poc_combiner_position_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: 5e3bde25078a99f8 */
-/* split-source: aead1146809f0c7d */
+/* split-source: abfe009ec56b3ba3 */
 
 
 bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
@@ -541,8 +541,9 @@ bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
     }
     if (!msm5xxx_poc_thumb_literal(s, p[0], 1, 0x030002a0) ||
         !msm5xxx_poc_thumb_literal(s, p[0] - 18, 1, s->legacy_masks_i) ||
-        !msm5xxx_poc_thumb_literal(s, p[0] - 12, 1, s->legacy_masks_q) ||
-        !msm5xxx_poc_thumb_literal(s, p[1], 1, 0x030002a0) ||
+        (!msm5xxx_poc_thumb_literal(s, p[0] - 12, 1, s->legacy_masks_q) &&
+         (p[7] || !msm5xxx_poc_thumb_literal(s, p[0] - 14, 1, s->legacy_masks_q))) ||
+        !msm5xxx_poc_thumb_literal(s, p[1], p[7] ? 1 : 3, 0x030002a0) ||
         !msm5xxx_poc_thumb_literal(s, p[3], 2, 0x03000d40) ||
         !msm5xxx_poc_thumb_literal(s, p[5], 4, 0x03000d00) ||
         !msm5xxx_poc_thumb_literal(s, p[6], 5, 0x03000d00) ||
@@ -562,10 +563,21 @@ bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
     cpu_physical_memory_read(p[0], writer, sizeof(writer));
     cpu_physical_memory_read(p[1], consumer, sizeof(consumer));
     cpu_physical_memory_read(p[3], decoder, sizeof(decoder));
-    if (lduw_le_p(writer + 2) != 0x3920 || lduw_le_p(consumer + 2) != 0x3920 ||
-        lduw_le_p(consumer + 4) != 0x8b8d || lduw_le_p(consumer + 6) != 0x8b8b ||
-        lduw_le_p(consumer + 18) != 0x870d || lduw_le_p(consumer + 20) != 0x860b ||
-        lduw_le_p(decoder + 4) != 0x2100 || lduw_le_p(decoder + 6) != 0x8311 ||
+    if (!p[7]) {
+        /* Two halfword reads from +1c, followed by the indexed pair stores. */
+        if (lduw_le_p(consumer + 2) != 0x3b20 ||
+            lduw_le_p(consumer + 4) != 0x8b99 || lduw_le_p(consumer + 6) != 0x8b9b ||
+            lduw_le_p(consumer + 8) != 0x0055 || lduw_le_p(consumer + 10) != 0x182d ||
+            lduw_le_p(consumer + 12) != 0x8729 || lduw_le_p(consumer + 14) != 0x862b ||
+            !msm5xxx_poc_thumb_literal(s, p[8], 1, 0x03000040)) {
+            return false;
+        }
+    } else if (lduw_le_p(consumer + 2) != 0x3920 ||
+               lduw_le_p(consumer + 4) != 0x8b8d || lduw_le_p(consumer + 6) != 0x8b8b ||
+               lduw_le_p(consumer + 18) != 0x870d || lduw_le_p(consumer + 20) != 0x860b) {
+        return false;
+    }
+    if (lduw_le_p(writer + 2) != 0x3920 || lduw_le_p(decoder + 4) != 0x2100 || lduw_le_p(decoder + 6) != 0x8311 ||
         lduw_le_p(decoder + 12) != 0x2206 || lduw_le_p(decoder + 14) != 0x3830) {
         return false;
     }
@@ -585,20 +597,21 @@ bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s)
         }
     }
     cpu_physical_memory_read(p[8], pll, sizeof(pll));
-    if ((p[7] == 24 && (lduw_le_p(pll) != 0x2701 ||
+    if ((!p[7] && lduw_le_p(pll + 4) != 0x7008) ||
+        (p[7] == 24 && (lduw_le_p(pll) != 0x2701 ||
                         lduw_le_p(pll + 2) != 0x05ff ||
                         lduw_le_p(pll + 4) != 0x0b3e)) ||
         (p[7] == 0x118 && !msm5xxx_poc_legacy_low24_gate(s, p[8], &descriptor)) ||
         (p[7] == 22 && (lduw_le_p(pll) != 0xb5ff ||
                         lduw_le_p(pll + 2) != 0x1c07 ||
                         lduw_le_p(pll + 4) != 0x2001)) ||
-        (p[7] != 22 && p[7] != 24 && p[7] != 0x118)) {
+        (p[7] && p[7] != 22 && p[7] != 24 && p[7] != 0x118)) {
         return false;
     }
     s->legacy_profile_valid = true;
     return msm5xxx_poc_legacy_fifo_copy_gate(s, p[4]);
 }
-/* split-source-end: aead1146809f0c7d */
+/* split-source-end: abfe009ec56b3ba3 */
 /* split-source: 0851ad15f84c5834 */
 
 
