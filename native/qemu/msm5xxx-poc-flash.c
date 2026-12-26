@@ -2916,7 +2916,7 @@ void msm5xxx_poc_boot_control_init(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 052849fba52afc29 */
-/* split-source: fdbb4aab78d7d7d3 */
+/* split-source: 4fe4eda320ce673f */
 
 
 void msm5xxx_poc_boot_nand_init(MachineState *machine,
@@ -2942,8 +2942,14 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
           (s->boot_nand_data_port != 0x20040000 && s->boot_nand_data_port != 0x20080000) :
           s->boot_nand_data_port != 0 || s->boot_nand_lcd_id) ||
          (s->boot_nand_lcd_id && s->boot_nand_lcd_id != 0x7068) :
-         s->boot_nand_identity || s->boot_nand_peripherals || s->boot_control_count ||
-         !msm5xxx_boot_byte_lcd_valid(s->boot_nand_data_port) || s->boot_nand_lcd_id) ||
+         s->boot_nand_peripherals || s->boot_control_count ||
+         !msm5xxx_boot_byte_lcd_valid(s->boot_nand_data_port) || s->boot_nand_lcd_id ||
+         (s->boot_nand_identity &&
+          (s->boot_nand_data_port != 0x30000080 ||
+           (s->boot_nand_identity & ~UINT32_C(0x7fff8000)) ||
+           !(s->boot_nand_identity & UINT32_C(0x7f800000)) ||
+           !(s->boot_nand_identity & UINT32_C(0x007f8000)))) ||
+         (s->boot_nand_data_port == 0x30000080 && !s->boot_nand_identity)) ||
         s->boot_nand_size % 16384 || !s->memory_profile_enabled ||
         s->ram_base != 0x01000000 || s->ram_reserved_size ||
         s->external_ram_size || s->primary_x16_nor_enabled ||
@@ -2980,7 +2986,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
         error_report("bootstrap NAND media initialization failed");
         exit(EXIT_FAILURE);
     }
-    s->boot_nand.identity_status = s->boot_nand_word ? s->boot_nand_identity : 0;
+    s->boot_nand.identity_status = s->boot_nand_identity;
     s->boot_nand.raw_spare_window = s->boot_nand_word;
     memory_region_init_ram(&s->boot_low_ram, NULL,
         "boot-low-ram", s->boot_nand_word ? 0x04000000 : 0x02000000,
@@ -3000,8 +3006,10 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     msm5xxx_poc_boot_control_init(s);
     {
         const uint32_t bases[] = { 0x64000000, 0x80000000,
-            s->boot_nand_word ? 0x20000000 : 0x28000000,
-            s->boot_nand_word ? s->boot_nand_data_port : 0x28000100 };
+            s->boot_nand_word ? 0x20000000 :
+                msm5xxx_boot_byte_lcd_port(s->boot_nand_data_port, false),
+            s->boot_nand_word ? s->boot_nand_data_port :
+                msm5xxx_boot_byte_lcd_port(s->boot_nand_data_port, true) };
         const uint32_t sizes[] = { 0x1000, 0x10000,
             s->boot_nand_word ? 8 : 2,
             s->boot_nand_word ? 0x20 : 2 };
@@ -3054,7 +3062,7 @@ void msm5xxx_poc_boot_nand_init(MachineState *machine,
     }
     qemu_register_reset(msm5xxx_poc_boot_nand_reset, s);
 }
-/* split-source-end: fdbb4aab78d7d7d3 */
+/* split-source-end: 4fe4eda320ce673f */
 /* split-source: b94b6d1b7edd5a6d */
 
 

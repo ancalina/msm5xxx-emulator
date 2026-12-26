@@ -273,6 +273,11 @@ bool msm5xxx_boot_nand_read(const MSM5xxxBootNand *nand, uint32_t offset,
         return true;
     }
     if (offset >= 0x320 && offset < 0x330 && size <= 0x330 - offset) {
+        /* Byte-command block scans compare the entire marker register to 0xff. */
+        if (!nand->raw_spare_window && nand->identity_status &&
+            nand->command == 2 && offset == 0x320 && size == 4) {
+            size = 1;
+        }
         return read_spare(nand, offset, size, value);
     }
     if (offset >= 0x300 && offset < 0x330 && size <= 0x330 - offset) {

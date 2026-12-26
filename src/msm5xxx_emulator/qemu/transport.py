@@ -2422,7 +2422,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += "," + board_properties([dte])[0]
             for block_property in block_machine_properties(detector_image, self.config):
                 if (block_property.startswith('boot-shadow=') and
-                        'signal-memory=ffff0000:' in machine):
+                        (bootstrap_binding is not None or 'signal-memory=ffff0000:' in machine)):
                     continue
                 if block_property.startswith('dinor-part='):
                     if ('experimental-protected-nor=' in machine or

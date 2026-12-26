@@ -13,6 +13,8 @@ from .boot_nand_projection import byte_claims
 REQUIRES = {
     '_reset_called': ('external_bus.observations', 'reset_called'),
     '_reset_helper_source_spans': ('external_bus.observations', 'reset_helper_source_spans'),
+    'find_byte_boot': ('storage.boot_nand_probe', 'find_byte_boot'),
+    'find_nand_indexed44': ('display.nand_indexed44', 'find_nand_indexed44'),
     'find_indexed28': ('display.indexed28_writer', 'find_indexed28'),
     'find_boot_nand_word': ('storage.boot_nand_word', 'find_boot_nand_word'),
     'word_machine_plan': ('storage.boot_nand_word_plan', 'machine_plan'),
@@ -359,7 +361,7 @@ def find_bootstrap_nand(image: bytes):
 
 
 def machine_plan(original: bytes, loaded: bytes, config):
-    profile = find_bootstrap_nand(original)
+    profile = find_bootstrap_nand(original) or find_byte_boot(original)
     word = bool(profile and profile.get('word_interface'))
     if (profile is None or getattr(config, 'image_kind', None) != 'firmware'
             or (getattr(config, 'load_address', None), getattr(config, 'image_offset', None),
@@ -373,7 +375,10 @@ def machine_plan(original: bytes, loaded: bytes, config):
         return resolve_proposals(()).plan
     if word:
         return word_machine_plan(original, loaded, config, profile)
-    panel = find_indexed28(original, profile)
+    identity = profile.get('identity_status')
+    panel = find_nand_indexed44(original, profile) if identity else find_indexed28(original, profile)
+    if identity and not panel:
+        return resolve_proposals(()).plan
     dram = find_dram_command_profile(original)
     dram_windows = tuple((item['base'], item['base'] + item['length'])
                          for item in (dram['windows'] if dram else ()))
@@ -398,7 +403,10 @@ def machine_plan(original: bytes, loaded: bytes, config):
         profile['stage_source'], profile['stage_size']), locations, 'linkage')
     ports = ((panel['command_port'], panel['data_port']) if panel else
              (0x28000000, 0x28000100))
-    if ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100)):
+    if identity:
+        if ports != (0x30000000, 0x30000080):
+            return resolve_proposals(()).plan
+    elif ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100)):
         return resolve_proposals(()).plan
     ranges = [(0, 0x02000000), (_HIGH, 0x100000000),
               (0x58000000, 0x58001000),
@@ -414,6 +422,8 @@ def machine_plan(original: bytes, loaded: bytes, config):
     properties = (('bootstrap-nand-main-size', main_size),)
     if ports[0] == 0x30000000:
         properties += (('bootstrap-nand-lcd-data-port', ports[1]),)
+    if identity:
+        properties += (('bootstrap-nand-id-status', identity),)
     if dram_windows:
         value = ':'.join(f'{start:x}:{end - start:x}' for start, end in dram_windows)
         properties += (('signal-memory', value),)
@@ -423,6 +433,7 @@ def machine_plan(original: bytes, loaded: bytes, config):
                     ('high_code_size', profile.get('high_code_size', 0x2000)),
                     ('raw_size', size), ('main_size', main_size),
                     ('dram_windows', dram_windows),
-                    ('byte_lcd_ports', ports)),
+                    ('byte_lcd_ports', ports)) + (
+                        (('byte_identity', identity),) if identity else ()),
         claims=byte_claims(dram_windows, ports))
     return resolve_proposals((Decision('accepted', capability=capability),)).plan

@@ -6,7 +6,8 @@
 
 static inline bool msm5xxx_boot_byte_lcd_valid(uint32_t data_port)
 {
-    return data_port == 0 || data_port == 0x30000100;
+    return data_port == 0 || data_port == 0x30000100 ||
+           data_port == 0x30000080;
 }
 
 static inline uint32_t msm5xxx_boot_byte_lcd_port(uint32_t data_port, bool data)

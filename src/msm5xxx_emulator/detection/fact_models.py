@@ -133,9 +133,14 @@ class FunctionFacts:
 
     def dominates(self, source: CodeAddress, target: CodeAddress) -> bool:
         """Whether every path from this complete local entry passes source."""
+        return self.complete and not self.unresolved and self.dominates_local(source, target)
+
+    def dominates_local(self, source: CodeAddress, target: CodeAddress) -> bool:
+        """Check local paths only, for callers that resolve indirect calls separately."""
         instructions = set(self.instructions)
-        if (not self.complete or self.unresolved or self.entry not in instructions or source not in instructions or target not in instructions or any(a not in
-            instructions or b not in instructions for a, b in self.control_edges)):
+        if (self.truncated or self.entry not in instructions or source not in instructions
+                or target not in instructions or any(a not in instructions or b not in instructions
+                                                    for a, b in self.control_edges)):
             return False
         edges = {}
         for start, end in self.control_edges:

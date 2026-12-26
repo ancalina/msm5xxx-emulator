@@ -93,10 +93,18 @@ def project(plan):
     word = parameters.pop('word_interface', False)
     dram_windows = parameters.pop('dram_windows', ())
     byte_ports = parameters.pop('byte_lcd_ports', (0x28000000, 0x28000100))
+    byte_identity = parameters.pop('byte_identity', 0)
     if (not isinstance(byte_ports, tuple) or len(byte_ports) != 2
             or any(type(value) is not int for value in byte_ports)
-            or byte_ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100))
-            or word and byte_ports != (0x28000000, 0x28000100)):
+            or byte_ports not in ((0x28000000, 0x28000100), (0x30000000, 0x30000100),
+                                 (0x30000000, 0x30000080))
+            or word and byte_ports != (0x28000000, 0x28000100)
+            or type(byte_identity) is not int or byte_identity < 0
+            or byte_identity & ~0x7fff8000
+            or byte_ports == (0x30000000, 0x30000080) and not byte_identity
+            or byte_identity and (not byte_identity & 0x7f800000
+                                  or not byte_identity & 0x007f8000
+                                  or byte_ports != (0x30000000, 0x30000080))):
         raise ValueError('invalid byte NAND LCD ports')
     if (not isinstance(dram_windows, tuple) or len(dram_windows) > 4
             or word and dram_windows
@@ -120,6 +128,8 @@ def project(plan):
         _word_properties(extra) if word else ())
     if not word and byte_ports[0] == 0x30000000:
         properties += (('bootstrap-nand-lcd-data-port', byte_ports[1]),)
+    if not word and byte_identity:
+        properties += (('bootstrap-nand-id-status', byte_identity),)
     if dram_windows:
         value = ':'.join(f'{start:x}:{end - start:x}' for start, end in dram_windows)
         properties += (('signal-memory', value),)

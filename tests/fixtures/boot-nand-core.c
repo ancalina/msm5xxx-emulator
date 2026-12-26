@@ -105,6 +105,16 @@ int main(void)
     CHECK(check_pending(&nand, IRQ_READ));
     CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 1, &value));
     CHECK(value == 0x3c);
+    nand.identity_status = UINT32_C(0x12348000);
+    CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
+    CHECK(value == UINT32_C(0xffffff3c));
+    nand.raw_spare_window = false;
+    CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
+    CHECK(value == 0x3c);
+    nand.identity_status = 0;
+    CHECK(msm5xxx_boot_nand_read(&nand, 0x320, 4, &value));
+    CHECK(value == UINT32_C(0xffffff3c));
+    nand.raw_spare_window = true;
     CHECK(msm5xxx_boot_nand_read(&nand, 0x32b, 4, &value));
     CHECK(value == UINT32_MAX);
     msm5xxx_boot_nand_irq_ack(&nand, UINT32_MAX);

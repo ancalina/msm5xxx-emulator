@@ -75,6 +75,13 @@ class FactsTests(unittest.TestCase):
         incomplete = FirmwareFacts(words(0x4700)).function(CodeAddress(0))
         self.assertFalse(incomplete.dominates(CodeAddress(0), CodeAddress(0)))
 
+    def test_local_dominance_keeps_the_return_edge_of_an_indirect_call(self):
+        body = FirmwareFacts(words(0x4788, 0x2001, 0x4770)).function(CodeAddress(0))
+        self.assertTrue(body.unresolved)
+        self.assertFalse(body.dominates(CodeAddress(0), CodeAddress(4)))
+        self.assertTrue(body.dominates_local(CodeAddress(0), CodeAddress(4)))
+        self.assertFalse(body.dominates_local(CodeAddress(4), CodeAddress(0)))
+
     def test_stack_loaded_return_requires_pop_on_every_incoming_path(self):
         ordinary = FirmwareFacts(words(0xB510, 0xBC10, 0xBC08, 0x4718))
         self.assertTrue(ordinary.function(CodeAddress(0)).complete)

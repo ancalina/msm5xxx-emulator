@@ -32,6 +32,9 @@ class Indexed28PortsTests(unittest.TestCase):
 int main(void) {
  assert(msm5xxx_boot_byte_lcd_valid(0));
  assert(msm5xxx_boot_byte_lcd_valid(0x30000100));
+ assert(msm5xxx_boot_byte_lcd_valid(0x30000080));
+ assert(msm5xxx_boot_byte_lcd_port(0x30000080, false) == 0x30000000);
+ assert(msm5xxx_boot_byte_lcd_port(0x30000080, true) == 0x30000080);
  assert(!msm5xxx_boot_byte_lcd_valid(0x30040000));
  assert(msm5xxx_boot_byte_lcd_port(0, false) == 0x28000000);
  assert(msm5xxx_boot_byte_lcd_port(0, true) == 0x28000100);
