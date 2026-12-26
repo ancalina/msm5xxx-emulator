@@ -71,7 +71,8 @@ class Window51:
             elif self.selector != 1:
                 return True, None
         sizes = ((1, 2) if self.command_size == 1 else (2,)) if address == self.command_port else (self.pixel_size,)
-        if (size not in sizes or not 0 <= value <= 0xffff
+        if (size not in sizes or type(value) is not int or not 0 <= value <= 0xffff
+                or (size == 1 and value > 0xff)
                 or (address == self.command_port and self.command_size == 1 and value > 0xff)):
             self.pending = None
             self.window = None
@@ -87,6 +88,9 @@ class Window51:
                         self._select_window()
                     self.pending = None
                 return True, None
+            if value in (0x42, 0x43):
+                self.window = None
+                self.bounds.pop(value, None)
             if value in (0x42, 0x43, 0x60, 0x61):
                 self.pending = value
                 self.parameters = []
@@ -94,6 +98,8 @@ class Window51:
                 self._select_window()
             return True, None
         if self.window is None:
+            if self.pending in (0x42, 0x43):
+                self.pending = None
             return True, None
         if self.pixel_size == 1:
             if self.high is None:
@@ -105,10 +111,7 @@ class Window51:
         expected = width * (y1 - y0 + 1)
         x, y = x0 + self.cursor % width, y0 + self.cursor // width
         offset = 3 * ((y - self.y_origin) * self.width + x - self.x_origin)
-        red, green, blue = value >> 11, (value >> 5) & 63, value & 31
-        self.rgb[offset:offset + 3] = bytes(((red << 3) | (red >> 2),
-                                           (green << 2) | (green >> 4),
-                                           (blue << 3) | (blue >> 2)))
+        self._store(offset, value)
         if self.coverage is not None:
             pixel = offset // 3
             if not self.coverage[pixel]:
@@ -121,3 +124,58 @@ class Window51:
                 self.owns_primary = self.coverage is not None
                 return True, bytes(self.rgb)
         return True, None
+
+    def _store(self, offset, value):
+        red, green, blue = value >> 11, (value >> 5) & 63, value & 31
+        self.rgb[offset:offset + 3] = bytes(((red << 3) | (red >> 2),
+                                           (green << 2) | (green >> 4),
+                                           (blue << 3) | (blue >> 2)))
+
+
+class _BytePreview(Window51):
+    # shortcut: preserve intensity bytes, replace the preview when a colour lookup is proved.
+    def _store(self, offset, value):
+        self.rgb[offset:offset + 3] = bytes((value,)) * 3
+
+
+class FifoWindows:
+    """Separate halfword FIFOs, with the outer viewport inside a taller clear."""
+    geometry_source = 'runtime:window-fifo'
+    protocol = 'window-fifo-rgb565'
+    disable_fast = True
+
+    def __init__(self, displays, top, rows):
+        self.displays = displays
+        main, outside = displays
+        self.width, self.height = main.width, main.height
+        self.main = Window51(self.width, self.height, byte_commands='linear')
+        self.main.command_port, self.main.data_port = main.command_port, main.data_port
+        self.secondary = _BytePreview(outside.width, rows, outside.x_origin, top)
+        self.secondary.command_port, self.secondary.data_port = outside.command_port, outside.data_port
+        first = (outside.y_origin - top) * outside.width * 3
+        size = outside.width * outside.height * 3
+        if not 0 <= first <= len(self.secondary.rgb) - size:
+            raise ValueError('outer viewport outside display RAM')
+        self.visible = slice(first, first + size)
+        self.published = 0, bytes(size)
+
+    def write(self, address, size, value):
+        if address in (self.main.command_port, self.main.data_port):
+            return self.main.write(address, size, value)
+        if address not in (self.secondary.command_port, self.secondary.data_port):
+            return False, None
+        if size != 2 or type(value) is not int or not 0 <= value <= 255:
+            self.secondary.window = self.secondary.pending = None
+            return True, None
+        _, frame = self.secondary.write(address, size, value)
+        if frame is not None:
+            self.published = self.published[0] + 1, frame[self.visible]
+        return True, None
+
+    def secondary_snapshot(self):
+        panel = self.displays[1]
+        sequence, frame = self.published
+        return {'width': panel.width, 'height': panel.height, 'frame': frame,
+                'qualified': bool(sequence), 'sequence': sequence, 'enabled': None,
+                'column_offset': panel.x_origin, 'port': panel.command_port, 'rejection': None,
+                'encoding': 'unverified-byte-preview', 'detection': 'byte-window-fifo'}

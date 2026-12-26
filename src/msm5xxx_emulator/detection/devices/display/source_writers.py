@@ -11,6 +11,7 @@ from .row565_writer import has_row565_writer
 from .source_cursor_writer import find_source_packed_cursor
 from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
+from .window_fifo import find_fifo_pair, fifo_claims
 from .window43_writer import find_window43
 from .mode_window_writer import find_mode_window
 from .mode_page_window import MAIN_PORT, MODE_PORT, SUB_PORT, find_mode_page_window
@@ -38,12 +39,22 @@ from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
 
 
+def _panel_spans(panel):
+    if 'spans' in panel:
+        return panel['spans']
+    return [span for item in panel['evidence']
+            for span in (item['span'], *item.get('extra_spans', ()))]
+
+
 def _matches_panel(panel, original, loaded, cfg):
     if panel is None or (getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
                          and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
         return False
-    return all(start + length <= len(loaded) and original[start:start + length] == loaded[start:start + length]
-               for start, length in panel['spans'])
+    spans = _panel_spans(panel)
+    limit = min(len(original), len(loaded))
+    return bool(spans) and all(0 <= start < start + length <= limit
+                               and original[start:start + length] == loaded[start:start + length]
+                               for start, length in spans)
 
 
 def _companion(original, loaded, cfg):
@@ -191,6 +202,17 @@ def _linear_gram(original, loaded, cfg):
         claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 0x40),))
 
 
+def _fifo_windows(original, loaded, cfg):
+    panel = find_fifo_pair(original)
+    if not _matches_panel(panel, original, loaded, cfg):
+        return None
+    geometry = panel['geometry']
+    evidence = Evidence('display-writer', ('fifo-windows', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('fifo_windows', geometry),), claims=fifo_claims(geometry))
+
+
 def _decision(ctx):
     original, loaded, cfg = ctx.original, ctx.loaded, ctx.config
     if not isinstance(original, bytes) or not isinstance(loaded, bytes):
@@ -235,16 +257,7 @@ def _decision(ctx):
                         or find_linear_window43(original))
         if window51 is None:
             window51 = find_byte_register_panel(original)
-        if window51 is not None:
-            spans = [span for item in window51['evidence']
-                     for span in (item['span'], *item.get('extra_spans', ()))]
-            if any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                   or original[start:start + length] != loaded[start:start + length]
-                   for start, length in spans):
-                window51 = None
-        if (window51 is not None
-                and getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                and (cfg.width, cfg.height) != (window51['width'], window51['height'])):
+        if not _matches_panel(window51, original, loaded, cfg):
             window51 = None
     if layout and len(original) >= 0x80000 and len(loaded) >= 0x80000 and original[:0x80000] == loaded[:0x80000]:
         for name, finder in (('paired', has_paired_page_writer), ('byte-paired', has_byte_paired_page_writer),
@@ -290,30 +303,16 @@ def _decision(ctx):
             page = None
     if layout and len(original) >= 0x14000 and len(loaded) >= 0x14000:
         indexed28 = find_indexed28(original) or find_indexed20(original) or find_indexed28_boot(original)
-        if indexed28 is not None:
-            spans = [span for item in indexed28['evidence']
-                     for span in (item['span'], *item.get('extra_spans', ()))]
-            if (any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                    or original[start:start + length] != loaded[start:start + length]
-                    for start, length in spans)
-                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                    and (cfg.width, cfg.height) != (indexed28['width'], indexed28['height'])):
-                indexed28 = None
+        if not _matches_panel(indexed28, original, loaded, cfg):
+            indexed28 = None
         if indexed28 is not None:
             page, window51, packed2, cursor = None, None, False, False
         else:
             indexed1c = find_indexed1c_profile(original)
             if indexed1c is not None:
-                spans = [span for item in indexed1c['evidence']
-                         for span in (item['span'], *item.get('extra_spans', ()))]
                 if (indexed1c['command_port'] != 0x1c000000
                         or indexed1c['data_port'] != 0x1c000004
-                        or not spans
-                        or any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                            or original[start:start + length] != loaded[start:start + length]
-                            for start, length in spans)
-                        or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                        and (cfg.width, cfg.height) != (indexed1c['width'], indexed1c['height'])):
+                        or not _matches_panel(indexed1c, original, loaded, cfg)):
                     indexed1c = None
                 if indexed1c is not None:
                     page, window51, packed2, cursor = None, None, False, False
@@ -325,15 +324,9 @@ def _decision(ctx):
         if indexed44 is None:
             indexed44 = find_indexed44_boot(original) or find_indexed44_low_boot(original)
         if indexed44 is not None:
-            spans = [span for item in indexed44['evidence']
-                     for span in (item['span'], *item.get('extra_spans', ()))]
             ports = (indexed44['command_port'], indexed44['data_port'])
-            if (not spans or ports not in ((0x18000000, 0x18000010), (0x28000000, 0x28000100), (0x30000000, 0x30040000))
-                    or any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                        or original[start:start + length] != loaded[start:start + length]
-                        for start, length in spans)
-                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                    and (cfg.width, cfg.height) != (indexed44['width'], indexed44['height'])):
+            if (ports not in ((0x18000000, 0x18000010), (0x28000000, 0x28000100), (0x30000000, 0x30040000))
+                    or not _matches_panel(indexed44, original, loaded, cfg)):
                 indexed44 = None
         if indexed44 is not None:
             indexed28, indexed1c, page, window51, packed2, cursor = None, None, None, None, False, False
@@ -344,27 +337,13 @@ def _decision(ctx):
     pair = None
     if layout and not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c):
         pair = find_packed_pair(original)
-        if pair is not None:
-            spans = [span for item in pair['evidence']
-                     for span in (item['span'], *item.get('extra_spans', ()))]
-            if (any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                    or original[start:start + length] != loaded[start:start + length]
-                    for start, length in spans)
-                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                    and (cfg.width, cfg.height) != (pair['width'], pair['height'])):
-                pair = None
+        if not _matches_panel(pair, original, loaded, cfg):
+            pair = None
     raster = None
     if layout and not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or pair):
         raster = find_cursor_raster(original)
-        if raster is not None:
-            spans = [span for item in raster['evidence']
-                     for span in (item['span'], *item.get('extra_spans', ()))]
-            if (any(not 0 <= start < start + length <= min(len(original), len(loaded))
-                    or original[start:start + length] != loaded[start:start + length]
-                    for start, length in spans)
-                    or getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                    and (cfg.width, cfg.height) != (raster['width'], raster['height'])):
-                raster = None
+        if not _matches_panel(raster, original, loaded, cfg):
+            raster = None
     byte_dcs = find_byte_dcs_writer(original) if layout and raster is None and pair is None else ()
     if (byte_dcs and (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c
             or any(start + length > len(loaded) or original[start:start + length] != loaded[start:start + length]
@@ -373,7 +352,8 @@ def _decision(ctx):
                 and (cfg.width, cfg.height) != (128, 128)))):
         byte_dcs = ()
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
-        return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)
+        return (_fifo_windows(original, loaded, cfg) or _split_window(original, loaded, cfg)
+                or _page_clock(original, loaded, cfg)
                 or _linear_gram(original, loaded, cfg)
                 or _index_window(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
@@ -390,12 +370,8 @@ def _decision(ctx):
         selected += (('cursor-raster', raster['width'], raster['height']),)
     if pair is not None:
         selected += (('packed-pair', pair['width'], pair['height']),)
-    locations = (tuple(sorted({span[0] for item in indexed44['evidence']
-                  for span in (item['span'], *item.get('extra_spans', ()))}))
-                 if indexed44 is not None else
-                 tuple(sorted({span[0] for item in indexed1c['evidence']
-                   for span in (item['span'], *item.get('extra_spans', ()))}))
-                 if indexed1c is not None else (0, evidence_end))
+    indexed = indexed44 or indexed1c
+    locations = tuple(sorted({start for start, _ in _panel_spans(indexed)})) if indexed else (0, evidence_end)
     if byte_dcs:
         locations = tuple(start for start, _ in byte_dcs)
     evidence = Evidence('display-writer', selected, locations, 'linkage')
@@ -519,6 +495,11 @@ def machine_properties(plan):
     if len(choices) != 1:
         raise ValueError('ambiguous source display plan')
     choice = choices[0]
+    fifo = dict(choice.parameters).get('fifo_windows')
+    if fifo is not None:
+        if (len(choice.parameters) != 1 or choice.properties or choice.claims != fifo_claims(fifo)):
+            raise ValueError('unsupported FIFO display contract')
+        return ''
     if dict(choice.parameters).get('byte_dcs') is not None:
         if (dict(choice.parameters)['byte_dcs'] != (128, 128)
                 or choice.properties != (('byte-dcs-lcd', True),)

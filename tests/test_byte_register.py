@@ -43,6 +43,38 @@ class ByteRegisterTests(unittest.TestCase):
             _, frame = panel.write(0x1c000002, 1, word & 255)
         self.assertEqual(frame, bytes.fromhex('ff000000ff000000ffffffff'))
 
+    def test_tiles_and_offset_glyph_retain_the_screen_stride(self):
+        panel = ByteRegisterPanel(3, 2)
+
+        def rectangle(columns, rows, cursor, words):
+            for index, value in ((0x45, rows), (0x44, columns), (0x21, cursor)):
+                panel.write(panel.command_port, 1, index)
+                panel.write(panel.data_port, 1, value >> 8)
+                panel.write(panel.data_port, 1, value & 255)
+            panel.write(panel.command_port, 1, 0x22)
+            for word in words:
+                panel.write(panel.data_port, 1, word >> 8)
+                _, frame = panel.write(panel.data_port, 1, word & 255)
+            return frame
+
+        for _ in range(2):
+            self.assertIsNone(rectangle(0x0100, 0x0100, 0, [0xffff] * 4))
+        self.assertFalse(panel.qualified)
+        white, red, blue = b'\xff' * 3, b'\xff\0\0', b'\0\0\xff'
+        self.assertEqual(rectangle(0x0202, 0x0100, 2, [0, 0]), (white * 2 + bytes(3)) * 2)
+        frame = rectangle(0x0201, 0x0100, 1, [0xf800, 0x001f, 0, 0xf800])
+        self.assertEqual(frame, white + red + blue + white + bytes(3) + red)
+        # Losing a parameter byte invalidates that axis until it is programmed again.
+        panel.write(panel.command_port, 1, 0x44)
+        panel.write(panel.data_port, 1, 2)
+        panel.write(panel.command_port, 1, 0x22)
+        for _ in range(8):
+            self.assertEqual(panel.write(panel.data_port, 1, 255), (True, None))
+        self.assertEqual(panel.rgb, frame)
+        for columns, cursor in ((0x0102, 2), (0x0300, 0), (0x0201, 0)):
+            self.assertIsNone(rectangle(columns, 0x0100, cursor, [0xffff] * 4))
+            self.assertEqual(panel.rgb, frame)
+
 
 if __name__ == '__main__':
     unittest.main()

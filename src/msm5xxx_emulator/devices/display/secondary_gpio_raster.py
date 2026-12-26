@@ -3,6 +3,7 @@ from __future__ import annotations
 
 
 class SecondaryGpioRaster:
+    controller = "gpio-raster"
     owns_port = True
     complete_reason = "complete-copied-gpio-raster"
     width, height = 128, 48

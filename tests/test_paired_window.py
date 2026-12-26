@@ -64,9 +64,15 @@ class DetectionTests(unittest.TestCase):
         image = _image()
         plan = machine_plan(image, image, _config())
         self.assertEqual(machine_properties(plan), ',sub-lcd=2b00000+2d00000')
-        decoder = SimpleNamespace()
+        decoder = SimpleNamespace(config=_config(displays=[]))
         apply_source_plan(decoder, plan)
         self.assertIsInstance(decoder._lcd_b0_source_page, PairedWindow)
+        main, outer = decoder.config.displays
+        self.assertEqual((main.width, main.height, main.command_port, main.data_port),
+                         (176, 220, MAIN_PORT + 0x10, MAIN_PORT + 0x14))
+        self.assertEqual((outer.width, outer.height, outer.command_port, outer.data_port),
+                         (88, 110, SUB_PORT + 0x10, SUB_PORT + 0x14))
+        self.assertEqual((outer.x_origin, outer.y_origin), (29, 11))
         patched = image[:MAIN] + b'\0' + image[MAIN + 1:]
         plan = machine_plan(image, patched, _config())
         self.assertNotIn('sub-lcd', machine_properties(plan))

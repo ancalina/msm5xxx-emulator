@@ -64,9 +64,13 @@ class ModePageWindowEvidenceTests(unittest.TestCase):
         self.assertEqual(dict(capability.parameters)['mode_page_window'], (128, 160, 96, 8, 18))
         self.assertEqual([(claim.start, claim.end) for claim in capability.claims],
                          [(MODE, MODE + 2), (MAIN, MAIN + 2), (SUB, SUB + 1)])
-        decoder = SimpleNamespace()
+        decoder = SimpleNamespace(config=_config(displays=[]))
         apply_source_plan(decoder, plan)
         self.assertIsInstance(decoder._lcd_b0_source_page, ModePageWindow)
+        main, outer = decoder.config.displays
+        self.assertEqual((main.command_port, main.data_port), (MODE, MAIN))
+        self.assertEqual((outer.width, outer.height, outer.command_port, outer.data_port, outer.x_origin),
+                         (96, 64, MODE, SUB, 18))
         self.assertIsNotNone(find_mode_page_window(_image(boot_copy=False)))
 
     def test_disagreeing_evidence_is_rejected(self):

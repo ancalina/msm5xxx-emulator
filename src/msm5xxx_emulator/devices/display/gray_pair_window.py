@@ -6,6 +6,8 @@ _LEVELS = bytes(min(level, 15) * 17 for level in range(256))
 
 
 class GrayPairWindow:
+    controller = "gray-pair-window"
+    data_offset = 2
     owns_port = True
     complete_reason = "gray-pair-window"
     bias = 0
@@ -29,7 +31,7 @@ class GrayPairWindow:
         return self._on and not self._sleep
 
     def owns(self, address: int) -> bool:
-        return address in (self.port, self.port + 2)
+        return address in (self.port, self.port + self.data_offset)
 
     def flush(self) -> None:
         if self._dirty:

@@ -52,9 +52,12 @@ class LinearGramEvidenceTests(unittest.TestCase):
         self.assertEqual((profile['width'], profile['height'], profile['port']), (144, 176, PORT))
         capability, = machine_plan(image, image, _config()).capabilities
         self.assertEqual(dict(capability.parameters)['linear_gram'], (144, 176, PORT))
-        decoder = SimpleNamespace()
+        decoder = SimpleNamespace(config=_config(displays=[]))
         apply_source_plan(decoder, machine_plan(image, image, _config()))
         self.assertIsInstance(decoder._lcd_b0_source_page, LinearGram)
+        main, = decoder.config.displays
+        self.assertEqual((main.controller, main.command_port, main.data_port),
+                         ('linear-gram-565', None, PORT + 0x14))
 
     def test_incomplete_evidence_is_rejected(self):
         for changes in ({'stride': 0x80}, {'pixel': PORT + 0x18}, {'cleared': False}, {'height': 0}):

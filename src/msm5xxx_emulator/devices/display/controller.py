@@ -581,6 +581,10 @@ class DisplayControllerMixin:
         with self._display_lock:
             self.config.width, self.config.height = width, height
             self.config.display_geometry_source = source
+            displays = getattr(self.config, 'displays', None)
+            if displays and displays[0].controller == 'auto':
+                from dataclasses import replace
+                displays[0] = replace(displays[0], width=width, height=height)
             self.framebuffer = bytearray(width * height * 3)
             self.display_frame = bytes(self.framebuffer)
         self._lcd_direct_calibrated = [False, False]

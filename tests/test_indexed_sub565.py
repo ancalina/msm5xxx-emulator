@@ -48,6 +48,28 @@ class IndexedSub565Tests(unittest.TestCase):
                 self.assertIsNone(find_indexed_sub565_port(image))
         self.assertEqual(machine_properties(b"", None), [])
 
+    def test_runtime_main_geometry_preserves_the_indexed_secondary(self):
+        from test_lcd_geometry import LCDGeometryTests
+        from msm5xxx_emulator.devices.display.source_plan import apply_source_plan
+
+        decoder = LCDGeometryTests()._blank_emulator(False)
+        decoder.config.displays = []
+        decoder._lcd_secondary_panel = IndexedSub565(PORT)
+        apply_source_plan(decoder, SimpleNamespace(capabilities=()))
+        main, outer = decoder.config.displays
+        self.assertEqual((main.width, main.height), (176, 220))
+        self.assertEqual((outer.width, outer.height, outer.command_port, outer.data_port),
+                         (96, 64, PORT, PORT + 0x80))
+        decoder._set_display_geometry(128, 160, source='runtime:gram')
+        main, updated = decoder.config.displays
+        self.assertEqual((main.width, main.height), (128, 160))
+        self.assertIs(updated, outer)
+        decoder._lcd_secondary_panel = IndexedSub565(**find_indexed_sub565(thumb_clear()))
+        apply_source_plan(decoder, SimpleNamespace(capabilities=()))
+        _, outer = decoder.config.displays
+        self.assertEqual((outer.width, outer.height, outer.data_port, outer.x_origin),
+                         (80, 60, 0x02E00002, 26))
+
     def test_detects_a_thumb_clear_that_counts_down(self):
         panel = {"port": 0x02E00000, "width": 80, "height": 60, "data_offset": 2, "left": 26, "flipped": True}
         for image in (thumb_clear(), thumb_clear() * 2):

@@ -40,9 +40,13 @@ class IndexWindowEvidenceTests(unittest.TestCase):
         plan = machine_plan(image, image, _config())
         capability, = plan.capabilities
         self.assertEqual(dict(capability.parameters)['index_window'], (128, 160, 96, 6))
-        decoder = SimpleNamespace()
+        decoder = SimpleNamespace(config=_config(displays=[]))
         apply_source_plan(decoder, plan)
         self.assertIsInstance(decoder._lcd_b0_source_page, IndexWindow)
+        main, outer = decoder.config.displays
+        self.assertEqual((main.command_port, main.data_port), (MAIN, MAIN + 2))
+        self.assertEqual((outer.width, outer.height, outer.command_port, outer.data_port),
+                         (96, 48, OUTSIDE, OUTSIDE + 2))
 
     def test_rectangle_loads_follow_the_pointer_register(self):
         data = bytearray(_image())

@@ -11,6 +11,8 @@ class IndexedBytePanel:
     Exact payload prefixes publish immediately; later excess data cannot revise
     that completed frame. Partial updates require a complete full-frame base.
     """
+    controller = "indexed-byte-preview"
+    data_offset = 4
     port = 0x02000000
     width, height = 96, 64
 

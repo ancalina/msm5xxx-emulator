@@ -1,5 +1,6 @@
 """Synthetic tests of the second panel that takes two gray pixels per byte."""
 import struct
+from types import SimpleNamespace
 import unittest
 
 from msm5xxx_emulator.detection.devices.display.block import machine_properties
@@ -59,6 +60,25 @@ class GrayPairWindowTests(unittest.TestCase):
         for name, case in cases.items():
             with self.subTest(name):
                 self.assertIsNone(find_gray_pair_window(case))
+
+    def test_secondary_port_and_frame_are_independent(self):
+        from msm5xxx_emulator.devices.display.source_plan import apply_source_plan
+        from test_lcd_geometry import LCDGeometryTests
+
+        decoder = LCDGeometryTests()._routing_emulator()
+        decoder.config.displays = []
+        decoder._lcd_secondary_panel = GrayPairWindow(*find_gray_pair_window(driver()))
+        apply_source_plan(decoder, SimpleNamespace(capabilities=()))
+        main, outer = decoder.config.displays
+        self.assertEqual((main.width, main.height), (128, 128))
+        self.assertEqual((outer.controller, outer.width, outer.height, outer.command_port, outer.data_port),
+                         ("gray-pair-window", 80, 64, PORT, PORT + 2))
+        before = decoder.display_snapshot()
+        decoder._lcd_write(None, 0, outer.command_port, 1, 8, None)
+        decoder._lcd_write(None, 0, outer.data_port, 2, 0xF1, None)
+        decoder._lcd_write(None, 0, outer.command_port, 1, 2, None)
+        self.assertEqual(decoder.secondary_display_snapshot()["frame"][:6], bytes((17,) * 3 + (255,) * 3))
+        self.assertEqual(decoder.display_snapshot(), before)
 
     def test_window_pixels_and_power(self):
         panel = GrayPairWindow(PORT, 80, 64)
