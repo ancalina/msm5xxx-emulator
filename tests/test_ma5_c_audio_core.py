@@ -438,6 +438,10 @@ class TestMA5CAudioCore(unittest.TestCase):
             assert(d.counter_num == expected * (b31 & 0x7f));
             assert(d.counter_den == UINT64_C(80000000000) *
                                       (b30 & 0x1f) * 922u);
+            /* A later key tone reprograms the same pair while stopped. */
+            assert(wr(&d, 38, 0) && !d.counter_running);
+            assert(wr(&d, 30, b30) && wr(&d, 31, b31));
+            assert(wr(&d, 38, 1) && d.counter_running && d.clki_hz == expected);
         }
         int main(void) {
             MSM5xxxMA5Device d;
