@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from msm5xxx_emulator.qemu.decoder import QemuDecoder
 from msm5xxx_emulator.detection.registry import device_domain
@@ -173,6 +174,25 @@ class InputRuntimeTests(unittest.TestCase):
                 config.board_status_input = BoardStatusInput(address, mask, mask)
                 with self.assertRaisesRegex(ValueError, "board status input overlaps"):
                     QemuDecoder(config)
+
+    def test_code_evidenced_boot_status_refines_stable_msm_byte(self) -> None:
+        from msm5xxx_emulator.core.config import BoardStatusInput
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            firmware = root / "firmware.bin"
+            image = bytearray(b"\xff" * 0x1000)
+            for offset in range(0, 32, 4):
+                struct.pack_into("<I", image, offset, 0xEA000000)
+            firmware.write_bytes(image)
+            config = detect(firmware)
+            config.flash_state = str(root / "flash.json")
+            status = BoardStatusInput(0x0300072C, 4, 4)
+            config.board_status_input = status
+            with patch("msm5xxx_emulator.detection.registry.device_domain") as domain:
+                domain.return_value.find_board_status_input.return_value = status
+                decoder = QemuDecoder(config)
+            self.assertEqual(decoder.initial_memory.read(0x0300072C, 1)[0] & 4, 4)
 
     def test_manual_event_requires_a_unique_detected_cell(self):
         decoder = self._direct_emulator()
