@@ -51,6 +51,12 @@ class ExtraKeysTests(unittest.TestCase):
                           side_effect=lambda self, bit, code: (0x87, 0, 2) if bit == 0 and code is None else original(self, bit, code)):
             self.assertEqual(extra_key_events(owner), {23: 0x88})
 
+    def test_named_extra_keys_keep_their_slot(self):
+        owner = self.owner([0x87, 0x88, 0x89])
+        owner.matrix_input_profile['handset_key_events'] = {0: 0x87, 24: 0x89}
+        self.assertEqual(extra_key_events(owner), {24: 0x89, 23: 0x88})
+        self.assertEqual(_matrix_input_position(owner, 24, None)[0], 0x89)
+
     def test_encoded_contacts_use_tokens_and_unique_physical_codes(self):
         owner = SimpleNamespace(matrix_input_profile=dict(
             grammar='encoded-two-port-keypad-v1', rows=0, no_key=255,

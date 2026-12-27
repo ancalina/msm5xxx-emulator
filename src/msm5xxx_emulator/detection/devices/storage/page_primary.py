@@ -14,9 +14,10 @@ _INLINE_PROBE = re.compile(rb'(.)\x48\x90\xb5(.)\x49\x00\x69\x09\x68\x40\x00\x40
                            rb'\x02\x88\x43\x88\x1b\x04\x1a\x43\x01\x80', re.S)
 _INLINE_COMPARE = bytes.fromhex('ff3041308188c08800040843 9042')
 # probe(): [part.start * 2 + base] = 0xff before the RAM reader fetches the ID
-_PROBE = re.compile(rb'.\x48\x90\xb5.\x49\xc0\x6a\x09\x68\x40\x00\x47\x18\xff\x20\x38\x80', re.S)
-# r1 = part + 0x120; match when ([r1 + 2] << 16 | [r1]) == ID
-_COMPARE = bytes.fromhex('ff3121310a8849880904 1143b942')
+_PROBE = re.compile(rb'.\x48\x90\xb5.\x49(\xc0\x6a|\x00\x6b)\x09\x68\x40\x00\x47\x18\xff\x20\x38\x80', re.S)
+# By part table layout: part.start less the literal, the ID offset, and its comparison ([ID + 2] << 16 | [ID]) == r7
+_LAYOUTS = {b'\xc0\x6a': (0x2c, 0x120, bytes.fromhex('ff3121310a8849880904 1143b942')),
+            b'\x00\x6b': (0x30, 0xa4, bytes.fromhex('a0318a88c9880904 1143b942'))}
 # reader(): [p] = 0x90; ID = [p + 2] << 16 | [p]; [p] = 0xff
 _READER = bytes.fromhex('90210180418809040288 1143ff220280')
 _PAGE_PROGRAM = re.compile(rb'\x41[\x20-\x27][\x00-\x3f]\x80')
@@ -37,21 +38,21 @@ def find_page_primary_profile(image: bytes, flash_size: int):
         return _inline_profile(image, flash_size, inline[0]) if len(inline) == 1 else None
     if _READER not in image:
         return None
-    probes = [m.start() for m in _PROBE.finditer(image) if not m.start() & 1]
+    probes = [m for m in _PROBE.finditer(image) if not m.start() & 1]
     if not probes:
         return _table_part(image, flash_size)
     if len(probes) != 1:
         return None
-    probe = probes[0]
-    if _COMPARE not in image[probe:probe + 0x50]:
+    probe, (start_offset, ident, compare) = probes[0].start(), _LAYOUTS[probes[0][1]]
+    if compare not in image[probe:probe + 0x50]:
         return None
     pool = (probe + 4 & ~3) + image[probe] * 4
     if pool + 4 > flash_size:
         return None
-    part = struct.unpack_from('<I', image, pool)[0] - 0x100
-    if not 0 <= part <= flash_size - 0x14c:
+    part = struct.unpack_from('<I', image, pool)[0] + start_offset - ident - 12
+    if not 0 <= part <= flash_size - ident - 0x2c:
         return None
-    return _part(image, flash_size, part, 0x120, 0x138)
+    return _part(image, flash_size, part, ident, ident + 24)
 
 
 def _table_part(image, flash_size):
