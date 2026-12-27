@@ -2261,6 +2261,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 and device_domain('storage.boot_w18').has_boot_w18(detector_image)
                 and device_domain('storage.boot_w18').has_boot_w18(primary_seed))
             shadow_rules = device_domain('memory.boot_shadow')
+            handoff_copy = (shadow_rules.handoff_copy(detector_image)
+                            if boot_input_shadow else None)
             context_boot = []
             if (bootstrap_binding is None and not high_stack_boot and not boot_inputs and
                     'memory-profile=' in machine and 'signal-memory=' not in machine and
@@ -2352,13 +2354,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',standalone-boot-events=on'
                 if not boot_input_shadow:
                     machine += ',signal-memory=ffff0000:3000'
-            elif (high_handoff and 'memory-profile=' in machine and
+            elif (bootstrap_binding is None and (high_handoff or handoff_copy is not None) and
+                  'memory-profile=' in machine and
                   'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
                 machine += ',signal-memory=ffffd000:1000'
-                copy = shadow_rules.handoff_copy(detector_image) if boot_input_shadow else None
-                if copy is not None and copy == shadow_rules.handoff_copy(primary_seed):
-                    source, target, size = copy
+                if (handoff_copy is not None and
+                        handoff_copy == shadow_rules.handoff_copy(primary_seed)):
+                    source, target, size = handoff_copy
                     machine += f':{source & ~0xfff:x}:1000:{target & ~0xfff:x}:1000'
                     # Seed only the source. Guest stores initialize the destination.
                     part = temporary / 'boot-copy-source.raw'

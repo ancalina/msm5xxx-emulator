@@ -12,6 +12,7 @@ from msm5xxx_emulator.detection.image_view import ImageView
 from msm5xxx_emulator.detection.registry import device_domain
 
 context_boot_properties = device_domain("memory.boot_shadow").context_boot_properties
+has_high_handoff = device_domain("memory.boot_rules").has_high_handoff
 
 
 class BootShadowTest(unittest.TestCase):
@@ -149,6 +150,7 @@ class BootShadowTest(unittest.TestCase):
         row = (0xffff4140, 0xffff7500, 0x24)
         struct.pack_into('<3I', image, 0x180, *row)
         self.assertEqual(handoff_copy(bytes(image)), row)
+        self.assertFalse(has_high_handoff(bytes(image)))
         self.assertIsNone(handoff_copy(bytes(image[:0x4160])))
         with fact_scope():
             supplied = bytes(image)
