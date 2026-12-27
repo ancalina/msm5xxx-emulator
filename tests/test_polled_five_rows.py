@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.input.event_projection import _evidenced_matrix_position
 from msm5xxx_emulator.detection.devices.input.status_port_rows import status_port_row_property
+from msm5xxx_emulator.qemu.transport import TransportInput
 from native_source import read_native_source
 from test_matrix_gpio_native import _function
 
@@ -40,6 +41,31 @@ def image(keys=KEYS, columns=COLUMNS, drive=0x03000660, sense=0x03000660, port=0
     return bytes(data)
 
 
+SHIFT_KEYS = bytes((0x09, 0x54, 0x52, 0x50, 0x83, 0x0d, 0x84, 0x86, 0x55, 0x85, *b'0123456789*#', 0xc0, 0xc1, 0xc2))
+
+
+def shift_image(keys=SHIFT_KEYS, end=0x03000660, fold=0x03000660, both=False):
+    data = bytearray(image() if both else image(keys=keys))
+
+    def place(at, code, *literals):
+        code = bytes.fromhex(code)
+        data[at:at + len(code)] = code
+        for index, (offset, register, value) in enumerate(literals):
+            pool = at + 0x80 + index * 4
+            struct.pack_into('<H', data, at + offset, 0x4800 | register << 8 | (pool - (at + offset + 4 & ~3)) // 4)
+            struct.pack_into('<I', data, pool, value)
+
+    if not both:
+        data[0x1e0:0x500] = bytes(0x320)
+    # base + 0x300 leaves room beside the byte-sense form
+    place(0x640, '0000 0027 207b 000a 01d3 6f27', (0, 4, end))
+    place(0x650, '004a 1178 4909 4901 0122 a240 1206 120e 1f23 d243 1a40 1143 004a 1170 1178 0000 1170 0028 01d1 00000000 0000'
+          '3030 0079 c006 c00e 1f28 00d0 0f28 00d0 0000 085c 8300 1818 1939 4018 075d',
+          (0x1e, 2, 0x03000660), (0x2a, 0, 0x03000660), (0x3c, 1, 0x619))
+    place(0x700, '0000 0120 2031 097a 4908 00d2 0020 0406' + '00' * 64 + '0620 002c 00d1 0820', (0, 1, fold))
+    return bytes(data)
+
+
 class PolledFiveRowTests(unittest.TestCase):
     def test_wiring_and_key_mapping(self):
         value, profile = status_port_row_property(image())
@@ -63,6 +89,27 @@ class PolledFiveRowTests(unittest.TestCase):
                 self.assertEqual(status_port_row_property(image(**changes)), (None, None))
         self.assertEqual(status_port_row_property(image() + image()), (None, None))
         self.assertEqual(status_port_row_property(image()[:0x260]), (None, None))
+
+    def test_shifted_sense_with_its_own_end_and_fold_pins(self):
+        value, profile = status_port_row_property(shift_image())
+        self.assertEqual(value, 'matrix-gpio-five-senses=3000694:3000660:1f,board-status-input=300066c:80:0,'
+                                'board-status-input-peer=3000688:1:1')
+        self.assertEqual(profile['end_status_levels'], (0x80, 0))
+        self.assertEqual(profile['handset_key_events'][5], 0x0d)
+        # The end pin is not on the sense port, so the fold keeps its own control.
+        owner = SimpleNamespace(matrix_input_profile=profile, _fold_peer=lambda: object())
+        pin = TransportInput._board_input_profile(owner)
+        self.assertEqual((pin.address, pin.mask, pin.default), (0x0300066c, 0x80, 0))
+        owner.matrix_input_profile = {'sense_address': 0x03000694}
+        self.assertEqual(TransportInput._board_input_profile(owner).address, 0x03000694)
+
+    def test_other_shifted_wiring_is_rejected(self):
+        for changes in ({'end': 0x03000664}, {'fold': 0x03000664}, {'both': True}):
+            with self.subTest(changes):
+                self.assertEqual(status_port_row_property(shift_image(**changes)), (None, None))
+        self.assertEqual(status_port_row_property(shift_image()[:0x740]), (None, None))
+        repeated = SHIFT_KEYS[:1] * 2 + SHIFT_KEYS[2:]
+        self.assertEqual(status_port_row_property(shift_image(keys=repeated))[1]['handset_key_events'], {})
 
     def test_native_matrix_shares_its_drive_port_with_a_contact(self):
         source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
