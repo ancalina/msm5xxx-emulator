@@ -5,6 +5,24 @@ static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level);
 /* split-source-end: 9d906a772cd67371 */
 
+/* A board contact on GPIO0-7 latches its interrupt when the guest enabled
+ * the pin for the new level.
+ * shortcut: needs the GPIO banks of the MA5 route, extend for other boards. */
+static void msm5xxx_poc_board_status_gpio_edge(MSM5xxxPOCMachineState *s,
+                                               unsigned old_level, unsigned new_level)
+{
+    unsigned rising;
+
+    if (!s->ma5_irq_configured || s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720) {
+        return;
+    }
+    rising = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x30, 2);
+    s->ma5_gpio_pending[0] |= ((new_level & ~old_level & rising) |
+                               (old_level & ~new_level & ~rising)) &
+                              msm5xxx_poc_backing_read(s->rex_irq_backing, 0x24, 2);
+    msm5xxx_poc_ma5_irq_update(s);
+}
+
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_matrix_wire_read_site(MSM5xxxPOCMachineState *s, uint32_t pc);
 /* split-source: 316abee7c5e0b7b2 */
@@ -135,6 +153,7 @@ void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
                     s->board_status_input_level;
                 s->board_status_input_events++;
                 msm5xxx_poc_gpio_status_edge_irq(s, old_level, record[1]);
+                msm5xxx_poc_board_status_gpio_edge(s, old_level, record[1]);
             }
             s->matrix_input_buffer_length = 0;
             msm5xxx_poc_board_status_stream_write(s, peer);
