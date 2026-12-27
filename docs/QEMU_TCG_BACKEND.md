@@ -64,11 +64,23 @@ bundles must match; the retained raster requires the complete source init and
 full pixel coverage before publication. Unclassified control traffic retains
 the last complete raster and requires fresh initialization before further updates.
 
+A delay-table MA-5 driver can place its byte index and data ports outside
+the LCD window. The paired register-bank reset checks and linked byte accessors
+identify the port addresses. They remain mapped when PCM output is disabled.
+The halfword LCD mirror keeps its separate access-width contract.
+
 The sparse halfword six-row keypad can bind its scan-enabled status level only
 when the descriptor-backed, paired-event debounce helper shares the scanner's
 byte queue. The live descriptor remains checked on GPIO reads, and the loaded
 source is revalidated. Menu and confirm mappings additionally require the exact
 same-image KEYEMUL grammar and unique corresponding matrix cells.
+
+For a five-column scanner with one sense port, the wire model treats each
+driven column as an output. Driving all five low checks for a pressed key.
+Driving one low selects just that column. The detector follows the byte decode
+and event tables to map contacts and uses the separate status pin for End.
+When a flip input occupies the first slot, End uses the second slot for both
+updates and acknowledgements.
 
 A 42/43 window initializer with matching 16,384-pixel FIFO clear establishes
 128×128 geometry before execution. The decoder waits for a bounded window

@@ -3334,11 +3334,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self._virtual_condition.wait(max(0.02 if audio_full else 0.001, 0.05 - elapsed))
         self._virtual_paused = True
         for bit, pressed in inputs:
-            board_key = bool(self._status_key_mask(bit))
             already_held = bit in self.matrix_held or bit in self.sideband_held
-            if board_key and self.board_status_snapshot is None:
-                raise RuntimeError('board input readback unavailable')
-            before = self.board_status_snapshot if board_key else None
+            board_key = self._status_key(bit) if pressed or not already_held else None
+            if board_key:
+                before = self._board_input_snapshot(board_key[0])
+                if before is None:
+                    raise RuntimeError('board input readback unavailable')
             events = before['events'] if board_key else self.input_host_events
             rejected = before['rejections'] if board_key else self.input_rejections
             if not board_key and rejected == 0xffff and not (pressed and already_held):
@@ -3348,7 +3349,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if board_key or not (pressed and already_held):
                 with self._virtual_condition:
                     while True:
-                        after = self.board_status_snapshot if board_key else None
+                        after = self._board_input_snapshot(board_key[0]) if board_key else None
                         new_events = after['events'] if board_key else self.input_host_events
                         new_rejected = after['rejections'] if board_key else self.input_rejections
                         if new_rejected != rejected:

@@ -64,9 +64,15 @@ class TransportInput:
         return BoardStatusInput(aux['address'], aux['mask'], aux['level'])
 
     def _board_peer_profile(self):
+        pins = (getattr(self, 'matrix_input_profile', None) or {}).get('scan_pins')
+        if pins and len(pins) == 2:
+            return BoardStatusInput(*pins[1])
         return self._fold_peer() or self._matrix_switch_profile()
 
     def _board_input_profile(self):
+        pins = (getattr(self, 'matrix_input_profile', None) or {}).get('scan_pins')
+        if pins:
+            return BoardStatusInput(*pins[0])
         if self._fold_peer() is not None:
             return BoardStatusInput(self.matrix_input_profile['sense_address'], 0x10, 0x10)
         profile = self.config.board_status_input
@@ -210,18 +216,27 @@ class TransportInput:
         self.decoder.input_error = ""
         return True
 
-    def _status_key_mask(self, bit: int) -> int:
-        """The active-low board status pin of a key outside the matrix, or zero."""
+    def _status_key(self, bit: int, event_code: int | None = None) -> tuple[int, int, int] | None:
+        """Board endpoint, mask and pressed bits for a key outside the matrix."""
         profile = getattr(self, 'matrix_input_profile', None) or {}
         levels = profile.get("end_status_levels")
-        if bit == 7 and levels:
-            return levels[0] ^ levels[1]
-        return (profile.get("status_key_masks") or {}).get(bit, 0)
+        if bit == 7 and levels and event_code in (None, 0x51):
+            mask = levels[0] ^ levels[1]
+            return profile.get("end_status_endpoint", 0), mask, levels[0] & mask
+        if event_code is None or bit == 7 and event_code == 0x51:
+            mask = (profile.get("status_key_masks") or {}).get(bit)
+            if mask:
+                return 0, mask, 0
+        return None
+
+    def _board_input_snapshot(self, endpoint: int):
+        return self.board_status_peer_snapshot if endpoint else self.board_status_snapshot
 
     def can_set_key(self, bit: int, event_code: int | None = None) -> bool:
         profile = self.matrix_input_profile
-        if (event_code is None or bit == 7 and event_code == 0x51) and self._status_key_mask(bit):
-            return self.board_status_snapshot is not None
+        key = self._status_key(bit, event_code)
+        if key:
+            return self._board_input_snapshot(key[0]) is not None
         return (profile is not None and
                 (self._sideband_input_producer(bit, event_code) is not None
                  or self._matrix_input_position(bit, event_code)
@@ -302,13 +317,15 @@ class TransportInput:
         # A remapped key releases the contact that handled its press.
         if not pressed and (bit in getattr(self, "matrix_held", ()) or bit in getattr(self, "sideband_held", ())):
             return self._set_input_contact(bit, False, None, None)
-        mask = self._status_key_mask(bit) if event_code is None or bit == 7 and event_code == 0x51 else 0
-        if mask:
-            if self.board_status_snapshot is None:
+        key = self._status_key(bit, event_code)
+        if key:
+            endpoint, mask, active = key
+            snapshot = self._board_input_snapshot(endpoint)
+            if snapshot is None:
                 return False
-            # The other pins, the fold among them, keep their levels.
-            level = self.board_status_snapshot["level"]
-            return self._set_board_input_level(level & ~mask if pressed else level | mask)
+            # Preserve neighboring pins, including the fold switch.
+            level = (snapshot["level"] & ~mask) | (active if pressed else active ^ mask)
+            return self._set_board_input_level(level, endpoint)
         sideband = self._sideband_input_producer(bit, event_code) if pressed else None
         position = self._matrix_input_position(bit, event_code) if pressed else None
         return self._set_input_contact(bit, pressed, position, sideband)

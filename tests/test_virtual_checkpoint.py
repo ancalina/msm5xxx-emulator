@@ -99,6 +99,33 @@ class VirtualCheckpointTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'virtual 70, expected 5'):
             t.virtual_pause(5, threading.Event())
 
+    def test_end_key_waits_for_its_own_status_port(self):
+        t = object.__new__(Transport)
+        t._virtual_time, t._virtual_paused, t._virtual_busy = True, False, False
+        t._virtual_deadline = 5
+        t._virtual_condition = threading.Condition()
+        # Release a remapped contact first, then use End's own board pin.
+        t.matrix_held, t.sideband_held = {}, {7}
+        t.input_host_events = t.input_rejections = 0
+        t.matrix_input_profile = dict(end_status_levels=(1, 0), end_status_endpoint=1)
+        t.board_status_snapshot = None
+        t.board_status_peer_snapshot = dict(level=0, events=0, rejections=0)
+        t.process = Mock()
+        t.process.poll.return_value = None
+        t._network_monitor = Mock()
+        t._network_monitor.virtual_time_ns.return_value = 5
+        t._network_monitor.flush_virtual_lcd.return_value = 0
+        def acknowledge(packet):
+            if not t.input_host_events:
+                self.assertEqual(packet, bytes((0x80, 0, 0, 0)))
+                t.input_host_events += 1
+                return
+            self.assertEqual(packet, bytes((0x81, 1, 1, 0)))
+            t.board_status_peer_snapshot = dict(events=1, rejections=0)
+        t.input_socket = Mock(sendall=acknowledge)
+        t.decoder = Mock()
+        self.assertEqual(t.virtual_pause(5, threading.Event(), [(7, False), (7, True)]), 5)
+
     def test_unrelated_input_ack_does_not_complete_scheduled_key(self):
         t = object.__new__(Transport)
         t._virtual_time = True

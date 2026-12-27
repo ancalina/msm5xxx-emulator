@@ -438,6 +438,10 @@ class TestMA5CAudioCore(unittest.TestCase):
             assert(d.counter_num == expected * (b31 & 0x7f));
             assert(d.counter_den == UINT64_C(80000000000) *
                                       (b30 & 0x1f) * 922u);
+            /* A later key tone reprograms the same pair while stopped. */
+            assert(wr(&d, 38, 0) && !d.counter_running);
+            assert(wr(&d, 30, b30) && wr(&d, 31, b31));
+            assert(wr(&d, 38, 1) && d.counter_running && d.clki_hz == expected);
         }
         int main(void) {
             MSM5xxxMA5Device d;
@@ -445,6 +449,7 @@ class TestMA5CAudioCore(unittest.TestCase):
             run(0x94, 0x4b, UINT64_C(19660800)); /* Bit 7 is not a divider bit. */
             run(0x95, 0x51, UINT64_C(19114667));
             run(0x0c, 0x2d, UINT64_C(19660800));
+            run(0x10, 0x3c, UINT64_C(19660800));
             assert(msm5xxx_ma5_device_init(&d, 1000));
             assert(msm5xxx_ma5_device_set_target_rate(&d, 48000));
             assert(wr(&d, 30, 0x14));
