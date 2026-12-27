@@ -23,6 +23,7 @@ class BootRowTests(unittest.TestCase):
             (0x03000660, 2, (0x0880, 0xd201)),
             (0x03000660, 4, (0x08c0, 0xd300, 0xe001)),
             (0x03000720, 1, (0x07c7, 0x0fff, 0xd105, 0x2002, 0x4609, 0x8208, 0x8088)),
+            (0x03000720, 4, (0x08c0, 0xd201)),
         ):
             image = bytearray(0x400)
             put32(image, 0, 0xea000006)
@@ -52,8 +53,9 @@ class BootRowTests(unittest.TestCase):
                     firmware.write_bytes(image.ljust(0x1000, b'\xff'))
                     config = detect(firmware)
                     config.flash_state = str(Path(directory) / 'flash.json')
+                    self.assertEqual(config.board_status_input, BoardStatusInput(bank + 12, mask, mask))
                     decoder = QemuDecoder(config)
-                    self.assertEqual(decoder.initial_memory.read(bank + 12, 1), b'\x15')
+                    self.assertEqual(decoder.initial_memory.read(bank + 12, 1), bytes([0x14 | mask]))
                     config.board_status_input = BoardStatusInput(bank + 12, 0x10, 0x10)
                     with self.assertRaisesRegex(ValueError, 'board status input overlaps'):
                         QemuDecoder(config)
