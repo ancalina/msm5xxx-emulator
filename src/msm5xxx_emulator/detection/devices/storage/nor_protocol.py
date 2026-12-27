@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Mapping
 from capstone import arm as a
 from capstone.arm import ARM_CC_AL
-from msm5xxx_emulator.detection.facts import CodeAddress, FirmwareFacts, FunctionFacts, SymbolicValue
+from msm5xxx_emulator.detection.facts import CodeAddress, FirmwareFacts, FunctionFacts, SymbolicValue, facts_for
 from msm5xxx_emulator.detection.startup_facts import CopyConsumerProof
 
 @dataclass(frozen=True, slots=True)
@@ -177,3 +177,24 @@ def summarize_amd_x16(function: FunctionFacts, *, base_argument: int = 0, window
                         break
     operations = list(dict.fromkeys(operations))
     return AMDProtocolSummary(tuple(writes), tuple(operations), closed)
+
+def has_cmdset_0002_erase(image: bytes, entry: int, base: int, size: int) -> bool:
+    """Bind an erase callback to one x16 command bus and a sector argument."""
+    facts = facts_for(image)
+    callback = facts.function(CodeAddress(entry), budget=128)
+    if not callback.complete:
+        return False
+    formal = {a.ARM_REG_R0: SymbolicValue.arg(0), a.ARM_REG_SP: SymbolicValue.arg(13)}
+    matches = set()
+    for _, target in callback.calls:
+        if not 0 <= target.address < len(image):
+            continue
+        helper = facts.function(target, budget=128, symbolic_registers=formal)
+        summary = summarize_amd_x16(helper, window_base=base, window_size=size)
+        if not summary.complete or "sector-erase" not in summary.operations:
+            continue
+        offsets = tuple(write.offset for write in summary.writes)
+        if any(offsets == (first, second, first, first, second, 0)
+               for first, second in ((0xAAA, 0x554), (0xAAAA, 0x5554))):
+            matches.add(target)
+    return len(matches) == 1

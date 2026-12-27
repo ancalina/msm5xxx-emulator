@@ -93,7 +93,6 @@ def find_stacked_intel_part(image: bytes, flash_size: int, ram_base: int):
     # shortcut: use the remaining chip-select window as SRAM; upgrade when
     # code or board wiring provides a decoded SRAM extent.
     sram = ram_base - end
-    # shortcut: the SRAM extent is the rest of the window; read it from the board when a second image shows it.
     if not 0x80000 <= sram <= 0x400000 or sram % _SECTOR:
         return None
     return flash_size, end - flash_size, id0, id1, end, sram

@@ -1,4 +1,5 @@
 """Synthetic registered-rule tests for the legacy NV bank selector."""
+import struct
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -129,7 +130,13 @@ class NVNORCapabilityTests(unittest.TestCase):
                     return_value=None),
               patch('msm5xxx_emulator.detection.devices.storage.nv_nor.find_byte_nv_nor_proof',
                     return_value=byte_proof())):
+            addresses = [*range(0x400000, 0x410000, 0x2000),
+                         *range(0x410000, 0x600000, 0x10000), 0]
+            image = struct.pack(f"<{len(addresses)}I", *addresses)
+            mapped = select_legacy_nv_nor(image, config())
             capability = select_legacy_nv_nor(b'', config())
+        self.assertEqual(dict(mapped.properties)['fujitsu-x16-nor'],
+                         '400000:400000:200000:4:5f:bottom')
         self.assertEqual(dict(capability.properties), {
             'fujitsu-x16-nor': '400000:400000:200000:4:5f',
         })
