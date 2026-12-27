@@ -444,7 +444,7 @@ class DeviceStateMixin:
                             and other_label == "stable MSM MMIO"
                             and start == other_start == 0x0300072C
                             and end == other_end == start + 1
-                            and config.board_status_input.mask in (1, 0x10)):
+                            and config.board_status_input.mask in (1, 4, 0x10)):
                         from msm5xxx_emulator.detection.registry import device_domain
                         detect_input = device_domain('input.rules').find_board_status_input
                         if detect_input(available[:config.flash_size]) == config.board_status_input:
