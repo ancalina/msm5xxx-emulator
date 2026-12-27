@@ -1,4 +1,5 @@
 """Find a byte-command window and its matching halfword clear loops."""
+from bisect import bisect_left
 import struct
 
 from capstone import arm as a
@@ -213,3 +214,77 @@ def find_linear_window43(image):
                         'evidence': [{'span': (entry, end - entry),
                                       'extra_spans': [(literal.pool, 4) for literal in body.literals]}]})
     return matches[0] if len(matches) == 1 else None
+
+
+def _counted_window(facts, site):
+    """Prove one 43/42 window and the loop that sends exactly its area to port + 4."""
+    body = facts.function(CodeAddress(site, 'thumb'), budget=256)
+    writes = sorted((u for u in body.accesses if u.operation == 'write' and u.address == 0x02000000 and u.width == 2),
+                    key=lambda u: u.instruction.address)[:6]
+    values = [u.value for u in writes]
+    if len(values) != 6 or any(type(v) is not int for v in values) or values[0] != 0x43 or values[3] != 0x42:
+        return None
+    x0, x1, y0, y1 = values[1:3] + values[4:6]
+    if (not 0 <= x0 < x1 <= 255 or not 0 <= y0 < y1 <= 255
+            or body.linear_path(CodeAddress(site, 'thumb'), writes[-1].instruction) is None):
+        return None
+    pixels = [u.instruction for u in body.accesses if u.operation == 'write' and u.address == 0x02000004 and u.width == 2]
+    cuts = tuple((CodeAddress(at, 'thumb'), CodeAddress(target, 'thumb')) for at, target in body.back_edges)
+    for at, target in body.back_edges:
+        header, compare_at = CodeAddress(target, 'thumb'), CodeAddress(at - 2, 'thumb')
+        inside = [pixel for pixel in pixels if target <= pixel.address < at]
+        branch, compare = facts.decode(CodeAddress(at, 'thumb')), facts.decode(compare_at)
+        if (len(inside) != 1 or not writes[-1].instruction.address < target
+                or branch is None or branch.id != a.ARM_INS_B or branch.cc != a.ARM_CC_LT
+                or compare is None or compare.id != a.ARM_INS_CMP
+                or any(op.type != a.ARM_OP_REG for op in compare.operands)
+                or body.linear_path(writes[-1].instruction, header) is None
+                or body.linear_path(header, compare_at) is None
+                or inside[0] not in body.linear_path(header, compare_at)):
+            continue
+        counter, limit = (op.reg for op in compare.operands)
+        steps = [ins for pc in body.linear_path(header, compare_at)
+                 if (ins := facts.decode(pc)) is not None and counter in ins.regs_access()[1]]
+        if (len(steps) != 1 or steps[0].id != a.ARM_INS_ADD or steps[0].operands[0].reg != counter
+                or steps[0].operands[-1].type != a.ARM_OP_IMM or steps[0].operands[-1].imm != 1
+                or len(steps[0].operands) == 3 and steps[0].operands[1].reg != counter
+                or _value(facts, body, header, counter, cuts) != 0
+                or _value(facts, body, compare_at, limit, cuts) != (x1 - x0 + 1) * (y1 - y0 + 1)):
+            continue
+        return x0, y0, x1, y1, at + 2
+    return None
+
+
+def _value(facts, body, at, register, cuts):
+    value = facts.register_value(body, at, register, cut_edges=cuts)
+    return value if type(value) is int else value.value if getattr(value, 'kind', None) == 'const' else None
+
+
+def find_counted_window43(image):
+    """Find the panel whose 43/42 windows on 0x02000000 are each filled by one counted halfword loop."""
+    facts = facts_for(image)
+    windows = {}
+    for register in range(8):
+        for site in facts.string_candidates(struct.pack('<H', 0x2043 | register << 8)):
+            if not site & 1 and any(struct.pack('<H', 0x2042 | reg << 8) in image[site + 2:site + 32]
+                                    for reg in range(8)):
+                window = _counted_window(facts, site)
+                if window is not None:
+                    windows[site] = window
+    if not windows:
+        return None
+    x0, y0 = (min(window[axis] for window in windows.values()) for axis in (0, 1))
+    x1, y1 = (max(window[axis] for window in windows.values()) for axis in (2, 3))
+    width, height = x1 - x0 + 1, y1 - y0 + 1
+    # The largest window has to hold every other one.
+    if (not 64 <= width <= 255 or not 64 <= height <= 255
+            or not any(window[:4] == (x0, y0, x1, y1) for window in windows.values())):
+        return None
+    # Task bodies have no direct caller, so one window in called code has to show that this panel is used.
+    entries = sorted({target for _, target in facts.call_candidates('thumb')})
+    for site in windows:
+        for entry in entries[bisect_left(entries, site - 0x800):bisect_left(entries, site + 1)]:
+            if CodeAddress(site, 'thumb') in facts.function(CodeAddress(entry, 'thumb'), budget=1024).instructions:
+                return {'width': width, 'height': height, 'x_origin': x0, 'y_origin': y0, 'protocol': 'counted-window43',
+                        'evidence': [{'span': (at, window[4] - at)} for at, window in sorted(windows.items())]}
+    return None
