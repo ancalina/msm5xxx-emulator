@@ -5,6 +5,7 @@ from msm5xxx_emulator.devices.display.split18_panel import Split18Panel
 from msm5xxx_emulator.detection.registry import device_domain
 find_split18_port = device_domain("display.split18").find_split18_port
 find_split18_color_port = device_domain("display.split18").find_split18_color_port
+find_split18_color_geometry = device_domain("display.split18").find_split18_color_geometry
 
 
 def call(source, target):
@@ -33,6 +34,22 @@ def color_image(frame=0x102, window=0x40, lock=0x20, unlock=0x30):
     return image
 
 
+def word_image(frame=0x100, window=0x40, draw=0x20):
+    """Synthetic frame producer that sends both halves of every 32-bit pixel."""
+    image = bytearray(0x200)
+    image[draw:draw+2] = bytes.fromhex('7047')
+    image[window:window+58] = bytes.fromhex(
+        '90b40127ff02074301246406278005277f021743278009273f02394321800b21090219432180'
+        '0321490208432080072000021043208090bc7047')
+    image[frame:frame+72] = bytes.fromhex(
+        'b0b5000000009f2300227f21002000000000002201240c4d64060020510269188300'
+        'cf583f0c6780cb58638001300004000c8028f4db01321204120ca02aecdbb0bc08bc1847')
+    image[frame+72:frame+76] = bytes.fromhex('00000001')
+    image[frame+2:frame+6] = call(frame+2, draw)
+    image[frame+14:frame+18] = call(frame+14, window)
+    return image
+
+
 COLOR_WINDOW = [bytes.fromhex(part) for part in (
     'f0b5071c151c0c1c1e1c', '0121c9023943012252061180002801d1', '',
     '052149022143012252061180002801d1', '', '09210902294301256d062980002801d1', '',
@@ -41,6 +58,25 @@ COLOR_WINDOW = [bytes.fromhex(part) for part in (
 
 
 class Split18PanelTests(unittest.TestCase):
+    def test_word_frame_producer_binds_port_and_size(self):
+        for relocated in ({}, {'frame': 0x120, 'window': 0x60}):
+            image = bytes(word_image(**relocated))
+            self.assertEqual(find_split18_color_port(image)[0], 0x02000000)
+            self.assertEqual(find_split18_color_geometry(image), (128, 160))
+
+    def test_word_frame_producer_rejects_changed_code(self):
+        # bounds, window register, window port shift, pixel shift, second store, loop limits
+        for at in (0x106, 0x10a, 0x40 + 14, 0x40 + 8, 0x124, 0x12a, 0x132, 0x13c):
+            image = word_image()
+            image[at] ^= 1
+            with self.subTest(at=hex(at)):
+                self.assertIsNone(find_split18_color_geometry(bytes(image)))
+        image = bytes(word_image())
+        self.assertIsNone(find_split18_color_geometry(image + image))
+        for end in range(0, 0x146, 6):
+            with self.subTest(end=end):
+                self.assertIsNone(find_split18_color_geometry(image[:end]))
+
     def test_snapshot_contract(self):
         panel = Split18Panel()
         state = panel.snapshot()

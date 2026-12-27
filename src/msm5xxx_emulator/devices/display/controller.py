@@ -1137,6 +1137,11 @@ class DisplayControllerMixin:
                        and getattr(self, "_lcd_packed_rect", None) is not None)
         if getattr(panel, "owns_port", False) and (not packed_rect or panel.owns(address)):
             return
+        split18 = getattr(self, "_lcd_split18_panel", None)
+        if (split18 is not None and split18.collecting() and (address, size) == (split18.port + 2, 2)
+                and self._parallel_panel_owns_display(split18.snapshot())):
+            self._lcd_fast_write = (address, size, self._lcd_fast_split18_data)
+            return
         parallel_data = ((address, size) == (0x02800002, 2)
                          and getattr(self, "_lcd_protocol", None) == "parallel-2")
         page_data = (self._lcd_page_qualified and size in (1, 2)
@@ -1207,6 +1212,15 @@ class DisplayControllerMixin:
         if self._lcd_protocol != "parallel-2":
             return False
         self._lcd_feed_parallel_data(address, size, value)
+        return True
+
+    def _lcd_fast_split18_data(self, address: int, size: int, value: int) -> bool:
+        # The proven panel owns the screen: its open window only collects words.
+        with self._display_lock:
+            panel = self._lcd_split18_panel
+            if not panel.collecting():
+                return False
+            panel.write(address, size, value)
         return True
 
     def _lcd_fast_packed_rect(self, address: int, size: int, value: int) -> bool:
