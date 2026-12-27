@@ -2353,10 +2353,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',standalone-boot-events=on'
                 if not boot_input_shadow:
                     machine += ',signal-memory=ffff0000:3000'
-            elif (bootstrap_binding is None and handoff_page and 'memory-profile=' in machine and
-                  'signal-memory=' not in machine):
+            elif (bootstrap_binding is None and (handoff_page is not None or copy is not None) and
+                  'memory-profile=' in machine and 'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
-                machine += f',signal-memory={handoff_page:x}:1000'
+                memory_page = handoff_page if handoff_page is not None else 0xffffd000
+                machine += f',signal-memory={memory_page:x}:1000'
                 if copy is not None:
                     source, target, size = copy
                     machine += f':{source & ~0xfff:x}:1000:{target & ~0xfff:x}:1000'
