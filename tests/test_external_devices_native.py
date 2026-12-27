@@ -71,7 +71,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t external_indexed_18_registers[65536];
     bool experimental_contract_gpio_bit9_low;
     bool experimental_contract_gpio_pmic_serial;
-    MSM5xxxPmicSerial pmic_serial;
+    MSM5xxxPmic pmic;
     unsigned pmic_control_variant;
     uint8_t pmic_control_defaults[8];
     struct { MSM5xxxPOCMachineState *machine; uint32_t offset; } pmic_control_context[3];
@@ -234,7 +234,7 @@ int main(void) {
             status = status * 2 + ((msm5xxx_poc_pmic_control_read(lines, 0, 2) >> 14) & 1);
         }
         msm5xxx_poc_pmic_control_write(select, 0, 0, 2);
-        assert(status == 2 && pmic.pmic_serial.reads == 1);
+        assert(status == 2 && pmic.pmic.serial.reads == 1);
         assert(strstr(log_text, "variant=4 read reg=20 value=02") != NULL);
         log_text[0] = 0;
     }
@@ -587,18 +587,18 @@ int main(void) {
     s.experimental_contract_gpio_bit9_low = false;
     msm5xxx_poc_gpio_pmic_serial_reset(&s);
     for (unsigned i = 0; i < 64; i++) {
-        assert(s.pmic_serial.registers[i] == 0);
+        assert(s.pmic.serial.registers[i] == 0);
     }
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
     for (unsigned i = 0; i < 64; i++) {
         uint8_t expected = (i * 37u + 0x53u) & 0xff;
         pmic_send_command(&s, i, false);
         pmic_send_byte(&s, expected);
-        assert(s.pmic_serial.command_bits == 0);
-        assert(s.pmic_serial.data_bits == 0);
+        assert(s.pmic.serial.command_bits == 0);
+        assert(s.pmic.serial.data_bits == 0);
     }
     for (unsigned i = 0; i < 64; i++) {
-        assert(s.pmic_serial.registers[i] ==
+        assert(s.pmic.serial.registers[i] ==
                (uint8_t)(i * 37u + 0x53u));
     }
 
@@ -608,17 +608,17 @@ int main(void) {
     pmic_clock_bit(&s, 1);
     pmic_clock_bit(&s, 0);
     pmic_clock_bit(&s, 1);
-    assert(s.pmic_serial.command_bits == 3);
+    assert(s.pmic.serial.command_bits == 3);
     pmic_gpio_write(&s, 0xc, 1u << 10);
-    assert(s.pmic_serial.command_bits == 0);
+    assert(s.pmic.serial.command_bits == 0);
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
     for (unsigned i = 0; i < 8; i++) {
         pmic_clock_bit(&s, (0x5au >> (7 - i)) & 1);
     }
-    assert(s.pmic_serial.registers[0] == 0);
+    assert(s.pmic.serial.registers[0] == 0);
 
     /* Read serial data through byte, halfword, and word GPIO accesses. */
-    s.pmic_serial.registers[0x2d] = 0xa6;
+    s.pmic.serial.registers[0x2d] = 0xa6;
     msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s.msm), 0x720,
                               0xa5a5a5a5, 4);
     pmic_gpio_write(&s, 0xc, (1u << 9) | (1u << 10));
@@ -639,12 +639,12 @@ int main(void) {
         pmic_gpio_write(&s, 0, 1u << 10);
         pmic_gpio_write(&s, 0, 0);
         if (i == 6) {
-            assert(s.pmic_serial.read_bits == 7);
+            assert(s.pmic.serial.read_bits == 7);
         }
     }
     assert(actual == 0xa6);
-    assert(s.pmic_serial.read_bits == 0);
-    assert(!s.pmic_serial.read && s.pmic_serial.command_bits == 0);
+    assert(s.pmic.serial.read_bits == 0);
+    assert(!s.pmic.serial.read && s.pmic.serial.command_bits == 0);
     assert(msm5xxx_poc_gpio_bank_read(&s, 0x39, 1) == 0xa5);
     puts("external-device actual-C callbacks: UART/GPIO/LCD-window/indexed/status/PMIC serial PASS");
     return 0;

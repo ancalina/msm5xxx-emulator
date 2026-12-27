@@ -916,7 +916,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "48ed0b3ba6b8ba50",
+    "52643c23c640c97a",
     ""
   ],
   [
@@ -2505,7 +2505,7 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "4b4a53338d5ce28f",
+    "782323984876c594",
     ""
   ],
   [
@@ -2560,12 +2560,12 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "aa901fd12fb9c657",
+    "e8c91e76d0bcfb49",
     "static "
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "b689843549c6810e",
+    "18b45c8a04d7d34a",
     ""
   ],
   [
@@ -2600,7 +2600,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "c45d40c1b2b0f1eb",
+    "b4017342e486ec5f",
     ""
   ],
   [
@@ -3536,7 +3536,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "1343ccf4ffc41ec5",
+    "abeb23b7f3772bbb",
     ""
   ],
   [
@@ -3698,12 +3698,12 @@
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "84950f3b31141685",
+    "7299774d42aaeb54",
     "static "
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "1af9e56bb9b5ad90",
+    "7c6ed8aead294842",
     ""
   ],
   [
@@ -3723,19 +3723,19 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "ccf1f8222c329022",
+    "2f14b7fda6cda3d8",
     ""
   ],
   "\n\nstatic uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,\n                                         unsigned size);",
   "\nstatic void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,\n                                       uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "b242e54d5202410d",
+    "4677f350c0c9dbe0",
     ""
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "9b2d0c8106c03289",
+    "e3c9976901082371",
     ""
   ],
   [
@@ -3760,12 +3760,12 @@
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "2c7862f283cfb179",
+    "2376afe98cd70d26",
     "static "
   ],
   [
     "msm5xxx-poc-gpio-eeprom.c",
-    "9177f7b23af46723",
+    "54c9a183dcb10407",
     "static "
   ],
   [
@@ -3840,7 +3840,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "4e266f4197e98036",
+    "86a8f3ca87eabcc3",
     ""
   ],
   [
@@ -3855,7 +3855,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "cdccade6e106336c",
+    "d02ee9df8c077ca2",
     ""
   ],
   [
@@ -3865,7 +3865,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "4356a65fe1eddaf4",
+    "0f54b34cc9a95d25",
     "static "
   ],
   [
@@ -4295,6 +4295,11 @@
   ],
   [
     "msm5xxx-poc-properties.c",
+    "6bff9483877a118f",
+    ""
+  ],
+  [
+    "msm5xxx-poc-properties.c",
     "463d075f2036ee89",
     ""
   ],
@@ -4520,7 +4525,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "628fb83a1334467c",
+    "270157145b09014a",
     "static "
   ],
   [
@@ -5245,37 +5250,37 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "aa5aafa118a4dc7c",
+    "93a2818c7a3c1b3a",
     "static "
   ],
   [
     "msm5xxx-poc-input.c",
-    "41949bd37e557683",
+    "60e94f70801f2a0c",
     "static "
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "188515a70e4e5f66",
+    "7235d7b585ed7157",
     "static "
   ],
   [
     "msm5xxx-poc-sbi-pmic.c",
-    "7267462a2dd793d8",
+    "b2c2c9d5081632a0",
     "static "
   ],
   [
     "msm5xxx-poc-display.c",
-    "f9f149dc50aaa4fd",
+    "400b35bccaa0ecb8",
     "static "
   ],
   [
     "msm5xxx-poc-display.c",
-    "7d9a19c7961141e0",
+    "8359b9b384703fec",
     "static "
   ],
   [
     "msm5xxx-poc-display.c",
-    "df0dc70d0ffef338",
+    "abc2714c5a0540d7",
     "static "
   ],
   [
@@ -5465,7 +5470,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "a6804404495b6148",
+    "3fae46f08cdfd10b",
     ""
   ],
   [
@@ -5535,7 +5540,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "da1789f18bb99f17",
+    "5bc313e40d3b1a15",
     ""
   ],
   [
@@ -5715,7 +5720,7 @@
   ],
   [
     "msm5xxx-poc-display.c",
-    "fdffab4a8703f319",
+    "eb4a8c5714e9d251",
     ""
   ],
   [

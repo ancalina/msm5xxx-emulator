@@ -62,6 +62,29 @@ static void paired_frame(void) {
     assert(!msm5xxx_pmic_serial_input(&s, &high));
 }
 int main(void) {
+    MSM5xxxPmic pmic = { .adc_value = 194, .dc0_value = 255,
+                         .dc0_input_mux = 3, .dc0_battery_mux = 256 };
+    assert(msm5xxx_pmic_adc(&pmic, MSM5XXX_PMIC_DC0, 3) == 255);
+    pmic.dc0_value = 175;
+    assert(msm5xxx_pmic_adc(&pmic, MSM5XXX_PMIC_DC0, 3) == 175);
+    assert(msm5xxx_pmic_adc(&pmic, MSM5XXX_PMIC_DC0, 0x33) == 194);
+    assert(msm5xxx_pmic_adc(&pmic, MSM5XXX_PMIC_DC0, 256) == 194);
+    pmic.dc0_input_mux = 256;
+    assert(msm5xxx_pmic_adc(&pmic, MSM5XXX_PMIC_DC0, 0x33) == 175);
+    msm5xxx_pmic_boot_reset(&pmic);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1020000) == 0x20);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1410000) == 8);
+    msm5xxx_pmic_boot_key(&pmic);
+    msm5xxx_pmic_boot_command(&pmic, 1, 0x330008);
+    msm5xxx_pmic_boot_command(&pmic, 2, 0x330004);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1300000) == 8);
+    msm5xxx_pmic_boot_command(&pmic, 2, 0x330008);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1300000) == 0);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1330000) == 0);
+    assert(msm5xxx_pmic_boot_command(&pmic, 1, 0x1330000) == 8);
+    msm5xxx_pmic_boot_reset(&pmic);
+    assert(msm5xxx_pmic_boot_command(&pmic, 1, 0x1330000) == 0);
+    assert(msm5xxx_pmic_boot_command(&pmic, 2, 0x1330000) == 8);
     paired_frame();
     MSM5xxxPmicSerial s;
     const uint8_t defaults[8] = {21,24,3,24,28,26,24,24};

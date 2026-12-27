@@ -91,3 +91,72 @@ bool msm5xxx_pmic_serial_input(const MSM5xxxPmicSerial *s, bool *high)
     *high = ((s->registers[s->address] >> (7 - s->read_bits)) & 1) != 0;
     return true;
 }
+
+uint32_t msm5xxx_pmic_adc(const MSM5xxxPmic *s, MSM5xxxPmicPort port,
+                          unsigned mux)
+{
+    if (port == MSM5XXX_PMIC_DC0) {
+        if (mux <= UINT8_MAX && mux == s->dc0_battery_mux) {
+            return UINT8_MAX;
+        }
+        if (s->dc0_input_mux > UINT8_MAX || mux == s->dc0_input_mux) {
+            return s->dc0_value;
+        }
+    } else if (s->battery_enabled &&
+               s->battery_a00 == (port == MSM5XXX_PMIC_A00) &&
+               (mux & (s->battery_a00 ? 0x7e : 0x60)) == s->battery_selector) {
+        return s->battery_value;
+    }
+    /* shortcut: uncalibrated channels share the board's nominal input.
+     * Split out the thermistor when its transfer curve is established. */
+    return s->adc_value;
+}
+
+uint8_t msm5xxx_pmic_a00_command(MSM5xxxPmic *s, uint16_t command)
+{
+    unsigned reg = (command >> 8) & 0x7f;
+
+    if (command & 0x8000) {
+        return s->a00[reg];
+    }
+    s->a00[reg] = command;
+    if (reg == 0x32) {
+        s->a00[0x33] = msm5xxx_pmic_adc(s, MSM5XXX_PMIC_A00, s->a00[0x30]);
+        s->a00[0x34] = 1;
+    }
+    return 0;
+}
+
+void msm5xxx_pmic_boot_reset(MSM5xxxPmic *s)
+{
+    memset(s->boot, 0, sizeof(s->boot));
+    s->boot[2][2] = 0x20;
+    s->boot[2][0x33] = 8;
+    s->boot[2][0x41] = 8;
+}
+
+void msm5xxx_pmic_boot_key(MSM5xxxPmic *s)
+{
+    s->boot[2][0x30] |= 8;
+    s->boot[2][0x33] |= 8;
+}
+
+uint8_t msm5xxx_pmic_boot_command(MSM5xxxPmic *s, unsigned channel,
+                                  uint32_t command)
+{
+    uint8_t *bank = s->boot[channel];
+    uint8_t reg = command >> 16;
+
+    if (command & UINT32_C(0x1000000)) {
+        return bank[reg];
+    }
+    if (channel == 2 && reg == 0x33) {
+        bank[reg] &= ~command;
+        if (!bank[reg]) {
+            bank[0x30] &= ~8;
+        }
+    } else {
+        bank[reg] = command;
+    }
+    return 0;
+}

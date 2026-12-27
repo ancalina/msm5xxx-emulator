@@ -3,6 +3,7 @@ from __future__ import annotations
 import msm5xxx_emulator.detection.plan as boot_plan
 
 from pathlib import Path
+from types import SimpleNamespace
 import struct
 import tempfile
 import unittest
@@ -12,6 +13,7 @@ from unittest.mock import patch
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_DATA_ADDRESS, find_board_adc_reader)
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_READ_OFFSET)
 from msm5xxx_emulator.detection.registry import device_domain
+from msm5xxx_emulator.detection.devices.sbi.projection import bootstrap_property
 detect = boot_plan.detect
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_STACK_CHECKED_BL_OFFSETS, BOARD_ADC_READER_STACK_CHECKED_FIXED)
 from msm5xxx_emulator.detection.devices.sbi.adc import (BOARD_ADC_READER_EXTENDED_FIXED, BOARD_ADC_READER_EXTENDED_SIZE, BOARD_ADC_READER_FOUR_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_FOUR_SELECTOR_FIXED, BOARD_ADC_READER_FOUR_SELECTOR_REORDERED_FIXED, BOARD_ADC_READER_LITERAL, BOARD_ADC_READER_REORDERED_FIXED, BOARD_ADC_READER_SELECTOR_BL_OFFSETS, BOARD_ADC_READER_SELECTOR_FIXED, BOARD_ADC_READER_SELECTOR_SIZE, BOARD_ADC_READER_VARIANT_SIZE, board_adc_reader_at, board_adc_reader_read_offset_at, find_dc0_board_adc_profile)
@@ -132,10 +134,13 @@ class BoardADCReaderTests(unittest.TestCase):
             struct.pack_into("<HH", image, site, 0xF000 | (delta >> 12 & 0x7FF), 0xF800 | (delta >> 1 & 0x7FF))
         self.assertTrue(board_adc_reader_at(image, 0))
         self.assertEqual(find_board_adc_reader(image), 0)
+        config = SimpleNamespace(board_adc_reader_address=0, flash_size=len(image))
+        self.assertEqual(bootstrap_property(config, original=bytes(image), loaded=bytes(image)),
+                         ("sbi=on", None))
+        self.assertEqual(bootstrap_property(config, original=bytes(image), loaded=bytes(image[:0x90])),
+                         (None, "sbi-adc-source-unclosed"))
 
     def test_stack_checked_reader_binds_the_controller_without_a_chipset_name(self) -> None:
-        from types import SimpleNamespace
-        from msm5xxx_emulator.detection.devices.sbi.projection import bootstrap_property
         image = bytearray(0x200)
         for offset, expected in BOARD_ADC_READER_STACK_CHECKED_FIXED:
             image[offset:offset + len(expected)] = expected

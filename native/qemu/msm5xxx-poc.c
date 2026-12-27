@@ -415,7 +415,7 @@ static void msm5xxx_poc_companion_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_companion_reset, s);
 }
 /* split-source-end: 13b9da86744f1b96 */
-/* split-source: 1343ccf4ffc41ec5 */
+/* split-source: abeb23b7f3772bbb */
 
 
 static void msm5xxx_poc_reset(void *opaque)
@@ -538,6 +538,7 @@ static void msm5xxx_poc_reset(void *opaque)
     s->sbi_reads = 0;
     s->sbi_writes = 0;
     memset(s->dc0_backing, 0, sizeof(s->dc0_backing));
+    s->pmic.dc0_selection = UINT8_MAX + 1;
     s->dc0_board_adc_phase = 0;
     s->dc0_board_adc_responses = 0;
     memset(s->lcd029_backing, 0, sizeof(s->lcd029_backing));
@@ -664,7 +665,7 @@ static void msm5xxx_poc_reset(void *opaque)
         }
     }
 }
-/* split-source-end: 1343ccf4ffc41ec5 */
+/* split-source-end: abeb23b7f3772bbb */
 /* split-source: 631ff07e98b7504e */
 
 
@@ -1412,7 +1413,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: 628fb83a1334467c */
+/* split-source: 270157145b09014a */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -3132,7 +3133,13 @@ void msm5xxx_poc_init(MachineState *machine)
         memory_region_add_subregion_overlap(get_system_memory(), 0x03000a80,
                                             &s->sbi_a80, 1);
     }
-    if (s->dc0_board_adc_value <= UINT8_MAX) {
+    if (s->pmic.dc0_input_mux <= UINT8_MAX &&
+        (s->pmic.dc0_input_mux == s->pmic.dc0_battery_mux ||
+         s->pmic.adc_value > UINT8_MAX || s->pmic.dc0_value > UINT8_MAX)) {
+        error_report("dc0-board-adc-mux requires both ADC values and a distinct mux");
+        exit(EXIT_FAILURE);
+    }
+    if (s->pmic.dc0_value <= UINT8_MAX) {
         memory_region_init_io(&s->dc0, OBJECT(machine), &msm5xxx_poc_dc0_ops,
                               s, "msm5xxx-poc.dc0", MSM5XXX_POC_DC0_SIZE);
         memory_region_add_subregion_overlap(get_system_memory(),
@@ -4267,8 +4274,8 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: 628fb83a1334467c */
-/* split-source: a6804404495b6148 */
+/* split-source-end: 270157145b09014a */
+/* split-source: 3fae46f08cdfd10b */
 
 
 static void msm5xxx_poc_instance_init(Object *obj)
@@ -4282,16 +4289,17 @@ static void msm5xxx_poc_instance_init(Object *obj)
     s->lcd_trace_enabled = false;
     s->audio_pcm_enabled = true;
     s->ram_base = MSM5XXX_POC_RAM_BASE;
-    s->board_adc_value = UINT8_MAX + 1;
-    s->dc0_board_adc_value = UINT8_MAX + 1;
-    s->dc0_battery_mux = UINT8_MAX + 1;
+    s->pmic.adc_value = UINT8_MAX + 1;
+    s->pmic.dc0_value = UINT8_MAX + 1;
+    s->pmic.dc0_input_mux = UINT8_MAX + 1;
+    s->pmic.dc0_battery_mux = UINT8_MAX + 1;
     s->primary_nor_size = MSM5XXX_POC_NOR_SIZE;
     s->rex_irq_controller_size = MSM5XXX_POC_REX_CONTROLLER_SIZE;
     s->rex_irq_bank_count = 2;
     msm5xxx_search2_init(&s->search2);
     msm5xxx_fingers_reset(&s->fingers);
 }
-/* split-source-end: a6804404495b6148 */
+/* split-source-end: 3fae46f08cdfd10b */
 /* split-source: c96302328746f39a */
 
 

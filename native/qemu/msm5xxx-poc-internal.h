@@ -824,7 +824,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 48ed0b3ba6b8ba50 */
+/* split-source: 52643c23c640c97a */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -883,7 +883,6 @@ struct MSM5xxxPOCMachineState {
     QEMUTimer *boot_legacy_deadline;
     QEMUTimer *boot_legacy_key_deadline;
     uint32_t boot_legacy_sbi[0x108 / 4];
-    uint8_t boot_legacy_pmic[4][256];
     bool boot_legacy_key_armed, boot_legacy_dsp_held;
     bool boot_legacy_dsp_program, boot_legacy_dsp_data, boot_legacy_dsp_ready;
     uint32_t boot_legacy_compare, boot_legacy_sleep_state;
@@ -927,7 +926,6 @@ struct MSM5xxxPOCMachineState {
     bool gpio_ready_bit21;
     bool experimental_contract_gpio_bit9_low;
     bool experimental_contract_gpio_pmic_serial;
-    MSM5xxxPmicSerial pmic_serial;
     bool pmic_control_enabled, pmic_control_realized;
     unsigned pmic_control_variant;
     uint8_t pmic_control_defaults[8];
@@ -1266,7 +1264,6 @@ struct MSM5xxxPOCMachineState {
     bool sbi_a00_enabled;
     MemoryRegion sbi_a00, sbi_a80;
     uint8_t sbi_a00_backing[0x18];
-    uint8_t sbi_a00_pmic[128];
     uint16_t sbi_a00_queue[3];
     unsigned sbi_a00_count;
     uint32_t sbi_a00_completion;
@@ -1279,16 +1276,10 @@ struct MSM5xxxPOCMachineState {
     bool sbi_started;
     bool sbi_read_pending;
     bool sbi_read_full;
-    uint32_t board_adc_value;
-    uint32_t dc0_board_adc_value;
-    uint32_t dc0_battery_mux;
-    uint16_t dc0_adc_mux_write;
+    MSM5xxxPmic pmic;
     unsigned sbi_board_adc_phase;
     uint16_t sbi_board_adc_selector;
     uint64_t sbi_board_adc_responses;
-    bool sbi_battery_input_enabled;
-    bool sbi_battery_a00;
-    uint8_t sbi_battery_selector, sbi_battery_value;
     uint64_t sbi_reads;
     uint64_t sbi_writes;
     uint8_t dc0_backing[MSM5XXX_POC_DC0_SIZE];
@@ -1666,7 +1657,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 48ed0b3ba6b8ba50 */
+/* split-source-end: 52643c23c640c97a */
 /* split-source: f59cb72b52c07ddf */
 
 

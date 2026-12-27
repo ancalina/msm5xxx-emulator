@@ -34,7 +34,6 @@ find_inline_x16_nor = device_domain('storage.rules').find_inline_x16_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
 find_unaligned_word_reader = device_domain('memory.unaligned_word').find_unaligned_word_reader
-find_mux_battery_selector = device_domain('sbi.mux_battery').find_mux_battery_selector
 find_seven_row_scanners = device_domain('input.seven_row').find_seven_row_scanners
 find_seven_row_board_status = device_domain('input.seven_row').find_seven_row_board_status
 find_boot_keysense_release = device_domain('input.boot_keysense').find_boot_keysense_release
@@ -1021,7 +1020,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.config.detection_notes.append(
                 f"QEMU virtual cell rejected: {cell_reject}; native fallback retained"
             )
-        adc_properties = device_domain('sbi').adc_properties(self.config)
+        adc_properties = device_domain('sbi').adc_properties(
+            self.config, source_prefix(detector_image, self.config.flash_size))
         if adc_properties:
             machine += ',' + adc_properties
         # Keep the established property slot while admission waits for the
@@ -2425,13 +2425,6 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     device_domain('external_bus.observations.lcd').has_lcd029_output(
                         detector_image, self.config.ram_base, self.config.ram_size)):
                 machine += ',experimental-lcd029=1'
-            # 0xc2 is the untouched default; a configured ADC input applies to every mux.
-            if 'dc0-board-adc-value=194' in machine and self.config.board_adc_value == 0xc2:
-                battery_mux = find_mux_battery_selector(source_prefix(detector_image, self.config.flash_size))
-                if battery_mux is not None:
-                    machine += f',dc0-battery-mux={battery_mux}'
-                    self.config.detection_notes.append(
-                        f"PMIC ADC mux 0x{battery_mux:02x} is the battery: reads full")
             uim = device_domain("input.uim").find_uim_input(
                 detector_image, getattr(self.config, "chip_layout", None), uim_card_present)
             if uim is not None:

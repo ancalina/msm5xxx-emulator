@@ -25,6 +25,7 @@ class SBIStatusNativeTests(unittest.TestCase):
         size=re.search(r'^#define MSM5XXX_POC_SBI_SIZE .+$',source,re.M).group()
         harness=r'''
 #include <assert.h>
+#include "msm5xxx-pmic-serial.h"
 #include <stdint.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -45,7 +46,7 @@ static G_GNUC_UNUSED bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, 
             'msm5xxx_poc_sbi_read','msm5xxx_poc_sbi_write')) + r'''
 static MSM5xxxPOCMachineState fresh(void) {
     MSM5xxxPOCMachineState s={0};s.sbi_enabled=true;
-    s.sbi_status=MSM5XXX_POC_SBI_OBSERVING;s.board_adc_value=194;return s;
+    s.sbi_status=MSM5XXX_POC_SBI_OBSERVING;s.pmic.adc_value=194;return s;
 }
 static void write_at(MSM5xxxPOCMachineState *s,unsigned off,unsigned value,unsigned size) {
     msm5xxx_poc_sbi_write(s,off,value,size);
@@ -112,7 +113,7 @@ int main(void) {
     /* Live battery input changes only the selected mux, preserving board input. */
     for(unsigned a00=0;a00<2;a00++) for(unsigned mux=0x20;mux<=0x60;mux+=0x20) {
         s=fresh();accept(&s);
-        s.sbi_battery_a00=a00;s.sbi_battery_input_enabled=true;s.sbi_battery_selector=0x40;s.sbi_battery_value=173;
+        s.pmic.battery_a00=a00;s.pmic.battery_enabled=true;s.pmic.battery_selector=0x40;s.pmic.battery_value=173;
         write_at(&s,4,0x086a,2);write_at(&s,0x0c,0x0a80|mux,2);
         write_at(&s,0x10,0,1);write_at(&s,0x10,1,1);read_at(&s,0,2);
         write_at(&s,0x0c,0x0a00|mux,2);read_at(&s,0,2);
@@ -125,7 +126,8 @@ int main(void) {
         flags=shlex.split(subprocess.check_output(['pkg-config','--cflags','--libs','glib-2.0'],text=True,timeout=10))
         with tempfile.TemporaryDirectory(prefix='.sbi-status-native-') as directory:
             path=Path(directory);(path/'check.c').write_text(harness)
-            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
+            native = Path(__file__).resolve().parents[1] / 'native/qemu'
+            subprocess.run(['cc', '-I', str(native), str(native / 'msm5xxx-pmic-serial.c'),'-std=c11','-Wall','-Wextra','-Werror','-Wno-unused-parameter',
                             '-fsanitize=undefined','-fno-sanitize-recover=undefined',
                             str(path/'check.c'),'-o',str(path/'check'),*flags],check=True,timeout=30)
             subprocess.run([str(path/'check')],check=True,timeout=10)

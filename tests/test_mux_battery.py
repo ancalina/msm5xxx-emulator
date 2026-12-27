@@ -19,6 +19,7 @@ def image(channel=2, second_channel=2, descriptor=b'\x00\x10'):
     struct.pack_into('<I', data, ((0x114 + 4) & ~3) + 4 * 0x30, TABLE)
     data[0x200:0x212] = bytes.fromhex('011c0020054bca0000b59a5c002a02d1081c')
     data[0x212:0x216] = call(0x212, 0x100)
+    struct.pack_into('<I', data, 0x21c, TABLE)
     for site, number in ((0x240, channel), (0x24e, second_channel)):
         data[site:site + 10] = bytes((number, 0x20)) + call(site + 2, 0x200) + bytes.fromhex('b82801da')
     # descriptors, then the rows that point at them

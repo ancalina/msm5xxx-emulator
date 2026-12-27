@@ -36,8 +36,9 @@ static void early_sbi_complete(void *opaque)
     if (reg == 0x0a) {
         s->adc_select = s->queued_word;
     } else if (reg == 0x8b && s->adc_select &&
-               s->machine->board_adc_value <= UINT8_MAX) {
-        s->read_word = s->machine->board_adc_value;
+               s->machine->pmic.adc_value <= UINT8_MAX) {
+        s->read_word = msm5xxx_pmic_adc(&s->machine->pmic, MSM5XXX_PMIC_SBI,
+                                        s->adc_select);
         s->read_full = true;
     }
 }

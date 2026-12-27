@@ -78,6 +78,7 @@ int main(void) {
         end = source.index('\nstatic const MemoryRegionOps msm5xxx_poc_dc0_ops', start)
         code = r'''
 #include <assert.h>
+#include "msm5xxx-pmic-serial.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -85,9 +86,9 @@ typedef uint64_t hwaddr;
 #define MSM5XXX_POC_DC0_SIZE 0xe
 #define MSM5XXX_POC_DC0_DATA_OFFSET 8
 #define MSM5XXX_POC_DC0_START_OFFSET 12
-typedef struct { uint8_t dc0_backing[14], dc0_board_adc_phase, dc0_board_adc_value;
+typedef struct { uint8_t dc0_backing[14], dc0_board_adc_phase;
   bool rex_irq_enabled; uint32_t rex_irq_status_address, rex_irq_pending[3], dc0_board_adc_responses;
-  uint32_t dc0_battery_mux; uint16_t dc0_adc_mux_write;
+  MSM5xxxPmic pmic;
 } MSM5xxxPOCMachineState;
 static unsigned updates;
 static uint64_t msm5xxx_poc_backing_read(uint8_t *b, unsigned o, unsigned n) {
@@ -105,12 +106,13 @@ int main(void) {
   msm5xxx_poc_dc0_write(&s,12,0,2); s.rex_irq_enabled=true;
   s.rex_irq_status_address=0x3000620; msm5xxx_poc_dc0_write(&s,12,1,2); assert(updates==1);
   /* only the battery mux reads full; other muxes keep the configured value */
-  s.dc0_board_adc_value=0xc2; s.dc0_battery_mux=0x13;
-  for (unsigned mux=0x13; mux<=0x23; mux+=0x10) {
+  s.pmic.adc_value=0xc2; s.pmic.dc0_value=0x31; s.pmic.dc0_battery_mux=0x13;
+  s.pmic.dc0_input_mux=0x23;
+  for (unsigned mux=0x13; mux<=0x33; mux+=0x10) {
     msm5xxx_poc_dc0_write(&s,0,0x887e,2); msm5xxx_poc_dc0_write(&s,8,0x3100|mux,2);
     msm5xxx_poc_dc0_write(&s,0,0x887e,2); msm5xxx_poc_dc0_write(&s,8,0xb200,2);
     msm5xxx_poc_dc0_write(&s,12,0,2); msm5xxx_poc_dc0_write(&s,12,1,2);
-    assert(msm5xxx_poc_backing_read(s.dc0_backing,8,2)==(mux==0x13 ? 0xb2ffu : 0xb2c2u));
+    assert(msm5xxx_poc_backing_read(s.dc0_backing,8,2)==(mux==0x13 ? 0xb2ffu : mux==0x23 ? 0xb231u : 0xb2c2u));
   }
   return 0;
 }
@@ -118,6 +120,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'check.c').write_text(code)
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            native = Path(__file__).resolve().parents[1] / 'native/qemu'
+            subprocess.run(['cc', '-I', str(native), str(native / 'msm5xxx-pmic-serial.c'), '-std=c11', '-Wall', '-Wextra', '-Werror',
                             str(root / 'check.c'), '-o', str(root / 'check')], check=True)
             subprocess.run([str(root / 'check')], check=True)

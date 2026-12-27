@@ -1,5 +1,8 @@
 """SBI capability requirements, resource ownership and native projection."""
 from types import SimpleNamespace
+from msm5xxx_emulator.core.board_inputs import board_properties
+from .charger_sense import find_charger_sense
+from .mux_battery import find_mux_battery_selector
 from ...facts import source_prefix
 from ...capabilities import (Capability, CapabilityPredicate,
                              CapabilityRegistry, Decision, Evidence,
@@ -9,24 +12,17 @@ from .protocol import BASE, APERTURE
 
 def bootstrap_property(config, *, original=None, loaded=None):
     """Project the legacy controller only when the firmware has an SBI ADC reader."""
-    from .adc import board_adc_reader_at, board_adc_reader_read_offset_at
+    from .adc import board_adc_reader_at
     reader = getattr(config, 'board_adc_reader_address', None)
-    # The stack-checked reader predates the MSM5000 name strings; its code binds it.
-    if reader is None or (getattr(config, 'chipset', None) != 'MSM5000' and not (
-            type(reader) is int and isinstance(original, bytes) and
-            board_adc_reader_read_offset_at(original, reader) == 0x98)):
+    if type(reader) is not int or (original is None and loaded is None):
         return None, None
-    bind_source = original is not None or loaded is not None
-    if not bind_source:
-        return 'sbi=on', None
     size = getattr(config, 'flash_size', None)
     if (type(size) is not int or size <= 0 or
             not isinstance(original, bytes) or not isinstance(loaded, bytes)):
         return None, 'sbi-source-unavailable'
-    entry = config.board_adc_reader_address
-    images = (source_prefix(original, size), source_prefix(loaded, size))
-    if (type(entry) is int and entry >= 0 and not entry & 1 and
-            all(board_adc_reader_at(image, entry) for image in images)):
+    if not board_adc_reader_at(source_prefix(original, size), reader):
+        return None, None
+    if board_adc_reader_at(source_prefix(loaded, size), reader):
         return 'sbi=on', None
     return None, 'sbi-adc-source-unclosed'
 
@@ -88,18 +84,33 @@ def runtime_properties(original, loaded, config):
     return selected, reason
 
 
-def adc_properties(config):
-    values = []
+def adc_properties(config, image):
+    """Route an ADC input only to the mux proven by the channel consumer."""
+    from . import DEFAULT_ADC_VALUE
+
     value = config.board_adc_value
-    if type(value) is int and 0 <= value <= 0xff:
-        values.append(f'board-adc-value={value}')
+    if type(value) is not int or not 0 <= value <= 0xff:
+        return ''
+    board = f'board-adc-value={value}'
     profile = config.dc0_board_adc_profile
-    raw = (profile.get('response_raw')
-           if isinstance(profile, dict) and profile.get('accepted') is True
-           else value)
-    if type(raw) is int and 0 <= raw <= 0xff:
-        values.append(f'dc0-board-adc-value={raw}')
-    return ','.join(values)
+    calibrated = isinstance(profile, dict) and profile.get('accepted') is True
+    dc0 = f'dc0-board-adc-value={value}'
+    if calibrated or value == DEFAULT_ADC_VALUE:
+        mux = find_mux_battery_selector(image)
+        if mux is not None:
+            if calibrated:
+                # The live battery setting updates dc0-board-adc-value via QMP.
+                raw = profile.get('response_raw')
+                if type(raw) is not int or not 0 <= raw <= 0xff:
+                    return board
+                return f'{board},dc0-board-adc-value={raw},dc0-board-adc-mux={mux}'
+            return f'{board},{dc0},dc0-battery-mux={mux}'
+        if profile is None and getattr(config, 'board_adc_reader_address', None) is None:
+            sense = find_charger_sense(image)
+            if sense is not None:
+                pin, battery = sense
+                return ','.join([board, *board_properties([pin]), f'dc0-battery-mux={battery}'])
+    return f'{board},{dc0}'
 
 
 def runtime_fragment(original, loaded, config):
