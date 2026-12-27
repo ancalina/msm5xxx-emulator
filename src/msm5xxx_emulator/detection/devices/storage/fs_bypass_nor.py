@@ -210,3 +210,69 @@ def find_bypass_fs_nor(image: bytes, flash_size: int, ram_base: int, ram_size: i
         if profile is not None:
             profiles.add(profile)
     return profiles.pop() if len(profiles) == 1 else None
+
+
+# Variant that tries bank addresses in turn until one does not behave as RAM.
+# The record sits in flash and its bank address in the global, so its own base is relative.
+_PROBED_SLOTS = 96
+_PROBED_RECORD = 8 + _PROBED_SLOTS * 4
+# movs r0,#imm; lsls r0,r0,#n; str r0,[r5]; bl probe; cmp r0,#0; bne; bl getter; str r0,[r6]
+_PROBED_BIND = re.compile(rb"(.)\x20([\x00\x40\x80\xc0])([\x00-\x07])\x28\x60.[\xf0-\xf7].[\xf8-\xff]"
+                          rb"\x00\x28\x02\xd1.[\xf0-\xf7].[\xf8-\xff]\x30\x60", re.S)
+# Halfword AA then 55 must read back for the address to count as RAM.
+_PROBE_STEPS = (0x22AA, 0x8002, 0x8802, 0x2AAA, 0x2255, 0x8002, 0x8802, 0x2A55, 0x2000, 0x4770, 0x8001, 0x2001, 0x4770)
+_PROBED_PROGRAM_STEPS = (
+    0x27AA, 0x013D, 0x815F,          # AA at +AAA
+    0x2355, 0x2515, 0x01AD, 0x82BB,  # 55 at +554
+    0x2320, 0x2555, 0x016D, 0x817B,  # 20 at +AAA: unlock bypass
+    0x23A0, 0x8023, 0x8021,          # A0, data
+    0x2090, 0x8030, 0x2000, 0x8030,  # 90, 00: leave bypass
+)
+_PROBED_ERASE_STEPS = (
+    0x23AA, 0x0118, 0x8143,                          # AA at +AAA
+    0x2255, 0x2715, 0x01BF, 0x828A,                  # 55 at +554
+    0x2780, 0x8147, 0x8143, 0x828A, 0x2130, 0x8141,  # 80, AA, 55, 30
+)
+
+
+def find_probed_bypass_nor(image: bytes, flash_size: int, ram_base: int, ram_size: int) -> tuple[int, int, int, int, int] | None:
+    """Return (base, size, sector, manufacturer, device) of the bank the driver tries first."""
+    if not isinstance(image, (bytes, bytearray)) or not 0 < flash_size <= len(image):
+        return None
+    facts, functions = facts_for(image), {}
+    for match in _PROBED_BIND.finditer(image):
+        site = match.start()
+        bank_global, record_global = (_global(image, site, register) for register in (5, 6))
+        if site & 1 or bank_global is None or record_global is None or bank_global == record_global:
+            continue
+        functions.setdefault((bank_global, record_global), match)
+    profiles = set()
+    for (bank_global, record_global), match in functions.items():
+        site = match.start()
+        probe, getter = facts.thumb_call_target(site + 6), facts.thumb_call_target(site + 14)
+        if any(address & 3 or not ram_base <= address <= ram_base + ram_size - 4 for address in (bank_global, record_global)):
+            continue
+        if (probe is None or getter is None or not 0 <= getter <= flash_size - 8 or image[getter:getter + 4] != _GETTER
+                or not 0 <= probe <= flash_size - 0x44 or not _runs(image, probe | 1, 0x44, _PROBE_STEPS, {bank_global})):
+            continue
+        entry = _word(image, (getter + 4) & ~3)
+        if entry is None or entry & 3 or entry + _PROBED_RECORD + 0x30 > flash_size:
+            continue
+        name, count = struct.unpack_from("<2I", image, entry)
+        sectors = struct.unpack_from(f"<{_PROBED_SLOTS}I", image, entry + 8)
+        identity, reserved, banks, first, words, *callbacks = struct.unpack_from("<12I", image, entry + _PROBED_RECORD)
+        name_end = image.find(b"\0", name, min(name + 48, flash_size)) if 0 < name < flash_size else -1
+        if name_end < name + 4 or any(not 0x20 <= byte <= 0x7E for byte in image[name:name_end]):
+            continue
+        manufacturer, device = identity & 0xFFFF, identity >> 16
+        bank = match[1][0] << ((match[3][0] << 8 | match[2][0]) >> 6)
+        base, size = bank + first * 2, words * 2
+        if (not 0 < count <= _PROBED_SLOTS or any(sector != _SECTOR for sector in sectors[:count]) or any(sectors[count:])
+                or reserved or banks != 1 or manufacturer in (0, 0xFFFF) or device in (0, 0xFFFF)
+                or size != count * _SECTOR or base % _SECTOR or not 0 < base < base + size <= flash_size):
+            continue
+        used = {bank_global, record_global}
+        if (_runs(image, callbacks[2], 0x144, _PROBED_PROGRAM_STEPS, used)
+                and _runs(image, callbacks[3], 0x90, _PROBED_ERASE_STEPS, used)):
+            profiles.add((base, size, _SECTOR, manufacturer, device))
+    return profiles.pop() if len(profiles) == 1 else None
