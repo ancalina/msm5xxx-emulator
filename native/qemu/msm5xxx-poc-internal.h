@@ -819,7 +819,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: e0c165155cb9bea0 */
+/* split-source: 640624aeb8adf775 */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1643,7 +1643,8 @@ struct MSM5xxxPOCMachineState {
     MemoryRegion protected_nor_region;
     MemoryRegion protected_nor_bank_region;
     uint32_t protected_nor_bank_base, protected_nor_bank_id;
-    bool protected_nor_bank_identify;
+    bool protected_nor_bank_identify, protected_nor_part;
+    uint32_t protected_nor_tail;
     BlockBackend *protected_nor_blk;
     uint64_t protected_nor_persist_writes, protected_nor_persist_skips;
     bool protected_nor_source_enabled;
@@ -1656,7 +1657,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: e0c165155cb9bea0 */
+/* split-source-end: 640624aeb8adf775 */
 /* split-source: f59cb72b52c07ddf */
 
 
@@ -2051,6 +2052,8 @@ void msm5xxx_poc_set_protected(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_protected_source(Object *obj, Error **errp);
 void msm5xxx_poc_set_protected_source(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_protected_bank(Object *obj, Error **errp);
+char *msm5xxx_poc_get_protected_part(Object *obj, Error **errp);
+void msm5xxx_poc_set_protected_part(Object *obj, const char *value, Error **errp);
 void msm5xxx_poc_set_protected_bank(Object *obj, const char *value,
                                            Error **errp);
 void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s);
