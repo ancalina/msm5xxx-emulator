@@ -724,7 +724,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: 4563374c25495c74 */
+/* split-source: 5eb91f930af1bcfd */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -1334,6 +1334,8 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         msm5xxx_poc_get_protected_source, msm5xxx_poc_set_protected_source);
     object_class_property_add_str(oc, "protected-nor-bank",
         msm5xxx_poc_get_protected_bank, msm5xxx_poc_set_protected_bank);
+    object_class_property_add_str(oc, "protected-nor-part",
+        msm5xxx_poc_get_protected_part, msm5xxx_poc_set_protected_part);
     object_class_property_add_str(oc, "protected-nor-stats",
         msm5xxx_poc_get_protected_stats, NULL);
     object_class_property_add_str(oc, "dinor-part",
@@ -1530,4 +1532,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: 4563374c25495c74 */
+/* split-source-end: 5eb91f930af1bcfd */

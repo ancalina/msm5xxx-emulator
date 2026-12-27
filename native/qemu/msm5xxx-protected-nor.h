@@ -28,6 +28,10 @@ typedef struct MSM5xxxProtectedNOR {
     unsigned count;
     bool initialized, suspended, complete, array_selected, last_erase_valid;
     bool idle_status_reads;
+    /* Status commands after a program may name any address of its 256-byte page. */
+    bool page_status;
+    /* A one bit leaves its cell unchanged, so 0xff keeps the other half of a word. */
+    bool masked_program;
     uint16_t error;
     uint64_t programs, erases, verifies, rejections;
     enum MSM5xxxProtectedNORReject reason;

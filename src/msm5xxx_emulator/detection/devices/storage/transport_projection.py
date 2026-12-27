@@ -1,6 +1,7 @@
 """Source-qualified machine properties owned by this device domain."""
 from __future__ import annotations
 from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
+from .named_protected_nor import SIGNATURE as NAMED_PROTECTED_NOR
 from .sharp_board_status import find_sharp_board_status_profile
 from msm5xxx_emulator.detection.contracts import fields_match
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
@@ -225,6 +226,12 @@ def qemu_protected_nor_properties(image: bytes, config: object, profile: dict | 
         return None, "protected-nor-source-layout-unverified"
     if nor_claimed:
         return None, "protected-nor-existing-owner-retained"
+    if isinstance(profile, dict) and profile.get('signature') == NAMED_PROTECTED_NOR:
+        base, size = profile['address'], profile['size']
+        if not 0 < base < base + size <= limit:
+            return None, "protected-nor-geometry-unclosed"
+        return (f"experimental-protected-nor={base:x}:{size:x}:{profile['sector']:x}:f4240,"
+                f"protected-nor-part={profile['identity']:x}:{profile['tail']:x}"), None
     if (not isinstance(profile, dict) or not fields_match(profile, (('signature', 'arm-thumb-copy-selected-protected-nor-x16-v1'), ('admission',
         'temporary-evidence-gated'), ('bus_width', 2), ('initial_base', 0)))):
         return None, "protected-nor-contract-unclosed"

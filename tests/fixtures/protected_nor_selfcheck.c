@@ -299,6 +299,42 @@ static void test_custom_sector_shift_and_count(void)
     assert(msm5xxx_protected_nor_read(&bank, target, 2, &value) && value == 0xabcd);
 }
 
+static void test_page_status_and_late_suspend(void)
+{
+    for (unsigned page = 0; page < 2; page++) {
+        setup();
+        p.sector_mask = 0x7f;
+        p.page_status = page;
+        prefix(BASE + 0x1212);
+        assert(wr(BASE + 0x1212, 0x40) && wr(BASE + 0x1212, 0x1234));
+        /* The next page never carries the status of this program. */
+        if (!page) {
+            assert(!wr(BASE + 0x1200, 0x70) && rd(BASE + 0x1212) == 0xffff);
+            continue;
+        }
+        assert(wr(BASE + 0x1200, 0x70) && rd(BASE + 0x1200) == 0x80);
+        assert(wr(BASE + 0x1200, 0x50) && wr(BASE + 0x1200, 0xff));
+        assert(rd(BASE + 0x1212) == 0x1234 && rd(BASE + 0x1200) == 0xffff);
+        prefix(BASE + 0x1214);
+        assert(wr(BASE + 0x1214, 0x40) && wr(BASE + 0x1214, 0x5678));
+        assert(!wr(BASE + 0x1300, 0x70) && rd(BASE + 0x1214) == 0xffff);
+        /* Writing one byte passes ones for the other half of the word. */
+        for (unsigned masked = 0; masked < 2; masked++) {
+            p.masked_program = masked;
+            prefix(BASE + 0x1212);
+            assert(wr(BASE + 0x1212, 0x40) && wr(BASE + 0x1212, 0xff14));
+            assert(wr(BASE + 0x1200, 0x70) == masked);
+            assert(!masked || (wr(BASE + 0x1200, 0x50) && wr(BASE + 0x1200, 0xff)));
+            assert(rd(BASE + 0x1212) == (masked ? 0x1214 : 0x1234));
+        }
+    }
+    prefix(BASE);
+    assert(wr(BASE, 0x20) && wr(BASE, 0xd0));
+    msm5xxx_protected_nor_advance(&p, 10);
+    assert(wr(BASE, 0xb0) && rd(BASE) == 0x80);
+    assert(wr(BASE, 0x50) && wr(BASE, 0xff) && rd(BASE + 0x1212) == 0xffff);
+}
+
 int main(void)
 {
     test_init();test_single_and_source_checkpoint();test_stream();
@@ -306,6 +342,7 @@ int main(void)
     test_full_external_sector_index();
     test_idle_status_reads();
     test_custom_sector_shift_and_count();
+    test_page_status_and_late_suspend();
     puts("protected NOR virtual contract selfcheck PASS");
     return 0;
 }

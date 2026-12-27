@@ -33,6 +33,7 @@ class ProtectedNorNativeTests(unittest.TestCase):
                  "msm5xxx_poc_get_protected_source",
                  "msm5xxx_poc_protected_bank_read", "msm5xxx_poc_protected_bank_write",
                  "msm5xxx_poc_set_protected_bank", "msm5xxx_poc_get_protected_bank",
+                 "msm5xxx_poc_set_protected_part", "msm5xxx_poc_get_protected_part",
                  "msm5xxx_poc_protected_bank_needs_overlay",
                  "msm5xxx_poc_protected_bank_available")
         realize = function(source, "msm5xxx_poc_protected_realize")
@@ -71,7 +72,8 @@ typedef struct { uint64_t ram_size; } MachineState;
 typedef struct {
     bool protected_nor_enabled,protected_nor_realized,protected_nor_source_enabled;
     bool memory_profile_enabled;
-    bool protected_nor_bank_identify;
+    bool protected_nor_bank_identify,protected_nor_part;
+    uint32_t protected_nor_tail;
     uint32_t protected_nor_bank_base,protected_nor_bank_id;
     uint32_t protected_nor_base,protected_nor_length,msm5xxx_protected_nor_sector,protected_nor_ticks;
     uint32_t protected_nor_source[6],protected_nor_source_reason;
@@ -238,6 +240,25 @@ int main(void) {
     assert(backend[0] == 0xff && !s.protected_nor_persist_writes);
     msm5xxx_poc_protected_reset(&s);
     assert(read_word(&s,0)==0x90 && s.protected_nor.programs==1);
+    /* A part inside the primary chip answers the ID read and keeps its writes. */
+    setup(&s,2,false);s.protected_nor.base=0x10000;
+    write_word(&s,0,0x90);assert(!s.protected_nor_bank_identify);
+    msm5xxx_poc_set_protected_part(&s,"563412:2000",&err);assert(!err);
+    text=msm5xxx_poc_get_protected_part(&s,&err);
+    assert(!strcmp(text,"563412:2000"));free(text);
+    write_word(&s,0,0x90);
+    assert(read_word(&s,0)==0x3412 && read_word(&s,2)==0x56);
+    write_word(&s,0,0xff);assert(read_word(&s,0)==0xffff);
+    write_word(&s,0,0x60);write_word(&s,0,1);write_word(&s,0,0xac);
+    write_word(&s,0,0x7e);write_word(&s,0,0x7b);write_word(&s,0,0x40);
+    write_word(&s,0,0x1234);write_word(&s,0,0x70);array(&s);
+    assert(read_word(&s,0)==0x1234 && backend[0]==0x34 && s.protected_nor_persist_writes==1);
+    msm5xxx_poc_set_protected_part(&s,"563412:2000",&err);assert(err);err=NULL;
+    const char *parts[]={"","563412","563412:0","563412:800","563412:3000","563412:2000:1","x:2000"};
+    for(unsigned i=0;i<ARRAY_SIZE(parts);i++) {
+        setup(&s,2,false);msm5xxx_poc_set_protected_part(&s,parts[i],&err);
+        assert(err && !s.protected_nor_part);err=NULL;
+    }
     assert(backend[0] == 0xff && seed[0] == 0xff);
     for(unsigned count=2;count<=4;count+=2) {
         setup(&s,count,true);assert(msm5xxx_poc_protected_source_bounds(&s));assert(!final_rejected(&s));

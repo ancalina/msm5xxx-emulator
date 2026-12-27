@@ -21,6 +21,15 @@ static bool msm5xxx_protected_nor_bounds(const MSM5xxxProtectedNOR *p, uint32_t 
            (uint64_t)address + 2 <= (uint64_t)p->base + p->length;
 }
 
+static bool msm5xxx_protected_nor_addressed(const MSM5xxxProtectedNOR *p, uint32_t address)
+{
+    return address == p->target ||
+           (p->page_status && (p->phase == MSM5XXX_PROTECTED_NOR_PROGRAM_BARRIER ||
+            ((p->phase == MSM5XXX_PROTECTED_NOR_STATUS || p->phase == MSM5XXX_PROTECTED_NOR_CLEARED) &&
+             p->operation == MSM5XXX_PROTECTED_NOR_PROGRAM)) &&
+            !((address ^ p->target) & ~255u));
+}
+
 void msm5xxx_protected_nor_reset(MSM5xxxProtectedNOR *p)
 {
     p->phase = MSM5XXX_PROTECTED_NOR_ARRAY;
@@ -168,7 +177,8 @@ bool msm5xxx_protected_nor_read(MSM5xxxProtectedNOR *p, uint32_t address, unsign
         *value = p->image[at] | ((uint16_t)p->image[at + 1] << 8);
         return true;
     }
-    if (p->phase != MSM5XXX_PROTECTED_NOR_STATUS || p->array_selected || address != p->target) {
+    if (p->phase != MSM5XXX_PROTECTED_NOR_STATUS || p->array_selected ||
+        !msm5xxx_protected_nor_addressed(p, address)) {
         return msm5xxx_protected_nor_reject(p, MSM5XXX_PROTECTED_NOR_REJECT_PROTOCOL);
     }
     *value = (p->complete ? 0x80 : p->suspended ? 0xc0 : 0) | p->error;
@@ -222,7 +232,7 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
         p->phase = MSM5XXX_PROTECTED_NOR_INDEX;
         return true;
     }
-    if (address != p->target) {
+    if (!msm5xxx_protected_nor_addressed(p, address)) {
         return msm5xxx_protected_nor_reject(p, MSM5XXX_PROTECTED_NOR_REJECT_PROTOCOL);
     }
     mask = p->sector_mask ? p->sector_mask :
@@ -269,9 +279,10 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
         break;
     case MSM5XXX_PROTECTED_NOR_PROGRAM_BARRIER:
         if (value != 0x70) { break; }
-        at = address - p->base;
+        at = p->target - p->base;
         for (expected = 0; expected < p->staged_length; expected++) {
-            if (p->staged[expected] & (uint8_t)~p->image[at + expected]) {
+            if (!p->masked_program &&
+                p->staged[expected] & (uint8_t)~p->image[at + expected]) {
                 return msm5xxx_protected_nor_reject(p, MSM5XXX_PROTECTED_NOR_REJECT_PROTOCOL);
             }
         }
@@ -332,6 +343,11 @@ bool msm5xxx_protected_nor_write(MSM5xxxProtectedNOR *p, uint32_t address, unsig
             p->operation = MSM5XXX_PROTECTED_NOR_NONE;
             p->array_selected = true;
             p->phase = MSM5XXX_PROTECTED_NOR_ARRAY;
+            return true;
+        }
+        if (value == 0xb0 && p->operation == MSM5XXX_PROTECTED_NOR_ERASE) {
+            /* The erase finished before the suspend arrived; the status stays ready. */
+            p->array_selected = false;
             return true;
         }
         if (value == 0x50 && p->complete) {

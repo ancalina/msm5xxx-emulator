@@ -2096,7 +2096,7 @@ static void msm5xxx_poc_protected_sync(MSM5xxxPOCMachineState *s)
     msm5xxx_poc_protected_persist(s, programs, erases);
 }
 /* split-source-end: 74b56f3512dc4df2 */
-/* split-source: 351279fcfb42fd2a */
+/* split-source: 24210005f1488caf */
 
 
 static MemTxResult msm5xxx_poc_protected_read(void *opaque, hwaddr offset,
@@ -2119,7 +2119,8 @@ static MemTxResult msm5xxx_poc_protected_read(void *opaque, hwaddr offset,
         return MEMTX_OK;
     }
     msm5xxx_poc_protected_sync(s);
-    if (s->protected_nor_bank_base && s->protected_nor_bank_identify) {
+    if ((s->protected_nor_bank_base || s->protected_nor_part) &&
+        s->protected_nor_bank_identify) {
         *value = 0;
         for (i = 0; i < size; i++) {
             unsigned lane = (p->base + offset + i) & 0xffff;
@@ -2149,8 +2150,8 @@ static MemTxResult msm5xxx_poc_protected_read(void *opaque, hwaddr offset,
     }
     return MEMTX_OK;
 }
-/* split-source-end: 351279fcfb42fd2a */
-/* split-source: afe27a68a7d36a76 */
+/* split-source-end: 24210005f1488caf */
+/* split-source: be93ee128bf19e80 */
 
 
 static MemTxResult msm5xxx_poc_protected_write(void *opaque, hwaddr offset,
@@ -2167,7 +2168,7 @@ static MemTxResult msm5xxx_poc_protected_write(void *opaque, hwaddr offset,
     if (size > 8 || offset > p->length || size > p->length - offset) {
         return MEMTX_ERROR;
     }
-    if (s->protected_nor_bank_base && size == 2 && !(offset & 1)) {
+    if ((s->protected_nor_bank_base || s->protected_nor_part) && size == 2 && !(offset & 1)) {
         if (s->protected_nor_bank_identify && (value == 0xff || value == 0xf3)) {
             s->protected_nor_bank_identify = false;
             msm5xxx_protected_nor_reset(p);
@@ -2207,7 +2208,7 @@ static MemTxResult msm5xxx_poc_protected_write(void *opaque, hwaddr offset,
     msm5xxx_poc_protected_persist(s, programs, erases);
     return MEMTX_OK;
 }
-/* split-source-end: afe27a68a7d36a76 */
+/* split-source-end: be93ee128bf19e80 */
 /* split-source: bc32b19d6b427313 */
 
 
@@ -2358,6 +2359,38 @@ void msm5xxx_poc_set_protected_bank(Object *obj, const char *value,
     s->protected_nor_bank_id = fields[1];
 }
 /* split-source-end: b590c2a91a23fa1b */
+/* split-source: da5416ddec94d7a4 */
+
+
+char *msm5xxx_poc_get_protected_part(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    (void)errp;
+    return s->protected_nor_part ?
+        g_strdup_printf("%x:%x", s->protected_nor_bank_id, s->protected_nor_tail) : g_strdup("");
+}
+/* split-source-end: da5416ddec94d7a4 */
+/* split-source: 690200fbf80956d6 */
+
+
+/* A part that shares the primary chip answers an ID read and may split its last sector. */
+void msm5xxx_poc_set_protected_part(Object *obj, const char *value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    uint32_t v[2];
+
+    if (s->protected_nor_realized || s->protected_nor_part ||
+        s->protected_nor_bank_base ||
+        !msm5xxx_poc_boot_storage_hex(value, v, 2) ||
+        v[1] < 0x1000 || (v[1] & (v[1] - 1))) {
+        error_setg(errp, "protected-nor-part requires PACKED_ID:TAIL_SECTOR before realization");
+        return;
+    }
+    s->protected_nor_bank_id = v[0];
+    s->protected_nor_tail = v[1];
+    s->protected_nor_part = true;
+}
+/* split-source-end: 690200fbf80956d6 */
 /* split-source: a64096f7369043a3 */
 
 
@@ -2437,7 +2470,7 @@ static bool msm5xxx_poc_protected_bank_available(MSM5xxxPOCMachineState *s)
           s->external_ram_base < end);
 }
 /* split-source-end: 82fae317afb7280e */
-/* split-source: 1c0d5620d1a87885 */
+/* split-source: d139e4c84918740a */
 
 
 void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
@@ -2451,7 +2484,7 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
         exit(EXIT_FAILURE);
     }
     if (!s->protected_nor_enabled) {
-        if (s->protected_nor_bank_base) {
+        if (s->protected_nor_bank_base || s->protected_nor_part) {
             error_report("external protected NOR control requires an array aperture");
             exit(EXIT_FAILURE);
         }
@@ -2504,6 +2537,20 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
     for (i = 0; i < count; i++) {
         sectors[i] = s->msm5xxx_protected_nor_sector;
     }
+    if (s->protected_nor_part) {
+        uint32_t tail = s->msm5xxx_protected_nor_sector / s->protected_nor_tail;
+
+        if (s->protected_nor_bank_base || !tail ||
+            s->msm5xxx_protected_nor_sector % s->protected_nor_tail ||
+            count - 1 + tail > MSM5XXX_PROTECTED_NOR_MAX_SECTORS) {
+            error_report("protected NOR part requires a primary array and a divisible last sector");
+            exit(EXIT_FAILURE);
+        }
+        count--;
+        for (i = 0; i < tail; i++) {
+            sectors[count++] = s->protected_nor_tail;
+        }
+    }
     s->protected_nor.image = g_malloc(s->protected_nor_length);
     if (!msm5xxx_protected_nor_init(&s->protected_nor, seed, s->protected_nor.image,
             s->protected_nor_length, s->protected_nor_base, sectors, count,
@@ -2524,7 +2571,13 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
         }
         s->protected_nor.sector_shift = shift ? shift : 16;
     }
-    s->protected_nor.idle_status_reads = s->protected_nor_bank_base != 0;
+    if (s->protected_nor_part) {
+        /* Seven index bits (A16-A22) whatever the array address. */
+        s->protected_nor.sector_mask = 0x7f;
+        s->protected_nor.page_status = true;
+        s->protected_nor.masked_program = true;
+    }
+    s->protected_nor.idle_status_reads = s->protected_nor_bank_base != 0 || s->protected_nor_part;
     s->protected_nor_clock = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
     memory_region_init_io(&s->protected_nor_region, OBJECT(s),
         &msm5xxx_poc_protected_ops, s, "msm5xxx-poc.protected-nor",
@@ -2553,7 +2606,7 @@ void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s)
     }
     qemu_register_reset(msm5xxx_poc_protected_reset, s);
 }
-/* split-source-end: 1c0d5620d1a87885 */
+/* split-source-end: d139e4c84918740a */
 /* split-source: 707ca597cf484f9d */
 
 

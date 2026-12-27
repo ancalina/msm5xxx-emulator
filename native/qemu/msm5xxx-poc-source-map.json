@@ -911,7 +911,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "e0c165155cb9bea0",
+    "640624aeb8adf775",
     ""
   ],
   [
@@ -3446,12 +3446,12 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "351279fcfb42fd2a",
+    "24210005f1488caf",
     ""
   ],
   [
     "msm5xxx-poc-flash.c",
-    "afe27a68a7d36a76",
+    "be93ee128bf19e80",
     ""
   ],
   [
@@ -3501,6 +3501,16 @@
   ],
   [
     "msm5xxx-poc-flash.c",
+    "da5416ddec94d7a4",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-flash.c",
+    "690200fbf80956d6",
+    "static "
+  ],
+  [
+    "msm5xxx-poc-flash.c",
     "a64096f7369043a3",
     ""
   ],
@@ -3526,7 +3536,7 @@
   ],
   [
     "msm5xxx-poc-flash.c",
-    "1c0d5620d1a87885",
+    "d139e4c84918740a",
     "static "
   ],
   [
@@ -5505,7 +5515,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "4563374c25495c74",
+    "5eb91f930af1bcfd",
     ""
   ],
   [

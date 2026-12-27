@@ -9,6 +9,7 @@ from capstone import arm as a
 from msm5xxx_emulator.detection.contracts import BodySpec
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.layout_queries import find_linker_layout
+from .named_protected_nor import find_named_protected_nor
 
 _MASKS = {'copy':
     '??4980b50120087000230b70??48??4f02683f68d619??4a15680468012005e02a68226008700b7004350434b442f7d30a1c0870191c1370??4b??4c1f6824683e193c1c03e02160107011700434b442f9d310701170??4b??4c1f6824683e19??4f3d681c6805e02b6823601070117004350434b442f7d310701170??4b??4c1f6824683e193c1c03e02160107011700434b442f9d3??4b??4c1f6824683e19??4f3d681c6805e02b6823601070117004350434b442f7d310701170??4b??4c1f6824683e193c1c03e02160107011700434b442f9d3??4b9880??4b??4c1f6824683e19??4f3d681c6801e008cd08c4b442fbd3107011701070117017a11f20????????80bc08bc18470000',
@@ -179,6 +180,8 @@ def find_protected_nor_profile(image: bytes, ram_base: int, ram_size: int, load_
     if (not isinstance(image,(bytes,bytearray)) or any(type(x)is not int for x in(ram_base,ram_size,load_address)) or ram_base<0 or ram_size<=0 or ram_base+ram_size>0x100000000
         or load_address!=0):
         return None,'protected-nor-layout-unverified'
+    named=find_named_protected_nor(bytes(image))
+    if named is not None:return named,'accepted'
     try:
         context=_normal_copy(image,ram_base,ram_size)
     except _Unclosed as error:
