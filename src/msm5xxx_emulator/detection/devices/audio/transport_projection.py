@@ -260,7 +260,7 @@ def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None
             override_gate or type(deferred) is not int or not deferred or install.get("deferred_gate") != {"all":[{"address": first_gate, "op": "ne", "value": 0
             }, {"address": override_gate, "op": "eq", "value": 0}]}):
             return None, "ma5-irq-installation-unverified"
-    elif install.get("profile") == "explicit-sense-direct-install-v1":
+    elif install.get("profile") in ("explicit-sense-direct-install-v1", "switch-install-direct-v1"):
         if (deferred is not None or install.get("direct_gate") is not None or install.get("deferred_gate") is not None or install.get("trigger_argument") != 0):
             return None, "ma5-irq-installation-unverified"
         deferred = 0

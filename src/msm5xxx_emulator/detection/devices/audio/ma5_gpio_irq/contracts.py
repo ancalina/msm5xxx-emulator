@@ -24,6 +24,9 @@ _HASH_SPANS = { 'parent_register': (124, '71cd61ee48d207e5de457801189461b1d48837
     32, 40, 50), ()), 'soc_dispatch': (394, '8adcb3d8d461ad4f94d665e98678c5afa3513029af352321fecec86233131959', 0, bytes.fromhex('f0b586b0'), (4, 52, 148, 186,
     246, 270, 332, 338, 356), (8, 18, 22, 56, 76, 112, 116, 160, 168, 204, 210, 240, 288, 346, 366, 378), ()), 'chip_isr': (84,
     'e5366b0fa510ddf3958c1aa3e0f9238c8ee2133269fb4c10d37906103f6975c0', 4, bytes.fromhex('09266868f60180198178'), (20, 26, 34, 38, 58, 74), (2,), ()), }
+# install(on): change the pin only when its installed flag differs from the request.
+_SPANS['install_switch'] = (('00b50049012807d1487800280ed1012048700021004a06e04878002806d0002048700022012100200000000008bc1847',
+    (40,), (2, 20), (38,)),)
 _SPANS['install_inline'] = _SPANS.get('install_inline', ()) + (('012000000000071c00210020004a00000000002f03d0', (2, 14), (12,), (10,)),)
 
 def _span(image: bytes, entry: int, role: str) -> dict:

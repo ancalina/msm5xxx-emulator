@@ -51,7 +51,8 @@ def automatic_irq(detector_image):
             "conditional-install-direct-or-task-v1")
     if (candidate.get("structural_evidence", {}).get("transport_class") in ("alternate-direct-reset-readback-v1", "delay-table-readback-v1")):
         route = find_ma5_gpio_irq_candidate(detector_image, candidate)
-        ma5_auto_irq = (route.get("status") == "candidate" and route.get("installation", {}).get("profile") == "direct-install-no-flag-v1")
+        ma5_auto_irq = (route.get("status") == "candidate" and route.get("installation", {}).get("profile") in
+            ("direct-install-no-flag-v1", "switch-install-direct-v1"))
     return ma5_auto_irq
 
 def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_profile, upper_nor_present, experimental_audio_refill):
