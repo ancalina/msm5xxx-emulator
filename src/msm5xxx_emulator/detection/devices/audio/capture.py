@@ -27,7 +27,7 @@ def capture_transport(layout, mapped_runtime):
         reason = ("protocol-unsupported" if audio_transport["family"] == "ma3" else audio_transport["reject_reason"])
         layout.detection_notes.append(f"Yamaha audio transport rejected: {reason}")
     elif (audio_transport["static_status"] == "candidate" and audio_transport.get("structural_evidence", {}).get ("transport_class") not in ("alternate-reset-readback-v1",
-        "alternate-direct-reset-readback-v1")):
+        "alternate-direct-reset-readback-v1", "alternate-leaf-reset-readback-v1")):
         layout.detection_notes.append("Yamaha MA5 structural readback candidate; runtime timing and " "device mapping unverified; native fallback retained")
     return audio_transport
 

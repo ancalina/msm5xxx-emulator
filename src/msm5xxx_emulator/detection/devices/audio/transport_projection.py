@@ -11,6 +11,7 @@ _MA5_SOURCE_STRIDES = {
     "local-counter-direction-timing-v1": 4,
     "alternate-reset-readback-v1": 2,
     "alternate-direct-reset-readback-v1": 2,
+    "alternate-leaf-reset-readback-v1": 2,
     "direction-strobe-4-v1": 4,
     "direction-strobe-8-v1": 8,
     "direction-strobe-128-v1": 128,

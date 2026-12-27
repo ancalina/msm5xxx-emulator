@@ -141,6 +141,24 @@ def _ma5_timed_transport(image: bytes, common: dict, entries: dict) -> dict | No
         "timing_values": timing, "wait_limit": 300, "default_ranges":[[0xC0, 0xD0, 0x60],[0xD0, 0xE0, 0x3C]]}, "ram_dependencies": ram, "nor_dependencies":[[write_table,
         16]] +[dependency for span in spans.values() for dependency in span["dependencies"]], }
 
+def _leaf_ports(image: bytes, index: int | None, wait: int, empty: int, write: int, dataread: int) -> bool:
+    """Check the compact port functions that touch one byte and return, without delays."""
+    from . import facts_for, struct
+    if index is None or index & 1 or not 0 <= index <= len(image) - 0x36:
+        return False
+    status = index + 8
+    if (write != index + 0x10 or dataread != index + 0x2e or facts_for(image).thumb_call_target(wait + 6) != status
+            or facts_for(image).thumb_call_target(empty + 4) != status):
+        return False
+    ops = struct.unpack_from('<27H', image, index)
+    port = ops[0] & 0xff, ops[1] >> 6
+    def leaf(at: int, register: int, access: int) -> bool:
+        return ops[at:at + 4] == (0x2000 | register << 8 | port[0], port[1] << 6 | register * 9, access, 0x4770)
+    # Block writer: count in r1, bytes from r0, one store per pass until the count underflows.
+    return (leaf(0, 1, 0x7008) and leaf(4, 0, 0x7800) and leaf(8, 1, 0x7088) and leaf(23, 0, 0x7880)
+        and ops[12:23] == (0x2900, 0xd007, 0x2200 | port[0], port[1] << 6 | 0x12, 0xe002,
+            0x7803, 0x3001, 0x7093, 0x3901, 0xd2fa, 0x4770))
+
 def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
     """Find the alternate bounded checker linked to its byte-port wrappers."""
     from . import _THUMB_BL, _transport_clusters, facts_for, struct
@@ -184,11 +202,14 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
             continue
         index = facts_for(image).thumb_call_target(select + 0x1e)
         status = facts_for(image).thumb_call_target(wait + 0xa)
-        if (index is None or status is None or status != facts_for(image).thumb_call_target(empty + 8)):
+        leaf = status is None and _leaf_ports(image, index, wait, empty, write, dataread)
+        if leaf:
+            status = facts_for(image).thumb_call_target(wait + 6)
+        if (index is None or status is None or not leaf and status != facts_for(image).thumb_call_target(empty + 8)):
             continue
         timed = (status - index in (0x1e, 0x20) and write - status == 0x1c and dataread - write == 0x7c)
         direct = (status - index in (0x12, 0x14) and write - status == 0x14 and dataread - write == 0x34)
-        if not (timed or direct):
+        if not (timed or direct or leaf):
             continue
         delay = None
         if timed:
@@ -211,23 +232,23 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
                 resets.append(call)
         if len(resets) != 1:
             continue
-        blocks = [write + 0x3c, write + 0x68] if timed else[write + 0x28]
+        blocks = [write + 0x3c, write + 0x68] if timed else[write + (0x16 if leaf else 0x28)]
         load, advance, store = (struct.unpack_from('<H', image, off)[0] for off in (blocks[0] - 4, blocks[0] - 2, blocks[0]))
         source_reg = load >> 3 & 7
         if (load & 0xffc0 != 0x7800 or load & 7 != store & 7 or advance != (0x3001 | source_reg << 8) or store & 0xf800 != 0x7000 or (timed and struct.unpack_from('<H',
             image, blocks[1])[0] & 7 != 4)):
             continue
         context = facts_for(image).thumb_literal_value(read + 4, 0)
-        direction_refs = ([(index + 8, 1), (status + 6, 1), (write + 8, 1), (dataread + 6, 1)] if timed else[(index, 2), (status, 1), (write, 2), (dataread, 1)])
-        direction = facts_for(image).thumb_literal_value(*direction_refs[0])
+        direction_refs = [] if leaf else ([(index + 8, 1), (status + 6, 1), (write + 8, 1), (dataread + 6, 1)] if timed else[(index, 2), (status, 1), (write, 2), (dataread, 1)])
+        direction = context if leaf else facts_for(image).thumb_literal_value(*direction_refs[0])
         if (context is None or direction is None or facts_for(image).thumb_literal_value(select, 2) != context or any(facts_for(image).thumb_literal_value(*ref)
             != direction for ref in direction_refs) or context & 3 or direction & 3 or not 0x01000000 <= context <= 0x02000000 - (4 if timed else 8) or not
             0x01000000 <= direction <= 0x01fffff8):
             continue
-        needed = ({'write_0': index + 0x12, 'read_0': status + 0x10, 'write_2': write + 0x12, 'read_2': dataread + 0x10} if timed else {'write_0': index + 0xa,
+        needed = ({'write_0': index + 4, 'read_0': status + 4, 'write_2': write + 4, 'read_2': dataread + 4} if leaf else{'write_0': index + 0x12, 'read_0': status + 0x10, 'write_2': write + 0x12, 'read_2': dataread + 0x10} if timed else {'write_0': index + 0xa,
             'read_0': status + 0xa, 'write_2': write + 0xa, 'read_2': dataread + 0xa})
         for c in _transport_clusters(image):
-            if c['base'] not in ((0x02840000, 0x02c00000) if timed else (0x02c00000,)):
+            if not leaf and c['base'] not in ((0x02840000, 0x02c00000) if timed else (0x02c00000,)):
                 continue
             sites = {f'{kind}_{port}': [int(s['offset']) for s in c['sites']
                      if s['kind'] == kind and s['port_offset'] == port]
@@ -237,7 +258,7 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
                 continue
             found.append({'family': 'ma5', 'grammar': 'ma5-readback-v1', 'static_status': 'candidate', 'reject_reason': None, 'protocol_status':
                 'temporary-evidence-gated', 'base': c['base'], 'data_offset': 2, 'sites': sites, 'block_write_offsets': blocks, 'structural_evidence': {
-                'transport_class': ('alternate-reset-readback-v1' if timed else 'alternate-direct-reset-readback-v1'), 'entries': {'check': check, 'read': read,
+                'transport_class': 'alternate-leaf-reset-readback-v1' if leaf else ('alternate-reset-readback-v1' if timed else 'alternate-direct-reset-readback-v1'), 'entries': {'check': check, 'read': read,
                 'select': select, 'index': index, 'status': status, 'write': write, 'dataread': dataread, 'reset_check': resets[0]}, 'context_pointer': context,
                 'context_word_offset': 0 if timed else 4, 'default_ranges':[[0xc0, 0xd0, 0x60],[0xd0, 0xe0, 0x3c]]}, 'ram_dependencies':[[context, 4 if timed
                 else 8],[direction, 8]], 'nor_dependencies':[[check, 0x46],[read, 0x90],[select, 0x30],[empty, 0x40],[wait, 0x40],[resets[0] - 0x18, 0x24],[int(c['begin']),
