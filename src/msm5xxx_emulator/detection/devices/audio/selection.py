@@ -63,6 +63,8 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
         properties, notes = [], []
         if aperture is not None:
             properties.append(aperture)
+            if audio.get('irq_pin'):
+                properties.append('ma2-irq-pin={:x}:{:x}'.format(*audio['irq_pin']))
             if (experimental_audio_refill or (audio.get('irq_controller_candidate') or {}).get('profile') == 'byte-count-halfword-mask-v1'):
                 irq_property, irq_reject = projection.qemu_audio_irq_property(audio, config)
                 if irq_property is not None:
