@@ -366,17 +366,20 @@ void msm5xxx_poc_ma5_irq_update(MSM5xxxPOCMachineState *s)
         return;
     }
     status = msm5xxx_poc_ma5_irq_gate(s);
-    s->ma5_irq_qualified = status == 0;
     if (status != s->ma5_irq_gate_status) {
         qemu_log_mask(LOG_GUEST_ERROR, "MA5 IRQ gate=%u\n", status);
         s->ma5_irq_gate_status = status;
     }
-    if (s->ma5_irq_qualified) {
-        if (msm5xxx_ma5_device_irq(&s->ma5_device)) {
+    /* From status 5 on the GPIO dispatcher is live and only the MA5 pin is not
+     * ready: contacts on the other pins still reach the guest. */
+    if (status == 0 || status >= 5) {
+        if (status == 0 && msm5xxx_ma5_device_irq(&s->ma5_device)) {
             s->ma5_gpio_pending[r[MA5R_PIN] >> 4] |= 1u << (r[MA5R_PIN] & 15);
         }
         for (unsigned bank = 0; bank < 3; bank++) {
-            parent |= (s->ma5_gpio_pending[bank] &
+            unsigned own = status && bank == r[MA5R_PIN] >> 4 ? 1u << (r[MA5R_PIN] & 15) : 0;
+
+            parent |= (s->ma5_gpio_pending[bank] & ~own &
                        msm5xxx_poc_backing_read(s->rex_irq_backing,
                                                 0x24 + bank * 4, 2)) != 0;
         }
@@ -384,6 +387,7 @@ void msm5xxx_poc_ma5_irq_update(MSM5xxxPOCMachineState *s)
             s->ma5_parent_pending |= r[MA5R_MASK];
         }
     }
+    s->ma5_irq_qualified = status == 0 || parent;
     parent = s->ma5_irq_qualified &&
              (s->ma5_parent_pending & r[MA5R_MASK] &
               msm5xxx_poc_backing_read(s->rex_irq_backing, 0x18, 2));

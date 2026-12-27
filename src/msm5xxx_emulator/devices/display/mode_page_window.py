@@ -112,3 +112,24 @@ class ModePageWindow:
                 'qualified': bool(self.secondary_sequence), 'enabled': None, 'column_offset': None,
                 'rejection': None, 'port': self.secondary_port, 'sequence': self.secondary_sequence,
                 'detection': 'mode-page-window-writers'}
+
+
+class PortPageWindow(ModePageWindow):
+    """The same controllers, each on its own chip select: commands at its port, data two bytes up."""
+    geometry_source = 'runtime:port-page-window'
+    protocol = 'port-page-window-rgb565'
+    main_port, secondary_port = 0x02000000, 0x02C00000
+
+    def write(self, address, size, value):
+        port = address & ~2
+        if port not in (self.main_port, self.secondary_port):
+            return False, None
+        self.mode = address >> 1 & 1
+        if size not in (1, 2) or not 0 <= value < 1 << 8 * size:
+            return True, None
+        if port == self.secondary_port:
+            if size == 1:
+                self._outside(value)
+        elif size == self.mode + 1:
+            return True, self._pixel(value) if self.mode else self._command(value)
+        return True, None

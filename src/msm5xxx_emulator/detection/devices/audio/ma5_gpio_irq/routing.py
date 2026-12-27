@@ -1,6 +1,30 @@
 from __future__ import annotations
+import re
 from msm5xxx_emulator.detection.contracts import fields_match
 from .task_signal import task_signal_route
+
+# A debug build may print between the two initializer calls.
+_MESSAGE = re.compile(rb'\x20\x88\x01\x28(.)\xdc.\x48\x3b\x1c\x00\x22\x00\x21(?:.\x30)?.[\xf0-\xf7].[\xf8-\xff]', re.DOTALL)
+
+
+def _boot_calls(image: bytes, parent_init: int, gpio_init: int) -> list[tuple[int, int]]:
+    """Start and size of each parent initializer call followed by the GPIO one."""
+    from . import facts_for
+    target = facts_for(image).thumb_call_target
+    found = []
+    for match in re.finditer(rb'(?=.[\xf0-\xf7].[\xf8-\xff])', image, re.DOTALL):
+        call = match.start()
+        if call & 1 or target(call) != gpio_init:
+            continue
+        for first in (call - 4, call - 22, call - 24):
+            if first < 0 or target(first) != parent_init:
+                continue
+            between = _MESSAGE.fullmatch(image, first + 4, call)
+            # The level check skips the message, so both ways reach the second call.
+            if first == call - 4 or between and between.start(1) + 4 + between[1][0] * 2 == call:
+                found.append((first, call + 4 - first))
+    return found
+
 
 def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[tuple]) -> dict:
     from . import _boot_copy, _check, _direct_accessor, _indirect_call_chain, _mapping, _one, _pointer, _span, facts_for, re, struct
@@ -82,14 +106,9 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
     error_pointer = parent_reg['literals'][error_offset]
     _check(0 <= error_pointer < len(image), 'parent-error-literal-unmapped')
     nor.extend([[other_exception, 2],[error_pointer, 1]])
-    boot_calls = []
-    for match in re.finditer(rb'(?=.[\xf0-\xf7].[\xf8-\xff])', image, re.DOTALL):
-        call = match.start()
-        if (call >= 4 and not call & 1 and facts_for(image).thumb_call_target(call) == init['entry'] and facts_for(image).thumb_call_target(call - 4) ==
-            parent_init['entry']):
-            boot_calls.append(call - 4)
+    boot_calls = _boot_calls(image, parent_init['entry'], init['entry'])
     _check(len(boot_calls) == 1, 'init-caller-none-or-ambiguous')
-    nor.append([boot_calls[0], 8])
+    nor.append(list(boot_calls[0]))
     index = struct.unpack_from('<H', image, init['entry'] + 0x9C)[0] & 255
     _check(0 < index < 31, 'parent-index-unmatched')
     descriptor = parent_table + index * 28
@@ -202,6 +221,15 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
         installers.append((install, { 'profile': 'direct-install-no-flag-v1', 'entry': install['entry'], 'pin': pin, 'polarity_argument': 0, 'trigger_argument':
             0, 'installed_flag': None, 'installed_value': None, 'direct_callback': isr['entry'] | 1, 'deferred_callback': None, 'direct_gate': None,
             'deferred_gate': None, },[],[]))
+    for install in scanned['install_switch']:
+        pin = install['pins'][0x26]
+        if (install['calls'][0x28] != registrar['entry'] or install['literals'][0x14] != isr['entry'] | 1
+                or not 0 <= pin < 48):
+            continue
+        active = install['literals'][2] + 1
+        installers.append((install, {'profile': 'switch-install-direct-v1', 'entry': install['entry'], 'pin': pin, 'polarity_argument': 0,
+            'trigger_argument': 0, 'installed_flag': active, 'installed_value': 1, 'direct_callback': isr['entry'] | 1,
+            'deferred_callback': None, 'direct_gate': None, 'deferred_gate': None}, [], [[active, 1]]))
     if signalled:
         sense, callback = signalled['sense'], signalled['callback']
         _check(sense['literals'][0x28] == table and sense['calls'][0x16] == lock and sense['calls'][0x48] == unlock, 'sense-table-linkage')
@@ -257,6 +285,8 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
     bound_calls[install['entry']] = ({0x2A, 0x46} if installation['deferred_callback'] is not None else {6, 0x14 })
     if installation['profile'] == 'direct-install-no-flag-v1':
         bound_calls[install['entry']] = set(install['calls']) if signalled else {2, 14} if install['size'] == 22 else {2, 0x1E, 0x26, 0x30}
+    if installation['profile'] == 'switch-install-direct-v1':
+        bound_calls[install['entry']] = set(install['calls'])
     for companion in extra:
         bound_calls[companion['entry']] = ({4} if companion['size'] == 22 else set(companion['calls']))
     bound_calls[soc['entry']] = ({0x34, 0x94, 0xB8, 0xF4, 0x10C, 0x14A, 0x162} if soc['size'] == 392 else ({0x3E, 0x9E, 0xC2, 0xFE, 0x116, 0x178, 0x190} if soc['size']
@@ -287,7 +317,7 @@ def _route(image: bytes, audio: dict, init: dict, scanned: dict, layouts: list[t
                    'installed_gpio_dispatcher': gpio_entry | 1,
                    'dispatcher': soc['entry'], 'registrar': parent_reg['entry'],
                    'initializer': parent_init['entry'], 'gpio_initializer': init['entry'],
-                   'adjacent_boot_registration': boot_calls[0],
+                   'adjacent_boot_registration': boot_calls[0][0],
                    'exception_registrar': exception['entry'],
                    'exception_callback_slot': exception['literals'][0] + exception_offset,
                    'installed_soc_dispatcher': soc['entry'] | 1},
@@ -316,7 +346,7 @@ def find_ma5_gpio_irq_candidate(image: bytes, audio_candidate: object) -> dict:
         return {**rejected, 'reject_reason': 'audio-class-irq-unverified'}
     try:
         scanned = {role: _scan(image, role) for role in ('gpio_init', 'gpio_register', 'soc_dispatch', 'parent_init', 'chip_isr', 'install_conditional',
-            'install_sense', 'install_direct', 'install_inline')}
+            'install_sense', 'install_direct', 'install_inline', 'install_switch')}
         layouts = _layouts(image)
         candidates, reasons = [],[]
         for init in scanned['gpio_init']:

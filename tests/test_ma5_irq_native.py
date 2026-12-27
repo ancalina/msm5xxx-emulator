@@ -175,6 +175,14 @@ int main(void) {
         msm5xxx_poc_ma5_irq_update(&s);
         assert(!cpu_level && !s.ma5_gpio_pending[0] && s.ma5_irq_gate_status);
     }
+    /* Without the MA5 handler, an enabled contact on another pin still interrupts; the MA5 pin does not. */
+    setup(&s,22); put(s.ma5_irq_route[MA5R_INSTALLED],0,1);
+    msm5xxx_poc_backing_write(s.rex_irq_backing,0x24,8,2);
+    s.ma5_gpio_pending[1]=0x40; msm5xxx_poc_ma5_irq_update(&s); assert(!cpu_level);
+    s.ma5_gpio_pending[0]=0x10; msm5xxx_poc_ma5_irq_update(&s); assert(!cpu_level); /* not enabled */
+    s.ma5_gpio_pending[0]=8; msm5xxx_poc_ma5_irq_update(&s);
+    assert(cpu_level && s.ma5_irq_gate_status && msm5xxx_poc_ma5_irq_read(&s,4,2)==0x2000);
+    msm5xxx_poc_ma5_irq_write(&s,8,8,2); msm5xxx_poc_ma5_irq_write(&s,4,0x2000,2); assert(!cpu_level);
     setup(&s,5); msm5xxx_poc_ma5_trigger_write(&s,0,0x20,2);
     assert(!cpu_level && msm5xxx_poc_ma5_trigger_read(&s,0,2)==0x20);
     msm5xxx_poc_ma5_trigger_write(&s,0,0,2); assert(cpu_level);

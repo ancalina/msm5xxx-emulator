@@ -8,6 +8,9 @@ PRIMARY_FSD_AMD_X16_WRITER_PREFIX = bytes.fromhex("f0b5544b8f181b68ff3381339c696
 PRIMARY_FSD_AMD_X16_WRITER_SIZE = 0x152
 PRIMARY_FSD_AMD_X16_WRITER_CALLS = (0x4A,)
 PRIMARY_FSD_AMD_X16_WRITER_HASH = ("4e6e8bf7a24612fe68352426367bc562796e239f8e9148153aed31c7eb7e7769")
+# The same writer with its status poll inline: prefix, size, hash without the literal pool.
+PRIMARY_FSD_AMD_X16_INLINE_WRITER = (bytes.fromhex("f0b44b4c8f18236880335d6b6d00af4200d952e0"), 0x12E,
+    "5e001eb4d95eceaaadc03d52caa144412dbc512fb5f286400814bae909945e1e")
 ADJACENT_AMD_X16_WRITER_PREFIX = bytes.fromhex("f7b5041c161c86b07df08cf88a4f0125b989ad032943b981b9893a681180")
 ADJACENT_AMD_X16_WRITER_SIZE = 0x23C
 ADJACENT_AMD_X16_WRITER_CALLS = (0x08, 0x22, 0x28, 0xC8, 0xF0, 0x10A, 0x144, 0x168, 0x182, 0x1BA, 0x1DE, 0x1F8, 0x210, 0x22A,)
@@ -176,6 +179,29 @@ def flash_id_for_size(size: int) -> int | None:
             return device_id
     return None
 
+def _primary_fsd_amd_x16_inline_writer_at(image: bytes, position: int) -> bool:
+    size, expected = PRIMARY_FSD_AMD_X16_INLINE_WRITER[1:]
+    return position + size <= len(image) and _normalized_thumb_sha256(image, position, size) == (expected, ())
+
+def _fsd_part_list(image: bytes, flash_id_address: int) -> tuple[int, ...]:
+    """The zero-ended part list in front of the ID routine, which startup may copy to RAM."""
+    from . import PRIMARY_FSD_AMD_X16_ID_ROUTINE, find_all, struct
+    routine = flash_id_address
+    if routine >= len(image):
+        copies = find_all(image, PRIMARY_FSD_AMD_X16_ID_ROUTINE)
+        if len(copies) != 1:
+            return ()
+        routine = copies[0]
+    if routine < 12 or not image.startswith(PRIMARY_FSD_AMD_X16_ID_ROUTINE, routine) or image[routine - 4:routine] != bytes(4):
+        return ()
+    parts = []
+    for at in range(routine - 8, max(-1, routine - 72), -4):
+        part, = struct.unpack_from("<I", image, at)
+        if not part:
+            return tuple(parts)
+        parts.append(part)
+    return ()
+
 def _primary_fsd_amd_x16_writer_at(image: bytes, position: int) -> bool:
     from . import PRIMARY_FSD_AMD_X16_WRITER_CALLS, PRIMARY_FSD_AMD_X16_WRITER_HASH, PRIMARY_FSD_AMD_X16_WRITER_PREFIX, PRIMARY_FSD_AMD_X16_WRITER_SIZE, facts_for, hashlib
     if (position < 0 or position + PRIMARY_FSD_AMD_X16_WRITER_SIZE > len(image) or image[position:position + len (PRIMARY_FSD_AMD_X16_WRITER_PREFIX)] !=
@@ -185,13 +211,15 @@ def _primary_fsd_amd_x16_writer_at(image: bytes, position: int) -> bool:
 
 def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, flash_size: int,) -> tuple[int, int, int, int, int] | None:
     """Return a uniquely linked writable primary x16 NOR tail profile."""
-    from . import PAGE, PRIMARY_FSD_AMD_X16_ID_ROUTINE, PRIMARY_FSD_AMD_X16_WRITER_PREFIX, _primary_fsd_amd_x16_writer_at, find_all, struct
+    from . import PAGE, PRIMARY_FSD_AMD_X16_WRITER_PREFIX, _primary_fsd_amd_x16_writer_at, find_all, struct
     if (b"fsd_amd.c\0" not in image or flash_id_address is None or flash_size <= 0 or flash_size > len(image)):
         return None
     writers = [position for position in find_all(image, PRIMARY_FSD_AMD_X16_WRITER_PREFIX) if _primary_fsd_amd_x16_writer_at(image, position)]
+    writers += [position for position in find_all(image, PRIMARY_FSD_AMD_X16_INLINE_WRITER[0]) if _primary_fsd_amd_x16_inline_writer_at(image, position)]
     if len(writers) != 1:
         return None
     writer = writers[0]
+    parts = _fsd_part_list(image, flash_id_address)
     profiles: list[tuple[int, int, int, int, int]] = []
     for reference in find_all(image, struct.pack("<I", writer | 1)):
         descriptor = reference - 0x1C
@@ -204,13 +232,16 @@ def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, fla
         manufacturer, device = device_id & 0xFFFF, device_id >> 16
         base, size = base_words * 2, usable_words * 2
         if (reserved != 0 or device_control_options != 1 or functions[2] != writer | 1 or any(not pointer & 1 or pointer & ~1 >= flash_size for pointer in
-            functions) or name_end < name_address + 4 or any(not 0x21 <= byte <= 0x7E for byte in image[name_address:name_end]) or manufacturer in (0, 0xFFFF)
+            functions) or name_end < name_address + 4 or any(not 0x20 <= byte <= 0x7E for byte in image[name_address:name_end]) or manufacturer in (0, 0xFFFF)
             or device in (0, 0xFFFF) or base <= 0 or size <= 0 or base + size != flash_size):
             continue
         geometries: list[tuple[int, int]] = []
-        for sector_count in range(1, min(512, (descriptor - 8) // 4) + 1):
-            entry = descriptor - 8 - sector_count * 4
-            if (struct.unpack_from("<2I", image, entry) != (name_address, sector_count)):
+        # A list of several parts reserves the same table size for each.
+        for table_size in range(1, min(512, (descriptor - 8) // 4) + 1):
+            entry = descriptor - 8 - table_size * 4
+            name, sector_count = struct.unpack_from("<2I", image, entry)
+            if (name != name_address or not 0 < sector_count <= table_size or len(parts) == 1 and sector_count != table_size
+                    or any(image[entry + 8 + sector_count * 4:descriptor])):
                 continue
             sectors = struct.unpack_from(
                 f"<{sector_count}I", image, entry + 8
@@ -222,8 +253,7 @@ def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, fla
         if len(geometries) != 1:
             continue
         entry, sector_size = geometries[0]
-        if (flash_id_address < 12 or struct.unpack_from("<3I", image, flash_id_address - 12) != (0, entry, 0) or image[flash_id_address: flash_id_address + len(PRIMARY_FSD_AMD_X16_ID_ROUTINE)]
-            != PRIMARY_FSD_AMD_X16_ID_ROUTINE):
+        if entry not in parts:
             continue
         profiles.append((base, size, sector_size, manufacturer, device))
     return profiles[0] if len(profiles) == 1 else None

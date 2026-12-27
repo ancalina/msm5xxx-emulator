@@ -183,11 +183,18 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
             found.append(strobed)
             continue
         index = facts_for(image).thumb_call_target(select + 0x1e)
+        # The waiters keep their byte in r7, or save more registers first.
         status = facts_for(image).thumb_call_target(wait + 0xa)
-        if (index is None or status is None or status != facts_for(image).thumb_call_target(empty + 8)):
+        if status is None or status != facts_for(image).thumb_call_target(empty + 8):
+            status = facts_for(image).thumb_call_target(wait + 6)
+            if status is None or status != facts_for(image).thumb_call_target(empty + 4):
+                continue
+        if index is None:
             continue
         timed = (status - index in (0x1e, 0x20) and write - status == 0x1c and dataread - write == 0x7c)
-        direct = (status - index in (0x12, 0x14) and write - status == 0x14 and dataread - write == 0x34)
+        # A driver with a fill routine keeps it between the block writer and the reader.
+        filled = (status - index == 0x14 and write - status == 0x14 and dataread - write == 0x50)
+        direct = filled or (status - index in (0x12, 0x14) and write - status == 0x14 and dataread - write == 0x34)
         if not (timed or direct):
             continue
         delay = None
@@ -201,17 +208,17 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
             call = match.start()
             if (call & 1 or call < 0x18 or call + 14 > len(image) or facts_for(image).thumb_call_target(call) != check):
                 continue
-            immediates = ((-0x18, 0x2004), (-0x12, 0x2080), (-0xc, 0x2000)) if timed else ((-0x12, 0x2004), (- 0xc, 0x2080), (-6, 0x2000))
-            calls = (-0x16, -0x10, -0xa) if timed else (-0x10, -0xa, -4)
+            immediates = ((-0x18, 0x2004), (-0x12, 0x2080), (-0xc, 0x2000)) if timed or filled else ((-0x12, 0x2004), (- 0xc, 0x2080), (-6, 0x2000))
+            calls = (-0x16, -0x10, -0xa) if timed or filled else (-0x10, -0xa, -4)
             count_compare = struct.unpack_from('<H', image, call + 0xa)[0]
             count_register = count_compare >> 8 & 7
             if (all(struct.unpack_from('<H', image, call + off)[0] == op for off, op in immediates) and count_compare & 0xf8ff == 0x280a and struct.unpack_from('<H',
                 image, call + 8)[0] == (0x3001 | count_register << 8) and[facts_for(image).thumb_call_target(call + off) for off in calls] ==[index, write,
-                write] and conditional_target(call + 0xc, 3) == call - (0x18 if timed else 0x12)):
+                write] and conditional_target(call + 0xc, 3) == call - (0x18 if timed or filled else 0x12)):
                 resets.append(call)
         if len(resets) != 1:
             continue
-        blocks = [write + 0x3c, write + 0x68] if timed else[write + 0x28]
+        blocks = [write + 0x3c, write + 0x68] if timed else [write + 0x28, write + 0x44] if filled else [write + 0x28]
         load, advance, store = (struct.unpack_from('<H', image, off)[0] for off in (blocks[0] - 4, blocks[0] - 2, blocks[0]))
         source_reg = load >> 3 & 7
         if (load & 0xffc0 != 0x7800 or load & 7 != store & 7 or advance != (0x3001 | source_reg << 8) or store & 0xf800 != 0x7000 or (timed and struct.unpack_from('<H',
@@ -227,7 +234,7 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
         needed = ({'write_0': index + 0x12, 'read_0': status + 0x10, 'write_2': write + 0x12, 'read_2': dataread + 0x10} if timed else {'write_0': index + 0xa,
             'read_0': status + 0xa, 'write_2': write + 0xa, 'read_2': dataread + 0xa})
         for c in _transport_clusters(image):
-            if c['base'] not in ((0x02840000, 0x02c00000) if timed else (0x02c00000,)):
+            if c['base'] not in ((0x02840000, 0x02c00000) if timed else (0x02800000,) if filled else (0x02c00000,)):
                 continue
             sites = {f'{kind}_{port}': [int(s['offset']) for s in c['sites']
                      if s['kind'] == kind and s['port_offset'] == port]
@@ -239,7 +246,7 @@ def _ma5_alternate_readback(image: bytes) -> list[dict[str, object]]:
                 'temporary-evidence-gated', 'base': c['base'], 'data_offset': 2, 'sites': sites, 'block_write_offsets': blocks, 'structural_evidence': {
                 'transport_class': ('alternate-reset-readback-v1' if timed else 'alternate-direct-reset-readback-v1'), 'entries': {'check': check, 'read': read,
                 'select': select, 'index': index, 'status': status, 'write': write, 'dataread': dataread, 'reset_check': resets[0]}, 'context_pointer': context,
-                'context_word_offset': 0 if timed else 4, 'default_ranges':[[0xc0, 0xd0, 0x60],[0xd0, 0xe0, 0x3c]]}, 'ram_dependencies':[[context, 4 if timed
+                'context_word_offset': 0 if timed or filled else 4, 'default_ranges':[[0xc0, 0xd0, 0x60],[0xd0, 0xe0, 0x3c]]}, 'ram_dependencies':[[context, 4 if timed
                 else 8],[direction, 8]], 'nor_dependencies':[[check, 0x46],[read, 0x90],[select, 0x30],[empty, 0x40],[wait, 0x40],[resets[0] - 0x18, 0x24],[int(c['begin']),
                 int(c['end']) - int(c['begin'])]] + ([[delay, 2]] if delay is not None else[]) +[[((off + 4) & ~3) + (struct.unpack_from('<H', image, off)[0] &
                 255) * 4, 4] for off in (read + 4, select, *(ref[0] for ref in direction_refs))]})
