@@ -18,7 +18,7 @@ class BytePairWindow:
         self._pixels = bytearray(self.frame)
         self._command = self._high = None
         self._window = {0xF4: origin, 0xF5: 0, 0xF6: origin + width - 1, 0xF7: height - 1}
-        self._x = self._y = 0
+        self._x = self._y = None
         self._dirty = False
 
     def owns(self, address: int) -> bool:
@@ -35,6 +35,9 @@ class BytePairWindow:
         if size != 1:
             return
         if address != self.port:
+            # Before a RAM write command these are registers of another controller on the same port.
+            if self._x is None:
+                return
             if self._high is None:
                 self._high = value
             else:

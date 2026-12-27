@@ -27,6 +27,17 @@ class BytePairWindowTests(unittest.TestCase):
                       fixture(commands=(0xF4, 8, 0xF5, 0, 0xF6, 9, 0xF7, 63, 0xF9)), fixture()[:0x120]):
             self.assertIsNone(find_bytepair_window(image))
 
+    def test_ignores_data_before_the_ram_write_command(self):
+        panel = BytePairWindow(PORT, 96, 64, 8)
+        # An index-register controller on the same port: index pair, then a value or pixels.
+        for index, data in ((0x16, b'\x67\x08'), (0x22, b'\xff' * (96 * 64 * 2))):
+            panel.write(PORT, 1, 0)
+            panel.write(PORT, 1, index)
+            for value in data:
+                panel.write(PORT + 2, 1, value)
+        panel.flush()
+        self.assertEqual((panel.committed, panel.sequence, any(panel.frame)), (False, 0, False))
+
     def test_pixels_window_and_power(self):
         panel = BytePairWindow(PORT, 96, 64, 8)
         def command(*values):
