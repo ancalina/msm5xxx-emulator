@@ -9,6 +9,7 @@ from msm5xxx_emulator.detection.registry import device_domain
 from msm5xxx_emulator.detection.devices.storage import banked_nor, selection
 from msm5xxx_emulator.detection.devices.storage.banked_nor import find_banked_nor, prepare
 from msm5xxx_emulator.detection.devices.storage.upper_nor import _UPPER_X16_ERASE_COMMAND
+from thumb_image import ThumbImage
 
 capture_layout = device_domain('memory.capture').capture_layout
 MAPPER, ERASER, DESCRIPTOR = 0x1000, 0x2000, 0x3000
@@ -55,6 +56,23 @@ def split_firmware(*, ident=0x00840098, words=0x700000, check=0x1002, erase=True
     if erase:
         image[ERASER + 0x26:ERASER + 0x26 + len(banked_nor._NV_ERASE)] = banked_nor._NV_ERASE
     image[DESCRIPTOR:DESCRIPTOR + 20] = struct.pack("<5I", ident, 0, 1, words, 0x200000)
+    return bytes(image)
+
+
+def shared_firmware(*, words=0x240000, length=0x1C0000, sectors=0x38, ident=0x00950098, records=1, erase=True):
+    """One chip: the device record sits in initialized data behind the start-up copy."""
+    image = ThumbImage(0x4000)
+    image.startup_copy(0x1000, 0x2000, 0x01000000, 0x400)
+    struct.pack_into("<2I", image, 0x110C, 0x01000400, 0x8000)  # zero fill behind the copied data
+    if erase:
+        image[ERASER + 0x1000:ERASER + 0x1000 + len(banked_nor._SHARED_ERASE)] = banked_nor._SHARED_ERASE
+    for index in range(records):
+        at, record = 0x3800 + index * 0x80, 0x100 + index * 0x100
+        image.code(at, "004a00210048004b1160186011717047")
+        for offset, register, value in ((0, 0x40, 0x01000300), (4, 0x44, 0x01000000 + record), (6, 0x48, 0x01000308)):
+            image.literal(at + offset, at + register, value)
+        struct.pack_into("<3I", image, 0x2000 + record, 0x1234, sectors, 0x10000)
+        struct.pack_into("<5I", image, 0x2000 + record + 0xE8, ident, 0, 1, words, length)
     return bytes(image)
 
 
@@ -121,6 +139,25 @@ class BankedNorTests(unittest.TestCase):
             self.assertEqual(banked_nor.standalone_upper(upper, None), upper)
             with self.assertRaises(ValueError):
                 banked_nor.standalone_upper((0x02800000, *upper[1:]), data)
+
+    def test_one_shared_chip_comes_from_its_device_record(self):
+        image = shared_firmware()
+        self.assertEqual([tuple(chip.values()) for chip in find_banked_nor(image)], [(0, 0x800000, 0x480000, 0x98, 0x95)])
+        # It says nothing about RAM, unlike the mapped chips.
+        base, _, _, _ = capture_layout(image, None, "MSM5000", 0, None, None, "firmware", [])
+        self.assertNotEqual(base, banked_nor.RAM_BASE)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(prepare(config(ram_base=0x400000), image, image, root, root, 0), ("", (), None))
+            fragment, drives, data = prepare(config(ram_base=0x1000000), image, image, root, root, 0)
+            self.assertEqual((fragment, len(drives), data), (",banked-nor=0:800000:480000:98:95", 2, 0x480000))
+
+    def test_other_shared_records_are_rejected(self):
+        for changes in ({"words": 0x200000}, {"length": 0x1C8000}, {"sectors": 0x37}, {"ident": 0xFFFF0098}, {"records": 0},
+                        {"records": 2}, {"erase": False}):
+            with self.subTest(changes):
+                self.assertIsNone(find_banked_nor(shared_firmware(**changes)))
+        self.assertIsNone(find_banked_nor(shared_firmware()[:0x21F0]))
 
     def test_state_seeds_user_data_only_and_persists(self):
         image = firmware()

@@ -7,11 +7,16 @@ eraser compares the address with each bank base to place its unlock cycles.
 A second driver pair gives the same chips: the filesystem driver checks both
 mapped ranges itself, and the NV driver owns the range below them. The NV
 eraser takes its unlock base from the chip that holds the address.
+
+A third driver has one chip only: code and filesystem share it, and the
+filesystem range comes from the device record in initialized RAM data.
 """
+import re
 import struct
 from ...facts import facts_for
 from ...signatures import find_all
 from .device_bank_nor import find_device_bank_nor
+from ...layout_queries import find_linker_layout
 from .upper_nor import _UPPER_X16_ERASE_COMMAND, _UPPER_X16_MAPPER_PREFIX
 
 RAM_BASE = 0x01800000
@@ -26,6 +31,11 @@ _RANGE_CHECK = bytes.fromhex("0849411803235b05994200d204e0054940188b10d84201d201
 _NV_RANGE = bytes.fromhex("07235b059c4203d309235b059c420ad3")
 _NV_ERASE = bytes.fromhex("01231b069c4200d31f1c5520400115218901ce19c519aa2169815522b282802068816981b28230212180")
 _NV_BASE, _NV_SIZE = 0x00E00000, 0x00400000
+# AA to base + AAA, 55 to base + 554, 80, AA, 55, then 30 to the sector
+_SHARED_ERASE = bytes.fromhex("aa2419682701c9194c81552515261968b60189198d821a688021d21951811968c9194c8119688919"
+                              "8d82302101808021")
+# state = {0, 0}; *active = record
+_SHARED_RECORD = re.compile(rb".\x4a\x00\x21(.)\x48.\x4b\x11\x60\x18\x60\x11\x71\x70\x47", re.S)
 _FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw")
 
 
@@ -104,9 +114,31 @@ def _split_driver_nor(image):
     return None if identity is None else _chips(_NV_BASE, 0, identity)
 
 
+def _shared_chip_nor(image):
+    """One chip whose tail is the filesystem range of the driver's device record."""
+    if len(find_all(image, _SHARED_ERASE)) != 1:
+        return None
+    records, chips = {facts_for(image).thumb_literal_value(match.start(1), 0)
+                      for match in _SHARED_RECORD.finditer(image) if not match.start() & 1}, []
+    for record in records - {None}:
+        # name, sector count, sector sizes up to +E8, then the identity block
+        layout = find_linker_layout(image, required_span=(record, 0xFC))
+        at = layout.data_source + record - layout.data_target if layout else -1
+        if not 0 <= at <= len(image) - 0xFC:
+            continue
+        count, first = struct.unpack_from("<2I", image, at + 4)
+        identity, reserved, banks, words, length = struct.unpack_from("<5I", image, at + 0xE8)
+        data, end = words * 2, (words + length) * 2
+        if (first == 0x10000 and count * first == length * 2 and 0 < data and not data & 0xFFFF and not end & end - 1
+                and end <= 0x01000000 and (reserved, banks) == (0, 1) and identity & 0xFF00FF00 == 0
+                and identity & 0xFFFF and identity >> 16):
+            chips.append(dict(base=0, size=end, data=data, id0=identity & 0xFFFF, id1=identity >> 16))
+    return tuple(chips) if len(chips) == 1 else None
+
+
 def find_banked_nor(image):
     """Return the chip list, or None unless mapper and eraser agree."""
-    split = _split_driver_nor(image)
+    split = _split_driver_nor(image) or _shared_chip_nor(image)
     if split is not None:
         return split
     mappers = [ranges for at in find_all(image, _UPPER_X16_MAPPER_PREFIX)
