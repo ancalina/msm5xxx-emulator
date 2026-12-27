@@ -105,11 +105,35 @@ def called_fixture(entry_mode=0x30, start='0c020443', port='0227', width=0x80):
     return bytes(image)
 
 
+def split_fixture(modes=(0x30,), corner='cc18013c24020c43', port='0227'):
+    """The setter forms the port per register and takes a height; another routine sets the entry mode."""
+    image = ThumbImage(0x600)
+    def register(index, code):
+        return f'{index:02x}24{port}3f063c80{code}7c80'
+    image.code(0x100, 'f0b5' + register(0x16, '14020443') + register(0x17, corner) + register(0x21, '0c020443')
+               + '22243c80f0bd')
+    for index, mode in enumerate(modes):
+        image.code(0x200 + index * 0x40, f'f0b502273f0605243c80{mode:02x}247c80f0bd')
+    image.code(0x300, 'f0b502273f06002500240020788001342404240c802cf9db01352d042d0ca02df2dbf0bd')
+    return bytes(image)
+
+
 class CalledWindowDetectorTest(unittest.TestCase):
     def test_size_and_ports_come_from_code(self):
         panel = writer.find_called_gram_window(called_fixture())
         self.assertEqual([panel[key] for key in ("width", "height", "columns", "rows", "command_port", "data_port")],
                          [128, 160, 128, 160, 0x02000000, 0x02000002])
+
+    def test_size_arguments_and_a_separate_mode_routine(self):
+        panel = writer.find_called_gram_window(split_fixture())
+        self.assertEqual([panel[key] for key in ("width", "height", "command_port")], [128, 160, 0x02000000])
+
+    def test_unsettled_mode_or_window_is_rejected(self):
+        for changes in ({'modes': ()}, {'modes': (0,)}, {'modes': (0x30, 0x38)}, {'corner': 'cc1824020c43'}, {'port': '0327'}):
+            with self.subTest(changes):
+                self.assertIsNone(writer.find_called_gram_window(split_fixture(**changes)))
+        for size in (0x130, 0x20C, 0x310):
+            self.assertIsNone(writer.find_called_gram_window(split_fixture()[:size]))
 
     def test_open_evidence_is_rejected(self):
         for image in (called_fixture(entry_mode=0), called_fixture(start='04021443'), called_fixture(port='0327'),

@@ -58,8 +58,10 @@ def find_gram_window(image: bytes) -> dict[str, object] | None:
     return found[0] if len(found) == 1 else None
 
 
-# movs rN, #0x16; strh rN, [port]
-_WINDOW_INDEX = re.compile(rb'\x16[\x20-\x27].\x80', re.S)
+# movs rN, #0x16; optional port = n << k; strh rN, [port]
+_WINDOW_INDEX = re.compile(rb'\x16[\x20-\x27](?:.[\x20-\x27].[\x00-\x07])?.\x80', re.S)
+# movs rN, #5; strh rN, [port]
+_MODE_INDEX = re.compile(rb'\x05[\x20-\x27].\x80', re.S)
 # cmp x, #width; blt; next y as a halfword; cmp y, #height; blt
 _SCREEN_LOOP = re.compile(rb'(.)[\x28-\x2f].\xdb\x01[\x30-\x37].\x04.\x0c(.)[\x28-\x2f].\xdb', re.S)
 
@@ -71,6 +73,19 @@ def _function(facts, entry, registers=None):
 
 def _span(entry, body):
     return entry, max(pc.address for pc in body.instructions) + 2 - entry
+
+
+def _entry_mode(facts, image, command):
+    """Entry mode from the only initializer that programs it on this port."""
+    modes = set()
+    for entry in {_thumb_function_start(image, match.start()) for match in _MODE_INDEX.finditer(image)
+                  if not match.start() & 1}:
+        body = _function(facts, entry)
+        writes = [(use.address, use.value) for use in body.accesses
+                  if use.operation == 'write' and use.width == 2] if body else []
+        modes |= {data for index, data in zip(writes, writes[1:])
+                  if index == (command, 0x05) and data[0] == command + 2}
+    return modes.pop()[1] if len(modes) == 1 else None
 
 
 def find_called_gram_window(image: bytes) -> dict[str, object] | None:
@@ -89,9 +104,12 @@ def find_called_gram_window(image: bytes) -> dict[str, object] | None:
                 continue
             command = writes[-1][0]
             sent = dict(zip((value for _, value in writes[::2]), (value for _, value in writes[1::2])))
+            mode = sent[0x05] if 0x05 in sent else _entry_mode(facts, image, command)
+            # The last two arguments are the far corner or the size.
+            windows = [(x1 << 8 | x0, bottom << 8 | y0, y0 << 8 | x0) for bottom in (y1, y0 + y1 - 1)]
             if ([address for address, _ in writes] == [command + index % 2 * 2 for index in range(len(writes))]
-                    and writes[-1][1] == 0x22 and (sent.get(0x05) or 0) & 0x38 == 0x30
-                    and (sent.get(0x16), sent.get(0x17), sent.get(0x21)) == (x1 << 8 | x0, y1 << 8 | y0, y0 << 8 | x0)):
+                    and writes[-1][1] == 0x22 and (mode or 0) & 0x38 == 0x30
+                    and (sent.get(0x16), sent.get(0x17), sent.get(0x21)) in windows):
                 ports.add(command)
                 spans.add(_span(entry, body))
     if len(ports) != 1:
