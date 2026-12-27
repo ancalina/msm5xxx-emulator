@@ -916,7 +916,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "52643c23c640c97a",
+    "6fe4055b674191de",
     ""
   ],
   [
@@ -2098,22 +2098,22 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "e5111b350752f00f",
+    "4035f892361365fd",
     "static "
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "26c20b56b7890066",
+    "fbdc3d886d84185d",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "550653e6c70403af",
+    "90bcd5b09a74a288",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "c1e539e1354e6f34",
+    "29e3fdfa24eb6a5b",
     ""
   ],
   [
@@ -2224,7 +2224,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "303bfaf02e75b7f2",
+    "8866d6c03caadb2c",
     "static "
   ],
   [
@@ -2240,7 +2240,7 @@
   "\n\nstatic bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s);",
   [
     "msm5xxx-poc-radio-dsp.c",
-    "b47e4358370e16c4",
+    "13e45507a0077cba",
     ""
   ],
   [
@@ -2255,12 +2255,12 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "ed92dee3d5d9f572",
+    "5e4c4ca9d98812e2",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "7a80ef56abeb6c25",
+    "e6c6e84a77324644",
     ""
   ],
   [
@@ -2270,12 +2270,12 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "c15e06fb4a17c181",
+    "7490feb7b718e72c",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "df4215178763afab",
+    "f57785563a6dd4ea",
     ""
   ],
   [
@@ -2290,12 +2290,12 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "f0e265b59e019190",
+    "f8017f66b378f687",
     "static "
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "4d0845b3c7a13565",
+    "72b9eaae92e077db",
     ""
   ],
   [
@@ -2305,17 +2305,17 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "f8a1d366d3da8866",
+    "7778b20450610d64",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "0541bc555b639449",
+    "8a8be983c62ac1a1",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "6dbf93624f996a3f",
+    "6a4fba5f5b006d29",
     ""
   ],
   [
@@ -2380,17 +2380,17 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "65139298a6b0b124",
+    "791ebb0e5282e7ed",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "69a418515fb03b58",
+    "36d1bdd48342901c",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "33a2e2d1208aed6e",
+    "73f4acc71719271a",
     ""
   ],
   [
@@ -2440,7 +2440,7 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "aead1146809f0c7d",
+    "abfe009ec56b3ba3",
     "static "
   ],
   [
@@ -2465,7 +2465,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "2dbae801b09c0cf4",
+    "cc687ea00d8e8628",
     "static "
   ],
   [
@@ -2475,12 +2475,12 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "4ffa33f6906edcf9",
+    "871fc0581b0f4124",
     ""
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "3dc27d2870919d75",
+    "84c8c05857f89f27",
     ""
   ],
   [
@@ -2871,7 +2871,7 @@
   ],
   [
     "msm5xxx-poc-bus.c",
-    "888c46cae9b7234f",
+    "c22cf1a951d8415d",
     "static "
   ],
   [
@@ -3536,7 +3536,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "abeb23b7f3772bbb",
+    "18f1c4458b2a6750",
     ""
   ],
   [
@@ -4525,7 +4525,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "270157145b09014a",
+    "a143a7556083c1a6",
     "static "
   ],
   [
@@ -5340,7 +5340,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "7c94c31a74cb7ca3",
+    "2ab39f065c8348d5",
     "static "
   ],
   [
@@ -5450,7 +5450,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "be80aa8ed8593752",
+    "91265f9a8c1cb4d7",
     "static "
   ],
   [
@@ -5465,7 +5465,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "4c65adbe1aa3f928",
+    "ff17bc065c2cb880",
     "static "
   ],
   [
@@ -5540,7 +5540,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "5bc313e40d3b1a15",
+    "c076a8fa6e92f9d9",
     ""
   ],
   [

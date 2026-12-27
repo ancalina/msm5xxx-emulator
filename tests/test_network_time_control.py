@@ -215,6 +215,21 @@ class NetworkTimeControlTests(unittest.TestCase):
         self.assertTrue(calls[1].args[1]['value'].startswith('10:20:30:'))
         self.assertEqual([c.args[1]['value'] for c in calls[2:]], ['off', 'on'])
 
+    def test_indexed_clock_replaces_epoch_and_preserves_paging(self):
+        monitor = object.__new__(MachineMonitor)
+        monitor.lock = threading.Lock()
+        sync = host_sync_message_hex(1037837100)
+        source = '1:' + sync + ':aa:bb:cc:dd'
+        monitor._command = Mock(side_effect=[source, {}, {}, {}])
+        with patch('msm5xxx_emulator.qemu.network_control.time.sleep'):
+            monitor.update(1700000000, refresh=True, legacy=True)
+        calls = monitor._command.call_args_list
+        new_sync = replace_sync_time(sync, 1700000000)
+        epoch = (int(new_sync, 16) >> 58) & ((1 << 36) - 1)
+        self.assertEqual(calls[0].args[1]['property'], 'legacy-decoder')
+        self.assertEqual(calls[1].args[1]['value'], f'{epoch:x}:{new_sync}:aa:bb:cc:dd')
+        self.assertEqual([c.args[1]['value'] for c in calls[2:]], ['off', 'on'])
+
     def test_service_restored_when_wait_fails(self):
         monitor = object.__new__(MachineMonitor)
         monitor.lock = threading.Lock()

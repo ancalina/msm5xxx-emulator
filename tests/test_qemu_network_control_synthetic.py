@@ -175,6 +175,24 @@ class SyntheticNetworkControlTests(unittest.TestCase):
             self.assertNotEqual(get('decoder-sync-source'), source)
             self.assertEqual(get('virtual-service'), 'on')
             self.assertEqual(get('legacy-search').split(':')[1], 'fa00')
+            from test_legacy_decoder_native import packet
+            paging = ':'.join(packet(kind, 9).hex() for kind in (1, 2, 14, 4))
+            original = '1:' + host_sync_message_hex(1037837100) + ':' + paging
+            put('legacy-decoder', original)
+            monitor.update(1700000000, legacy=True)
+            updated = get('legacy-decoder')
+            epoch, sync, unchanged = updated.split(':', 2)
+            self.assertEqual(unchanged, paging)
+            self.assertEqual(int(epoch, 16), (int(sync, 16) >> 58) & ((1 << 36) - 1))
+            self.assertNotEqual(updated, original)
+            with self.assertRaisesRegex(RuntimeError, 'only change the clock'):
+                put('legacy-decoder', updated.replace(packet(1, 9).hex(), packet(1, 8).hex()))
+            self.assertEqual(get('legacy-decoder'), updated)
+            for invalid in ('1:0', '0:1', '1:100000000', '1:-1', '1:1:1'):
+                with self.assertRaises(RuntimeError):
+                    put('tx-init-probe', invalid)
+            put('tx-init-probe', 'f4240:1312d00')
+            self.assertEqual(get('tx-init-probe'), 'f4240:1312d00')
             for raw in (194, 160, 220):
                 monitor.set_battery_input(0x40, raw)
                 self.assertEqual(get('sbi-battery-input'), f'40:{raw:02x}')

@@ -104,7 +104,7 @@ const MemoryRegionOps msm5xxx_poc_sv130_arm_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
 /* split-source-end: a2bb78ff75e887d1 */
-/* split-source: 888c46cae9b7234f */
+/* split-source: c22cf1a951d8415d */
 
 
 uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
@@ -287,6 +287,8 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
                (s->search1_have_results << 9) | (s->search1_rejected << 10);
     case 0x134:
         return s->search1_position;
+    case 0x270:
+        return s->tx_power_level;
     case 0x264:
         return s->legacy_search_hits;
     case 0x268: {
@@ -464,7 +466,7 @@ uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size)
         return 0;
     }
 }
-/* split-source-end: 888c46cae9b7234f */
+/* split-source-end: c22cf1a951d8415d */
 /* split-source: 93d79db9d9b0bbcf */
 
 

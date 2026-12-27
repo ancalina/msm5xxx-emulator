@@ -824,7 +824,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 52643c23c640c97a */
+/* split-source: 6fe4055b674191de */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -1119,7 +1119,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t traffic_service_option;
     uint64_t traffic_service_requests, traffic_service_rejections, traffic_service_duplicates;
     char *traffic_service_description;
-    uint8_t tx_traffic_bytes[24], tx_traffic_length;
+    uint8_t tx_traffic_bytes[24], tx_traffic_length, tx_traffic_expected;
     bool tx_traffic_open;
     uint8_t decoder_traffic_frame[24];
     uint32_t decoder_traffic_route[8], decoder_traffic_reject_reason;
@@ -1157,7 +1157,7 @@ struct MSM5xxxPOCMachineState {
     uint32_t tx_fifo_mode_base, tx_fifo_writer;
     uint32_t tx_fifo_reject_reason, tx_fifo_reject_pc;
     uint64_t tx_fifo_rejections;
-    uint8_t tx_fifo_bytes[12], tx_fifo_length;
+    uint8_t tx_fifo_bytes[12], tx_fifo_length, tx_power_level;
     bool tx_fifo_enabled, tx_fifo_open, tx_fifo_rejected;
     MSM5xxxPagingStream access_paging;
     uint64_t access_ack_queued, access_ack_encoded, access_ack_rejections;
@@ -1657,7 +1657,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 52643c23c640c97a */
+/* split-source-end: 6fe4055b674191de */
 /* split-source: f59cb72b52c07ddf */
 
 

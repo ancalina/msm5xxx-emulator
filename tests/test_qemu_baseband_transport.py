@@ -75,9 +75,10 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             properties = dict(part.split("=", 1) for part in prop.split(","))
             self.assertEqual(set(properties), {
                 "searcher-register-model", "searcher-register-inputs",
-                "decoder-init-probe",
+                "decoder-register-model", "decoder-init-probe",
                 "decoder-sync-source", "decoder-paging-source"})
             self.assertEqual(properties["searcher-register-model"], "on")
+            self.assertEqual(properties["decoder-register-model"], "on")
             inputs = [int(x, 16) for x in
                       properties["searcher-register-inputs"].split(":")]
             finger = find_finger_transport_profile(image, tick)
@@ -112,7 +113,7 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             zero = {**CELL, "raw_energy": 0}
             zero_prop, zero_reason = qemu_virtual_cell_property(image, config, zero)
             self.assertIsNone(zero_reason)
-            self.assertEqual(zero_prop, prop.replace(f":{CELL['raw_energy']:x},", ":0,", 1))
+            self.assertEqual(zero_prop, prop.replace(f":{CELL['raw_energy']:x}:", ":0:", 1))
             self.assertEqual(CELL, before)
             first_store = find_search1_transport_profile(image, tick)["first_store"]
             changed = bytearray(image)
@@ -296,6 +297,63 @@ class QEMUBasebandTransportTests(unittest.TestCase):
             self.assertEqual(qemu_virtual_cell_property(
                 b"", object(), {**cell, "traffic_frame_hex": frame}),
                 (None, "primary-map-unsupported"))
+
+    def test_encoder_diagnostic_immediate_and_literal(self):
+        import struct
+        from msm5xxx_emulator.detection.devices.baseband.rules.decoder import _tx_frame_diagnostic
+        image = bytearray(32)
+        struct.pack_into('<4H', image, 16, 0xd904, 0x2021, 0x00c0, 0x4901)
+        self.assertEqual(_tx_frame_diagnostic(bytes(image), 0), (2, 0x108))
+        for site in (18, 20):
+            broken = image.copy()
+            broken[site + 1 if site == 18 else site] ^= 1
+            self.assertIsNone(_tx_frame_diagnostic(bytes(broken), 0))
+        struct.pack_into('<3H', image, 16, 0xd903, 0x4902, 0x4801)
+        struct.pack_into('<I', image, 28, 0x109)
+        self.assertEqual(_tx_frame_diagnostic(bytes(image), 0), (0, 0x109))
+        self.assertIsNone(_tx_frame_diagnostic(bytes(image[:22]), 0))
+
+    def test_access_without_traffic_binding(self):
+        from contextlib import ExitStack
+        from unittest.mock import patch
+        projection = device_domain('baseband.transport_projection')
+        config = SimpleNamespace(load_address=0, image_offset=0, rex_tick_address=32,
+                                 flash_size=4096, ram_base=4096, ram_size=4096)
+        scenario = dict(CELL, tx_init_delay_ns=1000000, tx_frame_period_ns=20000000,
+                        access_response_probe=True, access_assignment_code=1,
+                        traffic_decoder_probe=True, allow_receive_only=True)
+        irq = dict(irq_status=4, irq_enable=8)
+        profile = dict.fromkeys(("reader", "init_write", "isr", "position_getter", "roll_isr",
+                                 "sync_consumer", "status_reader", "initializer", "wordcount_address",
+                                 "consumer", "pipeline_cache", "pipeline_layout"), 64)
+        profile.update(accepted=True, mask_tables=(100, 200), shared_search2_profile=dict(
+            irq_callback_slot=4216, callback=96, irq_mask=0x80, **irq))
+        tx = dict(accepted=True, code_dependencies=((40, 16),), ram_dependencies=((4160, 24),),
+                  callback_slot=4160, callback=80, tx_tcb=4200, armed_flag=4224,
+                  counter_address=4240, control_shadow=4244, irq_mask=8, signal10_call=112,
+                  control_helper=120, registrations=(128,), mode_base=4256, fixed_writer=144, **irq)
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(projection, 'find_rex_5ms_sleep_timer', return_value=(0, 32)))
+            for name in ('search1_transport', 'finger_transport', 'decoder_init', 'combiner_clock',
+                         'paging_decoder'):
+                stack.enter_context(patch.object(baseband_rules, f'find_{name}_profile', return_value=profile))
+            stack.enter_context(patch.object(baseband_rules, 'find_tx_frame_profile', return_value=tx))
+            stack.enter_context(patch.object(baseband_rules, 'find_traffic_decoder_profile',
+                                             return_value=dict(accepted=False, reject_reason='unbound')))
+            def bind():
+                return projection.qemu_virtual_cell_property(bytes(4096), config, scenario)
+            props, reason = bind()
+            self.assertEqual(reason, 'access-only:unbound')
+            self.assertIn('tx-init-probe=', props)
+            self.assertIn('access-response-probe=on', props)
+            self.assertNotIn('access-assignment-code=', props)
+            scenario['allow_receive_only'] = False
+            self.assertEqual(bind(), (None, 'unbound'))
+            scenario['allow_receive_only'] = True
+            tx['irq_mask'] = 1
+            props, reason = bind()
+            self.assertEqual(reason, 'receive-only:tx-init-controller-mismatch')
+            self.assertNotIn('tx-init-probe=', props)
 
     def test_traffic_decoder_binding_and_disabled_preservation(self):
         from contextlib import ExitStack

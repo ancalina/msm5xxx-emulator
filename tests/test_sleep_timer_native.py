@@ -36,7 +36,10 @@ typedef struct {} ObjectClass;
 typedef struct {} Error;
 typedef struct {} MemoryRegion;
 typedef struct { bool clock_stopped; int halted; int exited; int kicked; } CPUState;
-typedef struct { CPUState *cpu; bool board_revision_enabled; uint32_t board_revision_address; void *watchdog_timer; uint32_t watchdog_register; } MSM5xxxPOCMachineState;
+typedef struct { CPUState *cpu; bool board_revision_enabled; uint32_t board_revision_address; void *watchdog_timer; uint32_t watchdog_register;
+               bool legacy_cdma, tx_fifo_enabled; MemoryRegion msm; } MSM5xxxPOCMachineState;
+static uint8_t backing[0x800];
+static void *memory_region_get_ram_ptr(MemoryRegion *mr) { return backing; }
 typedef struct { int64_t deadline; void (*cb)(void *); } QEMUTimer;
 typedef struct {
     uint64_t (*read)(void *, hwaddr, unsigned);
@@ -111,6 +114,11 @@ int main(int argc, char **argv) {
     assert(pause_read(NULL, 0, 4) == 0x1000);
     counter_write(&machine, 0, 99, 1);
     assert(counter_read(NULL, 0, 1) == 0 && watchdog_writes == shared_watchdog);
+    assert(backing[0x740] == 0);
+    machine.legacy_cdma = machine.tx_fifo_enabled = true;
+    counter_write(&machine, 0, 99, 1);
+    assert(backing[0x740] == 99 && counter_read(NULL, 0, 1) == 0);
+    assert(watchdog_writes == 2 * shared_watchdog);
     pause_write(NULL, 0, 0, 2);
     assert(!cpu.clock_stopped);
     pause_write(NULL, 0, 10, 2);

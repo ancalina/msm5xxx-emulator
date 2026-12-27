@@ -569,7 +569,7 @@ static bool msm5xxx_poc_private_paging_shape(MSM5xxxPOCMachineState *s,
     return lduw_le_p(code)==0x46f7;
 }
 /* split-source-end: ce8590f701efac7b */
-/* split-source: e5111b350752f00f */
+/* split-source: 4035f892361365fd */
 
 
 void msm5xxx_poc_search1_complete(void *opaque)
@@ -584,15 +584,19 @@ void msm5xxx_poc_search1_complete(void *opaque)
     memcpy(s->search1_results, s->search1_pending_results, sizeof(s->search1_results));
     s->search1_have_results = true;
     s->search1_completions++;
-    msm5xxx_poc_fingers_latch(s);
+    if (s->legacy_cdma) {
+        msm5xxx_poc_legacy_finger_latch(s);
+    } else {
+        msm5xxx_poc_fingers_latch(s);
+    }
     s->search2.status |= 1;
     if (s->search2.dump_enable & 1) {
         s->rex_irq_pending[0] |= s->searcher_irq_mask;
         msm5xxx_poc_rex_irq_update(s);
     }
 }
-/* split-source-end: e5111b350752f00f */
-/* split-source: 26c20b56b7890066 */
+/* split-source-end: 4035f892361365fd */
+/* split-source: fbdc3d886d84185d */
 
 
 
@@ -603,7 +607,8 @@ static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
     MSM5xxxSearch2Parameters parameters;
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
 
-    if (!s->search1_enabled || !s->search2_virtual) {
+    if (!s->search1_enabled || (s->legacy_cdma ?
+        !msm5xxx_poc_legacy_gate(s) : !s->search2_virtual)) {
         return;
     }
     if (size != 1) {
@@ -632,7 +637,12 @@ static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
         }
         return;
     }
-    if (s->search1_sub == 4 && s->search1_config_known &&
+    /* The C80 byte writer goes straight from control (+04) to PN (+18).
+     * The skipped three bytes do not participate in search1_decode. */
+    if (s->legacy_cdma && s->search1_sub == 5 && offset == search1_offsets[8]) {
+        s->search1_sub = 8;
+    }
+    if (!s->legacy_cdma && s->search1_sub == 4 && s->search1_config_known &&
         offset == search1_offsets[8]) {
         static const unsigned config_offsets[] = {4, 8, 12, 20};
         bool same = true;
@@ -672,8 +682,8 @@ static void msm5xxx_poc_search1_register_write(MSM5xxxPOCMachineState *s,
     timer_mod(s->search1_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
                                s->search2_delay_ns);
 }
-/* split-source-end: 26c20b56b7890066 */
-/* split-source: 550653e6c70403af */
+/* split-source-end: fbdc3d886d84185d */
+/* split-source: 90bcd5b09a74a288 */
 
 
 static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
@@ -683,7 +693,8 @@ static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
     uint8_t *backing = memory_region_get_ram_ptr(&s->msm);
 
     msm5xxx_poc_searcher_record_access(s, 0, offset, size, false);
-    if (s->searcher_register_model && s->search1_enabled) {
+    if (s->search1_enabled && (s->legacy_cdma ?
+        msm5xxx_poc_legacy_gate(s) : s->searcher_register_model)) {
         if (offset == 0x30 && size == 2) {
             return s->search1_position & 0xffff;
         }
@@ -699,8 +710,8 @@ static uint64_t msm5xxx_poc_search1_read(void *opaque, hwaddr offset,
     }
     return msm5xxx_poc_backing_read(backing, offset, size);
 }
-/* split-source-end: 550653e6c70403af */
-/* split-source: c1e539e1354e6f34 */
+/* split-source-end: 90bcd5b09a74a288 */
+/* split-source: 29e3fdfa24eb6a5b */
 
 
 static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
@@ -720,11 +731,11 @@ static void msm5xxx_poc_search1_write(void *opaque, hwaddr offset,
     if (offset == 4 && size == 1 && (value & 8) && !s->search1_active) {
         msm5xxx_poc_fingers_latch(s);
     }
-    if (s->searcher_register_model) {
+    if (s->searcher_register_model || s->legacy_cdma) {
         msm5xxx_poc_search1_register_write(s, offset, value, size);
     }
 }
-/* split-source-end: c1e539e1354e6f34 */
+/* split-source-end: 29e3fdfa24eb6a5b */
 /* split-source: d24286cb780a7e56 */
 
 
@@ -1397,7 +1408,7 @@ static void msm5xxx_poc_access_response_reset(MSM5xxxPOCMachineState *s)
     }
 }
 /* split-source-end: 97d9a6f8d8f0e9ec */
-/* split-source: 303bfaf02e75b7f2 */
+/* split-source: 8866d6c03caadb2c */
 
 
 bool msm5xxx_poc_access_response_layout(MSM5xxxPOCMachineState *s)
@@ -1405,6 +1416,11 @@ bool msm5xxx_poc_access_response_layout(MSM5xxxPOCMachineState *s)
     static const uint8_t lengths[MSM5XXX_PAGING_MESSAGES] = {33, 19, 9, 9};
     unsigned i;
 
+    if (s->legacy_cdma) {
+        /* The legacy packet parser already validated Sync, types and CRCs. */
+        return s->legacy_decoder_enabled && s->legacy_sync[2] < 6 &&
+               !memcmp(s->legacy_paging_lengths, lengths, sizeof(lengths));
+    }
     if (!s->decoder_sync_enabled || !s->decoder_paging_enabled ||
         s->decoder_sync_message_length != 26 || s->decoder_sync_message[1] != 1 ||
         s->decoder_sync_message[2] >= 6 ||
@@ -1418,7 +1434,7 @@ bool msm5xxx_poc_access_response_layout(MSM5xxxPOCMachineState *s)
     }
     return true;
 }
-/* split-source-end: 303bfaf02e75b7f2 */
+/* split-source-end: 8866d6c03caadb2c */
 /* split-source: 9efa5ba7e35fea6a */
 
 
@@ -1468,7 +1484,7 @@ static void msm5xxx_poc_tx_fifo_cancel(MSM5xxxPOCMachineState *s)
     s->tx_traffic_open = false;
 }
 /* split-source-end: 8dec9f29dfd7bb93 */
-/* split-source: b47e4358370e16c4 */
+/* split-source: 13e45507a0077cba */
 
 
 static void msm5xxx_poc_tx_fifo_begin(MSM5xxxPOCMachineState *s)
@@ -1476,20 +1492,8 @@ static void msm5xxx_poc_tx_fifo_begin(MSM5xxxPOCMachineState *s)
     if (!s->tx_fifo_enabled) {
         return;
     }
-    if (msm5xxx_poc_guest_u32(s->tx_init_route[1]) != (s->tx_init_route[0] | 1)) {
-        /* Traffic words are not access-channel pieces. */
+    if (s->tx_traffic_open) {
         msm5xxx_poc_tx_fifo_cancel(s);
-        if (s->decoder_traffic_response_enabled &&
-            (s->decoder_traffic_response.pending ||
-             (s->traffic_service_enabled && !s->traffic_service_tx_seen)) &&
-            msm5xxx_poc_tx_traffic_callback(s, msm5xxx_poc_guest_u32(s->tx_init_route[1])) &&
-            msm5xxx_poc_tx_context_ready(s)) {
-            s->tx_traffic_open = s->decoder_traffic_response.pending;
-            if (s->traffic_service_enabled) {
-                s->traffic_service_tx_seen = true;
-            }
-        }
-        return;
     }
     if (s->tx_fifo_open && !s->tx_fifo_rejected) {
         if (s->tx_fifo_length == sizeof(s->tx_fifo_bytes)) {
@@ -1508,7 +1512,7 @@ static void msm5xxx_poc_tx_fifo_begin(MSM5xxxPOCMachineState *s)
     s->tx_fifo_open = true;
     s->tx_fifo_rejected = false;
 }
-/* split-source-end: b47e4358370e16c4 */
+/* split-source-end: 13e45507a0077cba */
 /* split-source: 16be6a9fefca1c75 */
 
 
@@ -1593,7 +1597,7 @@ static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,
         msm5xxx_poc_decoder_bl(s, entry + 0xca, &target) && target == setter;
 }
 /* split-source-end: 7fcd798334f9c3c6 */
-/* split-source: ed92dee3d5d9f572 */
+/* split-source: 5e4c4ca9d98812e2 */
 
 
 static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
@@ -1602,6 +1606,18 @@ static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
     uint8_t code[8];
 
+    if (s->tx_fifo_enabled && (s->decoder_register_model || s->legacy_cdma)) {
+        if (s->legacy_cdma) {
+            return s->tx_init_enabled && s->legacy_decoder_mode == 0x20 &&
+                   s->legacy_rf_tuned && !s->virtual_service_off &&
+                   msm5xxx_poc_legacy_gate(s);
+        }
+        return s->tx_init_enabled && s->decoder_init_active &&
+               !s->virtual_service_off &&
+               (msm5xxx_poc_backing_read(msm, 0xa08, 2) & 0x60) == 0x20 &&
+               !(msm5xxx_poc_backing_read(msm, 0xe8, 2) & 0x20) &&
+               !(msm5xxx_poc_backing_read(msm, 0x2a8, 2) & 0x80);
+    }
     if (!s->tx_init_enabled || !s->decoder_sync_enabled ||
         !s->decoder_init_active ||
         (!s->decoder_paging_started &&
@@ -1683,16 +1699,17 @@ static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s)
     }
     return true;
 }
-/* split-source-end: ed92dee3d5d9f572 */
-/* split-source: 7a80ef56abeb6c25 */
+/* split-source-end: 5e4c4ca9d98812e2 */
+/* split-source: e6c6e84a77324644 */
 
 
 static bool msm5xxx_poc_tx_init_ready(MSM5xxxPOCMachineState *s)
 {
     return msm5xxx_poc_tx_context_ready(s) &&
-        (msm5xxx_poc_backing_read(s->rex_irq_backing, 8, 2) & 8);
+        (msm5xxx_poc_backing_read(s->rex_irq_backing,
+            s->rex_irq_enable_address - s->rex_irq_status_address, 2) & 8);
 }
-/* split-source-end: 7a80ef56abeb6c25 */
+/* split-source-end: e6c6e84a77324644 */
 /* split-source: 56991fc3a0faf9e3 */
 
 
@@ -1717,7 +1734,7 @@ static uint8_t msm5xxx_poc_tx_init_mode(MSM5xxxPOCMachineState *s)
     return tuple[1] <= 1 ? tuple[1] : UINT8_MAX;
 }
 /* split-source-end: 56991fc3a0faf9e3 */
-/* split-source: c15e06fb4a17c181 */
+/* split-source: 7490feb7b718e72c */
 
 
 static uint64_t msm5xxx_poc_tx_fifo_read(void *opaque, hwaddr offset,
@@ -1726,10 +1743,10 @@ static uint64_t msm5xxx_poc_tx_fifo_read(void *opaque, hwaddr offset,
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
 
-    return msm5xxx_poc_backing_read(msm, 0x298 + offset, size);
+    return msm5xxx_poc_backing_read(msm, (s->legacy_cdma ? 0x484 : 0x298) + offset, size);
 }
-/* split-source-end: c15e06fb4a17c181 */
-/* split-source: df4215178763afab */
+/* split-source-end: 7490feb7b718e72c */
+/* split-source: f57785563a6dd4ea */
 
 
 static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
@@ -1737,70 +1754,102 @@ static void msm5xxx_poc_tx_fifo_write(void *opaque, hwaddr offset,
 {
     MSM5xxxPOCMachineState *s = opaque;
     uint8_t *msm = memory_region_get_ram_ptr(&s->msm);
-    uint32_t pc = 0, reason = 0;
-    uint8_t mode;
+    uint32_t reason = 0;
+    /* Mode 1 transmits 24, 12, 6 or 3 bytes, with an odd tail padded.
+     * Both encoders program (3 - rate) in bits 3:2 before the burst. */
+    unsigned mode = s->legacy_cdma ? msm[0x47c] & 0x6c : msm[0x29c] & 0x7c;
+    unsigned expected = (mode & 0x70) == 0x20 ?
+                        sizeof(s->tx_traffic_bytes) >> (3 - ((mode >> 2) & 3)) : 0;
+    bool enabled;
 
-    msm5xxx_poc_backing_write(msm, 0x298 + offset, value, size);
+    if (s->legacy_cdma) {
+        enabled = !(msm[0x4ec] & 0xc) && (msm[0x4b0] & 3) == 1 &&
+                  (msm[0x740] & 2) && msm[0x480] == 6 && msm[0x408] == 3 &&
+                  (msm[0x4f8] & 0x40);
+    } else {
+        /* The GPIO bank can be overlaid by the serial EEPROM. Its output
+         * latch is then separate from the MSM RAM backing. */
+        uint8_t gpio;
+        cpu_physical_memory_read(0x0300067c, &gpio, 1);
+        enabled = (msm[0x2c0] & 0xc) == 4 && (msm[0x2ac] & 3) == 1 &&
+                  (gpio & 0x10);
+    }
+    msm5xxx_poc_backing_write(msm, (s->legacy_cdma ? 0x484 : 0x298) + offset,
+                              value, size);
+    /* Half rate carries access pieces until the forward traffic channel
+     * starts. Latch the programmed rate for this encoder interrupt. */
+    if (s->tx_fifo_open && !s->tx_fifo_rejected && !s->tx_fifo_length &&
+        expected && s->decoder_traffic_enabled && !s->decoder_paging_started) {
+        msm5xxx_poc_tx_fifo_cancel(s);
+        s->tx_traffic_expected = expected;
+        s->tx_traffic_open = true;
+    }
     if (s->tx_traffic_open) {
-        cpu_physical_memory_read(s->tx_fifo_mode_base + 12, &mode, 1);
-        if (offset || size != 2 || mode != 1 || !s->tx_frame_running ||
-            !msm5xxx_poc_tx_context_ready(s) ||
-            !msm5xxx_poc_mmio_access_pc(s, &pc) || pc != s->tx_fifo_writer + 0x16 ||
-            s->tx_traffic_length > sizeof(s->tx_traffic_bytes) - 2) {
+        if (offset || size != 2 || expected != s->tx_traffic_expected || !enabled ||
+            !s->tx_frame_running || !msm5xxx_poc_tx_context_ready(s)) {
             s->decoder_traffic_ack_rejections++;
-            s->tx_traffic_open = false;
-            s->tx_traffic_length = 0;
-            memset(s->tx_traffic_bytes, 0, sizeof(s->tx_traffic_bytes));
+            msm5xxx_poc_tx_fifo_cancel(s);
             return;
         }
-        s->tx_traffic_bytes[s->tx_traffic_length++] = value;
-        s->tx_traffic_bytes[s->tx_traffic_length++] = value >> 8;
-        if (s->tx_traffic_length == sizeof(s->tx_traffic_bytes)) {
-            if (msm5xxx_traffic_response_ack(&s->decoder_traffic_response,
-                    s->tx_traffic_bytes, sizeof(s->tx_traffic_bytes))) {
-                s->decoder_traffic_acks++;
-            } else {
-                s->decoder_traffic_ack_rejections++;
-            }
-            s->tx_traffic_open = false;
-            s->tx_traffic_length = 0;
-            memset(s->tx_traffic_bytes, 0, sizeof(s->tx_traffic_bytes));
+        if (!s->tx_traffic_length) {
+            s->tx_power_level = msm[0x1e4];
         }
+        s->tx_traffic_bytes[s->tx_traffic_length++] = value;
+        if (s->tx_traffic_length < expected) {
+            s->tx_traffic_bytes[s->tx_traffic_length++] = value >> 8;
+        }
+        if (s->tx_traffic_length < expected) {
+            return;
+        }
+        if (expected == sizeof(s->tx_traffic_bytes)) {
+            if (s->traffic_service_enabled) {
+                s->traffic_service_tx_seen = true;
+            }
+            if (s->decoder_traffic_response.pending) {
+                if (msm5xxx_traffic_response_ack(&s->decoder_traffic_response,
+                        s->tx_traffic_bytes, sizeof(s->tx_traffic_bytes))) {
+                    s->decoder_traffic_acks++;
+                } else {
+                    s->decoder_traffic_ack_rejections++;
+                }
+            }
+        }
+        msm5xxx_poc_tx_fifo_cancel(s);
         return;
     }
     if (!s->tx_fifo_enabled || !s->tx_frame_running || !s->tx_fifo_open ||
         s->tx_fifo_rejected) {
         return;
     }
-    cpu_physical_memory_read(s->tx_fifo_mode_base + 12, &mode, 1);
-    /* The original ISR masks its IRQ while the callback writes the FIFO. */
+    /* The encoder interrupt can be masked during a FIFO burst. */
     if (offset || size != 2) {
         reason = 1;
-    } else if (mode != 1) {
+    } else if (mode != 0x28) {
         reason = 2;
-    } else if (!msm5xxx_poc_tx_context_ready(s)) {
+    } else if (!enabled || !msm5xxx_poc_tx_context_ready(s)) {
         reason = 3;
-    } else if (!msm5xxx_poc_mmio_access_pc(s, &pc)) {
-        reason = 4;
-    } else if (pc != s->tx_fifo_writer + 0x16) {
-        reason = 5;
     } else if (s->tx_fifo_length > sizeof(s->tx_fifo_bytes) - 2) {
         reason = 6;
     }
     if (reason) {
         s->tx_fifo_rejections++;
         s->tx_fifo_reject_reason = reason;
-        s->tx_fifo_reject_pc = pc;
         msm5xxx_access_gap(&s->tx_access);
         memset(s->tx_fifo_bytes, 0, sizeof(s->tx_fifo_bytes));
         s->tx_fifo_length = 0;
         s->tx_fifo_rejected = true;
         return;
     }
+    /* The driver clears E0 bit 2 to program the level byte, then restores
+     * E0. Sample the programmed level once, even if it changes mid-frame.
+     * shortcut: keep raw power until a calibrated RF transfer is available. */
+    if (!s->tx_fifo_length) {
+        s->tx_power_level = msm[0x1e4];
+    }
     s->tx_fifo_bytes[s->tx_fifo_length++] = value;
     s->tx_fifo_bytes[s->tx_fifo_length++] = value >> 8;
 }
-/* split-source-end: df4215178763afab */
+/* split-source-end: f57785563a6dd4ea */
 /* split-source: c038def0d429cc2a */
 
 
@@ -1836,7 +1885,7 @@ static bool msm5xxx_poc_tx_frame_schedule(MSM5xxxPOCMachineState *s,
     return true;
 }
 /* split-source-end: 90869821e04827d0 */
-/* split-source: f0e265b59e019190 */
+/* split-source: f8017f66b378f687 */
 
 
 void msm5xxx_poc_tx_init_fire(void *opaque)
@@ -1851,7 +1900,11 @@ void msm5xxx_poc_tx_init_fire(void *opaque)
         msm5xxx_poc_tx_init_cancel(s);
         return;
     }
-    cpu_physical_memory_read(s->tx_init_route[2], &armed, 1);
+    if (s->tx_fifo_enabled && (s->decoder_register_model || s->legacy_cdma)) {
+        armed = !s->tx_frame_running;
+    } else {
+        cpu_physical_memory_read(s->tx_init_route[2], &armed, 1);
+    }
     if (s->tx_frame_running) {
         if (armed != 0) {
             msm5xxx_poc_tx_init_cancel(s);
@@ -1892,8 +1945,8 @@ void msm5xxx_poc_tx_init_fire(void *opaque)
     s->rex_irq_pending[0] |= 8;
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: f0e265b59e019190 */
-/* split-source: 4d0845b3c7a13565 */
+/* split-source-end: f8017f66b378f687 */
+/* split-source: 72b9eaae92e077db */
 
 
 static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s)
@@ -1912,7 +1965,14 @@ static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s)
         msm5xxx_poc_tx_init_cancel(s);
         return;
     }
-    cpu_physical_memory_read(s->tx_init_route[2], &armed, 1);
+    if (s->tx_fifo_enabled && (s->decoder_register_model || s->legacy_cdma)) {
+        if (s->tx_init_active || s->tx_init_owned_pending) {
+            return;
+        }
+        armed = !s->tx_init_seen;
+    } else {
+        cpu_physical_memory_read(s->tx_init_route[2], &armed, 1);
+    }
     if (s->tx_frame_period_ns && armed == 0 && s->tx_init_fires) {
         s->tx_init_seen = false;
         if (!s->tx_frame_running) {
@@ -1946,11 +2006,13 @@ static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s)
         return;
     }
     s->tx_init_seen = s->tx_init_active = true;
-    s->tx_init_last_mode = msm5xxx_poc_tx_init_mode(s);
+    s->tx_init_last_mode = s->tx_fifo_enabled &&
+                           (s->decoder_register_model || s->legacy_cdma) ?
+                           UINT8_MAX : msm5xxx_poc_tx_init_mode(s);
     s->tx_init_deadline = now + (int64_t)s->tx_init_delay_ns;
     timer_mod(s->tx_init_timer, s->tx_init_deadline);
 }
-/* split-source-end: 4d0845b3c7a13565 */
+/* split-source-end: 72b9eaae92e077db */
 /* split-source: 2802e195c07bd798 */
 
 
@@ -1975,7 +2037,7 @@ static bool msm5xxx_poc_paging_frame(MSM5xxxPOCMachineState *s, unsigned rate)
         s->decoder_sync_words);
 }
 /* split-source-end: 2802e195c07bd798 */
-/* split-source: f8a1d366d3da8866 */
+/* split-source: 7778b20450610d64 */
 
 
 static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
@@ -1987,6 +2049,9 @@ static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
         return;
     }
     msm = memory_region_get_ram_ptr(&s->msm);
+    msm5xxx_poc_tx_init_cancel(s);
+    msm5xxx_poc_traffic_service_clear(s);
+    s->decoder_traffic_count = 0;
     msm5xxx_poc_backing_write(msm, 0xa08, 0x40, 2);
     s->decoder_init_active = true;
     s->decoder_init_done = false;
@@ -2007,10 +2072,73 @@ static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
                msm5xxx_combiner_deadline(1)));
     msm5xxx_poc_rex_irq_update(s);
 }
-/* split-source-end: f8a1d366d3da8866 */
-/* split-source: 0541bc555b639449 */
+/* split-source-end: 7778b20450610d64 */
+/* split-source: 8a8be983c62ac1a1 */
 
 
+
+static void msm5xxx_poc_traffic_tick(MSM5xxxPOCMachineState *s,
+                                      uint32_t decoder_mask)
+{
+    if (s->decoder_traffic_response_enabled && !s->decoder_traffic_response_seen) {
+        if (s->decoder_traffic_frame_enabled && !s->traffic_service_enabled) {
+            msm5xxx_traffic_response_init(&s->decoder_traffic_response,
+                s->decoder_traffic_frame, sizeof(s->decoder_traffic_frame));
+        }
+        s->decoder_traffic_response_seen = true;
+    }
+    if (s->decoder_paging_started) {
+        s->decoder_paging_started = false;
+        msm5xxx_poc_access_response_reset(s);
+    }
+    if (!(s->decoder_radio_tick % 3)) {
+        uint8_t descriptor[8];
+        bool decoded = false;
+        cpu_physical_memory_read(s->decoder_traffic_route[5] + 8, descriptor, 8);
+        if (s->decoder_traffic_response_enabled &&
+            !s->decoder_traffic_response.pending) {
+            decoded = msm5xxx_traffic_no_message_frame(descriptor,
+                s->decoder_traffic_words, &s->decoder_traffic_count);
+            if (!decoded) {
+                s->decoder_traffic_frame_rejections++;
+            } else {
+                s->decoder_traffic_crc_passes++;
+            }
+        } else if (s->decoder_traffic_frame_enabled) {
+            decoded = msm5xxx_traffic_decoded_frame(
+                descriptor, s->decoder_traffic_frame,
+                sizeof(s->decoder_traffic_frame), s->decoder_traffic_words,
+                &s->decoder_traffic_count);
+            if (!decoded) {
+                s->decoder_traffic_frame_rejections++;
+            } else if (s->decoder_traffic_words[12] & 0x0100) {
+                s->decoder_traffic_crc_passes++;
+                if (s->decoder_traffic_response_enabled) {
+                    s->decoder_traffic_response.delivered = true;
+                    s->decoder_traffic_response_frames++;
+                }
+            } else {
+                s->decoder_traffic_crc_failures++;
+            }
+        }
+        if (!decoded && !msm5xxx_traffic_erasure_frame(
+                descriptor, s->decoder_traffic_words,
+                &s->decoder_traffic_count)) {
+            s->decoder_traffic_count = 0;
+            s->decoder_sync_have_frame = false;
+            s->rex_irq_pending[0] &= ~decoder_mask;
+            s->decoder_traffic_reject_reason = 4;
+        } else {
+            if (s->rex_irq_pending[0] & decoder_mask) {
+                s->decoder_sync_overruns++;
+            }
+            s->decoder_traffic_frames++;
+            s->decoder_sync_have_frame = true;
+            s->decoder_init_fires++;
+            s->rex_irq_pending[0] |= decoder_mask;
+        }
+    }
+}
 
 static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
 {
@@ -2021,6 +2149,7 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
     if (!s->decoder_init_active || (mode != 0x40 && mode != 0x20)) {
         return;
     }
+    msm5xxx_poc_tx_init_poll(s);
     if (mode == 0x40) {
         s->decoder_radio_tick++;
         if (!s->decoder_paging_enabled || !(s->decoder_radio_tick % 4)) {
@@ -2059,12 +2188,16 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
                    msm5xxx_radio_deadline(s->decoder_radio_tick + 1) :
                    msm5xxx_combiner_deadline(s->decoder_sync_roll + 1);
     } else {
+        uint32_t mask;
+
         s->decoder_radio_tick++;
         if (!(s->decoder_radio_tick % 4)) {
             s->decoder_sync_roll++;
             s->rex_irq_pending[0] |= 0x100;
         }
-        if (!(s->decoder_radio_tick % 3) &&
+        if (msm5xxx_poc_decoder_traffic_gate(s, &mask)) {
+            msm5xxx_poc_traffic_tick(s, mask);
+        } else if (!(s->decoder_radio_tick % 3) &&
             s->decoder_paging_started &&
             msm5xxx_poc_backing_read(msm, 0xa38, 2) == 0 &&
             msm5xxx_poc_backing_read(msm, 0xa40, 2) == 96 &&
@@ -2095,8 +2228,8 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
-/* split-source-end: 0541bc555b639449 */
-/* split-source: 6dbf93624f996a3f */
+/* split-source-end: 8a8be983c62ac1a1 */
+/* split-source: 6a4fba5f5b006d29 */
 
 
 
@@ -2159,64 +2292,7 @@ static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
         s->decoder_traffic_response_seen = false;
     }
     if (traffic_callback) {
-        if (s->decoder_traffic_response_enabled && !s->decoder_traffic_response_seen) {
-            if (s->decoder_traffic_frame_enabled && !s->traffic_service_enabled) {
-                msm5xxx_traffic_response_init(&s->decoder_traffic_response,
-                    s->decoder_traffic_frame, sizeof(s->decoder_traffic_frame));
-            }
-            s->decoder_traffic_response_seen = true;
-        }
-        if (s->decoder_paging_started) {
-            s->decoder_paging_started = false;
-            msm5xxx_poc_access_response_reset(s);
-        }
-        if (!(s->decoder_radio_tick % 3)) {
-            uint8_t descriptor[8];
-            bool decoded = false;
-            cpu_physical_memory_read(s->decoder_traffic_route[5] + 8, descriptor, 8);
-            if (s->decoder_traffic_response_enabled &&
-                !s->decoder_traffic_response.pending) {
-                decoded = msm5xxx_traffic_no_message_frame(descriptor,
-                    s->decoder_traffic_words, &s->decoder_traffic_count);
-                if (!decoded) {
-                    s->decoder_traffic_frame_rejections++;
-                } else {
-                    s->decoder_traffic_crc_passes++;
-                }
-            } else if (s->decoder_traffic_frame_enabled) {
-                decoded = msm5xxx_traffic_decoded_frame(
-                    descriptor, s->decoder_traffic_frame,
-                    sizeof(s->decoder_traffic_frame), s->decoder_traffic_words,
-                    &s->decoder_traffic_count);
-                if (!decoded) {
-                    s->decoder_traffic_frame_rejections++;
-                } else if (s->decoder_traffic_words[12] & 0x0100) {
-                    s->decoder_traffic_crc_passes++;
-                    if (s->decoder_traffic_response_enabled) {
-                        s->decoder_traffic_response.delivered = true;
-                        s->decoder_traffic_response_frames++;
-                    }
-                } else {
-                    s->decoder_traffic_crc_failures++;
-                }
-            }
-            if (!decoded && !msm5xxx_traffic_erasure_frame(
-                    descriptor, s->decoder_traffic_words,
-                    &s->decoder_traffic_count)) {
-                s->decoder_traffic_count = 0;
-                s->decoder_sync_have_frame = false;
-                s->rex_irq_pending[0] &= ~decoder_mask;
-                s->decoder_traffic_reject_reason = 4;
-            } else {
-                if (s->rex_irq_pending[0] & decoder_mask) {
-                    s->decoder_sync_overruns++;
-                }
-                s->decoder_traffic_frames++;
-                s->decoder_sync_have_frame = true;
-                s->decoder_init_fires++;
-                s->rex_irq_pending[0] |= decoder_mask;
-            }
-        }
+        msm5xxx_poc_traffic_tick(s, decoder_mask);
     } else if (paging_callback && !s->decoder_paging_started && sync_boundary &&
         msm5xxx_poc_backing_read(msm, 0xa08, 2) == 0x40) {
         /* The first ISR must program its own rate/count; there is no valid frame yet. */
@@ -2281,7 +2357,7 @@ static void msm5xxx_poc_decoder_sync_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
-/* split-source-end: 6dbf93624f996a3f */
+/* split-source-end: 6a4fba5f5b006d29 */
 /* split-source: ee60663e046bfc14 */
 
 
@@ -2395,7 +2471,7 @@ void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
     }
 }
 /* split-source-end: 4b13e6de2ca821f0 */
-/* split-source: 65139298a6b0b124 */
+/* split-source: 791ebb0e5282e7ed */
 
 
 static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
@@ -2406,6 +2482,9 @@ static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
     if (mode == 0x40) {
         return 6;
     }
+    if (mode == 0x20 && !s->decoder_paging_started) {
+        return s->decoder_traffic_count;
+    }
     if (mode == 0x20 && s->decoder_paging_started &&
         (s->decoder_register_word_count == 6 ||
          s->decoder_register_word_count == 12)) {
@@ -2413,8 +2492,8 @@ static unsigned msm5xxx_poc_decoder_register_words(MSM5xxxPOCMachineState *s)
     }
     return 0;
 }
-/* split-source-end: 65139298a6b0b124 */
-/* split-source: 69a418515fb03b58 */
+/* split-source-end: 791ebb0e5282e7ed */
+/* split-source: 36d1bdd48342901c */
 
 
 static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
@@ -2444,12 +2523,17 @@ static uint64_t msm5xxx_poc_decoder_register_read(void *opaque, hwaddr offset,
     words = msm5xxx_poc_decoder_register_words(s);
     if (size == 2 && offset == 0x70 && s->decoder_sync_have_frame &&
         s->decoder_sync_cursor < words) {
+        if (!s->decoder_paging_started && s->decoder_traffic_count) {
+            s->decoder_traffic_reads++;
+            return s->decoder_traffic_words[s->decoder_sync_cursor++];
+        }
+        s->decoder_sync_reads++;
         return s->decoder_sync_words[s->decoder_sync_cursor++];
     }
     return msm5xxx_poc_backing_read(msm, 0xa00 + offset, size);
 }
-/* split-source-end: 69a418515fb03b58 */
-/* split-source: 33a2e2d1208aed6e */
+/* split-source-end: 36d1bdd48342901c */
+/* split-source: 73f4acc71719271a */
 
 
 static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
@@ -2479,7 +2563,10 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
     if (offset == 8 && size == 2) {
         uint16_t mode = value & 0x60;
 
+        s->decoder_traffic_count = 0;
         if (mode == 0x40 && !s->virtual_service_off) {
+            msm5xxx_poc_tx_init_cancel(s);
+            msm5xxx_poc_traffic_service_clear(s);
             if (!clock_was_active) {
                 timer_del(s->decoder_init_timer);
                 s->decoder_sync_epoch = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
@@ -2503,6 +2590,9 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
                        msm5xxx_combiner_deadline(1)));
         } else if (mode == 0x20 && s->decoder_init_active) {
             if (!s->decoder_paging_started) {
+                if (s->decoder_traffic_response_seen || s->traffic_service_tx_seen) {
+                    msm5xxx_poc_traffic_service_clear(s);
+                }
                 s->decoder_paging_frames = 0;
                 msm5xxx_poc_access_response_reset(s);
             }
@@ -2511,6 +2601,7 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
             s->decoder_sync_cursor = 14;
             s->rex_irq_pending[0] &= ~UINT32_C(0x10);
         } else {
+            msm5xxx_poc_tx_init_cancel(s);
             timer_del(s->decoder_init_timer);
             s->decoder_init_active = false;
             s->decoder_sync_have_frame = false;
@@ -2532,7 +2623,7 @@ static void msm5xxx_poc_decoder_register_write(void *opaque, hwaddr offset,
         s->decoder_sync_cursor = value < words ? value : words;
     }
 }
-/* split-source-end: 33a2e2d1208aed6e */
+/* split-source-end: 73f4acc71719271a */
 /* split-source: eb3b328be054f8a4 */
 
 
@@ -2914,7 +3005,7 @@ void msm5xxx_poc_legacy_rf_low_edge(MSM5xxxPOCMachineState *s,
     }
 }
 /* split-source-end: 9bafff77eec5f289 */
-/* split-source: 2dbae801b09c0cf4 */
+/* split-source: cc687ea00d8e8628 */
 
 
 void msm5xxx_poc_legacy_decoder_tick(void *opaque)
@@ -2931,17 +3022,31 @@ void msm5xxx_poc_legacy_decoder_tick(void *opaque)
                                          words);
     } else if (s->legacy_decoder_mode == 0x20) {
         interval = 20000000;
-        valid = msm5xxx_paging_decoder_frame(s->legacy_paging,
-                    s->legacy_paging_lengths, 0, s->legacy_frame,
-                    words);
+        msm5xxx_poc_tx_init_poll(s);
+        if (s->access_response_probe) {
+            uint64_t encoded = s->access_paging.replies_encoded;
+            valid = !(s->rex_irq_pending[0] & 0x10) && !s->virtual_service_off &&
+                    msm5xxx_poc_legacy_gate(s) && s->legacy_rf_tuned &&
+                    msm5xxx_paging_stream_frame(&s->access_paging, s->legacy_paging,
+                        s->legacy_paging_lengths, 0, words);
+            s->access_ack_encoded += s->access_paging.replies_encoded - encoded;
+        } else {
+            valid = msm5xxx_paging_decoder_frame(s->legacy_paging,
+                        s->legacy_paging_lengths, 0, s->legacy_frame, words);
+        }
     } else {
         return;
     }
     /* Ideal decoded receiver: programmed LC and combiner timing are retained,
      * while decoder latency and the silicon state-load boundary are abstracted. */
-    if (valid && msm5xxx_poc_legacy_gate(s) && s->legacy_rf_tuned &&
+    if (valid && !s->virtual_service_off && msm5xxx_poc_legacy_gate(s) && s->legacy_rf_tuned &&
         !(s->rex_irq_pending[0] & 0x10)) {
         memcpy(s->legacy_decoder_words, words, sizeof(words));
+        if (s->legacy_decoder_mode == 0x40) {
+            s->decoder_sync_frames++;
+        } else {
+            s->decoder_paging_frames++;
+        }
         s->legacy_frame++;
         s->rex_irq_pending[0] |= 0x10;
         msm5xxx_poc_rex_irq_update(s);
@@ -2949,7 +3054,7 @@ void msm5xxx_poc_legacy_decoder_tick(void *opaque)
     timer_mod(s->legacy_decoder_timer,
               qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + interval);
 }
-/* split-source-end: 2dbae801b09c0cf4 */
+/* split-source-end: cc687ea00d8e8628 */
 /* split-source: 84676d305d2b72d9 */
 
 
@@ -2966,7 +3071,7 @@ void msm5xxx_poc_legacy_roll_tick(void *opaque)
               msm5xxx_combiner_deadline(s->legacy_roll));
 }
 /* split-source-end: 84676d305d2b72d9 */
-/* split-source: 4ffa33f6906edcf9 */
+/* split-source: 871fc0581b0f4124 */
 
 
 static uint64_t msm5xxx_poc_legacy_decoder_read(void *opaque, hwaddr offset,
@@ -2976,14 +3081,18 @@ static uint64_t msm5xxx_poc_legacy_decoder_read(void *opaque, hwaddr offset,
 
     if (msm5xxx_poc_legacy_gate(s) && offset == 0x10 && size == 2) {
         unsigned cursor = s->legacy_decoder_cursor++;
+        if (s->legacy_decoder_mode == 0x40 && cursor < 6) {
+            s->decoder_sync_reads++;
+        }
+        /* shortcut: high-bank metrics read zero until traffic status is decoded. */
         return cursor < G_N_ELEMENTS(s->legacy_decoder_words) ?
             s->legacy_decoder_words[cursor] : 0;
     }
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
                                     0xd00 + offset, size);
 }
-/* split-source-end: 4ffa33f6906edcf9 */
-/* split-source: 3dc27d2870919d75 */
+/* split-source-end: 871fc0581b0f4124 */
+/* split-source: 84c8c05857f89f27 */
 
 
 static void msm5xxx_poc_legacy_decoder_write(void *opaque, hwaddr offset,
@@ -2999,6 +3108,10 @@ static void msm5xxx_poc_legacy_decoder_write(void *opaque, hwaddr offset,
     if (offset == 8 && size == 2) {
         unsigned mode = value & 0x60;
         if (mode != s->legacy_decoder_mode) {
+            if (s->tx_init_enabled) {
+                msm5xxx_poc_tx_init_cancel(s);
+                msm5xxx_poc_access_response_reset(s);
+            }
             s->legacy_decoder_mode = mode;
             s->legacy_frame = 0;
             timer_del(s->legacy_decoder_timer);
@@ -3012,7 +3125,7 @@ static void msm5xxx_poc_legacy_decoder_write(void *opaque, hwaddr offset,
         s->legacy_decoder_cursor = value;
     }
 }
-/* split-source-end: 3dc27d2870919d75 */
+/* split-source-end: 84c8c05857f89f27 */
 /* split-source: dbfd494d819eb6e6 */
 
 
@@ -3556,7 +3669,7 @@ char *msm5xxx_poc_get_tx_init_probe(Object *obj, Error **errp)
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->tx_init_description);
 }
 /* split-source-end: 1c176fe39dcba1da */
-/* split-source: 7c94c31a74cb7ca3 */
+/* split-source: 2ab39f065c8348d5 */
 
 
 void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
@@ -3567,8 +3680,8 @@ void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
     uint64_t values[11] = {0};
     unsigned i, count = g_strv_length(fields);
 
-    if (s->tx_init_timer || (count != 8 && count != 9 && count != 11)) {
-        error_setg(errp, "tx-init-probe needs callback:slot:flag:tcb:signal:control:registration:delay-ns[:frame-period-ns[:mode-base:writer]] before init");
+    if (s->tx_init_timer || (count != 2 && count != 8 && count != 9 && count != 11)) {
+        error_setg(errp, "tx-init-probe needs delay-ns:frame-period-ns or callback:slot:flag:tcb:signal:control:registration:delay-ns[:frame-period-ns[:mode-base:writer]] before init");
         return;
     }
     for (i = 0; i < count; i++) {
@@ -3579,11 +3692,16 @@ void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
             return;
         }
     }
+    if (count == 2) {
+        values[7] = values[0];
+        values[8] = values[1];
+        values[0] = values[1] = 0;
+    }
     if (!values[7] || values[7] > 1000000000) {
         error_setg(errp, "tx-init-probe delay must be 1..1000000000 ns");
         return;
     }
-    if (count >= 9 && (!values[8] || values[8] > 1000000000)) {
+    if ((count == 2 || count >= 9) && (!values[8] || values[8] > 1000000000)) {
         error_setg(errp, "tx-init-probe frame period must be 1..1000000000 ns");
         return;
     }
@@ -3592,14 +3710,14 @@ void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
     }
     s->tx_init_delay_ns = values[7];
     s->tx_frame_period_ns = values[8];
-    s->tx_fifo_enabled = count == 11;
+    s->tx_fifo_enabled = count == 2 || count == 11;
     s->tx_fifo_mode_base = values[9];
     s->tx_fifo_writer = values[10];
     s->tx_init_enabled = true;
     g_free(s->tx_init_description);
     s->tx_init_description = g_strdup(value);
 }
-/* split-source-end: 7c94c31a74cb7ca3 */
+/* split-source-end: 2ab39f065c8348d5 */
 /* split-source: 5b55f624e2b902dd */
 
 
@@ -4050,7 +4168,7 @@ char *msm5xxx_poc_get_legacy_profile(Object *obj, Error **errp)
         s->legacy_profile[7], s->legacy_profile[8]) : g_strdup("");
 }
 /* split-source-end: b98181b462664838 */
-/* split-source: be80aa8ed8593752 */
+/* split-source: 91265f9a8c1cb4d7 */
 
 
 void msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,
@@ -4076,14 +4194,15 @@ void msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,
         }
         parsed[i] = number;
     }
-    if (parsed[7] != 22 && parsed[7] != 24 && parsed[7] != 0x118) {
+    /* Zero PLL width selects the indexed result consumer and low writer. */
+    if (parsed[7] != 0 && parsed[7] != 22 && parsed[7] != 24 && parsed[7] != 0x118) {
         error_setg(errp, "legacy-profile requires a supported PLL encoding");
         return;
     }
     memcpy(s->legacy_profile, parsed, sizeof(parsed));
     s->legacy_profile_enabled = true;
 }
-/* split-source-end: be80aa8ed8593752 */
+/* split-source-end: 91265f9a8c1cb4d7 */
 /* split-source: f08a8e6456b5ea3e */
 
 
@@ -4115,7 +4234,7 @@ char *msm5xxx_poc_get_legacy_decoder(Object *obj, Error **errp)
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->legacy_decoder_description);
 }
 /* split-source-end: 965d9e1c32e8ef94 */
-/* split-source: 4c65adbe1aa3f928 */
+/* split-source: ff17bc065c2cb880 */
 
 
 void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
@@ -4130,7 +4249,7 @@ void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
     const char *end;
     unsigned i;
 
-    if (s->legacy_decoder_enabled || g_strv_length(fields) != 6 ||
+    if (g_strv_length(fields) != 6 ||
         qemu_strtou64(fields[0], &end, 16, &epoch) || *end ||
         epoch >= (UINT64_C(1) << 36) ||
         !msm5xxx_poc_legacy_packet(fields[1], sync, sizeof(sync), &sync_length) ||
@@ -4151,14 +4270,26 @@ void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
         error_setg(errp, "legacy-decoder paging CRC is invalid");
         return;
     }
+    /* Live clock changes preserve the serving cell and paging configuration. */
+    if (s->legacy_decoder_enabled &&
+        (memcmp(s->legacy_sync, sync, 9) ||
+         ((s->legacy_sync[20] ^ sync[20]) & 7) ||
+         s->legacy_sync[21] != sync[21] ||
+         ((s->legacy_sync[22] ^ sync[22]) & 0xc0) ||
+         memcmp(s->legacy_paging, paging, sizeof(paging)) ||
+         memcmp(s->legacy_paging_lengths, lengths, sizeof(lengths)))) {
+        error_setg(errp, "legacy-decoder live updates may only change the clock");
+        return;
+    }
     memcpy(s->legacy_sync, sync, sizeof(sync));
     memcpy(s->legacy_paging, paging, sizeof(paging));
     memcpy(s->legacy_paging_lengths, lengths, sizeof(lengths));
     s->legacy_epoch = epoch;
     s->legacy_decoder_enabled = true;
+    g_free(s->legacy_decoder_description);
     s->legacy_decoder_description = g_strdup(value);
 }
-/* split-source-end: 4c65adbe1aa3f928 */
+/* split-source-end: ff17bc065c2cb880 */
 /* split-source: 9ce0de97be6016ff */
 
 

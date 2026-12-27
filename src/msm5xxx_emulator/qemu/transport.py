@@ -1000,6 +1000,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         if ram_reserved is not None:
             machine += "," + ram_reserved
         self.virtual_cell_status = "native"
+        self._legacy_cell = bool(cell_property and "legacy-decoder=" in cell_property)
         self._network_ltm_off = virtual_cell.get("ltm_off") if virtual_cell is not None else None
         self.virtual_cell_reject_reason = None
         self.virtual_cell_limit_reason = None
@@ -3430,7 +3431,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raise ValueError("virtual network updates require a paused guest and explicit time")
         if self.virtual_cell_status != 'configured' or self._network_monitor is None or self.process.poll() is not None:
             raise RuntimeError("virtual network is not running")
-        self._network_monitor.update(timestamp, refresh, self._network_ltm_off if ltm_off is None else ltm_off)
+        self._network_monitor.update(timestamp, refresh,
+                                     self._network_ltm_off if ltm_off is None else ltm_off,
+                                     legacy=self._legacy_cell)
 
     def battery_state(self):
         with self._battery_lock:

@@ -40,10 +40,16 @@ typedef struct {uint64_t (*read)(void *,hwaddr,unsigned);void (*write)(void *,hw
 #define G_N_ELEMENTS(x) (sizeof(x)/sizeof((x)[0]))
 typedef struct {
  uint64_t legacy_epoch,legacy_clock_origin,legacy_roll,legacy_frame;
+ uint64_t decoder_sync_frames,decoder_sync_reads,decoder_paging_frames;
  uint16_t legacy_decoder_mode,legacy_decoder_words[14],legacy_combiner,rex_irq_pending[1];
  uint8_t legacy_sync[26],legacy_paging[4][255],legacy_paging_lengths[4];
+ bool access_response_probe,virtual_service_off,tx_init_enabled;
+ MSM5xxxPagingStream access_paging;uint64_t access_ack_encoded;
  bool legacy_rf_tuned;unsigned legacy_decoder_cursor;QEMUTimer *legacy_decoder_timer,*legacy_roll_timer;MemoryRegion msm;
 } MSM5xxxPOCMachineState;
+static void msm5xxx_poc_tx_init_poll(MSM5xxxPOCMachineState *s) {(void)s;}
+static void msm5xxx_poc_tx_init_cancel(MSM5xxxPOCMachineState *s) {(void)s;}
+static void msm5xxx_poc_access_response_reset(MSM5xxxPOCMachineState *s) {(void)s;}
 static bool msm5xxx_poc_legacy_gate(MSM5xxxPOCMachineState *s) {(void)s;return true;}
 static int64_t now;
 static uint8_t backing[4096];
@@ -77,6 +83,15 @@ int main(void) {{
  for(unsigned i=0;i<6;i++)assert(msm5xxx_poc_legacy_decoder_read(&s,0x10,2)==expected[i]);
  msm5xxx_poc_legacy_decoder_write(&s,0x58,6,2);
  assert(msm5xxx_poc_legacy_decoder_read(&s,0x10,2)==0);
+ /* Indexed metrics use a separate cursor and must never alias the sync FIFO. */
+ const unsigned strides[]={0,11,17};
+ for(unsigned i=0;i<G_N_ELEMENTS(strides);i++){
+    unsigned stride=strides[i];
+    msm5xxx_poc_legacy_decoder_write(&s,0x58,129+stride,2);
+    assert(msm5xxx_poc_legacy_decoder_read(&s,0x10,2)==0);
+    assert(msm5xxx_poc_legacy_decoder_read(&s,0x10,2)==0);
+    assert(s.legacy_decoder_cursor==131+stride);
+ }
  now=decoder.deadline;msm5xxx_poc_legacy_decoder_tick(&s);
  assert(s.legacy_frame==1); /* Preserve an unread frame while IRQ is pending. */
  s.rex_irq_pending[0]=0;
@@ -85,6 +100,14 @@ int main(void) {{
  assert(s.legacy_frame==0 && decoder.deadline==now+20000000);
  s.rex_irq_pending[0]=0;now=decoder.deadline;msm5xxx_poc_legacy_decoder_tick(&s);
  assert(s.legacy_frame==1 && (s.rex_irq_pending[0]&0x10));
+ assert(s.decoder_sync_frames==2&&s.decoder_sync_reads==6&&s.decoder_paging_frames==1);
+ s.rex_irq_pending[0]=0;s.access_response_probe=true;
+ msm5xxx_paging_stream_init(&s.access_paging);
+ s.virtual_service_off=true;msm5xxx_poc_legacy_decoder_tick(&s);
+ assert(!s.rex_irq_pending[0] && s.legacy_frame==1);
+ s.virtual_service_off=false;msm5xxx_poc_legacy_decoder_tick(&s);
+ assert(s.rex_irq_pending[0]==0x10 && s.legacy_frame==2);
+ msm5xxx_poc_legacy_decoder_tick(&s);assert(s.legacy_frame==2);
  s.legacy_clock_origin=0;s.legacy_roll=1;now=msm5xxx_combiner_deadline(1);
  msm5xxx_poc_legacy_roll_tick(&s);assert(s.rex_irq_pending[0]&0x100);
  assert(roll.deadline==(int64_t)msm5xxx_combiner_deadline(2));

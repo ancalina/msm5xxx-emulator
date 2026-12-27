@@ -64,7 +64,11 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
         raise ValueError("virtual cell sync requires an 80ms decoder initialization")
     from msm5xxx_emulator.detection.devices.baseband.rules import find_legacy_cdma_profile
     legacy_profile = find_legacy_cdma_profile(image)
-    if legacy_profile.get("accepted"):
+    if (not legacy_profile.get("accepted") and
+            getattr(getattr(config, "chip_layout", None), "family", None) == "MSM5100-style"):
+        from msm5xxx_emulator.detection.devices.baseband.rules import find_indexed_modem_profile
+        legacy_profile = find_indexed_modem_profile(image)
+    if legacy_profile.get("accepted") and "low_writer" not in legacy_profile:
         from .virtual_cell import virtual_cell_scenario
         # User-controlled identity, signal and time retain the signature-selected RF route.
         def without_controls(cell):
@@ -124,8 +128,14 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
     if legacy_profile.get("accepted"):
         if c80_rex_irq_profile(config, False) is None:
             return None, "legacy-c80-route-unavailable"
-        if not allow_receive_only and (tx_delay is not None or access_response or traffic_decoder):
-            return None, "legacy-receive-only"
+        encoder = legacy_profile.get("encoder") and tx_period is not None
+        limited = None
+        if not encoder and (tx_delay is not None or access_response or traffic_decoder):
+            limited = "legacy-receive-only"
+        elif encoder and (assignment_code or traffic_decoder):
+            limited = "indexed-access-only"
+        if limited and not allow_receive_only:
+            return None, limited
         packets = [bytearray.fromhex(value) for value in (sync, *paging_messages)]
         if tuple(map(len, packets)) != (26, 33, 19, 9, 9):
             return None, "legacy-cell-layout-unsupported"
@@ -143,13 +153,21 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
         sys_time = (int.from_bytes(packets[0], "big") >> (26 * 8 - 114 - 36)) & ((1 << 36) - 1)
         if channel > 1199:
             return None, "legacy-pcs-channel-unsupported"
-        profile_keys = ("writer", "consumer", "descriptor", "decoder", "fifo_copy", "sync_mode", "paging_mode", "pll_bits", "pll")
+        profile_keys = ("writer", "consumer", "descriptor", "decoder", "fifo_copy", "sync_mode", "paging_mode")
+        route = [legacy_profile[key] for key in profile_keys]
+        if "low_writer" in legacy_profile:
+            route.extend((0, legacy_profile["low_writer"]))
+        else:
+            route.extend((legacy_profile["pll_bits"] | (0x100 if legacy_profile.get("pll_lsb") else 0),
+                          legacy_profile["pll"]))
         words = lambda values: ":".join(format(value, "x") for value in values)
-        properties = ["legacy-cdma=on", "legacy-profile=" + words(legacy_profile[key] | (0x100 if key == "pll_bits" and legacy_profile.get("pll_lsb") else 0)
-            for key in profile_keys), "legacy-search=" + words((scenario["pilot_phase"],
+        properties = ["legacy-cdma=on", "legacy-profile=" + words(route), "legacy-search=" + words((scenario["pilot_phase"],
             scenario["raw_energy"], legacy_profile["mask_i"], legacy_profile["mask_q"], channel)), "legacy-decoder=" + format(sys_time, "x") + ":" + ":".join(packet.hex()
             for packet in packets),]
-        limited = "legacy-receive-only" if tx_delay is not None or access_response or traffic_decoder else None
+        if encoder:
+            properties.append("tx-init-probe=" + words((tx_delay, tx_period)))
+            if access_response:
+                properties.append("access-response-probe=on")
         return ",".join(properties), limited
     if getattr(config, "rex_static_controller_experimental", False):
         return None, "controller-mode-unsupported"
@@ -169,17 +187,17 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
     transport = legacy["shared_search2_profile"]
     def words(values):
         return ":".join(format(value, "x") for value in values)
-    properties = ["searcher-register-model=on", "searcher-register-inputs=" + words([scenario["virtual_delay_ns"],
+    properties = ["searcher-register-model=on", "decoder-register-model=on", "searcher-register-inputs=" + words([scenario["virtual_delay_ns"],
         scenario["pilot_phase"], scenario["raw_energy"], *finger["mask_tables"]]),
         "decoder-init-probe=" + words([decoder["reader"], decoder["init_write"],
         decoder["isr"], scenario["decoder_init_delay_ns"], transport["irq_callback_slot"],
         transport["callback"], transport["irq_mask"]]), "decoder-sync-source=" + words([clock["position_getter"], clock["roll_isr"], clock["sync_consumer"]])
         + ":" + sync, "decoder-paging-source=" + words([paging[key] for key in ("isr", "reader", "status_reader", "initializer", "wordcount_address", "consumer",
         "pipeline_cache", "pipeline_layout")]) + ":" + ":".join(paging_messages),]
-    receiver_properties = tuple(properties)
+    fallback, limit = tuple(properties), "receive-only:"
     def optional_unavailable(reason):
         if allow_receive_only:
-            return ",".join(receiver_properties), "receive-only:" + reason
+            return ",".join(fallback), limit + reason
         return None, reason
     if tx_delay is not None:
         if tx_period is None:
@@ -207,6 +225,9 @@ def qemu_virtual_cell_property(image: bytes, config: object, scenario: object) -
         properties.append("tx-init-probe=" + words(tx_fields))
     if access_response:
         properties.append("access-response-probe=on")
+        # Keep the validated encoder if the traffic decoder cannot be bound.
+        # A paging acknowledgement requires no traffic-channel assignment.
+        fallback, limit = tuple(properties), "access-only:"
     if assignment_code:
         properties.append(f"access-assignment-code={assignment_code:x}")
     service_source = None
