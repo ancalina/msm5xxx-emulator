@@ -38,6 +38,15 @@ class PanelTest(unittest.TestCase):
         self.assertEqual(self.lit(frame), [(0, 0), (0, 1)])
         self.assertEqual(self.lit(self.register(0x21)), [(0, 0), (1, 0), (0, 1), (1, 1)])
 
+    def test_group_writes_skip_the_padding_columns(self):
+        self.register(0x05, 0x230)
+        self.register(0x16, 0x0501)
+        self.register(0x17, 0x0100)
+        self.register(0x21, 0)
+        frame = self.register(0x22, *(0xF800,) * 8)
+        self.assertEqual(self.lit(self.register(0x21) or frame), [(x, 0) for x in range(1, 6)])
+        self.assertEqual((self.panel.x, self.panel.y), (0, 1))
+
     def test_memory_outside_the_panel_is_not_shown(self):
         self.register(0x21, 0x0008)
         self.assertIsNone(self.register(0x22, 0xFFFF))
@@ -75,6 +84,65 @@ def fixture():
     half(splash + 2, 0x23A0, 0x9200, 0x2280, 0x2100, 0x2000)
     call(splash + 12, fill)
     return image
+
+
+def initializer(registers, pixels=128 * 143, data_offset=5):
+    """Constant register writes through two one-register leaves, then a counted clear."""
+    image = bytearray(0x1000)
+    def half(at, *values):
+        struct.pack_into(f"<{len(values)}H", image, at, *values)
+    command, data, entry = 0x200, 0x208, 0x400
+    for leaf, offset in ((command, 4), (data, data_offset)):
+        half(leaf, 0x2101, 0x0649, 0x8008 | offset << 6, 0x4770)
+    at, pool = entry, 0x700
+    def emit(*values):
+        nonlocal at
+        half(at, *values)
+        at += 2 * len(values)
+    def call(target):
+        offset = target - at - 4
+        emit(0xF000 | offset >> 12 & 0x7FF, 0xF800 | offset >> 1 & 0x7FF)
+    def load(register, value):
+        nonlocal pool
+        struct.pack_into("<I", image, pool, value)
+        emit(0x4800 | register << 8 | (pool - (at + 4 & ~3)) // 4)
+        pool += 4
+    emit(0xB510)
+    for index, value in registers:
+        emit(0x2000 | index)
+        call(command)
+        load(0, value)
+        call(data)
+    emit(0x2022)
+    call(command)
+    emit(0x2200, 0x2000)
+    call(data)
+    emit(0x3201)
+    load(3, pixels)
+    emit(0x429A, 0xDBF8, 0xBD10)
+    return bytes(image)
+
+
+WINDOW = ((0x01, 0x0311), (0x05, 0x0230), (0x16, 0x7F00), (0x17, 0x8E00), (0x21, 0))
+
+
+class InitializerTest(unittest.TestCase):
+    def test_window_and_ports_come_from_the_initializer(self):
+        panel = writer.find_gram_window(initializer(WINDOW))
+        self.assertEqual([panel[key] for key in ("width", "height", "columns", "rows", "command_port", "data_port")],
+                         [128, 143, 128, 144, 0x02000008, 0x0200000A])
+
+    def test_open_evidence_is_rejected(self):
+        def changed(index, value):
+            return tuple((at, value if at == index else old) for at, old in WINDOW)
+        cases = {"pixel count": initializer(WINDOW, 128 * 144), "line count": initializer(changed(0x01, 0x0313)),
+                 "counter": initializer(changed(0x21, 1)), "direction": initializer(changed(0x05, 0x0220)),
+                 "partial window": initializer(changed(0x16, 0x7F01)), "ports apart": initializer(WINDOW, data_offset=6),
+                 "no line count": initializer(WINDOW[1:])}
+        for name, image in cases.items():
+            self.assertIsNone(writer.find_gram_window(image), name)
+        for length in (0, 0x204, 0x20A, 0x420, 0x708):
+            self.assertIsNone(writer.find_gram_window(initializer(WINDOW)[:length]), length)
 
 
 class DetectorTest(unittest.TestCase):

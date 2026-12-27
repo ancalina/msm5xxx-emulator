@@ -1,5 +1,6 @@
 """Boot panel code that fills a 16/17 window and streams index 22 pixels."""
 from __future__ import annotations
+import re
 import struct
 from msm5xxx_emulator.detection.contracts import BodySpec
 from msm5xxx_emulator.detection.facts import facts_for
@@ -52,4 +53,87 @@ def find_gram_window(image: bytes) -> dict[str, object] | None:
             continue
         found.append({"width": width, "height": height, "columns": columns, "rows": rows, "command_port": command, "data_port": data,
             "spans": [(start, entry + 0x6A + 8 - start), (store, 4)]})
-    return found[0] if len(found) == 1 else None
+    return found[0] if len(found) == 1 else None if found else _initialized_window(facts)
+
+
+# MOVS rN,#a; LSLS rN,rN,#b; STRH r0,[rN,#c]; BX lr: one leaf per port.
+_LEAF = re.compile(rb"(?=[\x01-\xFF][\x21-\x23][\x00-\xFF][\x01-\x07][\x00-\xFF][\x80-\x87]\x70\x47)", re.S)
+
+
+def _port_leaves(image):
+    leaves = {}
+    for match in _LEAF.finditer(image):
+        at = match.start()
+        if at & 1:
+            continue
+        base, shift, store = struct.unpack_from("<3H", image, at)
+        register = base >> 8 & 7
+        if shift & 0x3F == register * 9 and store & 0x3F == register << 3:
+            port = ((base & 0xFF) << (shift >> 6 & 31)) + (store >> 6 & 31) * 2
+            if 0x02000000 <= port < 0x03000000:
+                leaves[at] = port
+    return leaves
+
+
+def _initializer(facts, entry, command, data, limit=0x240):
+    """Return the constant register writes and the last pixel loop bound of a routine."""
+    image, values, writes, index, bound = facts.image, {}, {}, None, None
+    at = entry
+    while at < min(entry + limit, len(image) - 3):
+        op, after = struct.unpack_from("<2H", image, at)
+        register, low, middle = op >> 8 & 7, op & 7, op >> 3 & 7
+        target = facts.thumb_call_target(at) if op >> 11 == 30 else None
+        if target is not None:
+            if target == command:
+                index = values.get(0)
+            elif target == data and index is not None and index != 0x22:
+                writes.setdefault(index, values.get(0))
+            values.pop(1, None)
+            at += 4
+            continue
+        if op >> 11 == 4:  # MOVS rd,#imm
+            values[register] = op & 0xFF
+        elif op >> 11 == 9:  # LDR rd,=value
+            values[register] = facts.thumb_literal_value(at, register)
+        elif op >> 11 == 0 and values.get(middle) is not None:  # LSLS / MOVS rd,rm
+            values[low] = values[middle] << (op >> 6 & 31) & 0xFFFFFFFF
+        elif op >> 11 in (6, 7) and values.get(register) is not None:  # ADDS / SUBS rd,#imm
+            values[register] = values[register] + (op & 0xFF if op >> 11 == 6 else -(op & 0xFF)) & 0xFFFFFFFF
+        elif op & 0xFFC0 == 0x4280 and after >> 8 == 0xDB and index == 0x22:  # CMP rn,rm; BLT
+            bound = values.get(middle)
+        elif op & 0xFF00 == 0xBD00 or op & 0xFF87 == 0x4700:
+            break
+        at += 2
+    return writes, bound
+
+
+def _initialized_window(facts):
+    """Admit the initializer that sets the whole window, then clears exactly its pixels."""
+    image = facts.image
+    leaves = _port_leaves(image)
+    pairs = [(command, data) for command, port in leaves.items() for data, other in leaves.items() if other == port + 2]
+    if not pairs:
+        return None
+    calls = {}
+    for site, target in facts.call_candidates():
+        if target in leaves and image[max(0, site - 2):site] == b"\x16\x20":
+            calls.setdefault(target, []).append(site)
+    found = {}
+    for command, data in pairs:
+        for site in calls.get(command, ()):
+            entry = next((at for at in range(site, max(-1, site - 0x100), -2) if image[at + 1] == 0xB5), None)
+            if entry is None:
+                continue
+            writes, bound = _initializer(facts, entry, command, data)
+            if any(writes.get(index) is None for index in (0x01, 0x05, 0x16, 0x17, 0x21)):
+                continue
+            x, y = writes[0x16], writes[0x17]
+            width, height, lines = (x >> 8) + 1, (y >> 8) + 1, ((writes[0x01] & 0x1F) + 1) * 8
+            # Index 01 selects the driven line count in units of eight.
+            if (x & 0xFF or y & 0xFF or max(x, y) > 0xFFFF or writes[0x21] or writes[0x05] & 0x38 != 0x30
+                    or bound != width * height or not height <= lines < height + 8):
+                continue
+            found[entry] = {"width": width, "height": height, "columns": width, "rows": lines,
+                "command_port": leaves[command], "data_port": leaves[data],
+                "spans": [(entry, 0x240), (command, 8), (data, 8)]}
+    return next(iter(found.values())) if len(found) == 1 else None
