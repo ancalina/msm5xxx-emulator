@@ -2362,7 +2362,6 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
                                           unsigned size)
 {
     CPUState *cpu = current_cpu;
-    CPUClass *cc;
     uint32_t pc = 0;
     bool in_vcpu;
     bool accepted = false;
@@ -2379,8 +2378,8 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     if (!in_vcpu) {
         return false;
     }
-    cc = CPU_GET_CLASS(cpu);
-    pc = cc->get_pc(cpu) & ~1U;
+    /* The mirror accepts only known store sites, so name the store itself. */
+    (void)msm5xxx_poc_mmio_access_pc(s, &pc);
     if (s->audio_ma5) {
         msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                            offset, size, value, true);

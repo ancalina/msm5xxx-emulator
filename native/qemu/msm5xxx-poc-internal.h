@@ -1866,6 +1866,7 @@ MemTxResult msm5xxx_poc_audio_opaque_write(
     MemTxAttrs attrs);
 extern const MemoryRegionOps msm5xxx_poc_audio_opaque_ops;
 extern const MemoryRegionOps msm5xxx_poc_audio_ram_overlap_ops;
+bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc);
 bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
                                           hwaddr offset, uint64_t value,
                                           unsigned size);

@@ -23,7 +23,7 @@ class Search2NativeTests(unittest.TestCase):
         tone_end = functions.index(
             "static uint64_t msm5xxx_poc_decoder_output_read(", tone_start)
         functions = functions[:tone_start] + functions[tone_end:]
-        mmio_start = source.index("static bool msm5xxx_poc_mmio_access_pc(")
+        mmio_start = source.index("bool msm5xxx_poc_mmio_access_pc(")
         mmio_end = source.index("\n}", mmio_start) + len("\n}")
         mmio = source[mmio_start:mmio_end] + "\n"
         harness = r'''

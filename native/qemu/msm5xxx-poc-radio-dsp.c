@@ -16,8 +16,7 @@ static void msm5xxx_poc_decoder_init_write(void *opaque, hwaddr offset,
 
 
 
-static bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s,
-                                         uint32_t *pc)
+bool msm5xxx_poc_mmio_access_pc(MSM5xxxPOCMachineState *s, uint32_t *pc)
 {
     CPUState *cpu = CPU(s->cpu);
     uint64_t data[INSN_START_WORDS];
