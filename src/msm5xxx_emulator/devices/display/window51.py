@@ -7,7 +7,7 @@ class Window51:
     protocol = 'window51-rgb565'
 
     def __init__(self, width, height, x_origin=0, y_origin=0, byte_commands=False):
-        if type(byte_commands) is not bool and byte_commands not in ('selector', 'byte-pixels', 'linear'):
+        if type(byte_commands) is not bool and byte_commands not in ('selector', 'byte-pixels', 'linear', 'counted'):
             raise ValueError('invalid window transport')
         if type(width) is not int or type(height) is not int or not 1 < width <= 255 or not 1 < height <= 255:
             raise ValueError('invalid window dimensions')
@@ -16,15 +16,19 @@ class Window51:
             raise ValueError('invalid window origin')
         self.width, self.height = width, height
         self.x_origin, self.y_origin = x_origin, y_origin
-        linear = byte_commands == 'linear'
-        self.command_port = 0x02800000 if linear else 0x1c000000 if byte_commands else 0x02000000
+        linear, counted = byte_commands == 'linear', byte_commands == 'counted'
+        self.command_port = 0x02800000 if linear else 0x02000000 if counted else 0x1c000000 if byte_commands else 0x02000000
         self.data_port = (0x02800004 if linear else
+                          0x02000004 if counted else
                           0x1c000004 if byte_commands == 'byte-pixels' else
                           0x1c000002 if byte_commands else 0x02000002)
-        self.command_size = 1 if byte_commands and not linear else 2
+        self.command_size = 1 if byte_commands and not linear and not counted else 2
         self.pixel_size = 1 if byte_commands == 'byte-pixels' else 2
         self.selector = 0 if byte_commands == 'selector' else None
         self.disable_fast = byte_commands
+        # shortcut: only this transport shows unfinished windows, extend it once the other panels are checked.
+        self.show_unfinished = counted
+        self.unfinished = False
         self.owns_primary = False
         # shortcut: source-bound primary promotion needs full pixel coverage;
         # upgrade when the panel's reset contents are established.
@@ -78,6 +82,9 @@ class Window51:
             return True, None
         if address == self.command_port:
             self.high = None
+            # A glyph may send fewer pixels than its window holds.
+            frame = bytes(self.rgb) if self.unfinished else None
+            self.unfinished = False
             if self.pending is not None:
                 self.parameters.append(value)
                 count = 2 if self.pending in (0x42, 0x43) else 1
@@ -86,13 +93,13 @@ class Window51:
                         self.bounds[self.pending] = tuple(self.parameters)
                         self._select_window()
                     self.pending = None
-                return True, None
+                return True, frame
             if value in (0x42, 0x43, 0x60, 0x61):
                 self.pending = value
                 self.parameters = []
             elif value == 0x51:
                 self._select_window()
-            return True, None
+            return True, frame
         if self.window is None:
             return True, None
         if self.pixel_size == 1:
@@ -115,9 +122,15 @@ class Window51:
                 self.coverage[pixel] = 1
                 self.covered += 1
         self.cursor += 1
+        self.unfinished = self.show_unfinished and self.covered == self.width * self.height
         if self.cursor == expected:
             self.cursor = 0
+            self.unfinished = False
             if self.coverage is None or self.covered == self.width * self.height:
                 self.owns_primary = self.coverage is not None
                 return True, bytes(self.rgb)
+        # The last glyph of a text has no next command, so small windows show every finished row.
+        elif self.unfinished and expected <= 1024 and self.cursor % width == 0:
+            self.unfinished = False
+            return True, bytes(self.rgb)
         return True, None

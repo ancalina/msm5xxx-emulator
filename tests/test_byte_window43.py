@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.capabilities import ResourceClaim
 from msm5xxx_emulator.detection.devices.display.byte_window43 import (
-    find_byte_window43, find_linear_window43, find_selector_window43,
+    find_byte_window43, find_counted_window43, find_linear_window43, find_selector_window43,
 )
 from msm5xxx_emulator.detection.devices.display.source_writers import machine_properties
 from msm5xxx_emulator.devices.display.window51 import Window51
@@ -30,6 +30,19 @@ def linear(*, port=5, data=0x809a, rows=80, columns=96):
     return called(struct.pack('<%dH' % len(words), *words))
 
 
+def counted(*windows, port=4, data=0x808a, step=0x3001, start=0x2000, caller=True):
+    """Each window (x0, x1, y0, y1, pixels) is filled by one loop that counts its pixels."""
+    words = [0xb500]
+    for *bounds, pixels in windows:
+        words.extend((0x2043, 0x2100 | port, 0x05c9, 0x8008))
+        for value in (bounds[0], bounds[1], 0x42, bounds[2], bounds[3]):
+            words.extend((0x2000 | value, 0x8008))
+        shift = next(bit for bit in range(16) if pixels >> bit & 1)
+        words.extend((start, 0x8822, 0x3402, data, step, 0x2300 | pixels >> shift, 0x001b | shift << 6, 0x4298, 0xdbf7))
+    image = called(struct.pack('<%dH' % (len(words) + 1), *words, 0xbd00))
+    return image if caller else image[:0x100]
+
+
 class ByteWindow43Tests(unittest.TestCase):
     def test_linear_source_needs_matching_ports_and_counts(self):
         profile = find_linear_window43(linear())
@@ -38,6 +51,44 @@ class ByteWindow43Tests(unittest.TestCase):
         for image in (linear(port=4), linear(data=0x805a), linear(rows=79), linear(columns=95),
                       linear()[:0x100], linear()[:0x30], b''):
             self.assertIsNone(find_linear_window43(image))
+
+    def test_counted_source_takes_the_window_that_holds_the_others(self):
+        whole, strip = (0, 127, 0, 159, 128 * 160), (0, 127, 0, 13, 128 * 14)
+        for windows in ((whole,), (whole, strip), (strip, whole)):
+            profile = find_counted_window43(counted(*windows))
+            self.assertEqual((profile['protocol'], profile['width'], profile['height'],
+                              profile['x_origin'], profile['y_origin']), ('counted-window43', 128, 160, 0, 0))
+        for name, image in (
+                ('count is not the area', counted((0, 127, 0, 159, 128 * 158))),
+                ('only a strip', counted(strip)),
+                ('no window holds both', counted((0, 127, 0, 95, 128 * 96), (0, 95, 0, 159, 96 * 160))),
+                ('other command port', counted(whole, port=5)), ('other pixel port', counted(whole, data=0x804a)),
+                ('step of two', counted(whole, step=0x3002)), ('starts at one', counted(whole, start=0x2001)),
+                ('never called', counted(whole, caller=False)), ('linear source', linear()), ('empty', b'')):
+            self.assertIsNone(find_counted_window43(image), name)
+        image = counted(whole)
+        for length in range(0, 0x32, 2):
+            self.assertIsNone(find_counted_window43(image[:length]), length)
+
+    def test_counted_transport_uses_its_own_ports(self):
+        panel = Window51(2, 2, 0, 0, 'counted')
+        for value in (0x43, 0, 1, 0x42, 0, 1):
+            self.assertEqual(panel.write(0x02000000, 2, value), (True, None))
+        for value in (0xf800, 0x07e0, 0x001f, 0xffff):
+            _, frame = panel.write(0x02000004, 2, value)
+        self.assertEqual(frame, bytes.fromhex('ff000000ff000000ffffffff'))
+        self.assertEqual(panel.write(0x02800000, 2, 0), (False, None))
+        # A window that gets fewer pixels than it holds shows up with the next command.
+        for value in (0x43, 0, 1, 0x42, 0, 1):
+            self.assertEqual(panel.write(0x02000000, 2, value), (True, None))
+        self.assertEqual(panel.write(0x02000004, 2, 0), (True, None))
+        self.assertEqual(panel.write(0x02000000, 2, 0x43), (True, bytes(3) + frame[3:]))
+        self.assertEqual(panel.write(0x02000000, 2, 0), (True, None))
+        # The last glyph has no next command: its finished rows show up at once.
+        for value in (1, 0x42, 0, 1):
+            panel.write(0x02000000, 2, value)
+        self.assertEqual(panel.write(0x02000004, 2, 0), (True, None))
+        self.assertEqual(panel.write(0x02000004, 2, 0), (True, bytes(6) + frame[6:]))
 
     def test_linear_transport_accepts_either_axis_order(self):
         for commands in ((0x43, 0, 1, 0x42, 0, 1), (0x42, 0, 1, 0x43, 0, 1)):
@@ -60,17 +111,18 @@ class ByteWindow43Tests(unittest.TestCase):
             mixin._capture_raw_lcd_stream(decoder, 0x02000004, 2, 0x55)
             self.assertEqual(len(calls), 0 if owned else 1)
 
-    def test_linear_contract_claims_only_its_ports(self):
+    def test_window_contract_claims_only_its_ports(self):
         def claim(start, end):
             return ResourceClaim('address', 'source-display-writer', start, end)
-        choice = SimpleNamespace(name='source-display-writer', properties=(),
-            parameters=(('packed2', False), ('window51', (96, 80, 0, 0, 'linear'))),
-            claims=(claim(0x02800000, 0x02800002), claim(0x02800004, 0x02800006)))
-        plan = SimpleNamespace(capabilities=(choice,))
-        self.assertEqual(machine_properties(plan), '')
-        choice.claims = choice.claims[:1]
-        with self.assertRaises(ValueError):
-            machine_properties(plan)
+        for mode, port in (('linear', 0x02800000), ('counted', 0x02000000)):
+            choice = SimpleNamespace(name='source-display-writer', properties=(),
+                parameters=(('packed2', False), ('window51', (96, 80, 0, 0, mode))),
+                claims=(claim(port, port + 2), claim(port + 4, port + 6)))
+            plan = SimpleNamespace(capabilities=(choice,))
+            self.assertEqual(machine_properties(plan), '')
+            choice.claims = choice.claims[:1]
+            with self.assertRaises(ValueError):
+                machine_properties(plan)
 
     def test_controller_initialization_variant(self):
         words = [0xb590, 0x2407, 0x06a4]
