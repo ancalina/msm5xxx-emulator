@@ -5,6 +5,7 @@ from unittest.mock import Mock, patch
 
 import test_lcd_geometry as fixtures
 from msm5xxx_emulator.devices.display.page_panel import PagePanel
+from msm5xxx_emulator.devices.display.split18_panel import Split18Panel
 
 
 class LCDFastpathTests(unittest.TestCase):
@@ -29,6 +30,52 @@ class LCDFastpathTests(unittest.TestCase):
             if getattr(fast, '_lcd_secondary_panel', None):
                 self.assertEqual(vars(fast._lcd_secondary_panel),
                                  vars(slow._lcd_secondary_panel))
+
+    def split18_window(self, x0, y0, x1, y1, words):
+        return ([(0x02000000, 2, register << 8 | value) for register, value in
+                 ((8, x0), (10, y0), (9, x1), (11, y1), (6, x0), (7, y0))]
+                + [(0x02000002, 2, index & 3 if index % 2 else (index * 2654435761 >> 7) & 0xFFFF)
+                   for index in range(words)])
+
+    def split18_pair(self):
+        helper = fixtures.LCDGeometryTests()
+        pair = [helper._routing_emulator(width=128, height=160) for _ in range(2)]
+        pair[1]._lcd_bind_fast_write = lambda *args: None
+        for device in pair:
+            device.config.display_geometry_source = 'source-split18-frame'
+            device._lcd_split18_panel = Split18Panel(color=True)
+        return pair
+
+    def test_split18_windows_collect_words_and_show_identical_frames(self):
+        pair = fast, slow = self.split18_pair()
+        full = 2 * 128 * 160
+        # Whole, small, short and overlong windows; other ports and widths interrupt one.
+        for index, window in enumerate(((0, 0, 127, 159, full), (0, 0, 127, 159, full), (4, 8, 35, 23, 1024))):
+            for event in self.split18_window(*window):
+                for device in pair:
+                    device._lcd_write(None, 0, *event, None)
+            # The first raster qualifies the panel.
+            self.assertEqual(fast._lcd_fast_write is not None, index > 0)
+            self.assertIsNone(slow._lcd_fast_write)
+            for device in pair:
+                device._lcd_split18_panel.flush()
+            self.assertEqual(vars(fast._lcd_split18_panel), vars(slow._lcd_split18_panel))
+            self.assertEqual(fast.display_snapshot(), slow.display_snapshot())
+        for tail in ([(0x02800000, 2, 5), (0x02000002, 2, 9)], [(0x02000002, 1, 9)], [(0x02000000, 2, 0x800)],
+                     [(0x02000002, 2, 1)] * 1100):
+            with self.subTest(tail=tail[:2]):
+                pair = fast, slow = self.split18_pair()
+                for event in self.split18_window(0, 0, 127, 159, full) + self.split18_window(4, 8, 35, 23, 100) + tail:
+                    for device in pair:
+                        device._lcd_write(None, 0, *event, None)
+                self.assertEqual(vars(fast._lcd_split18_panel), vars(slow._lcd_split18_panel))
+                self.assertEqual(fast.lcd_port_writes, slow.lcd_port_writes)
+
+    def test_split18_stays_on_the_full_router_until_qualified(self):
+        fast, _ = self.split18_pair()
+        for event in self.split18_window(0, 0, 127, 159, 500):
+            fast._lcd_write(None, 0, *event, None)
+            self.assertIsNone(fast._lcd_fast_write)
 
     def test_parallel_pixels_publish_identical_frames_and_interrupt(self):
         pair = self.pair()

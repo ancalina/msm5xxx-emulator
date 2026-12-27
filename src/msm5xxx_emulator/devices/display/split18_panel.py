@@ -71,6 +71,10 @@ class Split18Panel:
             red, green, blue = ((value >> shift & 63) * 255 // 63 for shift in (12, 6, 0))
         return bytes((red, green, blue))
 
+    def collecting(self) -> bool:
+        """True while a qualified color panel waits for more words of its window."""
+        return self.color and self.qualified and self.rejection is None and self._window is not None
+
     def write(self, address: int, size: int, value: int) -> None:
         if self.rejection:
             return
