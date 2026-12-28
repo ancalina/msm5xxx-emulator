@@ -139,7 +139,7 @@ def _image(*, short=False, wrong_port=None, wrong_count=False,
     return bytes(image), (entry, descriptor, payloads, completion)
 
 
-def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True):
+def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True, size=376, reports=(360, 370)):
     """The same transfer with SUBS-derived ports and descriptors in low registers."""
     entry, caller, descriptor, payloads = 0x100, 0x500, 0x5000, (0x1000, 0x3000)
     image = bytearray(0x7000)
@@ -155,9 +155,9 @@ def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True):
             0x8E: 0x2001, 0x90: _strb(0, 1, 12), 0x9C: 0x200E, 0x9E: _strb(0, 6, 8),
             0xA0: 0x2000, 0xA2: _strb(0, 6, 12), 0xF2: 0x2000, 0xF4: _strb(0, 6, rewind),
             0x14E: 0x2000, 0x150: _strb(0, 6, 8), 0xC0: _ldrh(0, 6, 8), 0xE0: _ldrh(0, 6, 8),
-            0x11A: _ldrh(0, 6, 12), 0x13C: _ldrh(0, 6, 12), 374: 0xBDF0}.items():
+            0x11A: _ldrh(0, 6, 12), 0x13C: _ldrh(0, 6, 12), size - 2: 0xBDF0}.items():
         struct.pack_into('<H', image, entry + off, word)
-    targets = {14: 0x600, 150: 0x610, 360: 0xA00, 370: 0xA10, 54: 0x900, 136: 0x900,
+    targets = {14: 0x600, 150: 0x610, reports[0]: 0xA00, reports[1]: 0xA10, 54: 0x900, 136: 0x900,
                **dict.fromkeys((28, 58, 166, 252), 0x800)}
     for off, target in targets.items():
         image[entry + off:entry + off + 4] = _bl(entry + off, target)
@@ -191,7 +191,10 @@ class DmdDualProtocolTests(unittest.TestCase):
         self.assertEqual(board_revision_property(image, len(image), {}, bus_qualified=True),
                          'board-revision=300075c:60')
         self.assertIsNone(board_revision_property(_shifted_image(revision=False), len(image), {}, bus_qualified=True))
-        for options in ({'strobe': 52}, {'unlock': 0x600}, {'rewind': 8}):
+        # The build whose failure reports come after the shared return.
+        self.assertEqual(find_dmd5000_profile(_shifted_image(size=370, reports=(354, 364))), profile)
+        for options in ({'strobe': 52}, {'unlock': 0x600}, {'rewind': 8}, {'size': 370},
+                        {'size': 370, 'reports': (354, 364), 'strobe': 52}):
             with self.subTest(options=options):
                 self.assertIsNone(find_dmd5000_profile(_shifted_image(**options)))
 
