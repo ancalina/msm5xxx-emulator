@@ -142,6 +142,19 @@ class LinkedReadbackLeafTests(unittest.TestCase):
 
 
 class LinkedReadbackRecognitionTests(unittest.TestCase):
+    def test_window_directly_above_the_flash(self) -> None:
+        base = _code(*_base_setup())
+        # MOVS r1,#1; LSLS r1,r1,#23 => 0x00800000, and #22 => 0x00400000.
+        profile = find_linked_ma3_readback(_synthetic_profile_image().replace(base, _code(0x2101, 0x05C9)))
+        self.assertEqual((profile["base"], profile["data_offset"]), (0x00800000, 2))
+        self.assertEqual(qemu_audio_aperture(profile), "audio-aperture=800000:2:ma3")
+        config = SimpleNamespace(load_address=0, flash_size=0x00800000, ram_base=0x01000000, ram_size=0x00800000)
+        self.assertTrue(register_transport_eligible(profile, config, False, False))
+        config.flash_size = 0x01000000
+        self.assertFalse(register_transport_eligible(profile, config, False, False))
+        self.assertIsNone(qemu_audio_aperture({**profile, "data_offset": 4}))
+        self.assertIsNone(find_linked_ma3_readback(_synthetic_profile_image().replace(base, _code(0x2101, 0x0589))))
+
     def test_accessors_may_call_only_a_proven_noop(self) -> None:
         image = bytearray(_synthetic_profile_image())
         noop = 0x800

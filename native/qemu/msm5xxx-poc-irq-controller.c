@@ -9,6 +9,8 @@ static struct {
     unsigned banks;
     uint8_t registers_data[0x50];
     uint16_t pending[3], levels[3];
+    unsigned ma3_bank;
+    uint16_t ma3_mask;
     uint8_t timer_control;
     int64_t epoch, next_tick;
 } chip_irq;
@@ -106,6 +108,37 @@ void msm5xxx_poc_chip_irq_set_level(unsigned bank, uint16_t mask, bool level)
     }
     chip_irq.machine->rex_irq_pending[bank] = chip_irq.pending[bank];
     chip_irq_update();
+}
+
+/* The MA-3 interrupt output wired straight to one controller input. */
+void msm5xxx_poc_chip_irq_ma3_level(bool level)
+{
+    if (chip_irq.ma3_mask) {
+        msm5xxx_poc_chip_irq_set_level(chip_irq.ma3_bank, chip_irq.ma3_mask, level);
+    }
+}
+
+static char *chip_irq_get_ma3_line(Object *obj, Error **errp)
+{
+    if (!chip_irq.ma3_mask) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%u:%x", chip_irq.ma3_bank, chip_irq.ma3_mask);
+}
+
+static void chip_irq_set_ma3_line(Object *obj, const char *value, Error **errp)
+{
+    unsigned bank, mask;
+    char tail;
+
+    if (MSM5XXX_POC_MACHINE(obj)->cpu || !value ||
+        sscanf(value, "%u:%x%c", &bank, &mask, &tail) != 2 || bank > 1 ||
+        !mask || mask > 0x8000 || (mask & (mask - 1))) {
+        error_setg(errp, "ma3-irq-line requires BANK:MASK before realization");
+        return;
+    }
+    chip_irq.ma3_bank = bank;
+    chip_irq.ma3_mask = mask;
 }
 
 static void chip_irq_tick(void *opaque)
@@ -235,6 +268,8 @@ static void chip_irq_class_init(ObjectClass *oc)
 {
     object_class_property_add_str(oc, "chip-irq-controller", chip_irq_get_layout,
                                   chip_irq_set_layout);
+    object_class_property_add_str(oc, "ma3-irq-line", chip_irq_get_ma3_line,
+                                  chip_irq_set_ma3_line);
 }
 
 static void chip_irq_init(MSM5xxxPOCMachineState *s)

@@ -16,6 +16,7 @@ from .mode_window_writer import find_mode_window
 from .mode_page_window import MAIN_PORT, MODE_PORT, SUB_PORT, find_mode_page_window
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
 from .byte_register import find_byte_register_panel
+from .shadow_window43 import find_shadow_window43
 from .cursor_raster import find_cursor_raster
 from .packed_pair import find_packed_pair
 from .dcs_window_writer import find_dcs_window
@@ -234,7 +235,7 @@ def _decision(ctx):
             window51 = (find_byte_window43(original) or find_selector_window43(original)
                         or find_linear_window43(original))
         if window51 is None:
-            window51 = find_byte_register_panel(original)
+            window51 = find_byte_register_panel(original) or find_shadow_window43(original)
         if window51 is not None:
             spans = [span for item in window51['evidence']
                      for span in (item['span'], *item.get('extra_spans', ()))]
@@ -337,7 +338,7 @@ def _decision(ctx):
                 indexed44 = None
         if indexed44 is not None:
             indexed28, indexed1c, page, window51, packed2, cursor = None, None, None, None, False, False
-    if window51 is not None and window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register', 'linear-window43'):
+    if window51 is not None and window51['protocol'] in ('byte-window43', 'selector-window43', 'byte-window43-byte-pixels', 'byte-register', 'linear-window43', 'shadow-window43'):
         page, cursor = None, False
     if page:
         window51 = None

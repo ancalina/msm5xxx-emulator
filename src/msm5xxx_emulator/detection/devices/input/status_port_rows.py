@@ -99,9 +99,10 @@ def _only(pattern: re.Pattern, image: bytes) -> re.Match | None:
 
 def status_port_row_property(image: bytes):
     """Machine properties and host profile, or (None, None)."""
-    value, profile = _byte_status_rows(image)
-    if value is not None:
-        return value, profile
+    for finder in (_byte_status_rows, _six_line_rows):
+        value, profile = finder(image)
+        if value is not None:
+            return value, profile
     prescan, rows, table = (_only(pattern, image) for pattern in (_PRESCAN, _ROWS, _TABLE))
     near = None if table is not None else _only(_RELOADED_TABLE, image)
     table = table or near
@@ -225,3 +226,53 @@ def _byte_status_rows(image: bytes):
     pins = [BoardStatusInput(0x03000660, 0x20, 0x20, "end", "byte sense loop", 0),
             BoardStatusInput(0x03000664, 0x20, 0x20, "fold", "byte sense loop", 1)]
     return 'matrix-gpio-five-senses=3000694:3000660:1f,' + ','.join(board_properties(pins)), profile
+
+
+# The same scan with a sixth line on port[4] bit 3: lines 0 to 4 are pulled low on port[0] with the
+# sixth high, then the sixth low with the others high; event = table[decode[sense] * 6 + line].
+_SIX_LINE_LOOP = re.compile(
+    rb'\x05\x2c.\xda.{4}.\x4b\x19\x78\x49\x09\x49\x01\x01\x22\xa2\x40\x12\x06\x12\x0e\x1f\x25\xd2\x43\x2a\x40\x11\x43\x19\x70\x19\x78'
+    rb'(?P<drive>.\x4d)\x29\x70\x00\x28\x01\xd1.{8}(?P<raise>.\x4a)\x08\x23\x11\x78\x19\x43\x11\x70\x11\x78\x29\x71.{6}'
+    rb'.{4}.\x4b\x1f\x25\x19\x78\x29\x43\x19\x70\x19\x78(?P<release>.\x4d)\x29\x70\x00\x28\x01\xd1.{8}'
+    rb'(?P<lower>.\x4a)\x08\x23\x11\x78\x99\x43\x11\x70\x11\x78\x29\x71.{8}'
+    rb'(?P<sense>.\x49)\x30\x31\x08\x79\x31\x7a\xc0\x06\xc0\x0e\x00\x29\x01\xd1\x18\x21\x08\x43\x1f\x28.\xd0'
+    rb'(?P<decode>.\x49)\x06\x23\x08\x5c\x1e\x39\x58\x43\x40\x18\x07\x5d.{22}\x01\x34\x24\x06\x24\x0e\x06\x2c', re.S)
+# port[0] bit 5 low reports the end key (0x6f) ahead of the scan while the folder is open
+_SIX_LINE_END = re.compile(rb'(?P<port>.\x4c)\x20\x78\x80\x09\x06\xd2.\x48\x00\x7a\x00\x28\x00\xd1.\xe0\x6f\x27', re.S)
+# port[0xc] bit 3: a new high level posts the opened event (0x83), a low one the closed event (0x84)
+_SIX_LINE_FOLD = re.compile(rb'(?P<port>.\x49)\x01\x20\x09\x7b\x09\x09\x00\xd2\x00\x20.{60}\x83\x20.{26}\x84\x20', re.S)
+_SIX_LINE_KEYS = {0: 0x5b, 1: 0x54, 2: 0x52, 3: 0x50, 5: 0x53, 9: 0x55}
+
+
+def _six_line_rows(image: bytes):
+    """Machine properties and host profile, or (None, None)."""
+    loop = _only(_SIX_LINE_LOOP, image)
+    fold = _only(_SIX_LINE_FOLD, image) if loop is not None else None
+    end = _only(_SIX_LINE_END, image) if fold is not None else None
+    if end is None or not 0 < loop.start() - end.end() < 0x100:
+        return None, None
+    literal = facts_for(image).thumb_literal_value
+    decode = literal(loop.start('decode'), 1)
+    shadow = literal(loop.start('raise'), 2)
+    if (shadow is None or literal(loop.start('lower'), 2) != shadow
+            or any(literal(at, register) != 0x03000660 for at, register in (
+                (loop.start('drive'), 5), (loop.start('release'), 5), (loop.start('sense'), 1),
+                (end.start('port'), 4), (fold.start('port'), 1)))
+            or decode is None or not 0x1e <= decode <= len(image) - 0x20):
+        return None, None
+    columns = [image[decode + sense] for sense in _BYTE_SENSES]
+    if sorted(columns) != list(range(5)):
+        return None, None
+    keys = image[decode - 0x1e:decode]
+    events = [keys[column * 6 + line] for column in columns for line in range(6)]
+    # Name the function keys only when the table holds the whole set once.
+    named = _SIX_LINE_KEYS if all(events.count(event) == 1 for event in _SIX_LINE_KEYS.values()) else {}
+    profile = {'grammar': 'halfword-five-column-rows-v1', 'sense_address': 0x03000694, 'rows': 6, 'columns': 5,
+               'senses': _BYTE_SENSES, 'no_key': 31, 'row_wire_order': list(range(6)),
+               'event_codes': events, 'handset_key_events': dict(named),
+               'end_status_levels': (0, 0x20), 'board_pins': (0x03000660, 0x20, 0x20),
+               'fold_peer': {'address': 0x0300066c, 'mask': 8, 'default': 8}}
+    # End key released, fold open.
+    pins = [BoardStatusInput(0x03000660, 0x20, 0x20, "end", "six line sense loop", 0),
+            BoardStatusInput(0x0300066c, 8, 8, "fold", "six line sense loop", 1)]
+    return 'matrix-gpio-five-senses=3000694:3000660:1f:3000664:8,' + ','.join(board_properties(pins)), profile

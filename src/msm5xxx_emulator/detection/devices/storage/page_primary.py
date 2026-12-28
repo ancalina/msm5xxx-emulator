@@ -5,7 +5,7 @@ import re
 import struct
 
 from msm5xxx_emulator.detection.facts import facts_for
-from msm5xxx_emulator.detection.startup_layouts import StartupLayoutError, layouts
+from msm5xxx_emulator.detection.startup_layouts import StartupLayoutError, layouts, linked_rows
 
 # The upper chip base is stored in the same variable that the probe reads.
 _UPPER_BASE = re.compile(rb'.\x4e\x01\x20([\x00\x40\x80\xc0][\x00-\x07])\x30\x60', re.S)
@@ -26,6 +26,10 @@ _ERASE = bytes.fromhex('20210180d0210180')
 # r7 = reader(chip base); compare it with [entry + 0x224 .. 0x226] of each entry in a zero-ended table
 _TABLE_COMPARE = re.compile(re.escape(bytes.fromhex('11235b01')) + rb'.\x48.\xe0' + re.escape(
     bytes.fromhex('c9188a88c98809041143b942')) + rb'.\xd0' + re.escape(bytes.fromhex('043001680029')) + rb'.\xd1', re.S)
+
+# The same walk with the ID pair at entry + 0xf8 and the table loaded first.
+_SHORT_TABLE_COMPARE = re.compile(rb'.\x48.\xe0' + re.escape(bytes.fromhex(
+    'e0310a8b498b09041143b942')) + rb'.\xd0' + re.escape(bytes.fromhex('043001680029')) + rb'.\xd1', re.S)
 
 
 def find_page_primary_profile(image: bytes, flash_size: int):
@@ -56,23 +60,28 @@ def find_page_primary_profile(image: bytes, flash_size: int):
 
 def _table_part(image, flash_size):
     """Resolve the only linked descriptor of a driver that walks a part table in RAM."""
-    walks = [m.start() for m in _TABLE_COMPARE.finditer(image) if not m.start() & 1]
+    walks = [(m.start() + load, identity, routines) for pattern, load, identity, routines in
+             ((_TABLE_COMPARE, 4, 0x224, 0x240), (_SHORT_TABLE_COMPARE, 0, 0xf8, 0x110))
+             for m in pattern.finditer(image) if not m.start() & 1]
     if len(walks) != 1:
         return None
-    table = facts_for(image).thumb_literal_value(walks[0] + 4, 0)
+    load, identity, routines = walks[0]
+    table = facts_for(image).thumb_literal_value(load, 0)
     if table is None or table & 3:
         return None
     try:
-        sources = {source + table - target for _, source, target, size, _ in layouts(image)
-                   if target <= table <= target + size - 8}
+        rows = layouts(image)
     except StartupLayoutError:
         return None
+    if not any(target <= table <= target + size - 8 for _, _, target, size, _ in rows):
+        rows = linked_rows(image, table)
+    sources = {source + table - target for _, source, target, size, _ in rows if target <= table <= target + size - 8}
     if len(sources) != 1:
         return None
     part, end = struct.unpack_from('<2I', image, sources.pop())
-    if end or part & 3 or not 0 <= part <= flash_size - 0x250:
+    if end or part & 3 or not 0 <= part <= flash_size - routines - 0x10:
         return None
-    return _part(image, flash_size, part, 0x224, 0x240)
+    return _part(image, flash_size, part, identity, routines)
 
 
 def _inline_profile(image: bytes, flash_size: int, probe: re.Match):
@@ -102,12 +111,17 @@ def _part(image, flash_size, part, identity, routines, chip=0):
     # The MOV immediate and STRH must use the same source register.
     page = any(not m.start() & 1 and m[0][1] & 7 == m[0][2] & 7
                for m in _PAGE_PROGRAM.finditer(image, program, program + 0x130))
-    if (count <= 8 or 8 + count * 4 > identity or manufacturer != 0x1c or device in (0, 0xffff) or base + words * 2 != flash_size
+    if (count <= 8 or 8 + count * 4 > identity or manufacturer != 0x1c or device in (0, 0xffff) or base + words * 2 > flash_size
             or not page or _ERASE not in image[erase:erase + 0x70]):
         return None
-    # Uniform 64 KiB blocks below eight 8 KiB boot blocks.
     sectors = struct.unpack_from(f'<{count}I', image, part + 8)
-    regions = ((count - 8, 0x10000), (8, 0x2000))
-    if sectors != (0x10000,) * (count - 8) + (0x2000,) * 8 or sum(sectors) != words * 2 or base & 0xffff:
+    if sectors == (0x10000,) * count:
+        # The array may end below other data of the same chip.
+        regions = ((count, 0x10000),)
+    elif sectors == (0x10000,) * (count - 8) + (0x2000,) * 8 and base + words * 2 == flash_size:
+        regions = ((count - 8, 0x10000), (8, 0x2000))
+    else:
+        return None
+    if sum(sectors) != words * 2 or not base or base & 0xffff:
         return None
     return base, words * 2, regions, manufacturer, device

@@ -10,6 +10,11 @@ from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_f
 SOURCE_CLASS = "linked-byte-port-readback-v1"
 
 
+def _port_window(address):
+    """Accept the chip-select windows above an 8 MiB flash and above RAM."""
+    return 0x00800000 <= address < 0x01000000 or 0x02000000 <= address < 0x03000000
+
+
 def _leaf(image, entry, delay=None):
     """Describe one byte-port accessor; `delay` is a wait helper it may call after the access."""
     if entry is None or entry & 1 or not 0 <= entry <= len(image) - 2:
@@ -42,7 +47,7 @@ def _leaf(image, entry, delay=None):
             call_dependencies.add((target.address, 2))
         elif ins.size != 2:
             return None
-    ports = [access for access in region.accesses if 0x02000000 <= access.address < 0x03000000]
+    ports = [access for access in region.accesses if _port_window(access.address)]
     if len(ports) != 1 or ports[0].width != 1:
         return None
     port = ports[0]
@@ -84,7 +89,7 @@ def _shared_delay(image, entries):
     if len(helpers) != 1 or len(calls := helpers.pop()) != 1:
         return None
     region = facts.function(CodeAddress(calls[0]), budget=64)
-    touched = any(0x02000000 <= access.address < 0x03000000 for access in region.accesses)
+    touched = any(_port_window(access.address) for access in region.accesses)
     return None if not region.complete or touched else calls[0]
 
 
@@ -114,7 +119,7 @@ def find_linked_ma3_readback(image):
             continue
         base = leaves["write_0"]["address"]
         stride = leaves["write_2"]["address"] - base
-        if (not 0x02001000 <= base <= 0x02ffff00
+        if (not (0x02001000 <= base <= 0x02ffff00 or max(0x00800000, len(image)) <= base <= 0x00ffff00 and stride == 2)
                 or leaves["write_0"]["kind"] != "write"
                 or leaves["write_2"]["kind"] != "write"
                 or leaves["read_2"]["kind"] != "read"

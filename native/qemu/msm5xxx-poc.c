@@ -1908,8 +1908,8 @@ void msm5xxx_poc_init(MachineState *machine)
         bool intel_c3 = s->whole_primary_x16_enabled &&
                         s->primary_x16_nor_id0 == 0x89 &&
                         s->primary_x16_nor_id1 == 0x88c3;
-        bool top_boot_page = s->primary_x16_page_program;
-        bool cfi01 = intel_c3 || top_boot_page;
+        bool page_program = s->primary_x16_page_program;
+        bool cfi01 = intel_c3 || page_program;
         DeviceState *dev = qdev_new(cfi01 ? TYPE_PFLASH_CFI01 : TYPE_PFLASH_CFI02);
         unsigned region;
 
@@ -1941,11 +1941,14 @@ void msm5xxx_poc_init(MachineState *machine)
             exit(EXIT_FAILURE);
         }
         qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
-        if (top_boot_page) {
+        if (page_program) {
+            bool top_boot = s->primary_x16_nor_region_count == 2;
+            uint32_t length = top_boot ? 0x2000 : 0x10000;
+
             qdev_prop_set_uint32(dev, "num-blocks",
-                                 s->primary_x16_nor_size / 0x2000);
-            qdev_prop_set_uint64(dev, "sector-length", 0x2000);
-            qdev_prop_set_bit(dev, "top-boot", true);
+                                 s->primary_x16_nor_size / length);
+            qdev_prop_set_uint64(dev, "sector-length", length);
+            qdev_prop_set_bit(dev, "top-boot", top_boot);
             qdev_prop_set_bit(dev, "page-program", true);
         } else if (s->primary_x16_nor_region_count && !intel_c3) {
             for (region = 0; region < s->primary_x16_nor_region_count;

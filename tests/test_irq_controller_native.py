@@ -102,6 +102,17 @@ int main(int argc, char **argv) {
         msm5xxx_poc_chip_irq_set_level(2, 4, false);
         chip_irq_write(NULL, 0x4c, 4, 2); assert(!irq && !chip_irq_read(NULL, 0x30, 2));
     }
+    msm5xxx_poc_chip_irq_ma3_level(true); assert(!irq);
+    const char *bad[] = {"", "1", "2:2", "1:0", "1:3", "1:10000", "1:2:0"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        error = NULL; chip_irq_set_ma3_line(OBJECT(&m), bad[i], &error); assert(error);
+    }
+    error = NULL; chip_irq_set_ma3_line(OBJECT(&m), "1:2", &error); assert(!error);
+    chip_irq_write(NULL, enable + 4, 2, 2); assert(!irq);
+    msm5xxx_poc_chip_irq_ma3_level(true); assert(irq);
+    chip_irq_write(NULL, 4, 2, 2); assert(irq);
+    msm5xxx_poc_chip_irq_ma3_level(false);
+    chip_irq_write(NULL, 4, 2, 2); assert(!irq);
     chip_irq_timer_write(NULL, 0, 0, 1); assert(timer.deadline == -1);
     chip_irq_reset(&m); assert(!irq && !fiq); chip_irq_finalize(&m);
     return 0;

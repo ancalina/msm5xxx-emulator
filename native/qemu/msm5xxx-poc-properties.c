@@ -1269,7 +1269,7 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
                                   msm5xxx_poc_get_matrix_gpio_five_senses,
                                   msm5xxx_poc_set_matrix_gpio_five_senses);
     object_class_property_set_description(oc, "matrix-gpio-five-senses",
-        "One GPIO row latch and five byte column senses for a keypad matrix");
+        "One or two GPIO row latches and five byte column senses for a keypad matrix");
     object_class_property_add_str(oc, "matrix-gpio",
                                   msm5xxx_poc_get_matrix_gpio,
                                   msm5xxx_poc_set_matrix_gpio);

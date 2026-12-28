@@ -45,6 +45,29 @@ def table_image(*, linked=1, compare=True):
     return bytes(data)
 
 
+def short_table_image(*, linked=1, rows=1, sectors=(0x10000,) * 9, start=0x8000, words=0x48000, references=True):
+    """The table walk with its ID at part + 0xf8; the array ends below other data of the same chip."""
+    data = bytearray(0x100000)
+    code = bytes.fromhex('0d48 07e0 e0310a8b498b09041143b942 03d0 043001680029 f4d1')
+    data[0x100:0x100 + len(code)] = code
+    struct.pack_into('<I', data, 0x138, 0x01000040)
+    data[0x300:0x304] = bytes.fromhex('41232380')
+    data[0x200:0x210] = bytes.fromhex('90210180418809040288 1143ff220280')
+    data[0x500:0x508] = bytes.fromhex('20210180d0210180')
+    # The startup copy row lies outside the usual first part of the image and is loaded word by word.
+    for index in range(rows):
+        struct.pack_into('<5I', data, 0x50000 + index * 0x20, 0x5c0 + index * 0x100, 0x01000000, 0x100, 0x01000100, 0x200)
+    for index in range(3 * references):
+        struct.pack_into('<H', data, 0x180 + index * 2, 0x4800 | (0x1c0 + index * 4 - (0x180 + index * 2 + 4 & ~3)) // 4)
+        struct.pack_into('<I', data, 0x1c0 + index * 4, 0x50000 + index * 4)
+    struct.pack_into(f'<I{len(sectors)}I', data, 0x804, len(sectors), *sectors)
+    struct.pack_into('<2H', data, 0x8f8, 0x1c, 0x2a)
+    struct.pack_into('<5I', data, 0x904, start, words, 0, 0x301, 0x501)
+    for index in range(linked):
+        struct.pack_into('<2I', data, 0x600 + index * 0x10, 0x800, 0)
+    return bytes(data)
+
+
 UPPER = 0x800000
 
 
@@ -76,6 +99,19 @@ class PagePrimaryTests(unittest.TestCase):
                          (0x20000, 0x20000, ((1, 0x10000), (8, 0x2000)), 0x1c, 0x1234))
         self.assertIsNone(find_page_primary_profile(table_image(linked=0), SIZE))
         self.assertIsNone(find_page_primary_profile(table_image(compare=False), SIZE))
+
+    def test_uniform_part_may_end_below_other_data(self):
+        good = short_table_image()
+        self.assertEqual(find_page_primary_profile(good, len(good)),
+                         (0x10000, 0x90000, ((9, 0x10000),), 0x1c, 0x2a))
+        for changes in ({'linked': 0}, {'references': False}, {'start': 0}, {'start': 0x8800}, {'start': 0x40000},
+                        {'words': 0x40000}, {'sectors': (0x10000,) * 8 + (0x8000,)},
+                        # Small boot blocks belong at the end of the chip.
+                        {'sectors': (0x10000,) + (0x2000,) * 8, 'words': 0x10000}):
+            with self.subTest(changes):
+                self.assertIsNone(find_page_primary_profile(short_table_image(**changes), len(good)))
+        for size in (0, 0x139, 0x8f0, 0x50010):
+            self.assertIsNone(find_page_primary_profile(good[:size], len(good)), size)
 
     def test_unrelated_table_and_wrong_store_register_do_not_select_flash(self):
         data = bytearray(table_image())
