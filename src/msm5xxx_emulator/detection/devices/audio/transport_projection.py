@@ -309,6 +309,7 @@ def qemu_audio_aperture(audio: object) -> str | None:
         and len(bank_sites.get('read_2', [])) == 1
         and len(bank_sites.get('write_1', [])) <= 2
         and (len(bank_sites.get('write_0', [])) == 3
+            or (len(bank_sites.get('write_0', [])) == 4 and audio.get('index_restore_sites') == bank_sites['write_0'][3:])
             or (len(bank_sites.get('write_0', [])) == 4
                 and isinstance(route, dict)
                 and route.get('profile') == 'byte-count-halfword-mask-v1'

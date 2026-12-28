@@ -150,6 +150,20 @@ class LegacyKeypadTests(unittest.TestCase):
                                 legacy_sharp_pcr_profile=lambda *_args: None):
                     self.assertEqual(qemu_legacy_board_revision_property(image, 0x800000, None), expected)
 
+    def test_one_shared_chip_qualifies_the_early_revision_reader(self):
+        from msm5xxx_emulator.qemu.transport import qemu_legacy_board_revision_property
+        image = bytearray(0x300)
+        branch(image, 0x11c, 0x180)
+        image[0x180:0x194] = bytes.fromhex('08b50448007b00ab58700020187000a8008808bd')
+        struct.pack_into('<I', image, 0x194, 0x03000750)
+        chip = {'size': 0x800000}
+        with patch('msm5xxx_emulator.detection.devices.dmd.dual.find_dmd5000_profile', return_value={'entry': 0x100}):
+            for chips, expected in (((chip,), 'board-revision=300075c:60'), ((chip, chip), None),
+                                    (({'size': 0x400000},), None), (None, None)):
+                with self.subTest(chips), patch.dict(qemu_legacy_board_revision_property.__globals__,
+                                                     find_banked_nor=lambda _image: chips):
+                    self.assertEqual(qemu_legacy_board_revision_property(image, 0x800000, None), expected)
+
     def test_loaded_source_must_still_match_keypad(self):
         from msm5xxx_emulator.qemu.transport import qemu_legacy_keypad_source_matches
         candidate = {'signature': 'synthetic'}

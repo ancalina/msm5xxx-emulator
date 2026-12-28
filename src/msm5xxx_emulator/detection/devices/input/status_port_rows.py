@@ -190,21 +190,36 @@ _BYTE_LOOP = re.compile(
 _BYTE_END = re.compile(rb'\x20\x78\x26\x1c\x80\x09\x01\xd2\x6f\x27', re.S)
 # state[0x17] = port[4] bit 5; a new high level posts the opened event
 _BYTE_FOLD = re.compile(rb'(?P<port>.\x49)\x01\x20\x09\x79\x89\x09\x00\xd2\x00\x20.{14}[\xc0-\xff]\x75.{26}\x84\x20', re.S)
+# The same scan with the decoded pattern tested for a lone fifth sense pin.
+_SHIFT_LOOP = re.compile(
+    rb'.\x4a\x11\x78\x49\x09\x49\x01\x01\x22\xa2\x40\x12\x06\x12\x0e\x1f\x23\xd2\x43\x1a\x40\x11\x43.\x4a\x11\x70\x11\x78'
+    rb'(?P<drive>.\x4a)\x11\x70\x00\x28\x01\xd1.{4}(?P<sense>.\x48)\x30\x30\x00\x79\xc0\x06\xc0\x0e\x1f\x28.\xd0\x0f\x28.\xd0'
+    rb'(?P<decode>.\x49)\x08\x5c\x83\x00\x18\x18\x19\x39\x40\x18\x07\x5d', re.S)
+# port[0xc] bit 7 high reports the end key (0x6f) ahead of the scan
+_SHIFT_END = re.compile(rb'(?P<port>.\x4c)\x00\x27\x20\x7b\x00\x0a\x01\xd3\x6f\x27', re.S)
+# state = port[0x28] bit 0; high posts the opened event 6, low the closed event 8
+_SHIFT_FOLD = re.compile(rb'(?P<port>.\x49)\x01\x20\x20\x31\x09\x7a\x49\x08\x00\xd2\x00\x20\x04\x06.{64}\x06\x20\x00\x2c\x00\xd1\x08\x20', re.S)
 _BYTE_SENSES = (30, 29, 27, 23, 15)
 # Host keys and their handset events: menu, up, clear, send, left, right, volume, down, phone book.
 _BYTE_KEYS = {0: 0x5b, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x0c, 6: 0x0b, 8: 0x88, 9: 0x55, 10: 0x87, 24: 0x57}
+# Menu, up, clear, send, left, center, right, volume down, down, volume up.
+_SHIFT_KEYS = {0: 0x09, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x83, 5: 0x0d, 6: 0x84, 8: 0x86, 9: 0x55, 10: 0x85}
 
 
 def _byte_status_rows(image: bytes):
     """Machine properties and host profile, or (None, None)."""
-    loop = _only(_BYTE_LOOP, image)
-    fold = _only(_BYTE_FOLD, image) if loop is not None else None
+    loop, shift = _only(_BYTE_LOOP, image), _only(_SHIFT_LOOP, image)
+    if (loop is None) == (shift is None):
+        return None, None
+    loop = loop or shift
+    fold = _only(_SHIFT_FOLD if shift else _BYTE_FOLD, image)
     if fold is None:
         return None, None
-    end = _BYTE_END.search(image, max(0, loop.start() - 0x80), loop.start())
+    end = (_SHIFT_END if shift else _BYTE_END).search(image, max(0, loop.start() - 0x80), loop.start())
     literal = facts_for(image).thumb_literal_value
     decode = literal(loop.start('decode'), 1)
     if (end is None or end.start() & 1
+            or shift and literal(end.start('port'), 4) != 0x03000660
             or literal(loop.start('drive'), 2) != 0x03000660
             or literal(loop.start('sense'), 0) != 0x03000660
             or literal(fold.start('port'), 1) != 0x03000660
@@ -216,12 +231,20 @@ def _byte_status_rows(image: bytes):
     keys = image[decode - 0x19:decode]
     events = [keys[column * 5 + row] for column in columns for row in range(5)]
     # Name the function keys only when the table holds the whole set once.
-    named = _BYTE_KEYS if all(events.count(event) == 1 for event in _BYTE_KEYS.values()) else {}
+    named = _SHIFT_KEYS if shift else _BYTE_KEYS
+    named = named if all(events.count(event) == 1 for event in named.values()) else {}
     profile = {'grammar': 'halfword-five-column-rows-v1', 'sense_address': 0x03000694, 'rows': 5, 'columns': 5,
                'senses': _BYTE_SENSES, 'no_key': 31, 'row_wire_order': list(range(5)),
                'event_codes': events, 'handset_key_events': dict(named),
                'end_status_levels': (0, 0x20)}
     # End key released, fold open.
-    pins = [BoardStatusInput(0x03000660, 0x20, 0x20, "end", "byte sense loop", 0),
-            BoardStatusInput(0x03000664, 0x20, 0x20, "fold", "byte sense loop", 1)]
+    if shift:
+        fold = BoardStatusInput(0x03000688, 1, 1, "fold", "byte sense loop", 1)
+        end = BoardStatusInput(0x0300066c, 0x80, 0, "end", "byte sense loop", 1)
+        profile |= {'end_status_levels': (0x80, 0), 'end_pin': (end.address, end.mask, end.default),
+                    'fold_peer': {'address': fold.address, 'mask': fold.mask, 'default': fold.default}}
+        pins = [end, fold]
+    else:
+        pins = [BoardStatusInput(0x03000660, 0x20, 0x20, "end", "byte sense loop", 0),
+                BoardStatusInput(0x03000664, 0x20, 0x20, "fold", "byte sense loop", 1)]
     return 'matrix-gpio-five-senses=3000694:3000660:1f,' + ','.join(board_properties(pins)), profile

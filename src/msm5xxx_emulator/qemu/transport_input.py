@@ -68,7 +68,7 @@ class TransportInput:
 
     def _board_input_profile(self):
         if self._fold_peer() is not None:
-            return BoardStatusInput(self.matrix_input_profile['sense_address'], 0x10, 0x10)
+            return BoardStatusInput(*self.matrix_input_profile.get('end_pin', (self.matrix_input_profile.get('sense_address'), 0x10, 0x10)))
         profile = self.config.board_status_input
         return profile if profile is not None else self._auxiliary_input_profile()
 

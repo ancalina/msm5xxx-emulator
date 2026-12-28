@@ -85,6 +85,15 @@ int main(void) {
     assert(open_bus_read(NULL, 0, &value, 4, 0) == MEMTX_DECODE_ERROR);
     assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_OK);
     assert(open_bus_write(NULL, 0x1234, 1, 1, 0) == MEMTX_OK);
+    machine.cpu = NULL;
+    assert(!open_bus_get_load(&machine, NULL));
+    open_bus_set_store(&machine, false, NULL);
+    open_bus_set_load(&machine, true, NULL);
+    machine.cpu = &machine;
+    open_bus_set_load(&machine, false, NULL);
+    assert(failures == 2 && open_bus_get_load(&machine, NULL));
+    assert(open_bus_read(NULL, 0, &value, 4, 0) == MEMTX_OK && value == 0);
+    assert(open_bus_write(NULL, 0, 1, 4, 0) == MEMTX_DECODE_ERROR);
     return 0;
 }
 '''
@@ -133,6 +142,47 @@ class LostMenuStoreTests(unittest.TestCase):
         self.assertIsNone(self.find(image))
         self.assertIsNone(self.find(self.image() + self.image()))
         for size in (0, self.ENTRY + 0x56, self.ENTRY + 0x82, self.CALLER + 6):
+            self.assertIsNone(self.find(self.image()[:size]))
+
+
+class LostLayoutLoadTests(unittest.TestCase):
+    ENTRY, CALLER = 0x100, 0x200
+
+    def image(self, left=0x010037AC, record=0x01007398):
+        image = bytearray(0x300)
+        code = bytes.fromhex(
+            'f0b5000000000049 0880e120 0049 80010818007a002801d1 004e 01e0 004e 1836 0049 800030314518 004a 002108321170 00000000 004c'
+            '002801d0a87803e0207a002805d06878 004a 0832117840181070 0048 0049 4018407a002805d0 004a 28780832117840181070 0048 004d'
+            'c08b 004b 2035984224d0 0049 09884a00bb00f35a')
+        image[self.ENTRY:self.ENTRY + len(code)] = code
+        struct.pack_into('<2H', image, self.ENTRY + 2, 0xF000, 0xF800)
+        struct.pack_into('<2H', image, self.ENTRY + 0x30, 0xF000, 0xF800)
+        literal(image, self.ENTRY + lost_store._LAYOUT_BASE, 6, self.ENTRY + 0xA0, record)
+        struct.pack_into('<H', image, self.CALLER, 0xB580)      # push {r7, lr}
+        literal(image, self.CALLER + 2, 7, self.CALLER + 0x20, left)
+        branch(image, self.CALLER + 4, self.ENTRY)
+        struct.pack_into('<H', image, self.CALLER + 8, 0xBD80)  # pop {r7, pc}
+        return image
+
+    def find(self, image):
+        return lost_store.find_lost_layout_load(bytes(image))
+
+    def test_only_a_leftover_pointer_selects_the_load(self):
+        self.assertEqual(self.find(self.image()), self.ENTRY)
+        self.assertEqual(device_domain('memory.block').machine_properties(bytes(self.image()), None), ['open-bus-load=on'])
+        self.assertIsNone(self.find(self.image(left=3)))  # a real index stays in RAM
+
+    def test_changed_uncalled_repeated_and_truncated_code(self):
+        for at in (0, 8, 0x1E, 0x40):
+            image = self.image()
+            image[self.ENTRY + at] ^= 1
+            with self.subTest(at=hex(at)):
+                self.assertIsNone(self.find(image))
+        image = self.image()
+        image[self.CALLER + 4:self.CALLER + 8] = bytes.fromhex('c046c046')
+        self.assertIsNone(self.find(image))
+        self.assertIsNone(self.find(self.image() + self.image()))
+        for size in (0, self.ENTRY + 0x60, self.ENTRY + 0xA2, self.CALLER + 6):
             self.assertIsNone(self.find(self.image()[:size]))
 
 

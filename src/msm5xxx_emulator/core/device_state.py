@@ -876,6 +876,10 @@ class DeviceStateMixin:
                 from ..devices.display.gray_pair_window import GrayPairWindow
                 self._lcd_secondary_panel = GrayPairWindow(*gray)
                 self._lcd_secondary_reason = "gray-pair-awaiting-frame"
+            elif (page := device_domain('display.high_lane_page').find_high_lane_page(self.image)) is not None:
+                from ..devices.display.high_lane_page import HighLanePage
+                self._lcd_secondary_panel = HighLanePage(*page)
+                self._lcd_secondary_reason = "high-lane-page-awaiting-frame"
         indexed_cursor = find_indexed_byte_panel(self.image)
         self._lcd_indexed_byte_panel = (
             IndexedBytePanel(indexed_cursor) if indexed_cursor is not None else None)
