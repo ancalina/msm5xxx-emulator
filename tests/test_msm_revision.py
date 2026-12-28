@@ -4,8 +4,10 @@ import unittest
 
 from msm5xxx_emulator.detection.registry import device_domain
 MSM5500_REVISION_RAW_GETTER = device_domain('boot.rules').MSM5500_REVISION_RAW_GETTER
-MSM5500_REVISION_TRANSFORMER = device_domain('boot.rules').MSM5500_REVISION_TRANSFORMER
+MSM5500_REVISION_REORDER = device_domain('boot.rules').MSM5500_REVISION_REORDER
+MSM5500_REVISION_TRANSFORMER = bytes.fromhex("1087108f") + MSM5500_REVISION_REORDER + bytes.fromhex("1087108f7047")
 detect_msm5500_revision_f025 = device_domain('boot.rules').detect_msm5500_revision_f025
+msm5500_revision_transformers = device_domain('boot.rules').msm5500_revision_transformers
 
 
 class RevisionTests(unittest.TestCase):
@@ -90,8 +92,17 @@ class RevisionTests(unittest.TestCase):
         copied = bytearray(raw)
         copied[0x7000:0x7040] = raw[0x1000:0x1040]
         self.assertTrue(detect_msm5500_revision_f025(bytes(copied), runtime, file)[0])
+        # That copy may cache the value in another field, but in one field only.
+        for offset, value in ((0x7012, 0x90), (0x7014, 0x90), (0x702C, 0x90), (0x702E, 0x90)):
+            self.assertFalse(detect_msm5500_revision_f025(
+                bytes(copied[:offset] + bytes([value]) + copied[offset + 1:]), runtime, file)[0])
+        for offset in (0x7012, 0x7014, 0x702C, 0x702E):
+            copied[offset] = 0x90
+        self.assertTrue(detect_msm5500_revision_f025(bytes(copied), runtime, file)[0])
         copied[0x703C] ^= 4
         self.assertFalse(detect_msm5500_revision_f025(bytes(copied), runtime, file)[0])
+        for size in range(0x7012, 0x7032):
+            self.assertEqual(msm5500_revision_transformers(bytes(copied[:size])), [0x1012])
         duplicate = bytes(raw) + MSM5500_REVISION_RAW_GETTER
         self.assertFalse(detect_msm5500_revision_f025(duplicate, runtime, file)[0])
         raw[0x4100:0x4115] = b" UNSUPPORTED MSM REV "

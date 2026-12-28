@@ -17,7 +17,7 @@ CRC16_SIGNATURE = bytes.fromhex("90b4c0430004000c0a4f0ce00c78031263405b00fb5a000
 MSM5500_REVISION_BLOCK = 0x03000740
 MSM5500_REVISION_REGISTER = MSM5500_REVISION_BLOCK + 0x1C
 MSM5500_REVISION_F025_RAW = 0x20F5
-MSM5500_REVISION_TRANSFORMER = bytes.fromhex("1087108f0f2109030140090af02303401b0219430007000f08431087108f7047")
+MSM5500_REVISION_REORDER = bytes.fromhex("0f2109030140090af02303401b0219430007000f0843")
 MSM5500_REVISION_MASKED_TRANSFORMER = bytes.fromhex("0887088f0f2212030240120af0231840000210430887088f7047")
 MSM5500_REVISION_RAW_GETTER = bytes.fromhex("0248808b0005000d7047")
 MSM5500_REVISION_BOOT_COMPARE = bytes.fromhex("984202da")
@@ -25,9 +25,22 @@ MSM5500_REVISION_BL = re.compile(rb".[\xf0-\xf7].[\xf8-\xff]", re.S)
 MSM5500_REVISION_LITERAL_LOAD = re.compile(rb".[\x48-\x4f]", re.S)
 MSM5500_REVISION_DIAGNOSTIC = re.compile(rb" ?unsupported msm rev ", re.I)
 
+def msm5500_revision_transformers(image: bytes) -> list[int]:
+    """Return readers that cache, reorder and return the revision in one RAM field."""
+    sites = []
+    for core in find_all(image, MSM5500_REVISION_REORDER):
+        after = core + len(MSM5500_REVISION_REORDER)
+        if core < 4 or after + 6 > len(image):
+            continue
+        store, load = struct.unpack_from("<2H", image, core - 4)
+        # strh/ldrh r0, [r2, #field]; the field is the linker's choice.
+        if (store & 0xF83F == 0x8010 and load == store | 0x0800 and struct.unpack_from("<3H", image, after) == (store, load, 0x4770)):
+            sites.append(core - 4)
+    return sites
+
 def detect_msm5500_revision_f025(image: bytes, file_to_runtime=lambda position: position, runtime_to_file= lambda address: address,) -> tuple[bool, str]:
     """Recognise firmware whose complete revision consumers accept real F025."""
-    transformers = find_all(image, MSM5500_REVISION_TRANSFORMER)
+    transformers = msm5500_revision_transformers(image)
     getters = find_all(image, MSM5500_REVISION_RAW_GETTER)
     # The boot code and the main program may each link their own copy of the reader.
     if not transformers or len(getters) != 1:
