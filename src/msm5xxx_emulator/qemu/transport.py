@@ -19,6 +19,7 @@ from collections import deque
 from dataclasses import asdict
 
 from .gdb_remote import Remote
+from .key_calibration import load_calibration
 from .ma_hw import ma_hw_machine_properties
 from msm5xxx_emulator.core import FirmwareConfig
 from msm5xxx_emulator.core.config import BoardStatusInput
@@ -2542,6 +2543,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise
+        self.matrix_input_profile = load_calibration(state_dir, self.matrix_input_profile)
         self._connect_qemu(lcd_listener, input_listener, gdb_listener,
                            audio_listener, audio_host_socket, virtual_time, virtual_first_ns)
 
@@ -2609,6 +2611,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise
+        self.matrix_input_profile = load_calibration(state_dir, self.matrix_input_profile)
         self._connect_qemu(lcd_listener, input_listener, gdb_listener, None, None, True, first_ns)
         return True
 
@@ -2660,9 +2663,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     and self._rex_idle_candidate_address is None):
                 if virtual_time:
                     self.virtual_wall_started = time.monotonic()
-                if remote.command("D") != "OK":
-                    raise RuntimeError("QEMU GDB detach failed")
-                gdb_socket.close()
+                self._start_cpu(remote)
             elif self._uis_idle_addresses is not None:
                 gdb_socket.settimeout(None)
                 self._start_uis_idle_observer(remote, gdb_socket)
@@ -2694,6 +2695,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.decoder.close()
             self.temporary.cleanup()
             raise startup_error from error
+
+    def _start_cpu(self, remote: Remote) -> None:
+        if remote.command("D") != "OK":
+            raise RuntimeError("QEMU GDB detach failed")
+        remote.sock.close()
 
     def _initialize_virtual_peer(self):
         switch = self._board_peer_profile()
@@ -3355,6 +3361,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         self._network_monitor.arm_virtual_pause(deadline_ns)
         self._virtual_deadline = deadline_ns
         self._virtual_paused = False
+        self._resume_virtual()
+
+    def _resume_virtual(self) -> None:
         self._network_monitor.resume_virtual()
 
     def _queue_native_audio(self, record: bytes) -> None:

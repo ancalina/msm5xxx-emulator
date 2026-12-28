@@ -130,6 +130,10 @@ its previous assignment and replaces any user role on the destination cell.
 Reset removes only matrix assignments; detected routes and existing event-byte
 mappings remain available.
 
+A verified scanner calibration uses the same `detected` route as a firmware
+table. It supplies defaults only when the static table is absent. Calibration
+does not modify the saved assignments or event-byte overrides.
+
 Assignments persist in `last_config.json` under `matrix_keymaps`, keyed by the
 same detected firmware SHA-256 as `manual_keymaps`. Each firmware value is an
 object of bit strings to `[row, column]`; copies with the same identity share

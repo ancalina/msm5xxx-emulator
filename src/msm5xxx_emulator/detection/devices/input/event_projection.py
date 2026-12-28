@@ -43,7 +43,7 @@ def _firmware_key_event(bit: int) -> int | None:
 
 def _firmware_table_position(profile, event_code: int) -> tuple[int, int, int] | None:
     table = profile.get("firmware_key_table")
-    if not isinstance(table, dict) or table.get("tier") not in ("proven", "code-referenced"):
+    if not isinstance(table, dict) or table.get("tier") not in ("proven", "code-referenced", "observed"):
         return None
     rows, columns = profile.get("rows"), profile.get("columns")
     codes = table.get("codes")

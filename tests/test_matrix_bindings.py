@@ -51,6 +51,26 @@ class MatrixBindingTests(unittest.TestCase):
         self.assertTrue(self.backend.session_key(11, True))
         self.assertEqual(self.t.matrix_held[11], (ord('1'), 0, 0))
 
+    def test_observed_table_drives_contacts_below_both_user_overrides(self):
+        from msm5xxx_emulator.qemu.key_calibration import load_calibration, save_calibration
+
+        profile = self.t.matrix_input_profile
+        directory = Path(self.tmp.name)
+        save_calibration(directory, profile, list(b"0213456789PQ") + [0] * 18)
+        self.t.matrix_input_profile = load_calibration(directory, profile)
+        self.assertEqual(self.t.matrix_grid()["codes"][2][0], ord("1"))
+        self.assertTrue(self.backend.session_key(11, True))
+        self.assertEqual(self.t.matrix_held[11], (ord("1"), 2, 0))
+        self.assertTrue(self.backend.session_key(11, False))
+        self.assertEqual(self.packets, [bytes((0x80, 1, 2, 30)), bytes((0x80, 0, 0, 0))])
+        with patch.object(self.t, "_sideband_input_producer", return_value={"event": 0x51}):
+            self.assertIsNone(self.t.key_matrix_position(7))
+        self.s.save_key_event(11, ord("2"))
+        self.assertIn(dict(bit=11, row=1, column=0, source="key_mapping"), self.s.matrix_bindings())
+        self.backend.session_set_matrix_binding(5, 4, 11)
+        self.assertTrue(self.backend.session_key(11, True))
+        self.assertEqual(self.t.matrix_held[11], (0, 5, 4))
+
     def test_code_referenced_table_keeps_saved_mapping_and_editor_override(self):
         self.t.matrix_input_profile["firmware_key_table"] = {
             "tier": "code-referenced", "rows": 6, "columns": 5,

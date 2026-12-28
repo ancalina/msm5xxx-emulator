@@ -327,6 +327,33 @@ FIFO and RX state. The LCD controller at 0x02800000 starts
 a busy interval on halfword command/data writes at +8/+0xc; halfword reads at
 +0xc report bit 3 busy for 200000 guest instructions.
 
+### Keypad calibration
+
+Run calibration from the source root with an icount-capable native build.
+
+```sh
+PYTHONPATH=src python3 tools/calibrate_keys.py --native /path/to/qemu-system-arm /path/to/image
+```
+
+Use `--check` on a firmware with a detected table to compare every cell without
+writing a cache. Normal calibration requires a rectangular scanner with no
+`firmware_key_table`. It starts an isolated guest, lets it boot for 120 virtual
+seconds and drives one physical matrix contact at a time. A debugger breakpoint
+reads the event byte at a scanner-proven post or queue write. The firmware
+handles debounce and generates the events. No queue, register or firmware writes
+are performed by the observer.
+
+The reverse pass must reproduce every cell. The cache requires one unique
+contact for each digit and Send. A zero means no press was observed. End can be
+a dedicated contact outside the table. The result reports `end` separately.
+If End cannot be verified, the tool reports the measured codes without writing a cache.
+
+Persistent sessions read `key-calibration.json` in the firmware's QEMU state
+directory. Use the same `MSM5XXX_STATE_DIR` for calibration and the session.
+A static firmware table takes priority over calibration. Saved key mappings and
+user-assigned matrix positions retain their priority over either source. Removing
+the calibration file leaves user assignments intact.
+
 ### Removable UIM test card
 
 Card settings take effect on boot. The emulator connects the card only when

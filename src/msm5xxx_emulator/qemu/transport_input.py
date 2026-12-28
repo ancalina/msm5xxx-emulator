@@ -256,7 +256,7 @@ class TransportInput:
             return None
         table = profile.get("firmware_key_table")
         table_codes = table.get("codes") if isinstance(table, dict) else None
-        table_valid = (isinstance(table, dict) and table.get("tier") in ("proven", "code-referenced")
+        table_valid = (isinstance(table, dict) and table.get("tier") in ("proven", "code-referenced", "observed")
                        and table.get("rows") == rows and table.get("columns") == columns
                        and isinstance(table_codes, list) and len(table_codes) == rows * columns
                        and all(type(code) is int for code in table_codes))
