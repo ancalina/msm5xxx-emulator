@@ -74,6 +74,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
     uint64_t instructions = icount_get_raw();
     int written;
 
+    msm5xxx_poc_milestones_sample(s, cc->get_pc(CPU(s->cpu)));
     msm5xxx_poc_audio_stream_status(s);
     msm5xxx_poc_lcd_stream_append(
         s, MSM5XXX_POC_LCD_STREAM_TELEMETRY, 0,
@@ -164,6 +165,7 @@ void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
     uint8_t record[MSM5XXX_POC_LCD_TRACE_RECORD_SIZE] = { 0 };
     uint32_t caller_lr = 0;
 
+    msm5xxx_poc_milestones_lcd_write(s, address, value, size);
     if (!s->lcd_trace_enabled && !s->lcd_trace_buffer) {
         return;
     }
