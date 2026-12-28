@@ -14,6 +14,7 @@ from .byte_window43 import find_byte_window43, find_linear_window43, find_select
 from .padded_gray_writer import find_padded_gray_writer
 from .panel_descriptor import find_main_panel_descriptor
 from .byte_register import find_byte_register_panel
+from .shadow_window43 import find_shadow_window43
 from .cursor_raster import find_cursor_raster
 from .packed_window2_writer import has_packed_window2_writer
 from .packed_pair import find_packed_pair
@@ -43,7 +44,7 @@ def bind_geometry(config, image):
         if config.display_geometry_source == "auto-default":
             panel = find_byte_window43(image) or find_selector_window43(image) or find_linear_window43(image)
             if panel is None:
-                panel = find_byte_register_panel(image)
+                panel = find_byte_register_panel(image) or find_shadow_window43(image)
             if panel is not None and not has_packed_window2_writer(image):
                 config.width, config.height = panel['width'], panel['height']
                 config.display_geometry_source = "source-byte-window-clear"
