@@ -14,8 +14,8 @@ _PAGE = 0x1000
 _CODE_LIMIT = 0x01000000
 _UPLOAD_SPANS = ((0x50000000, 0x4000), (0x50200000, 0x3000),
                  (0x50400000, 0x1000), (0x58000000, 0x1000))
-_WINDOWS = ((0x48000000, _PAGE), (0x50C00000, _PAGE),
-            (0x58C00000, _PAGE), (0x30010000, _PAGE),
+_WINDOWS = ((0x48000000, _PAGE), (0x50C00000, _PAGE), (0x58C00000, _PAGE),
+            (0x30010000, _PAGE),
             (0x65800000, _PAGE), (0x65000000, _PAGE),
             (0x62800000, _PAGE), (0x50000000, 0x4000),
             (0x50200000, 0x4000), (0x50400000, _PAGE),
@@ -39,7 +39,7 @@ def _valid_spans(spans, image_size):
     return True
 
 
-def _upload_windows(profile, image_size):
+def _validated_upload_ranges(profile, image_size):
     if (not isinstance(profile, dict) or profile.get("version") != 1
             or not _valid_spans(profile.get("evidence"), image_size)):
         return None
@@ -58,6 +58,13 @@ def _upload_windows(profile, image_size):
         ranges.append((base, base + length))
     ranges.sort()
     if any(left[1] > right[0] for left, right in zip(ranges, ranges[1:])):
+        return None
+    return ranges
+
+
+def _upload_windows(profile, image_size):
+    ranges = _validated_upload_ranges(profile, image_size)
+    if ranges is None:
         return None
     selected = []
     for required_base, required_length in _UPLOAD_SPANS:
@@ -520,8 +527,15 @@ def find_word_windows(image: bytes, stage_source: int, stage_size: int,
             or not getattr(stage_reset, "instructions", None)):
         return None
     upload_ranges = _upload_windows(upload_profile, len(image))
-    if upload_ranges is None:
-        return None
+    independent = upload_ranges is None
+    if independent:
+        from .boot_nand_fixed_windows import (
+            _independent_upload_windows, _independent_word_windows,
+            find_fixed_row_main_windows,
+        )
+        upload_ranges = _independent_upload_windows(upload_profile, len(image))
+        if upload_ranges is None:
+            return None
 
     stage = image[stage_source:stage_source + stage_size]
     stage_facts = facts_for(stage)
@@ -536,6 +550,19 @@ def find_word_windows(image: bytes, stage_source: int, stage_size: int,
     if uart is None:
         return None
     uart_evidence = _span_for(stage_facts, uart, stage_source)
+
+    if independent:
+        # Reuse the existing source-linked main-register readers; no new
+        # hardware addresses are inferred from the upload layout alone.
+        main = find_fixed_row_main_windows(image)
+        windows = _independent_word_windows(upload_ranges, main, len(image))
+        if windows is None:
+            return None
+        evidence = [*callback_evidence, uart_evidence, *main['evidence'],
+                    *upload_profile['evidence']]
+        if not _valid_spans(evidence, len(image)):
+            return None
+        return {'version': 1, 'windows': windows, 'evidence': evidence}
 
     code_limit = min(len(image), _CODE_LIMIT)
     code_facts = facts_for(source_prefix(image, code_limit))
