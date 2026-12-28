@@ -35,7 +35,39 @@ def thumb_clear(entry=0, right=0x69, left=0x1A, bottom=0x3B, start=None, cursor=
     return struct.pack(f"<{len(words)}H", *words).ljust(256, b"\0")
 
 
+def halfword_copy(width=0x60, height=0x40, port=0x02000000, data=2):
+    """register(r0, r1), index(r0) and pixel(r0) store single bytes as halfwords; then a whole-screen copy."""
+    base = [0x2300 | port >> 21, 0x055B]  # r3 = port
+    low = 0x8018 | data // 2 << 6
+    register = [0x1202, *base, 0x801A, 0x8018, 0x1208, low, 0x0608, 0x0E00, low, 0x4770]
+    index = [0x2100, *base, 0x8019, 0x8018, 0x4770]
+    pixel = [0x1201, *base, low | 1, 0x0600, 0x0E00, low, 0x4770]
+    code = [*register, *index, *pixel]
+
+    def call(target):
+        delta = (target - len(code)) * 2 - 4
+        code.extend((0xF000 | delta >> 12 & 0x7FF, 0xF800 | delta >> 1 & 0x7FF))
+    code += [0xB5F0, 0x2400, 0x0221, 0x2021]
+    call(0)
+    code.append(0x2022)
+    call(len(register))
+    code += [0x2700, 0x8828, 0x3502]
+    call(len(register) + len(index))
+    code += [0x3701, 0x2F00 | width, 0xDBF9, 0x3401, 0x2C00 | height, 0xDBEE, 0xBDF0]
+    return struct.pack(f"<{len(code)}H", *code).ljust(256, b"\0")
+
+
 class IndexedSub565Tests(unittest.TestCase):
+    def test_detects_a_copy_through_halfword_stores(self):
+        panel = {"port": 0x02000000, "width": 96, "height": 64, "data_offset": 2}
+        for image in (halfword_copy(), halfword_copy() * 2):
+            self.assertEqual(find_indexed_sub565(image), panel)
+            self.assertEqual(machine_properties(image, None), [])
+        self.assertEqual(machine_properties(halfword_copy(port=0x02A00000), None), ["sub-lcd=2a00000"])
+        for image in (halfword_copy()[:80], halfword_copy(data=4), halfword_copy(port=0x03000000),
+                      halfword_copy(width=4), halfword_copy() + halfword_copy(height=0x50)):
+            self.assertIsNone(find_indexed_sub565(image))
+
     def test_detects_one_proven_port(self):
         image = b"\0" * 64 + writer() + b"\0" * 64
         self.assertEqual(find_indexed_sub565_port(image), PORT)
