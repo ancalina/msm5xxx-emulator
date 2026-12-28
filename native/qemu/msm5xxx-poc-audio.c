@@ -2003,6 +2003,7 @@ void msm5xxx_poc_ma3_audio_tick(void *opaque)
     msm5xxx_poc_ma3_pcm_advance(s, now);
     msm5xxx_ma3_advance_time(&s->ma3_audio, now);
     msm5xxx_poc_ma3_gpio_irq_update(s);
+    msm5xxx_poc_chip_irq_ma3_level(msm5xxx_ma3_irq_line_level(&s->ma3_audio));
     deadline = UINT64_MAX;
     msm5xxx_ma3_next_deadline(&s->ma3_audio, &deadline);
     {
@@ -3480,7 +3481,8 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     ma5_valid = ma5 && base >= 0x02001000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 || data_offset == 8 ||
                  data_offset == 128);
-    ma3_valid = ma3 && base >= 0x01400000 && base <= 0x02ffff00 &&
+    ma3_valid = ma3 && ((base >= 0x00800000 && base <= 0x00ffff00 && data_offset == 2) ||
+                        (base >= 0x01400000 && base <= 0x02ffff00)) &&
                 (data_offset == 2 || data_offset == 4 ||
                  (base == 0x02800000 && data_offset == 128));
     opaque_valid = opaque && base >= 0x02880000 && base <= 0x02ffff00 &&

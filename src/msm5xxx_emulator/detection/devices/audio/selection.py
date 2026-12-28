@@ -2,6 +2,7 @@
 from __future__ import annotations
 from . import transport_projection as projection
 from .rules import find_ma5_readback_candidate
+from .ma3_line_irq import find_ma3_line_irq
 from .ma5_gpio_irq import find_ma5_gpio_irq_candidate
 
 def indexed_ram_profile(audio, config):
@@ -85,6 +86,9 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
                 if irq_property is not None:
                     properties.append(irq_property)
                     notes.append("QEMU MA3 GPIO route enabled with linked parent and " "dispatcher registration; native RAM gates remain active")
+                elif (line := find_ma3_line_irq(detector_image, audio.get('sites') or {})) is not None:
+                    properties.append("ma3-irq-line=%u:%x" % line)
+                    notes.append("QEMU MA3 interrupt line enabled from its handler registration")
                 else:
                     notes.append(
                         f"QEMU MA3 GPIO IRQ route rejected: {irq_reject}; audio transport retained")
