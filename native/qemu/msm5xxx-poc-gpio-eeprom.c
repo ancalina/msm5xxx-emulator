@@ -1764,26 +1764,40 @@ char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp)
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
 
     (void)errp;
-    return s->matrix_input_gpio && s->matrix_input_no_key == 0x1f ?
+    if (!s->matrix_input_gpio || s->matrix_input_no_key != 0x1f) {
+        return g_strdup("");
+    }
+    return s->matrix_input_gpio_mask[1] ?
+        g_strdup_printf("%x:%x:%x:%x:%x", s->matrix_input_address,
+                        s->matrix_input_gpio_port[0], s->matrix_input_gpio_mask[0],
+                        s->matrix_input_gpio_port[1], s->matrix_input_gpio_mask[1]) :
         g_strdup_printf("%x:%x:%x", s->matrix_input_address,
                         s->matrix_input_gpio_port[0],
-                        s->matrix_input_gpio_mask[0]) : g_strdup("");
+                        s->matrix_input_gpio_mask[0]);
 }
 /* split-source-end: 1523b7dddb62730d */
 /* split-source: 0e8b194c2f9f2da4 */
 
 
-/* One byte port drives the rows; five active-low lines sense the columns. */
+/* One or two byte ports drive the rows; five active-low lines sense the columns. */
 void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
                                              Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    unsigned sense, port, mask;
+    unsigned sense, port, mask, port2 = 0, mask2 = 0;
     char trailing;
+    int count = sscanf(value, "%x:%x:%x:%x:%x%c", &sense, &port, &mask,
+                       &port2, &mask2, &trailing);
 
     if (s->msm.name || s->matrix_input_enabled ||
-        s->board_status_input_descriptor ||
-        sscanf(value, "%x:%x:%x%c", &sense, &port, &mask, &trailing) != 3 ||
+        s->board_status_input_descriptor || (count != 3 && count != 5) ||
+        (count == 5 &&
+         (port2 < MSM5XXX_POC_MSM_BASE ||
+          port2 >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE - 1 ||
+          port2 == port || port2 == sense || !mask2 || mask2 > UINT8_MAX ||
+          (s->board_status_input_enabled &&
+           s->board_status_input_address == port2 &&
+           (s->board_status_input_mask & mask2)))) ||
         sense < MSM5XXX_POC_MSM_BASE || port < MSM5XXX_POC_MSM_BASE ||
         sense >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE ||
         port >= MSM5XXX_POC_MSM_BASE + MSM5XXX_POC_MSM_SIZE - 1 ||
@@ -1793,14 +1807,16 @@ void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
           (s->board_status_input_address == port &&
            (s->board_status_input_mask & mask))))) {
         error_setg(errp, "matrix-gpio-five-senses requires exclusive "
-                   "SENSE_ADDRESS:PORT:MASK");
+                   "SENSE_ADDRESS:PORT:MASK[:PORT2:MASK2]");
         return;
     }
     s->matrix_input_address = sense;
     s->matrix_input_gpio_port[0] = s->matrix_input_wire_port[0] = port;
     s->matrix_input_gpio_mask[0] = s->matrix_input_wire_mask[0] = mask;
+    s->matrix_input_gpio_port[1] = s->matrix_input_wire_port[1] = port2;
+    s->matrix_input_gpio_mask[1] = s->matrix_input_wire_mask[1] = mask2;
     s->matrix_input_gpio = true;
-    s->matrix_input_rows = ctpop32(mask);
+    s->matrix_input_rows = ctpop32(mask) + ctpop32(mask2);
     s->matrix_input_no_key = 0x1f;
     s->matrix_input_sense_bitmap = (1U << 30) | (1U << 29) |
         (1U << 27) | (1U << 23) | (1U << 15);

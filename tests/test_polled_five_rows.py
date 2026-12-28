@@ -95,7 +95,9 @@ int main(void)
 {
     const char *bad[] = {"", "3000694:3000660", "3000694:3000660:0", "3000694:3000660:100",
         "3000660:3000660:1f", "3000694:3001000:1f", "2000694:3000660:1f", "3000694:3000660:1f:0",
-        "3000694:3000660:3f"};
+        "3000694:3000660:3f", "3000694:3000660:1f:3000664", "3000694:3000660:1f:3000664:0",
+        "3000694:3000660:1f:3000664:100", "3000694:3000660:1f:3000660:20", "3000694:3000660:1f:3000694:8",
+        "3000694:3000660:1f:2000664:8", "3000694:3000660:1f:3000664:8:0"};
     for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
         MSM5xxxPOCMachineState s = {0};
         Error error = 0, *errp = &error;
@@ -118,6 +120,16 @@ int main(void)
     assert(!msm5xxx_poc_matrix_gpio_conflict(&s));
     s.board_status_input_mask = 0x10;
     assert(msm5xxx_poc_matrix_gpio_conflict(&s));
+    MSM5xxxPOCMachineState two = {0};
+    msm5xxx_poc_set_matrix_gpio_five_senses(&two, "3000694:3000660:1f:3000664:8", &errp);
+    assert(!error && two.matrix_input_rows == 6 && two.matrix_input_wire_port[1] == 0x03000664 &&
+           two.matrix_input_wire_mask[1] == 8);
+    two.board_status_input_enabled = 1;
+    two.board_status_input_address = 0x03000664;
+    two.board_status_input_mask = 0x80;
+    assert(!msm5xxx_poc_matrix_gpio_conflict(&two));
+    two.board_status_input_mask = 8;
+    assert(msm5xxx_poc_matrix_gpio_conflict(&two));
     s.board_status_input_address = 0x03000694;
     s.board_status_input_mask = 0x20;
     assert(msm5xxx_poc_matrix_gpio_conflict(&s));
