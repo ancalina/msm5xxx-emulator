@@ -31,6 +31,16 @@ class CalibrationTests(unittest.TestCase):
             (first / "key-calibration.json").write_text("{")
             self.assertIs(load_calibration(first, profile), profile)
 
+    def test_content_cache_keeps_events_outside_standard_tokens(self):
+        with tempfile.TemporaryDirectory() as folder:
+            profile = dict(grammar="scan", rows=4, columns=4)
+            codes = list(b"1234567890PQ") + [0x60, 0x61, 0x62, 0x63]
+            state = qemu_state_directory(Path(folder), SimpleNamespace(firmware_sha256="c" * 64))
+            save_calibration(state, profile, codes)
+            cached = load_calibration(state, profile)
+            self.assertEqual(cached["firmware_key_table"]["codes"], codes)
+            self.assertEqual(cached["firmware_key_table"]["codes"][12:], [0x60, 0x61, 0x62, 0x63])
+
     def test_only_the_observed_register_is_read_at_the_driver_store(self):
         guest = object.__new__(CalibrationGuest)
         guest.registers = {"pc": 15, "r7": 7}
@@ -70,6 +80,15 @@ class CalibrationTests(unittest.TestCase):
         guest.advance.side_effect = [[50], []] + events[2:]
         with self.assertRaisesRegex(ValueError, "comparison failed"):
             sweep(guest, None, True)
+
+    def test_sweep_keeps_event_outside_standard_tokens(self):
+        guest = Mock(matrix_input_profile={}, input_host_events=0, input_rejections=0,
+                     _virtual_paused=True)
+        guest.set_matrix_contact.side_effect = lambda *args: setattr(
+            guest, "input_host_events", guest.input_host_events + 1) or True
+        guest.matrix_grid.return_value = {"rows": 2, "columns": 2}
+        guest.advance.side_effect = [[0x62], [], [], [], [], [], [], [], [], [], [], [], [], [], [0x62], []]
+        self.assertEqual(sweep(guest, None, False), [0x62, 0, 0, 0])
 
     @patch("tools.calibrate_keys.save_calibration")
     @patch("tools.calibrate_keys.sweep")
