@@ -113,3 +113,15 @@ def layouts(image: bytes) -> list[tuple]:
             raise StartupLayoutError('bootstrap-scatter-overlap')
         boot = [(*row[:4], end)]
     return result + boot
+
+
+def linked_rows(image, table):
+    """Startup copy rows of any place whose source, target and size are all loaded by code."""
+    facts, rows = facts_for(image), []
+    for at in range(0, len(image) - 19, 4):
+        source, target, size, bss, zero = struct.unpack_from('<5I', image, at)
+        if (target <= table < bss and size and target + size == bss and source + size <= len(image)
+                and not (source | target | size | zero) & 3
+                and all(facts.literal_references(at + word) for word in (0, 4, 8))):
+            rows.append((at, source, target, size, bss + zero))
+    return rows

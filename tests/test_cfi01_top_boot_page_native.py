@@ -76,6 +76,44 @@ class TopBootPageNorNativeTests(unittest.TestCase):
                 process.kill()
                 process.communicate()
 
+    def test_uniform_blocks_below_other_data(self):
+        with tempfile.TemporaryDirectory(prefix='uniform-page-') as directory:
+            media = Path(directory) / 'nor.raw'
+            media.write_bytes(b'\xff' * 0x20000)
+            process = subprocess.Popen(
+                [os.environ['MSM5XXX_BOOT_PAGE_QEMU'], '-display', 'none', '-monitor', 'none',
+                 '-serial', 'none', '-m', '16M', '-M',
+                 'msm5xxx-poc,memory-profile=800000:1000000:17ffffc,'
+                 'primary-x16-nor=cfi01-page:700000:20000:10000:1c:1234:2:10000',
+                 '-drive', f'file={media.as_posix()},if=pflash,format=raw,unit=0', '-qtest', 'stdio'],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                def access(command):
+                    process.stdin.write(command + '\n')
+                    process.stdin.flush()
+                    reply = process.stdout.readline().split()
+                    self.assertEqual(reply[:1], ['OK'], command)
+                    return int(reply[1], 0) if len(reply) > 1 else None
+
+                pages = (0x700000, 0x70ff00, 0x710000, 0x71ff00)
+                for page in pages:
+                    access(f'writew {page:#x} 0x41')
+                    for index in range(128):
+                        access(f'writew {page + index * 2:#x} 0x5a5a')
+                    self.assertEqual(access(f'readw {page:#x}') & 0x98, 0x80)
+                    access(f'writew {page:#x} 0x50')
+                    access(f'writew {page:#x} 0xff')
+                self.assertEqual([access(f'readw {page:#x}') for page in pages], [0x5a5a] * 4)
+                access('writew 0x700000 0x20')
+                access('writew 0x700000 0xd0')
+                self.assertEqual(access('readw 0x700000') & 0x80, 0x80)
+                access('writew 0x700000 0xff')
+                self.assertEqual([access(f'readw {page:#x}') for page in pages], [0xffff, 0xffff, 0x5a5a, 0x5a5a])
+                self.assertEqual(access('readw 0x720000'), 0)
+            finally:
+                process.kill()
+                process.communicate()
+
 
 if __name__ == '__main__':
     unittest.main()

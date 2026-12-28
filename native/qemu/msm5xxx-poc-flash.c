@@ -3382,9 +3382,9 @@ void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
         error_setg(errp, "primary-x16-nor regions do not match SIZE");
         return;
     }
-    if (page && (region_count != 2 || region_size[0] != 0x10000 ||
-                 block_count[1] != 8 || region_size[1] != 0x2000)) {
-        error_setg(errp, "cfi01-page requires eight small top sectors");
+    if (page && (region_size[0] != 0x10000 || (region_count != 1 &&
+                 (region_count != 2 || block_count[1] != 8 || region_size[1] != 0x2000)))) {
+        error_setg(errp, "cfi01-page requires 64 KiB sectors, optionally with eight small top sectors");
         return;
     }
     s->primary_x16_page_program = page;
