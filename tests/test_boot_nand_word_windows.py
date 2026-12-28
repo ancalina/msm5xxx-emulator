@@ -6,6 +6,10 @@ import unittest
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from msm5xxx_emulator.detection.devices.storage.boot_nand_fixed_windows import (
+    _independent_upload_windows,
+    _independent_word_windows,
+)
 from msm5xxx_emulator.detection.devices.storage.boot_nand_word_windows import (
     _callers,
     _constructors,
@@ -66,6 +70,26 @@ def _profile():
     }
 
 
+def _upper_upload_profile():
+    return {
+        'version': 1, 'units': [2, 4],
+        'ranges': [
+            {'base': 0x58000000, 'length': 0x2000},
+            {'base': 0x58100000, 'length': 0x3000},
+            {'base': 0x58c00000, 'length': 0x2000},
+        ],
+        'evidence': [{'span': [0, 16]}],
+    }
+
+
+def _main_pages():
+    return {
+        'windows': [{'base': base, 'length': 0x1000} for base in (
+            0x30010000, 0x50203000, 0x62800000, 0x65000000, 0x65800000)],
+        'evidence': [{'span': [16, 8]}],
+    }
+
+
 def _linked_page_access(register_base: int) -> bytes:
     image = bytearray(0x100)
     first, second = _direct_call(0x30, 8)
@@ -110,6 +134,49 @@ class WordNandWindowTests(unittest.TestCase):
                 {"base": 0x58000000, "length": 0x1000},
             ],
         )
+
+    def test_independent_upload_claims_preserve_only_proved_upper_ranges(self):
+        profile = _upper_upload_profile()
+        self.assertIsNone(_upload_windows(profile, 0x100))
+        claims = _independent_upload_windows(profile, 0x100)
+        self.assertEqual(claims, profile['ranges'])
+        windows = _independent_word_windows(claims, _main_pages(), 0x100)
+        self.assertEqual({(row['base'], row['length']) for row in windows}, {
+            (0x30010000, 0x1000), (0x48000000, 0x1000),
+            (0x50203000, 0x1000), (0x50c00000, 0x1000),
+            (0x58000000, 0x2000), (0x58100000, 0x3000),
+            (0x58c00000, 0x2000), (0x62800000, 0x1000),
+            (0x65000000, 0x1000), (0x65800000, 0x1000),
+        })
+
+    def test_independent_upload_rejects_partial_legacy_or_unrelated_ranges(self):
+        partial = _profile()
+        partial['units'] = [2, 4]
+        partial['ranges'] = [row for row in partial['ranges']
+                             if row['base'] != 0x50400000]
+        self.assertIsNone(_upload_windows(partial, 0x100))
+        self.assertIsNone(_independent_upload_windows(partial, 0x100))
+        for base, length in ((0x08000000, 0x1000), (0x59100000, 0x1000),
+                             (0x5810f000, 0x2000), (0x58001000, 0x1000)):
+            profile = _upper_upload_profile()
+            profile['ranges'][1] = {'base': base, 'length': length}
+            self.assertIsNone(_independent_upload_windows(profile, 0x100))
+        for change in ({'units': [2]}, {'evidence': [{'span': [0xf0, 0x20]}]},
+                       {'ranges': _upper_upload_profile()['ranges'][1:]},
+                       {'ranges': _upper_upload_profile()['ranges'][:1]}):
+            profile = _upper_upload_profile()
+            profile.update(change)
+            self.assertIsNone(_independent_upload_windows(profile, 0x100))
+
+    def test_independent_upload_requires_every_main_control_page_and_evidence(self):
+        claims = _independent_upload_windows(_upper_upload_profile(), 0x100)
+        for index in range(len(_main_pages()['windows'])):
+            main = _main_pages()
+            del main['windows'][index]
+            self.assertIsNone(_independent_word_windows(claims, main, 0x100))
+        main = _main_pages()
+        main['evidence'] = [{'span': [0xf0, 0x20]}]
+        self.assertIsNone(_independent_word_windows(claims, main, 0x100))
 
     def test_upload_claims_reject_missing_window_bad_bounds_and_bad_evidence(self):
         profile = _profile()
@@ -255,6 +322,8 @@ class WordNandWindowTests(unittest.TestCase):
         )
         self.assertIsNone(find_word_windows(
             image, 0x4000, 0x10000, reset, _profile()))
+        self.assertIsNone(find_word_windows(
+            image, 0x4000, 0x10000, reset, _upper_upload_profile()))
 
     def test_constructor_without_a_direct_caller_is_not_admitted(self):
         image = bytearray(0x100)

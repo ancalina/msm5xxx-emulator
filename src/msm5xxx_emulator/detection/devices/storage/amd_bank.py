@@ -275,6 +275,9 @@ def find_autoselect_x16_nor_profile(image: bytes, flash_size: int):
     limit = min(flash_size, len(image))
     probes = list(_autoselect_matches(image, _AUTOSELECT_PROBE,
                                       _AUTOSELECT_CORE, _AUTOSELECT_CORE_OFFSET))
+    if not probes:
+        from .device_bank_nor import find_partition_autoselect
+        return find_partition_autoselect(image, flash_size)
     if len(probes) != 1:
         return None
     probe = probes[0].start()

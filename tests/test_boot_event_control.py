@@ -10,6 +10,30 @@ from msm5xxx_emulator.detection.devices.memory.boot_rules import (
 
 
 class BootEventControlTest(unittest.TestCase):
+
+    def test_reset_irq_veneer_requires_supplied_code_outside_board_ram(self):
+        from msm5xxx_emulator.detection.devices.memory.irq_boot import reset_irq_code_page
+        image = bytearray(0x7000)
+        # Reset compares the handoff then enters a Thumb handler through an ARM veneer.
+        struct.pack_into('<I', image, 0, 0xEA000006)
+        struct.pack_into('<4I', image, 0x20, 0xE59FA018, 0xE15C000A, 0x1A000004, 0xEAFFFFFE)
+        struct.pack_into('<4I', image, 0x40, 0xEA000002, 0, 0, 0)
+        struct.pack_into('<3I', image, 0x50, 0xE59FC000, 0xE12FFF1C, 0x81)
+        struct.pack_into('<4H', image, 0x80, 0xB510, 0xF000, 0xE80E, 0xE7FE)
+        struct.pack_into('<3I', image, 0xA0, 0xE59FC000, 0xE12FFF1C, 0x6081)
+        struct.pack_into('<6I', image, 0x6080, 0x4778, 0xE10F0000, 0xE38010C0,
+                         0xE121F001, 0xE20000C0, 0xE12FFF1E)
+        raw = bytes(image)
+        flash = raw[:0x1000]
+        self.assertEqual(reset_irq_code_page(raw, flash, 0x5000), 0x6000)
+        self.assertIsNone(reset_irq_code_page(raw, flash, 0x7000))
+        self.assertIsNone(reset_irq_code_page(raw, bytes(len(flash)), 0x5000))
+        self.assertIsNone(reset_irq_code_page(raw[:-1], flash, 0x5000))
+        for at in (0x24, 0x54, 0x86, 0xA8, 0x6088):
+            altered = bytearray(raw)
+            altered[at] ^= 1
+            self.assertIsNone(reset_irq_code_page(bytes(altered), bytes(altered[:len(flash)]), 0x5000))
+
     def test_direct_reset_event_and_board_inputs(self):
         image = bytearray(0x200)
         struct.pack_into('<I', image, 0, 0xea000006)

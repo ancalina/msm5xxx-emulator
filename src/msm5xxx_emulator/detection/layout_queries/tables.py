@@ -243,14 +243,111 @@ def _is_boot_register_table(image: bytes, offset: int) -> bool:
     entries = struct.unpack_from("<8I", image, offset)
     return (entries[0::2] == (*_BOOT_REGISTER_DESTINATIONS, 0) and entries[1::2][-1] == 0)
 
+def _forwarded_vector_gap(image: bytes, table: int) -> tuple[int, int] | None:
+    """An intact first loader forwards each exception to a second ARM vector."""
+    import struct
+    from ..arm import arm_b_target, arm_literal_value, arm_vector_score
+
+    second = arm_b_target(image, 4)
+    if second is None:
+        return None
+    base = second - 4
+    if (not table + 32 < base <= len(image) - 32 or base % PAGE
+            or any(arm_b_target(image, i) != base + i for i in range(8, 32, 4))
+            or arm_vector_score(image, base) >= 6):
+        return None
+    # The reset path branches to the second loader as well. Require its
+    # stack setup and first interworking call to agree on the displacement.
+    if not any(arm_b_target(image, pc) == base for pc in range(32, table, 4)):
+        return None
+    candidates = []
+    for gap in range(4, min(PAGE, base - table - 32) + 1, 4):
+        start = base - gap
+        if image[start - 4:start] != b'\xff' * 4 or arm_vector_score(image, start) < 6:
+            continue
+        reset = arm_b_target(image, start)
+        if reset is None or not start + 32 <= reset <= len(image) - 44:
+            continue
+        code = struct.unpack_from('<11I', image, reset)
+        stacks = [arm_literal_value(image, reset + i, 13) for i in (4, 12, 20)]
+        if (code[:6:2] != (0xE321F0D7, 0xE321F0DB, 0xE321F0D3)
+                or any(not sp or sp & 3 for sp in stacks)
+                or code[7] != 0xE3140001 or code[10] != 0xE12FFF14):
+            continue
+        entry = arm_literal_value(image, reset + 24, 4)
+        if (entry is not None and entry & 1 and base <= entry - 1 < len(image) - 1
+                and image[entry - gap] == 0xB5 and image[entry] != 0xB5):
+            candidates.append((start, gap))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _shifted_iram_gap(image: bytes, table: int) -> tuple[int, int] | None:
+    """Cross-check a displaced scatter row with code reached through its veneers."""
+    import struct
+    from ..arm import arm_b_target, arm_literal_value, thumb_bl_target, thumb_literal_value, thumb_veneer_pointer
+    from ..startup_word_copy import thumb_word_copy_tables
+
+    reset = arm_b_target(image, 0)
+    if reset is None or not 32 <= reset < table:
+        return None
+    # Reset dispatches the Thumb startup routine through LDR/TST/BX.
+    prefix = image[:table]
+    calls = {arm_literal_value(prefix, pc, 4) for pc in range(reset, table - 19, 4)
+             if struct.unpack_from('<I', prefix, pc + 4)[0] == 0xE3140001
+             and struct.unpack_from('<I', prefix, pc + 16)[0] == 0xE12FFF14}
+    rows = {row for pc, row in thumb_word_copy_tables(prefix)
+            if any(entry and entry & 1 and 0 <= pc - (entry & ~1) <= 32 for entry in calls)}
+    if not rows:
+        return None
+    # A stack-local copy and the IRAM scatter load have independent source
+    # addresses. Both must agree with the relocated Thumb-to-ARM entry.
+    results = set()
+    for row in rows:
+        if not table + 32 < row <= len(image) - 12 or image[row:row + 12] != b'\xff' * 12:
+            continue
+        for gap in range(4, min(PAGE, row - table - 32) + 1, 4):
+            source, target, size = struct.unpack_from('<3I', image, row - gap)
+            if (not 0x03800000 <= target < target + size <= 0x03A00000 or (source | size | target) & 3
+                    or not row + 12 <= source or source - gap + size > len(image)):
+                continue
+            for at in range(6, table - 5, 2):
+                stack, length, dest = struct.unpack_from('<3H', prefix, at - 6)
+                if (dest != 0x4668 or stack & 0xFF80 != 0xB080 or length >> 8 != 0x22
+                        or not (length & 255) or (stack & 127) * 4 != (length & 255)):
+                    continue
+                block = thumb_literal_value(prefix, at, 1)
+                veneer = thumb_bl_target(prefix, at + 2)
+                if (block is None or veneer is None or block & 3 or block + (length & 255) > row
+                        or not table + 32 < block - gap < block < row):
+                    continue
+                address = thumb_veneer_pointer(prefix, veneer)
+                if address is None or not address & 1 or not target <= address - 1 <= target + size - 8:
+                    continue
+                entry = source + address - 1 - target
+                if image[entry - gap:entry - gap + 2] != b'\x78\x47' or image[entry:entry + 2] == b'\x78\x47':
+                    continue
+                # shortcut: place the missing span just before the first
+                # displaced constant block until earlier references locate it.
+                results.add((block - gap, gap))
+    return results.pop() if len(results) == 1 else None
+
+
 def restore_sparse_nor_gap(image: bytes) -> tuple[bytes, tuple[int, int] | None]:
-    """Restore a cross-validated erased 0x20-byte hole in a sparse NOR dump."""
+    """Restore one cross-validated hole in a sparse NOR dump."""
     from . import _boot_register_table_pointer, _is_boot_register_table, arm_vector_score, struct
     gap_offset, gap_size = 0x1000, 0x20
     if len(image) < 0x4040 or arm_vector_score(image) < 7:
         return image, None
     table = _boot_register_table_pointer(image)
-    if (table is None or table <= gap_offset + gap_size or _is_boot_register_table(image, table) or not _is_boot_register_table(image, table - gap_size)):
+    if table is not None and _is_boot_register_table(image, table):
+        if table > 0x10000:
+            return image, None
+        gap = _forwarded_vector_gap(image, table) or _shifted_iram_gap(image, table)
+        if gap is None:
+            return image, None
+        offset, size = gap
+        return image[:offset] + b"\xff" * size + image[offset:], gap
+    if (table is None or table <= gap_offset + gap_size or not _is_boot_register_table(image, table - gap_size)):
         return image, None
     targets: list[int] = []
     for index, word in enumerate(struct.unpack_from("<8I", image), 0):

@@ -94,7 +94,7 @@ def _scan_layout(path, overrides):
         gap_offset, gap_size = sparse_gap
         detection_notes.append(
             f"restored 0x{gap_size:X}-byte erased sparse NOR gap at "
-            f"0x{gap_offset:X} from boot-table and vector references"
+            f"0x{gap_offset:X} from startup code and table references"
         )
     device_domain('identity.configuration').note_support(chipset, confidence, detection_notes)
     scan_chipset = ((getattr(overrides, "chipset", None) if overrides else None) or chipset)

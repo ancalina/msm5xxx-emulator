@@ -2414,6 +2414,20 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                              self.config.ram_base < stack_page + 0x1000)):
                     # shortcut: only the constructor stack page is known; upgrade when the SRAM extent is established.
                     machine += f',signal-memory={stack_page:x}:1000'
+            irq_page = None
+            if (bootstrap_binding is None and 'memory-profile=' in machine and
+                    'signal-memory=' not in machine and self.config.load_address == 0 and
+                    not any(p.startswith('signal-memory=') for p in block_options) and
+                    not self.config.nand_enabled and not self.config.secondary_flash_address and
+                    not upper_nor_present and not pflash_unit):
+                irq_page = device_domain('memory.irq_boot').reset_irq_code_page(
+                    detector_image, primary_seed, self.config.ram_base + native_ram_size)
+                if irq_page is not None:
+                    machine += f',signal-memory={irq_page:x}:1000'
+                    part = temporary / 'boot-irq-page.raw'
+                    part.write_bytes(detector_image[irq_page:irq_page + 0x1000])
+                    escaped = str(part).replace(',', ',,')
+                    storage_args.extend(('-device', f'loader,file={escaped},addr=0x{irq_page:x},force-raw=on'))
             if (bootstrap_binding is None and raw_nand_profile is None and native_nand is None and
                     not self.config.nand_enabled and
                     device_domain('external_bus.observations.lcd').has_lcd029_output(
@@ -2466,7 +2480,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
                     bootstrap_binding.cpu if bootstrap_binding is not None else (
-                        "arm926" if high_stack_boot or context_boot or boot_events_500 or handoff_page or reset_blx or device_domain("memory.irq_boot").requires_armv5(detector_image)
+                        "arm926" if irq_page is not None or high_stack_boot or context_boot or boot_events_500 or handoff_page or reset_blx or device_domain("memory.irq_boot").requires_armv5(detector_image)
                         else "ti925t"),
                     "-m", qemu_ram_argument(native_ram_size),
                     *(bootstrap_loader_args if bootstrap_binding is not None else (

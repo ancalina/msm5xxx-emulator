@@ -24,3 +24,28 @@ Startup copy records determine where a complete LZ decoder executes.
 Within its detected interval the CPU reads words at the byte address
 for both LDR and LDM. A truncated dump cannot supply missing copy
 records or decoder code.
+
+## Missing spans in raw dumps
+
+A raw reset loader can remain at its linked address while a later region
+starts too early in the file. The loader preserves the initial register
+table and checks for two layouts.
+
+* When the exception vectors and a direct boot branch forward to a second
+  vector table, the second reset routine must set up the ARM mode stacks
+  and call a Thumb entry at the same displacement.
+* For a reset-linked IRAM copy, the displaced scatter record must put an
+  interworking veneer at the address called by a stack-local copy. The
+  missing span is placed immediately before that copy's constant block.
+  Earlier references could refine this boundary.
+
+The inserted span reads as erased NOR and remains absent from the supplied
+byte view. A copy whose source is missing entirely still reads erased data.
+
+## Partitioned x16 NOR
+
+An autoselect probe can add a partition's word offset twice to its chip
+base to form the byte address. The detector checks the command writes,
+both ID reads, the copied descriptor list and the program and erase
+callbacks. Uniform sector sizes must agree with the descriptor's extent.
+This permits a writable bank outside the supplied prefix of the NOR dump.

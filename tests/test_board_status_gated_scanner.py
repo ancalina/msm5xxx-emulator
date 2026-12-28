@@ -1,8 +1,12 @@
 """Synthetic gated scanner programs; no firmware byte fixtures."""
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 from msm5xxx_emulator.core.config import BoardStatusInput
+from msm5xxx_emulator.detection import detect
+from msm5xxx_emulator.qemu.decoder import QemuDecoder
 from msm5xxx_emulator.detection.registry import device_domain
 find_board_status_input = device_domain('input.rules').find_board_status_input
 from msm5xxx_emulator.detection.registry import device_domain
@@ -114,6 +118,21 @@ class GatedScannerTests(unittest.TestCase):
                              (BoardStatusInput(address, mask, mask), ''))
             self.assertEqual(find_board_status_input(image),
                              BoardStatusInput(address, mask, mask))
+
+    def test_stable_board_input_overlap_requires_exact_scanner(self):
+        image, _ = gated_scanner(address=0x0300072C, mask=4)
+        self.assertEqual(find_board_status_input(image),
+                         BoardStatusInput(0x0300072C, 4, 4))
+        for offset in range(0, 32, 4):
+            struct.pack_into('<I', image, offset, 0xEA000000)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            firmware = root / "firmware.bin"
+            firmware.write_bytes(image)
+            config = detect(firmware)
+            config.flash_state = str(root / "flash.json")
+            decoder = QemuDecoder(config)
+            self.assertEqual(decoder.initial_memory.read(0x0300072C, 1), b"\x14")
 
     def test_closed_body_mutations(self):
         image, join = gated_scanner()
