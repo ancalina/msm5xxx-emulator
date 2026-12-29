@@ -1,11 +1,42 @@
 """Cross-linked Thumb halfword transport for a low-byte 96x64 page panel."""
 from __future__ import annotations
+from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import facts_for
 import re
 import struct
 
 def _words(*values: int) -> bytes:
     return struct.pack('<' + 'H' * len(values), *values)
+
+# Page 0xB0 + n, then column + 4 as high and low nibbles; one byte per column of a line buffer,
+# 96 columns and 8 pages. Groups: high-nibble OR register, column fields, the four calls.
+_PAGE_LOOP = re.compile(
+    rb"[\x00-\x3f]\x06\x00\x0e\xb0\x30(....)(.[\x68-\x6f])\x04\x30\x00\x11([\x08\x10\x18\x20\x28\x30\x38])\x43(....)"
+    rb"(.[\x68-\x6f])\x04\x30\x00\x07\x00\x0f(....)"
+    rb".{6}.\xe0.[\x8a\x8b].[\x1c][\x40-\x7f]\x43.[\x68-\x6f].\x18.\x5c(....)"
+    rb".{10}.\xdc\x60[\x28-\x2f].\xdb.{6}.[\x68-\x6f].\x42.\xdc\x08[\x28-\x2f].\xdb", re.S)
+
+def _page_loop_refresh(image: bytes, command: int, payload: int) -> list[int]:
+    """Return refresh routines whose setup also blanks and starts the panel through the same command leaf."""
+    call = facts_for(image).thumb_call_target
+    found = []
+    for loop in _PAGE_LOOP.finditer(image):
+        at = loop.start()
+        if (at & 1 or loop[2] != loop[5] or any(call(loop.start(group)) != command for group in (1, 4, 6))
+                or call(loop.start(7)) != payload):
+            continue
+        entry = _thumb_function_start(image, at)
+        # The OR register holds the 0x10 high-column command.
+        if entry is None or bytes((0x10, 0x20 | loop[3][0] >> 3)) not in image[entry:at]:
+            continue
+        for off in re.finditer(rb"\xae\x20", image):
+            setup = off.start()
+            sent = [image[site - 2] for site in range(setup + 2, min(setup + 0x80, len(image) - 3), 2)
+                    if image[site - 1] == 0x20 and call(site) == command]
+            if (not setup & 1 and sent[:1] == [0xae] and {0x40, 0xa1, 0x2c, 0x2e, 0x2f, 0x81} <= set(sent)
+                    and any(call(site) == entry for site in range(setup, min(setup + 0x80, len(image) - 3), 2))):
+                found.append(entry)
+    return found
 
 def find_halfword_page_secondary(image: bytes) -> int | None:
     """Require a unique initializer, bounded byte consumer and geometry object.
@@ -86,4 +117,6 @@ def find_halfword_page_secondary(image: bytes) -> int | None:
                         geometry_links.append((at, load))
             if len(geometry_links) == 1:
                 found.append((setup, refresh, geometry))
+    if not found:
+        found = _page_loop_refresh(image, command, payload)
     return 0x02800000 if len(found) == 1 else None
