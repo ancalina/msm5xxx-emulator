@@ -9,7 +9,9 @@
  *
  * The uploaded program is stored but not executed. Once released, the device
  * publishes the message block that the ARM driver looks for and answers the
- * display manager and general command services itself.
+ * display manager and general command services itself. The processor also
+ * plays the melodies: they stay silent, but each one ends after its own
+ * length, because the firmware waits for that notice.
  * shortcut: camera, video and loadable applications run on the VideoCore
  * itself and are refused; execute the uploaded program to support them.
  */
@@ -44,7 +46,18 @@
 #define VC_DISPLAYS 2
 #define VC_PIXELS (256 * 256)
 
-enum { VC_GENERAL = 1, VC_DISPLAY_MANAGER = 2 };
+enum { VC_GENERAL = 1, VC_DISPLAY_MANAGER = 2, VC_HOST_REQUEST = 6 };
+/* Service order in the message block. */
+enum { VC_GENERAL_AT, VC_DISPLAY_AT, VC_REQUEST_AT, VC_SERVICES };
+
+/* A request to the ARM that reports one numbered event. */
+#define VC_REQUEST_EVENT 0x47
+#define VC_EVENT_MELODY_END 8
+#define VC_MELODY_LIMIT 0x100000
+/* shortcut: compressed and handyphone melodies all count as one second;
+ * decode those sequences when a firmware depends on their length. */
+#define VC_MELODY_DEFAULT_MS 1000
+
 enum {
     VC_DM_BUFFER = 3, VC_DM_OPEN = 8, VC_DM_SNAPSHOT = 10, VC_DM_FILL = 11,
     VC_DM_SHOW = 13, VC_DM_CREATE = 21,
@@ -63,6 +76,9 @@ typedef struct MSM5xxxPOCVideocore {
     uint8_t control;
     bool high;
     bool running;
+    bool playing;
+    uint32_t sequence;
+    QEMUTimer *melody_timer;
     uint16_t pending[3];
     uint8_t memory[VC_MEMORY];
     uint8_t registers[VC_REGISTER_SPACE];
@@ -73,11 +89,6 @@ typedef struct MSM5xxxPOCVideocore {
 } MSM5xxxPOCVideocore;
 
 static MSM5xxxPOCVideocore msm5xxx_poc_videocore;
-
-static uint32_t vc_u32(MSM5xxxPOCVideocore *v, uint32_t address)
-{
-    return ldl_le_p(&v->memory[address & (VC_MEMORY - 4)]);
-}
 
 static void vc_set32(MSM5xxxPOCVideocore *v, uint32_t address, uint32_t value)
 {
@@ -91,7 +102,9 @@ static uint32_t vc_service(unsigned index)
 
 static void vc_start(MSM5xxxPOCVideocore *v)
 {
-    static const uint8_t types[] = { VC_GENERAL, VC_DISPLAY_MANAGER };
+    static const uint8_t types[VC_SERVICES] = {
+        VC_GENERAL, VC_DISPLAY_MANAGER, VC_HOST_REQUEST,
+    };
 
     memset(&v->memory[VC_BLOCK], 0,
            VC_SERVICE + ARRAY_SIZE(types) * VC_SERVICE_SIZE);
@@ -174,6 +187,162 @@ static void vc_reply(MSM5xxxPOCVideocore *v, unsigned service,
     vc_fifo_copy(v, start, start + VC_FIFO, &at, reply,
                  VC_MESSAGE_HEADER + ROUND_UP(size, 16), true);
     stw_le_p(header + 0x40, at);
+}
+
+/* A flag differs from its acknowledge byte while a request is pending. */
+static void vc_raise(MSM5xxxPOCVideocore *v, uint8_t services)
+{
+    uint8_t *block = &v->memory[VC_BLOCK];
+
+    services &= ~(block[VC_FLAGS + 1] ^ block[VC_HOST_FLAGS + 1]);
+    if (services) {
+        block[VC_FLAGS + 1] ^= services;
+        vc_interrupt(v);
+    }
+}
+
+static uint32_t vc_smaf_number(const uint8_t *data, size_t size, size_t *at)
+{
+    uint32_t value = 0;
+
+    while (*at < size) {
+        uint8_t byte = data[(*at)++];
+
+        value = value << 7 | (byte & 0x7f);
+        if (!(byte & 0x80)) {
+            break;
+        }
+    }
+    return value;
+}
+
+/* Ticks up to the end mark of an uncompressed SMAF mobile sequence. */
+static uint64_t vc_smaf_ticks(const uint8_t *data, size_t size)
+{
+    uint64_t ticks = 0;
+    size_t at = 0;
+
+    while (at < size) {
+        uint8_t event;
+
+        ticks += vc_smaf_number(data, size, &at);
+        if (at >= size) {
+            break;
+        }
+        event = data[at++];
+        switch (event >> 4) {
+        case 0x8:
+        case 0x9:
+            at += event >> 4 == 0x9 ? 2 : 1;
+            vc_smaf_number(data, size, &at);
+            break;
+        case 0xa:
+        case 0xb:
+        case 0xe:
+            at += 2;
+            break;
+        case 0xc:
+        case 0xd:
+            at++;
+            break;
+        case 0xf:
+            if (event == 0xf0) {
+                uint32_t length = vc_smaf_number(data, size, &at);
+
+                at += length;
+                break;
+            }
+            if (event == 0xff && at < size && !data[at]) {
+                at++;
+                break;
+            }
+            return event == 0xff && at < size && data[at] == 0x2f ? ticks : 0;
+        default:
+            return 0;
+        }
+    }
+    return 0;
+}
+
+static uint32_t vc_melody_ms(const uint8_t *data, size_t size)
+{
+    static const uint8_t tick_ms[] = { 1, 2, 4, 5 };
+    uint64_t longest = 0;
+
+    if (size < 16 || memcmp(data, "MMMD", 4)) {
+        return VC_MELODY_DEFAULT_MS;
+    }
+    for (size_t at = 8; at + 8 <= size; ) {
+        const uint8_t *track = data + at + 8;
+        size_t length = MIN(ldl_be_p(data + at + 4), size - at - 8);
+
+        /* Format 2 is the uncompressed one: 20 setup bytes, then chunks. */
+        if (!memcmp(data + at, "MTR", 3) && length > 20 && track[0] == 2) {
+            uint32_t unit = track[2] & 0xf;
+
+            unit = unit < 4 ? tick_ms[unit] * (track[2] & 0x10 ? 10 : 1) : 4;
+            for (size_t part = 20; part + 8 <= length; ) {
+                size_t bytes = MIN(ldl_be_p(track + part + 4),
+                                   length - part - 8);
+
+                if (!memcmp(track + part, "Mtsq", 4)) {
+                    longest = MAX(longest, unit *
+                                  vc_smaf_ticks(track + part + 8, bytes));
+                }
+                part += 8 + bytes;
+            }
+        }
+        at += 8 + length;
+    }
+    return longest ? MIN(longest, 3600 * 1000) : VC_MELODY_DEFAULT_MS;
+}
+
+/* Every started melody ends once: played out, stopped or replaced. */
+static void vc_melody_end(void *opaque)
+{
+    MSM5xxxPOCVideocore *v = opaque;
+    uint8_t message[VC_MESSAGE_HEADER] = { 0 };
+    uint8_t event[8] = { VC_EVENT_MELODY_END };
+
+    timer_del(v->melody_timer);
+    if (!v->playing) {
+        return;
+    }
+    v->playing = false;
+    stl_le_p(message, VC_MESSAGE_MAGIC);
+    stl_le_p(message + 4, ++v->sequence);
+    stl_le_p(message + 8, VC_REQUEST_EVENT);
+    vc_reply(v, VC_REQUEST_AT, message, event, sizeof(event));
+    vc_raise(v, 1u << VC_REQUEST_AT);
+}
+
+/* "rg_load 0 a ADDRESS l LENGTH g n COUNT" plays a melody that the ARM can
+ * address; count 0 repeats it until it is stopped. Without g it only loads. */
+static void vc_melody_load(MSM5xxxPOCVideocore *v, const char *text)
+{
+    uint32_t address, length, count, ms = VC_MELODY_DEFAULT_MS;
+    int fields = sscanf(text, "rg_load %*u a %u l %u g n %u",
+                        &address, &length, &count);
+
+    vc_melody_end(v);
+    if (fields != 3 && !(sscanf(text, "rg_load %*u f %*s g n %u",
+                                &count) == 1)) {
+        return;
+    }
+    if (fields == 3 && length <= VC_MELODY_LIMIT) {
+        g_autofree uint8_t *data = g_malloc0(length + 1);
+
+        if (address_space_read(&address_space_memory, address,
+                               MEMTXATTRS_UNSPECIFIED, data, length) ==
+            MEMTX_OK) {
+            ms = vc_melody_ms(data, length);
+        }
+    }
+    v->playing = true;
+    if (count) {
+        timer_mod(v->melody_timer, qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) +
+                  (int64_t)ms * MIN(count, 1000));
+    }
 }
 
 /* The panels are decoded outside QEMU: send each changed pixel pair at its
@@ -287,6 +456,11 @@ static void vc_general(MSM5xxxPOCVideocore *v, unsigned service,
     bool run = g_str_has_prefix(text, "load_application");
 
     qemu_log_mask(LOG_UNIMP, "videocore: general command \"%s\"\n", text);
+    if (g_str_has_prefix(text, "rg_load ")) {
+        vc_melody_load(v, text);
+    } else if (g_str_has_prefix(text, "rg_stop")) {
+        vc_melody_end(v);
+    }
     vc_reply(v, service, message, run ? refused : "", run ? sizeof(refused) : 1);
 }
 
@@ -301,7 +475,7 @@ static void vc_bell(MSM5xxxPOCVideocore *v)
         return;
     }
     block[VC_FLAGS] = block[VC_HOST_FLAGS];
-    for (unsigned i = 0; i < 2; i++) {
+    for (unsigned i = 0; i < VC_SERVICES; i++) {
         uint32_t start = vc_service(i) + 0x100, end = start + VC_FIFO;
         uint8_t *header = block + vc_service(i);
         uint32_t at = lduw_le_p(header + 0x10);
@@ -323,7 +497,10 @@ static void vc_bell(MSM5xxxPOCVideocore *v)
             vc_fifo_copy(v, start, end, &at, payload, ROUND_UP(size, 16),
                          false);
             payload[size] = 0;
-            if (i) {
+            if (i == VC_REQUEST_AT) {
+                continue; /* The ARM's answer to an event. */
+            }
+            if (i == VC_DISPLAY_AT) {
                 vc_display_manager(v, i, message, payload);
             } else {
                 vc_general(v, i, message, payload);
@@ -332,12 +509,7 @@ static void vc_bell(MSM5xxxPOCVideocore *v)
         }
         stw_le_p(header + 0x10, at);
     }
-    /* A flag differs from its acknowledge byte while a request is pending. */
-    raise &= ~(block[VC_FLAGS + 1] ^ block[VC_HOST_FLAGS + 1]);
-    if (raise) {
-        block[VC_FLAGS + 1] ^= raise;
-        vc_interrupt(v);
-    }
+    vc_raise(v, raise);
 }
 
 static uint8_t *vc_cell(MSM5xxxPOCVideocore *v, uint32_t address)
@@ -513,6 +685,7 @@ static void msm5xxx_poc_videocore_init(MSM5xxxPOCMachineState *s)
         return;
     }
     v->machine = s;
+    v->melody_timer = timer_new_ms(QEMU_CLOCK_VIRTUAL, vc_melody_end, v);
     memory_region_init_io(&v->region, OBJECT(s), &msm5xxx_poc_videocore_ops, v,
                           "msm5xxx-poc.videocore", VC_WINDOW);
     memory_region_add_subregion_overlap(get_system_memory(), v->base,
@@ -532,7 +705,10 @@ static void msm5xxx_poc_videocore_reset(MSM5xxxPOCMachineState *s)
     MSM5xxxPOCVideocore *v = &msm5xxx_poc_videocore;
 
     (void)s;
-    v->running = v->high = false;
+    if (v->melody_timer) {
+        timer_del(v->melody_timer);
+    }
+    v->running = v->high = v->playing = false;
     v->state = VC_FETCH_IDLE;
     v->control = 0;
     v->address = 0;
