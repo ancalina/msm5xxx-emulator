@@ -111,6 +111,18 @@ def _last_row_on_first_port(image: bytes, scanner: int, descriptor: int) -> bool
             and struct.unpack_from('<7H', image, helper + 0x22)
                 == (0x89b9, 0x2310, 0x4399, 0x81b9, 0x89b9, 0x683a, 0x8011))
 
+def low5_end_cell(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
+    """The polled scan turns the fifth column of row 0 into the end event."""
+    from . import struct
+    scanner = profile.get('function') if profile is not None and profile.get('grammar') == 'lg-descriptor-low5-6x5-raw-v1' else None
+    if (type(scanner) is not int or profile.get('prologue') != scanner or profile.get('global_sense_sites') != [scanner + 0x26]
+            or profile.get('row_sense_sites') != [scanner + 0xce, scanner + 0xe0]):
+        return False
+    at = scanner - config.load_address + 0xe2
+    # ldrh r1, [r1]; lsrs r1, r1, #5; bhs; cmp r5, #0; bne; movs r4, #0x51
+    return (0 <= at <= len(image) - 12 and struct.unpack_from('<6H', image, at)
+            == (0x8809, 0x0949, 0xd203, 0x2d00, 0xd101, 0x2451))
+
 def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Serialize the code-proved GPIO row and active-low column wiring."""
     from . import facts_for, matrix_senses, qemu_descriptor_low5_contact_sites, qemu_descriptor_status_source, qemu_rotated_low5_contact_sites, board_gpio_status_descriptor, board_gpio_status_profile, struct
@@ -120,7 +132,8 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
     status = getattr(config, "board_status_input", None)
     if status is not None and not ((getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) == (0x03000720, 1, 1) and
         ((board_gpio_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == board_gpio_status_descriptor(image)) or qemu_descriptor_status_source(image,
-        config, profile))):
+        config, profile))) and not (low5_end_cell(image, config, profile) and getattr(status, "address", None) == 0x03000720
+        and not status.mask & 0x10):
         return None, "conflicting-status-profile"
     if (not fields_match(profile, (('rows', 6), ('columns', 5), ('sense_bits', 5), ('register', 50333484), ('event_sink_validation',
         'validated-raw-enqueue-callsites'))) or not profile.get('descriptor_mmio_provenance') or (not profile.get('timer_bridge'))):
@@ -139,7 +152,7 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
     # The paired-site form is confined to the verified scanner layout whose
     # second read rechecks the same port for its row-zero special case.
     scanner = profile.get("function")
-    if len(row_sites) == 2 and (type(scanner) is not int
+    if len(row_sites) == 2 and not low5_end_cell(image, config, profile) and (type(scanner) is not int
             or profile.get("prologue") != scanner + 2
             or global_sites != [scanner + 0x26]
             or row_sites != [scanner + 0x14c, scanner + 0x168]):

@@ -1777,13 +1777,13 @@ void msm5xxx_poc_init(MachineState *machine)
         uint64_t ram_end = (uint64_t)s->ram_base + machine->ram_size;
         if (!s->board_status_input_enabled ||
             s->board_status_input_address != MSM5XXX_POC_MSM_BASE + 0x720 ||
-            s->board_status_input_mask != 1 ||
+            !(s->board_status_input_mask & 1) ||
             s->board_status_input_descriptor < s->ram_base ||
             (uint64_t)s->board_status_input_descriptor + 0x18 > ram_end ||
             !s->rex_irq_c80 ||
             s->rex_irq_status_address != 0x03000c80 ||
             s->rex_irq_enable_address != 0x03000c94 ||
-            s->rex_irq_bank_count != 2 ||
+            s->rex_irq_bank_count < 2 ||
             s->gpio_input_edge_group < s->ram_base ||
             (uint64_t)s->gpio_input_edge_group + 0x14 > ram_end ||
             s->gpio_input_edge_vector < s->ram_base ||
@@ -1792,7 +1792,7 @@ void msm5xxx_poc_init(MachineState *machine)
             (uint64_t)s->gpio_input_edge_parent_slot + 4 > ram_end ||
             (s->gpio_input_edge_callback & ~1u) >= s->primary_nor_size ||
             (s->gpio_input_edge_parent_handler & ~1u) >= s->primary_nor_size) {
-            error_report("gpio-input-edge-irq requires the matching GPIO and two-bank IRQ route");
+            error_report("gpio-input-edge-irq requires the matching GPIO and C80 IRQ route");
             exit(EXIT_FAILURE);
         }
     }

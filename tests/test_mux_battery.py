@@ -90,6 +90,14 @@ class MuxBatteryTests(unittest.TestCase):
         data[0x240:0x246] = bytes((2, 0x20)) + call(0x242, 0x200)
         self.assertEqual(find_mux_battery_selector(bytes(data)), 0x53)
 
+    def test_scaled_reading_may_use_the_later_state_fields(self):
+        data = bytearray(scaled_image(channel=2))
+        data[0x246:0x24a] = bytes.fromhex('b872f988')
+        data[0x25c:0x25e] = bytes.fromhex('3889')
+        self.assertEqual(find_mux_battery_selector(bytes(data)), 0x53)
+        data[0x25c] ^= 1
+        self.assertIsNone(find_mux_battery_selector(bytes(data)))
+
     def test_repeated_channel_tables_must_agree(self):
         data = image() + image()[0x300:0x350]
         self.assertEqual(find_mux_battery_selector(data), 0x13)

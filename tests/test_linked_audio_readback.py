@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import struct
 import unittest
+from unittest.mock import patch
 from types import SimpleNamespace
 
 from msm5xxx_emulator.detection.devices.audio.rules.linked_readback import (
@@ -190,6 +191,48 @@ class LinkedReadbackRecognitionTests(unittest.TestCase):
         image[0x800:0x808] = _leaf('read')
         self.assertIsNone(find_linked_ma3_readback(bytes(image)))
         self.assertIsNone(find_linked_ma3_readback(bytes(self._delayed_image()[:0x2d8])))
+
+    def _narrowed_image(self, widen=(6, 0x24, 0x44)):
+        """The same readback chain with the register number narrowed to 16 bits before every read."""
+        image = bytearray(_synthetic_profile_image())
+        image[0x100:0x15a] = b"\xc0\x46" * 45
+        read = (0x19E0, 0x0400, 0x0C00, 0x2102, 0, 0, 0x0600, 0x0E00)
+        code = (0x2490, 0x2700, 0x43FD, *read, 0x2860, 0xD11E, 0x3701, 0x2F10, 0xD3F2,
+                0x24A0, 0x2700, *read, 0x283C, 0xD10F, 0x3701, 0x2F10, 0xD3F2,
+                0x24FF, 0x344B, 0x2700, *read, 0x2840, 0xD003, 0x1C28, 0xBCB0, 0xBC08, 0x4718,
+                0x3701, 0x2F08, 0xD3EE)
+        image[0x100:0x100 + 2 * len(code)] = _code(*code)
+        for at in widen:
+            _put_bl(image, 0x108 + at, 0x200)
+        # MOVS r0, #9; LSLS r0, r0, #22 and a data port 0x80 above it.
+        for entry, access in ((0x600, 0x7008), (0x660, 0x7808)):
+            image[entry:entry + 8] = _code(0x2109, 0x0589, access, 0x4770)
+        for entry, access in ((0x620, 0x7008), (0x640, 0x7808)):
+            image[entry:entry + 12] = _code(0x4901, access, 0x4770, 0x46C0, 0x0080, 0x0240)
+        return image
+
+    def test_narrowed_register_numbers_and_a_wide_port_spacing_are_accepted(self) -> None:
+        profile = find_linked_ma3_readback(bytes(self._narrowed_image()))
+        self.assertIsNotNone(profile)
+        self.assertEqual((profile['base'], profile['data_offset']), (0x02400000, 0x80))
+        self.assertIn((0x100, 0x66), profile['nor_dependencies'])
+        self.assertEqual(qemu_audio_aperture(profile), 'audio-aperture=2400000:80:ma3')
+
+    def test_narrowed_verifier_leaves_a_phone_with_working_tones_alone(self) -> None:
+        with patch('msm5xxx_emulator.detection.devices.audio.tone.find_tone_generator',
+                   return_value={'static_status': 'accepted'}):
+            self.assertIsNone(find_linked_ma3_readback(bytes(self._narrowed_image())))
+
+    def test_narrowed_verifier_must_be_whole_and_use_one_reader(self) -> None:
+        for at, value in ((0x100, 0x91), (0x110, 0x61), (0x118, 0x1D), (0x162, 0x07), (0x164, 0xED)):
+            image = self._narrowed_image()
+            image[at] = value
+            with self.subTest(hex(at)):
+                self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+        image = self._narrowed_image()
+        _put_bl(image, 0x12c, 0x300)
+        self.assertIsNone(find_linked_ma3_readback(bytes(image)))
+        self.assertIsNone(find_linked_ma3_readback(bytes(self._narrowed_image()[:0x164])))
 
     def test_data_stride_comes_from_matching_read_and_write_accessors(self) -> None:
         image = bytearray(_synthetic_profile_image())

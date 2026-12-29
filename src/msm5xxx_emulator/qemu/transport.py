@@ -194,7 +194,7 @@ PERSISTENT_STATE_FILES = (
     "primary-writable.raw", "secondary.raw", "upper.raw", "upper-x16.raw",
     "eeprom.raw", "spi-nv.raw", "protected-nor.raw", "boot-status-nor.raw", "nand-main.raw", "intel-x16.raw", "amd-x16.raw",
     "record-x16.raw", "catalog-x16.raw", "mapped-primary-x16.raw",
-    "mapped-primary-x16-upper.raw", "banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw",
+    "mapped-primary-x16-upper.raw", "banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw", "banked-nor-3.raw",
     "native-nand.json", "mdocplus.raw",
 )
 LEGACY_STATE_OWNER = ".firmware-sha256"
@@ -987,11 +987,12 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             machine += ",verification-lossless=on"
         if self.display_native:
             machine += ",display-native=on"
-        secondary_gpio_property = device_domain('display.secondary_gpio_raster').loaded_property(
+        secondary_gpio = device_domain('display.secondary_gpio_raster').loaded_property(
             detector_image, self.decoder.image, self.config, self.decoder._lcd_secondary_panel is not None)
-        if secondary_gpio_property is not None:
+        if secondary_gpio is not None:
+            secondary_gpio_property, secondary_width = secondary_gpio
             from msm5xxx_emulator.devices.display.secondary_gpio_raster import SecondaryGpioRaster
-            self.decoder._lcd_secondary_panel = SecondaryGpioRaster()
+            self.decoder._lcd_secondary_panel = SecondaryGpioRaster(secondary_width)
             self.decoder._lcd_secondary_reason = "copied-gpio-raster-awaiting-complete-frame"
             machine += ',' + secondary_gpio_property
         if ram_reserved is not None:

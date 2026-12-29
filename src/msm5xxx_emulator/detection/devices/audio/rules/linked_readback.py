@@ -1,6 +1,7 @@
 """MA3 register verification linked to leaf byte-port accessors."""
 from __future__ import annotations
 
+import re
 import struct
 from capstone import arm as a
 
@@ -8,6 +9,30 @@ from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_f
 
 
 SOURCE_CLASS = "linked-byte-port-readback-v1"
+# adds r0, r4, r7; narrow r0 to 16 bits; movs r1, #2; bl reader; narrow r0 to 8 bits
+_NARROW_READ = rb"\xe0\x19\x00\x04\x00\x0c\x02\x21.[\xf0-\xf7].[\xf8-\xff]\x00\x06\x00\x0e"
+_NARROW_VERIFIER = re.compile(
+    rb"\x90\x24\x00\x27\xfd\x43" + _NARROW_READ + rb"\x60\x28.\xd1\x01\x37\x10\x2f.\xd3"
+    rb"\xa0\x24\x00\x27" + _NARROW_READ + rb"\x3c\x28.\xd1\x01\x37\x10\x2f.\xd3"
+    rb"\xff\x24\x4b\x34\x00\x27" + _NARROW_READ + rb"\x40\x28.\xd0.{8}\x01\x37\x08\x2f.\xd3", re.S)
+
+
+def _narrow_verifiers(image):
+    """Find the three-range verifier of compilers that narrow the register number before each read."""
+    from . import _thumb_short_branch_target
+    from ..tone import find_tone_generator
+    facts = facts_for(image)
+    for match in _NARROW_VERIFIER.finditer(image):
+        start = match.start()
+        branches = {0x18: 0x58, 0x1e: 0x06, 0x36: 0x58, 0x3c: 0x24, 0x56: 0x60, 0x64: 0x44}
+        readers = {facts.thumb_call_target(start + offset) for offset in (0x0e, 0x2c, 0x4c)}
+        if (not start & 1 and len(readers) == 1 and None not in readers
+                and all(_thumb_short_branch_target(image, start + at) == start + target
+                        for at, target in branches.items())):
+            # shortcut: a phone whose tones already sound keeps them, admit both once the engine mixes the two sources.
+            if find_tone_generator(image)["static_status"] == "accepted":
+                return
+            yield start, readers.pop(), len(match[0])
 
 
 def _leaf(image, entry, delay=None):
@@ -93,7 +118,8 @@ def find_linked_ma3_readback(image):
     from .ma5 import _thumb_bl_targets
     facts = facts_for(image)
     found = []
-    for verifier, reader in _thumb_readback_verifiers(image):
+    verifiers = [(verifier, reader, 90) for verifier, reader in _thumb_readback_verifiers(image)]
+    for verifier, reader, verifier_size in (*verifiers, *_narrow_verifiers(image)):
         if not 0 <= reader <= len(image) - 0xdc:
             continue
         word = lambda off: struct.unpack_from("<H", image, reader + off)[0]
@@ -118,7 +144,7 @@ def find_linked_ma3_readback(image):
                 or leaves["write_0"]["kind"] != "write"
                 or leaves["write_2"]["kind"] != "write"
                 or leaves["read_2"]["kind"] != "read"
-                or stride not in (2, 4)
+                or stride not in (2, 4, 0x80)
                 or leaves["read_2"]["address"] != base + stride):
             continue
         calls = set(_thumb_bl_targets(image, reader, size))
@@ -141,7 +167,7 @@ def find_linked_ma3_readback(image):
         leaves["read_0"] = statuses[0]
         if len({leaf["entry"] for leaf in leaves.values()}) != 4:
             continue
-        nor = {(verifier, 90), (reader, size), *((poller, 0x90) for poller in pollers)}
+        nor = {(verifier, verifier_size), (reader, size), *((poller, 0x90) for poller in pollers)}
         ram = set()
         for leaf in leaves.values():
             nor.update(leaf["nor"]); ram.update(leaf["ram"])
