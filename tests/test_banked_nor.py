@@ -9,6 +9,7 @@ from msm5xxx_emulator.detection.registry import device_domain
 from msm5xxx_emulator.detection.devices.storage import banked_nor, selection
 from msm5xxx_emulator.detection.devices.storage.banked_nor import find_banked_nor, prepare
 from msm5xxx_emulator.detection.devices.storage.upper_nor import _UPPER_X16_ERASE_COMMAND
+from test_device_bank_nor import ERASE, PROGRAM, TABLE, callback, setup
 
 capture_layout = device_domain('memory.capture').capture_layout
 MAPPER, ERASER, DESCRIPTOR = 0x1000, 0x2000, 0x3000
@@ -58,6 +59,24 @@ def split_firmware(*, ident=0x00840098, words=0x700000, check=0x1002, erase=True
     return bytes(image)
 
 
+def gap_firmware(*, chip=0x800000, offset=0x600000, sectors=(0x10000,) * 31 + (0x2000,) * 8, store=8, erase=ERASE,
+                 ident=0x00740098, second=False):
+    """Lay out the three-range mapper and the partition driver that fills the gap at 0xE00000."""
+    image = bytearray(b"\xff" * 0x4000)
+    code = b"".join((half(0x210C, 0x6820, 0x0509, 0x1840, 0x2101, 0x0549), call(),    # 0xC00000 + 0x200000
+                     half(0x2101, 0x6820, 0x0609, 0x1840, 0x2101, 0x05C9), call(),    # 0x1000000 + 0x800000
+                     half(0x2001, 0x0640, 0x2100 | store, 0x0509), call(),            # 0x2000000 + 0x800000
+                     bytes.fromhex("90bc08bc01201847")))
+    image[MAPPER:MAPPER + len(code)] = code
+    for at, data in ((0x800, setup(((TABLE, chip),))), (0x1800, callback(erase, TABLE)), (0x1900, callback(PROGRAM, TABLE))):
+        image[at:at + len(data)] = data
+    for at in (DESCRIPTOR, DESCRIPTOR + 0x200)[:1 + second]:
+        array = struct.pack(f"<{len(sectors) + 3}I", len(sectors), *sectors, 0, 0)
+        image[at - len(array):at] = array
+        image[at:at + 40] = struct.pack("<10I", ident, 0, 1, offset // 2, 0x100000, *[0x1901] * 3, 0x1801, 0x1901)
+    return bytes(image)
+
+
 def config(**changes):
     return SimpleNamespace(**{**dict(load_address=0, flash_size=0x800000, ram_base=0x1800000, ram_size=0x800000, nand_image=None,
                                      secondary_flash_address=None, upper_flash_address=None, detection_notes=[]),
@@ -94,6 +113,31 @@ class BankedNorTests(unittest.TestCase):
                          split_firmware(check=0x1000), split_firmware(ident=0xFFFF0098),
                          split_firmware(words=0x600000)):
             self.assertIsNone(find_banked_nor(rejected))
+
+    def test_partition_closes_the_gap_between_registered_ranges(self):
+        for second in (False, True):  # a second listed part does not replace the first
+            chips = find_banked_nor(gap_firmware(second=second))
+            self.assertEqual([tuple(chip.values()) for chip in chips],
+                             [(0, 0x1000000, 0xC00000, 0x98, 0x74, 8), (0x1000000, 0x800000, 0, 0, 0),
+                              (0x2000000, 0x800000, 0, 0, 0)])
+        self.assertNotIn("boot", find_banked_nor(gap_firmware(sectors=(0x10000,) * 32))[0])
+
+    def test_partition_gap_rejects_open_evidence(self):
+        image = gap_firmware()
+        middle = (0x10000,) * 3 + (0x2000,) * 8 + (0x10000,) * 28
+        for rejected in (image[:MAPPER + 0x20], image[:DESCRIPTOR + 0x20], image[:0x800] + bytes(0x100) + image[0x900:],
+                         gap_firmware(chip=0x900000), gap_firmware(offset=0x500000), gap_firmware(store=4),
+                         gap_firmware(erase=PROGRAM), gap_firmware(ident=0x98), gap_firmware(sectors=middle),
+                         gap_firmware(sectors=(0x10000,) * 31), gap_firmware(sectors=(0x10000,) * 31 + (0x3000,) * 5 + (0x1000,)),
+                         image + image[MAPPER:MAPPER + 0x100]):
+            self.assertIsNone(find_banked_nor(rejected))
+
+    def test_split_boot_sector_reaches_the_machine_option(self):
+        image = gap_firmware()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(prepare(config(), image, image, root, root, 0)[0],
+                             ",banked-nor=0:1000000:c00000:98:74:8+1000000:800000:0:0:0+2000000:800000:0:0:0")
 
     def test_primary_profile_yields_only_to_the_same_chip(self):
         for profile, kept in (((0xE00000, 0x400000, (), 0x98, 0x84), False), ((0xC00000, 0x400000, (), 0x98, 0x84), True),

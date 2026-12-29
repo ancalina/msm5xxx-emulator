@@ -2,15 +2,19 @@
 #include "msm5xxx-poc-internal.h"
 
 /*
- * AMD x16 NOR chips that share their address space with the primary ROM.
+ * x16 NOR chips that share their address space with the primary ROM.
  * The unlock cycles of a bank can fall inside the code area, so writes there
  * reach the chip while reads keep returning code: programming one bank does
  * not stop fetches from another.
+ *
+ * Chips take AMD commands, or Sharp commands when BLOCKS gives the position of
+ * their 8 KiB parameter blocks: u(niform), b(ottom) or t(op).
  */
 #define TYPE_MSM5XXX_BANKED_NOR "msm5xxx-banked-nor-state"
-#define BANKED_NOR_CHIPS 3
+#define BANKED_NOR_CHIPS 4
 #define BANKED_NOR_FIELDS 5
 #define BANKED_NOR_SECTOR 0x10000
+#define BANKED_NOR_PARAMETER 0x2000
 
 typedef struct MSM5xxxBankedNorChip {
     uint32_t base;
@@ -18,6 +22,8 @@ typedef struct MSM5xxxBankedNorChip {
     uint32_t data;
     uint32_t id0;
     uint32_t id1;
+    char blocks;
+    uint32_t boot;
     AddressSpace commands;
     MemoryRegion code;
     MemoryRegion array;
@@ -79,6 +85,11 @@ static char *banked_nor_get(Object *obj, Error **errp)
         g_string_append_printf(value, "%s%x:%x:%x:%x:%x", i ? "+" : "",
                                chip->base, chip->size, chip->data, chip->id0,
                                chip->id1);
+        if (chip->blocks) {
+            g_string_append_printf(value, ":%c", chip->blocks);
+        } else if (chip->boot) {
+            g_string_append_printf(value, ":%x", chip->boot);
+        }
     }
     return g_string_free(value, false);
 }
@@ -86,14 +97,18 @@ static char *banked_nor_get(Object *obj, Error **errp)
 static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
 {
     g_auto(GStrv) fields = g_strsplit(text, ":", -1);
-    uint64_t parsed[BANKED_NOR_FIELDS];
+    uint64_t parsed[BANKED_NOR_FIELDS + 1] = { 0 };
     const char *end;
+    unsigned count = g_strv_length(fields);
     unsigned i;
 
-    if (g_strv_length(fields) != BANKED_NOR_FIELDS) {
+    if (count == BANKED_NOR_FIELDS + 1 && (!strcmp(fields[count - 1], "u") ||
+        !strcmp(fields[count - 1], "b") || !strcmp(fields[count - 1], "t"))) {
+        chip->blocks = fields[--count][0];
+    } else if (count != BANKED_NOR_FIELDS && count != BANKED_NOR_FIELDS + 1) {
         return false;
     }
-    for (i = 0; i < BANKED_NOR_FIELDS; i++) {
+    for (i = 0; i < count; i++) {
         if (!g_ascii_isxdigit(fields[i][0]) ||
             qemu_strtou64(fields[i], &end, 16, &parsed[i]) < 0 || *end ||
             parsed[i] > UINT32_MAX) {
@@ -104,7 +119,9 @@ static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
         parsed[1] > 0x01000000 || parsed[0] % parsed[1] ||
         parsed[0] + parsed[1] > 0x03000000 || parsed[2] >= parsed[1] ||
         parsed[2] % BANKED_NOR_SECTOR || parsed[3] > UINT16_MAX ||
-        parsed[4] > UINT16_MAX) {
+        parsed[4] > UINT16_MAX ||
+        (count > BANKED_NOR_FIELDS &&
+         (parsed[5] < 2 || parsed[5] > 16 || !is_power_of_2(parsed[5])))) {
         return false;
     }
     chip->base = parsed[0];
@@ -112,6 +129,7 @@ static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
     chip->data = parsed[2];
     chip->id0 = parsed[3];
     chip->id1 = parsed[4];
+    chip->boot = parsed[5];
     return true;
 }
 
@@ -129,7 +147,7 @@ static void banked_nor_set(Object *obj, const char *value, Error **errp)
         return;
     }
     if (!count || count > BANKED_NOR_CHIPS) {
-        error_setg(errp, "banked-nor requires one to three chips");
+        error_setg(errp, "banked-nor requires one to four chips");
         return;
     }
     for (i = 0; i < count; i++) {
@@ -137,7 +155,8 @@ static void banked_nor_set(Object *obj, const char *value, Error **errp)
             (i && parsed[i].base <
              (uint64_t)parsed[i - 1].base + parsed[i - 1].size)) {
             error_setg(errp, "banked-nor chips must be ascending "
-                       "BASE:SIZE:DATA:ID0:ID1 fields in 64 KiB sectors");
+                       "BASE:SIZE:DATA:ID0:ID1[:BLOCKS|:BOOT] fields in 64 KiB "
+                       "sectors");
             return;
         }
     }
@@ -150,23 +169,54 @@ static void banked_nor_map(MSM5xxxBankedNorChip *chip, DriveInfo *dinfo)
 {
     g_autofree char *name = g_strdup_printf("msm5xxx-poc.banked-nor-%x",
                                             chip->base);
-    DeviceState *dev = qdev_new(TYPE_PFLASH_CFI02);
+    DeviceState *dev = qdev_new(chip->blocks ? TYPE_PFLASH_CFI01 :
+                                TYPE_PFLASH_CFI02);
     MemoryRegion *array;
 
     qdev_prop_set_drive(dev, "drive", blk_by_legacy_dinfo(dinfo));
-    qdev_prop_set_uint32(dev, "num-blocks", chip->size / BANKED_NOR_SECTOR);
-    qdev_prop_set_uint32(dev, "sector-length", BANKED_NOR_SECTOR);
     qdev_prop_set_uint8(dev, "width", 2);
-    qdev_prop_set_uint8(dev, "mappings", 1);
-    qdev_prop_set_uint8(dev, "big-endian", 0);
-    /* The drivers poll DQ7 after a suspend and resume only on a busy status. */
-    qdev_prop_set_bit(dev, "suspended-ready-dq7", true);
+    if (chip->blocks) {
+        uint32_t sector = chip->blocks == 'u' ? BANKED_NOR_SECTOR :
+                          BANKED_NOR_PARAMETER;
+
+        qdev_prop_set_uint32(dev, "num-blocks", chip->size / sector);
+        qdev_prop_set_uint64(dev, "sector-length", sector);
+        qdev_prop_set_uint8(dev, "device-width", 2);
+        qdev_prop_set_uint8(dev, "max-device-width", 2);
+        qdev_prop_set_bit(dev, "big-endian", false);
+        qdev_prop_set_bit(dev, "bottom-boot", chip->blocks == 'b');
+        qdev_prop_set_bit(dev, "top-boot", chip->blocks == 't');
+        qdev_prop_set_bit(dev, "defer-erase-confirm", true);
+        qdev_prop_set_bit(dev, "sharp-pcr", true);
+        qdev_prop_set_uint16(dev, "sharp-pcr-reset",
+                             chip->blocks == 't' ? 0x0400 : 0x0100);
+        qdev_prop_set_bit(dev, "sharp-locks", true);
+        /* The drivers release WP# before every unlock, program and erase. */
+        qdev_prop_set_bit(dev, "sharp-wp-high", true);
+    } else {
+        qdev_prop_set_uint32(dev, "num-blocks", chip->size / BANKED_NOR_SECTOR);
+        qdev_prop_set_uint32(dev, "sector-length", BANKED_NOR_SECTOR);
+        if (chip->boot) {
+            /* The last sector is split into equal boot sectors. */
+            qdev_prop_set_uint32(dev, "num-blocks0",
+                                 chip->size / BANKED_NOR_SECTOR - 1);
+            qdev_prop_set_uint32(dev, "sector-length0", BANKED_NOR_SECTOR);
+            qdev_prop_set_uint32(dev, "num-blocks1", chip->boot);
+            qdev_prop_set_uint32(dev, "sector-length1",
+                                 BANKED_NOR_SECTOR / chip->boot);
+        }
+        qdev_prop_set_uint8(dev, "mappings", 1);
+        qdev_prop_set_uint8(dev, "big-endian", 0);
+        /* The drivers poll DQ7 after a suspend and resume only on a busy
+         * status. */
+        qdev_prop_set_bit(dev, "suspended-ready-dq7", true);
+        qdev_prop_set_uint16(dev, "unlock-addr0", 0x555);
+        qdev_prop_set_uint16(dev, "unlock-addr1", 0x2aa);
+    }
     qdev_prop_set_uint16(dev, "id0", chip->id0);
     qdev_prop_set_uint16(dev, "id1", chip->id1);
     qdev_prop_set_uint16(dev, "id2", 0);
     qdev_prop_set_uint16(dev, "id3", 0);
-    qdev_prop_set_uint16(dev, "unlock-addr0", 0x555);
-    qdev_prop_set_uint16(dev, "unlock-addr1", 0x2aa);
     qdev_prop_set_string(dev, "name", name);
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     array = sysbus_mmio_get_region(SYS_BUS_DEVICE(dev), 0);
@@ -225,8 +275,9 @@ static void banked_nor_class_init(ObjectClass *oc)
                                   banked_nor_set);
     object_class_property_set_description(
         oc, "banked-nor",
-        "AMD x16 NOR chips BASE:SIZE:DATA:ID0:ID1[+...]; DATA is the first "
-        "programmable offset, the primary ROM serves the code below it");
+        "x16 NOR chips BASE:SIZE:DATA:ID0:ID1[:BLOCKS|:BOOT][+...]; DATA is the "
+        "first programmable offset, the primary ROM serves the code below it; "
+        "BOOT splits an AMD chip's last sector into that many");
 }
 
 static const TypeInfo banked_nor_type = {

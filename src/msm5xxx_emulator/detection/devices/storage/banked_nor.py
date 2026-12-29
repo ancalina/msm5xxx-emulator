@@ -7,11 +7,16 @@ eraser compares the address with each bank base to place its unlock cycles.
 A second driver pair gives the same chips: the filesystem driver checks both
 mapped ranges itself, and the NV driver owns the range below them. The NV
 eraser takes its unlock base from the chip that holds the address.
+
+A third form registers every range except the filesystem partition, which has
+its own driver with a part descriptor. The partition closes the gap.
 """
+import re
 import struct
 from ...facts import facts_for
 from ...signatures import find_all
-from .device_bank_nor import find_device_bank_nor
+from .device_bank_nor import _ERASE, _chip_addresses, _driver, find_device_bank_nor
+from .partitioned_nor import find_partitioned_nor
 from .upper_nor import _UPPER_X16_ERASE_COMMAND, _UPPER_X16_MAPPER_PREFIX
 
 RAM_BASE = 0x01800000
@@ -26,14 +31,18 @@ _RANGE_CHECK = bytes.fromhex("0849411803235b05994200d204e0054940188b10d84201d201
 _NV_RANGE = bytes.fromhex("07235b059c4203d309235b059c420ad3")
 _NV_ERASE = bytes.fromhex("01231b069c4200d31f1c5520400115218901ce19c519aa2169815522b282802068816981b28230212180")
 _NV_BASE, _NV_SIZE = 0x00E00000, 0x00400000
-_FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw")
+# movs r1, #n; ldr r0, [r4]; lsls r1, r1, #s; adds r0, r0, r1
+_FIRST_RANGE = re.compile(rb"(?=.\x21\x20\x68.[\x00-\x07]\x40\x18)", re.S)
+_THREE_RANGE_TAIL = bytes.fromhex("90bc08bc01201847")
+_SECTOR = 0x10000
+_FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw", "banked-nor-3.raw")
 
 
-def _mapped_ranges(image, at):
-    """Evaluate the constants of both add-range calls: r0 base, r1 size."""
+def _mapped_ranges(image, at, count=2, tail=_MAPPER_TAIL):
+    """Evaluate the constants of the add-range calls: r0 base, r1 size."""
     ranges = []
     registers = {}
-    while len(ranges) < 2 and at + 12 <= len(image):
+    while len(ranges) < count and at + 12 <= len(image):
         op = struct.unpack_from("<H", image, at)[0]
         register = (op >> 8) & 7
         if op >> 11 == 0b11110:
@@ -50,10 +59,16 @@ def _mapped_ranges(image, at):
             registers[register] = facts_for(image).thumb_literal_value(at, register)
         elif op >> 11 == 0 and (op >> 3) & 7 == op & 7 and registers.get(op & 7) is not None:
             registers[op & 7] = registers[op & 7] << ((op >> 6) & 31) & 0xFFFFFFFF
+        elif op >> 11 == 1 and (op >> 3) & 7 == op & 7 and registers.get(op & 7) is not None:
+            registers[op & 7] >>= (op >> 6) & 31
+        elif op == 0x6820:  # ldr r0, [r4]: the board's flash base, zero
+            registers[0] = 0
+        elif op == 0x1840 and None not in (registers.get(0), registers.get(1)):  # adds r0, r0, r1
+            registers[0] += registers[1]
         elif op != 0x687A:
             return None
         at += 2
-    return ranges if len(ranges) == 2 and image[at:at + 8] == _MAPPER_TAIL else None
+    return ranges if len(ranges) == count and image[at:at + 8] == tail else None
 
 
 def _eraser_banks(image, command):
@@ -104,9 +119,67 @@ def _split_driver_nor(image):
     return None if identity is None else _chips(_NV_BASE, 0, identity)
 
 
+def _partition(image, start, end):
+    """Return (identity, sector sizes) of the filesystem driver's part that fills the range."""
+    facts = facts_for(image)
+    parts = []
+    for at in find_all(image, struct.pack("<I", 1)):  # one bank, after the extended identity
+        if at & 3 or at < 8 or at + 32 > len(image):
+            continue
+        identity, _, _, words, size, *callbacks = struct.unpack_from("<10I", image, at - 8)
+        if (size * 2 != end - start or not identity & 0xFFFF or not identity >> 16
+                or any(not pointer & 1 or pointer >= len(image) for pointer in callbacks)):
+            continue
+        stored, globals_ = _driver(image, facts, callbacks[3])
+        # The driver adds the partition to the chip address its setup code stores.
+        if stored == _ERASE and start - words * 2 in _chip_addresses(image, facts, globals_).values():
+            parts.append((at, identity))
+    if not parts:
+        return None
+    # The driver accepts any listed part; the first one is its default.
+    at, identity = parts[0]
+    # The sector array ends in zero slots right before the identity.
+    sectors, slot = [], at - 12
+    while slot >= 0 and not any(image[slot:slot + 4]):
+        slot -= 4
+    while slot >= 0 and sum(sectors) < end - start:
+        sectors.insert(0, struct.unpack_from("<I", image, slot)[0])
+        slot -= 4
+    if (slot < 0 or struct.unpack_from("<I", image, slot)[0] != len(sectors) or sum(sectors) != end - start
+            or any(size < 0x1000 or size > _SECTOR or size & size - 1 for size in sectors)):
+        return None
+    return identity, sectors
+
+
+def _partition_gap_nor(image):
+    """Three registered ranges and the filesystem partition cover the writable flash."""
+    mappers = [ranges for match in _FIRST_RANGE.finditer(image) if not match.start() & 1
+               and (ranges := _mapped_ranges(image, match.start(), 3, _THREE_RANGE_TAIL)) is not None]
+    if len(mappers) != 1:
+        return None
+    (data, start), (end, ram), store = mappers[0]
+    if (ram != RAM_BASE or store != (_FILESYSTEM, _FILESYSTEM + _CHIP_SIZES[_FILESYSTEM])
+            or not 0x1000 <= data < start < end or (data | start | end) & _SECTOR - 1):
+        return None
+    part = _partition(image, start, end)
+    if part is None:
+        return None
+    identity, sectors = part
+    chips = _chips(data, 0, identity)
+    at = start
+    for size in sectors:
+        if size != _SECTOR:
+            # Only the last sector of a chip is split, into equal boot sectors.
+            chip = next((chip for chip in chips if chip["base"] + chip["size"] - _SECTOR == at & -_SECTOR), None)
+            if chip is None or chip.setdefault("boot", _SECTOR // size) * size != _SECTOR:
+                return None
+        at += size
+    return chips
+
+
 def find_banked_nor(image):
     """Return the chip list, or None unless mapper and eraser agree."""
-    split = _split_driver_nor(image)
+    split = _split_driver_nor(image) or _partition_gap_nor(image)
     if split is not None:
         return split
     mappers = [ranges for at in find_all(image, _UPPER_X16_MAPPER_PREFIX)
@@ -125,9 +198,9 @@ def find_banked_nor(image):
 
 
 def _device_chips(image):
-    """The same chip list for drivers that take each chip address from a RAM table."""
-    return tuple(dict(zip(("base", "size", "data", "id0", "id1"), chip))
-                 for chip in find_device_bank_nor(image) or ()) or None
+    """The same chip list for drivers with a RAM table of chips or a partition setup."""
+    return tuple(dict(zip(("base", "size", "data", "id0", "id1", "blocks"), chip))
+                 for chip in find_device_bank_nor(image) or find_partitioned_nor(image) or ()) or None
 
 
 def standalone_upper(profile, banked_data):
@@ -149,7 +222,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
                    for chip in chips)
             or config.secondary_flash_address is not None or config.upper_flash_address is not None
             or config.nand_image is not None):
-        config.detection_notes.append("banked AMD x16 NOR rejected: memory map or another storage owner")
+        config.detection_notes.append("banked x16 NOR rejected: memory map or another storage owner")
         return "", (), None
     arguments = []
     for unit, (chip, name) in enumerate(zip(chips, _FILES)):
@@ -163,7 +236,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
             seed = bytes(loaded[start:min(config.flash_size, chip["base"] + chip["size"])])
             state.write_bytes((b"\xff" * chip["data"] + seed).ljust(chip["size"], b"\xff"))
         arguments += ["-drive", f"file={state},if=pflash,format=raw,unit={unit}"]
-    config.detection_notes.append("banked AMD x16 NOR map selected from linked bank drivers")
+    config.detection_notes.append("banked x16 NOR map selected from linked bank drivers")
     fields = ("base", "size", "data", "id0", "id1")
-    value = "+".join(":".join(f"{chip[key]:x}" for key in fields) for chip in chips)
+    value = "+".join(":".join([*(f"{chip[key]:x}" for key in (*fields, "boot") if key in chip), *chip.get("blocks", "")]) for chip in chips)
     return ",banked-nor=" + value, arguments, chips[0]["base"] + chips[0]["data"]

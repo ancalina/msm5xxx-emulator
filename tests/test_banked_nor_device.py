@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 import socket
 import subprocess
@@ -11,7 +12,8 @@ import unittest
 from msm5xxx_emulator.qemu.gdb_remote import Remote
 
 CHIPS = "0:1000000:7b0000:0:0+1000000:800000:0:0:0+2000000:800000:0:98:84"
-SIZES = (0x1000000, 0x800000, 0x800000)
+SHARP_CHIPS = ("0:800000:200000:b0:b1:u+800000:800000:0:b0:b1:u"
+               "+1000000:800000:0:b0:b1:b+2800000:800000:0:b0:b1:t")
 SCRATCH = 0x1900000
 
 
@@ -29,8 +31,9 @@ class BankedNorDeviceTests(unittest.TestCase):
         native = Path(os.environ["MSM5XXX_TEST_QEMU"]).resolve()
         with tempfile.TemporaryDirectory(prefix="banked-nor-") as directory, socket.socket() as listener:
             drives = []
+            sizes = [int(size, 16) for size in re.findall(r"[0-9a-f]+:([0-9a-f]+):[0-9a-f]+:", options)]
             if "banked-nor=" in options:
-                for unit, size in enumerate(SIZES):
+                for unit, size in enumerate(sizes[:4]):
                     backing = Path(directory) / f"{unit}.raw"
                     backing.write_bytes(b"\xff" * size)
                     drives += ["-drive", f"file={backing},if=pflash,format=raw,unit={unit}"]
@@ -56,7 +59,7 @@ class BankedNorDeviceTests(unittest.TestCase):
                     remote.command("qSupported:qXfer:features:read+")
                     action(remote)
                     for unit in range(len(drives) // 2):
-                        self.assertEqual((Path(directory) / f"{unit}.raw").stat().st_size, SIZES[unit])
+                        self.assertEqual((Path(directory) / f"{unit}.raw").stat().st_size, sizes[unit])
                 finally:
                     connection.close()
             finally:
@@ -87,6 +90,42 @@ class BankedNorDeviceTests(unittest.TestCase):
             self.assertEqual(remote.command("m100,4"), "feffffea")
         self.launch(f"banked-nor={CHIPS}", check)
 
+    def test_four_sharp_chips_erase_and_program_their_parameter_blocks(self):
+        def check(remote):
+            self.assertEqual(remote.command("m0,4"), "feffffea")
+            # The erased block is 8 KiB at the bottom, 8 KiB at the top and 64 KiB elsewhere.
+            for block, beyond in ((0x900000, 0x90FFFE), (0x1002000, 0x1000000), (0x1010000, 0x101FFFE),
+                                  (0x2FFE000, 0x2FFC000)):
+                for address in (block, beyond):
+                    for command, value in ((0x60, 0xD0), (0x40, 0x1234)):
+                        store(remote, address, command)
+                        store(remote, address, value)
+                    store(remote, address, 0xFF)
+                    self.assertEqual(remote.command(f"m{address:x},2"), "3412")
+                for value in (0x20, 0xD0, 0x70, 0xFF):
+                    store(remote, block, value)
+                self.assertEqual(remote.command(f"m{block:x},2"), "ffff")
+                same = block & 0xFFFF == 0
+                self.assertEqual(remote.command(f"m{beyond:x},2"), "ffff" if same else "3412")
+            store(remote, 0x2800000, 0x90)
+            self.assertEqual(remote.command("m2800000,2") + remote.command("m2800002,2"), "b000b100")
+        self.launch(f"banked-nor={SHARP_CHIPS}", check)
+
+    def test_boot_sectors_erase_alone(self):
+        def check(remote):
+            for address in (0xFE0000, 0xFF0000, 0xFF2000):
+                for target, value in ((0xAAA, 0xAA), (0x554, 0x55), (0xAAA, 0xA0), (address, 0x1234)):
+                    store(remote, target, value)
+            for address, value in ((0xAAA, 0xAA), (0x554, 0x55), (0xAAA, 0x80), (0xAAA, 0xAA), (0x554, 0x55), (0xFF0000, 0x30)):
+                store(remote, address, value)
+            for _ in range(20000):
+                if remote.command("mff0000,2") == "ffff":
+                    break
+                remote.command("s")
+            self.assertEqual([remote.command(f"m{address:x},2") for address in (0xFE0000, 0xFF0000, 0xFF2000)],
+                             ["3412", "ffff", "3412"])
+        self.launch("banked-nor=0:1000000:c00000:98:74:8", check)
+
     def test_filesystem_chip_answers_with_its_identity(self):
         def check(remote):
             for address, value in ((0x2000AAA, 0xAA), (0x2000554, 0x55), (0x2000AAA, 0x90)):
@@ -111,6 +150,13 @@ class BankedNorDeviceTests(unittest.TestCase):
             self.assertEqual(remote.command("m2a00080,1"), "5a")
         self.launch(f"banked-nor={CHIPS},sub-lcd=2a00000", check)
 
+    def test_serial_panel_pins_still_reach_the_ports(self):
+        def check(remote):
+            for address, value in ((0x3000728, 0x021F), (0x3000720, 0x0402), (0x3000728, 0x001F), (0x3000720, 0x0400)):
+                store(remote, address, value)
+                self.assertEqual(remote.command(f"m{address:x},2"), value.to_bytes(2, "little").hex())
+        self.launch("gpio-serial-raster=200:2:400", check)
+
     def test_two_lcd_ports_keep_separate_halfwords(self):
         def check(remote):
             store(remote, 0x2B00014, 0x1234)
@@ -122,6 +168,11 @@ class BankedNorDeviceTests(unittest.TestCase):
     def test_invalid_options_are_refused(self):
         cases = (("banked-nor=0:1000000:7b0000:0", "BASE:SIZE:DATA"), ("banked-nor=0:900000:0:0:0", "BASE:SIZE:DATA"),
                  ("banked-nor=0:1000000:7b0100:0:0", "BASE:SIZE:DATA"),
+                 ("banked-nor=0:1000000:7b0000:0:0:x", "BASE:SIZE:DATA"),
+                 *((f"banked-nor=0:1000000:7b0000:0:0:{boot}", "BASE:SIZE:DATA") for boot in (0, 1, 3, 20)),
+                 ("banked-nor=" + "+".join(["0:10000:0:0:0"] * 5), "one to four"),
+                 ("gpio-serial-raster=200:2", "three pin masks"), ("gpio-serial-raster=200:3:400", "three pin masks"),
+                 ("gpio-serial-raster=200:2:2", "share a pin"),
                  ("banked-nor=1000000:800000:0:0:0+0:1000000:0:0:0", "ascending"),
                  ("sub-lcd=2a00010", "4 KiB aligned"), ("sub-lcd=1000000", "4 KiB aligned"),
                  ("sub-lcd=2b00000+2b00000", "overlaps"), ("sub-lcd=2b00000+2c00000+2d00000", "one or two ports"))

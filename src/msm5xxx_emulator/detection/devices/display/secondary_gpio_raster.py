@@ -95,11 +95,15 @@ def find_secondary_gpio_raster(image: bytes, ram_base: int, ram_size: int) -> di
     return results[0] if len(results) == 1 else None
 
 # Required evidence providers are bound by registry discovery.
+from .gpio_serial_raster import find_gpio_serial_raster
 from msm5xxx_emulator.detection.startup_layouts import layouts as _layouts
 from msm5xxx_emulator.detection.startup_layouts import StartupLayoutError as _Reject
 
 def loaded_property(original, loaded, config, bound):
     profile = find_secondary_gpio_raster(original, config.ram_base, config.ram_size)
     if (profile is not None and not bound and find_secondary_gpio_raster(loaded, config.ram_base, config.ram_size) == profile):
-        return 'experimental-gpio728-raster=on'
+        return 'experimental-gpio728-raster=on', 128
+    pins = None if bound or profile is not None else find_gpio_serial_raster(loaded)
+    if pins is not None:
+        return 'gpio-serial-raster=' + ':'.join(f'{pin:x}' for pin in pins), 96
     return None
