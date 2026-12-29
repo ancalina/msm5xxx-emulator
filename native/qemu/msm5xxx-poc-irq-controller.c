@@ -157,6 +157,10 @@ static void chip_irq_write(void *opaque, hwaddr offset, uint64_t value,
     } else if (s->ma5_irq_configured) {
         msm5xxx_poc_ma5_irq_write(s, offset, value, size);
     }
+    if (s->gpio_input_edge_irq_enabled) {
+        /* An edge latched since the last access must outlive the copy below. */
+        memcpy(chip_irq.registers_data + 8, s->rex_irq_backing + 8, 2);
+    }
     for (unsigned i = 0; i < size; i++) {
         unsigned byte = offset + i;
         uint8_t part = value >> (8 * i);

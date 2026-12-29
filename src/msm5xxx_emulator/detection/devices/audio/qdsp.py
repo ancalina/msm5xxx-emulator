@@ -38,6 +38,16 @@ _START = "8cb5071c032000ab1880ff20013058809f806846????????002808d1"
 _ENTER = "00b5042803d0082809d1422000e04120????????002807d0022008bc1847"
 _LEAVE = "00b5????????032801d005280cd10020????????????????002805d1????????002801d108bc1847"
 _STOP = "??4808b5006800906846????????01b008bc1847"
+# The same later vocstate from a compiler that builds the buffer index with a
+# shift and copies the constant commands through a helper.
+_SHIFTED_SEND = ("f0b5041c0021??208000????????071c????????05042d0c20880234261c082801dc022805da0127002d1ed1????????1be00138041c??48????????"
+                 "002803d00127002df2d010e03188b01c03e0028802303a800237013cf9d1??48????????????????0027002de0d0381cf0bc08bc1847")
+_SHIFTED_POLL_RESET = "90b5????????0c4ce71d3937431c07d0"
+_SHIFTED_POLL_CONFIG = "f8b5????????1d4d0d24ef1d3937??2807d0"
+_SHIFTED_POLL_MODE = "f0b5????????1b4e0d25f71d3937??2807d0"
+_SHIFTED_ENTER = "00b5042803d0082809d1422000e04120????????002808d0022008bc1847"
+_SHIFTED_IDLE = "08b5??48????????6946??????????49002088714871ca1d0e21115401300006000e0828f9db6846????????01b008bc1847"
+_SHIFTED_STOP = "08b5??48????????6946????????6846????????01b008bc1847"
 _MSM = (0x03000000, 0x04000000)
 
 
@@ -79,6 +89,16 @@ def _later_layout(image: bytes) -> dict[str, int | None]:
     return sites
 
 
+def _shifted_layout(image: bytes) -> dict[str, int | None]:
+    """Sites of the shifted-index build; the stop command is the one its leave step calls."""
+    sites = {name: _unique(image, mask) for name, mask in (
+        ("poll_reset", _SHIFTED_POLL_RESET), ("poll_config", _SHIFTED_POLL_CONFIG), ("poll_mode", _SHIFTED_POLL_MODE),
+        ("idle", _SHIFTED_IDLE), ("start", _START), ("enter", _SHIFTED_ENTER), ("leave", _LEAVE))}
+    stop = None if sites["leave"] is None else facts_for(image).thumb_call_target(sites["leave"] + 0x1C)
+    sites["stop"] = stop if stop in _find(image, _SHIFTED_STOP) else None
+    return sites
+
+
 def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     """Return the mailbox contract, or None unless every link closes."""
     if not isinstance(image, bytes):
@@ -86,8 +106,12 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     sites = {name: _unique(image, mask) for name, mask in (
         ("state", _STATE), ("reset", _RESET), ("send", _SEND), ("config", _CONFIG), ("mode", _MODE), ("idle", _IDLE),
         ("poll_reset", _POLL_RESET), ("poll_config", _POLL_CONFIG), ("poll_mode", _POLL_MODE))}
-    later = sites["poll_reset"] is None
-    if later:
+    shifted = sites["send"] is None
+    later = shifted or sites["poll_reset"] is None
+    if shifted:
+        sites["send"] = _unique(image, _SHIFTED_SEND)
+        sites.update(_shifted_layout(image))
+    elif later:
         sites.update(_later_layout(image))
     if any(site is None for site in sites.values()):
         return None
@@ -95,16 +119,18 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     call = facts.thumb_call_target
     literal = facts.thumb_literal_value
     # Other DSPs reuse the accessor shapes; follow the vocoder's own calls.
-    for name, caller, offset, mask in (("irq", "send", 0x62, _IRQ), ("read", "state", 4, _READ), ("write", "send", 0x5E, _WRITE)):
+    send_write, send_irq = (0x5C, 0x60) if shifted else (0x5E, 0x62)
+    stop_send, idle_send = (0x10, 0x28) if shifted else (0xA, 0x22)
+    for name, caller, offset, mask in (("irq", "send", send_irq, _IRQ), ("read", "state", 4, _READ), ("write", "send", send_write, _WRITE)):
         target = call(sites[caller] + offset)
         if target is None or target not in _find(image, mask):
             return None
         sites[name] = target
-    links = (("state", 4, "read"), ("send", 0x38, "read"), ("send", 0x5E, "write"), ("send", 0x62, "irq"),
-             ("config", 0xE, "write"), ("config", 0x38, "send"), ("mode", 0x10, "send"), ("idle", 0x22, "send"),
+    links = (("state", 4, "read"), ("send", 0x38, "read"), ("send", send_write, "write"), ("send", send_irq, "irq"),
+             ("config", 0xE, "write"), ("config", 0x38, "send"), ("mode", 0x10, "send"), ("idle", idle_send, "send"),
              ("poll_reset", 2, "state"), ("poll_config", 2, "state"), ("poll_mode", 2, "state"))
     if later:
-        links += (("start", 0x14, "send"), ("enter", 0x10, "start"), ("leave", 2, "state"), ("stop", 0xA, "send"))
+        links += (("start", 0x14, "send"), ("enter", 0x10, "start"), ("leave", 2, "state"), ("stop", stop_send, "send"))
     if any(call(sites[left] + offset) != sites[right] for left, offset, right in links):
         return None
     descriptor = literal(sites["irq"], 2)
@@ -126,11 +152,18 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     if not (_MSM[0] <= base < control < limit <= _MSM[1]) or control & 7:
         return None
     state_index = literal(sites["state"] + 2, 0)
-    buffer_index = literal(sites["send"] + 4, 0)
-    if (state_index is None or buffer_index is None or literal(sites["send"] + 0x34, 0) != buffer_index
-            or literal(sites["send"] + 0x5A, 0) != buffer_index):
+    if shifted:
+        flag_index = (image[sites["send"] + 6] << 2) + 1
+        if literal(sites["send"] + 0x36, 0) != flag_index or literal(sites["send"] + 0x5A, 0) != flag_index:
+            return None
+    else:
+        buffer_index = literal(sites["send"] + 4, 0)
+        if (buffer_index is None or literal(sites["send"] + 0x34, 0) != buffer_index
+                or literal(sites["send"] + 0x5A, 0) != buffer_index):
+            return None
+        flag_index = buffer_index + 1
+    if state_index is None:
         return None
-    flag_index = buffer_index + 1
     config_literal = literal(sites["config"] + 0x18, 0)
     if config_literal is None:
         return None
@@ -138,11 +171,11 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
     mode_code = image[sites["mode"] + 8]
     constants = {}
     for name in ("idle", "stop") if later else ("idle",):
-        at = literal(sites[name], 0)
+        at = literal(sites[name] + (2 if shifted else 0), 0)
         if at is None or not words.covers(at, 4):
             return None
         constants[name] = int.from_bytes(image[at + 2:at + 4], "little")
-    config_state = image[sites["poll_config"] + 0xC]
+    config_state = image[sites["poll_config"] + (0xE if shifted else 0xC)]
     mode_state = image[sites["poll_mode"] + 0xE]
     commands = [(config_code, config_state), (0x100 if later else mode_code, mode_state), (constants["idle"], 0xFFFF)]
     if later:

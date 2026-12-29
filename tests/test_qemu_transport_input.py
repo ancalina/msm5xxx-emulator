@@ -1,3 +1,4 @@
+from msm5xxx_emulator.core.config import BoardStatusInput
 from test_qemu_input_transport import *
 from test_qemu_input_transport import _thumb_bl_bytes, _complete_byte_gpio_fixture, _assert_byte_gpio_owners_return
 
@@ -541,6 +542,32 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         self.assertFalse(t.set_key(3,True))
         self.assertEqual(t.matrix_held,{})
 
+
+    def test_low5_scan_with_an_end_cell_owns_both_row_reads(self):
+        def scan(status=None, **changes):
+            image = bytearray(0x200)
+            for at, word in {0x26: 0x6b41, 0x28: 0x8809, 0xce: 0x6b41, 0xd0: 0x8809, 0xe0: 0x6b41,
+                             **{0xe2 + 2 * index: word for index, word in
+                                enumerate((0x8809, 0x0949, 0xd203, 0x2d00, 0xd101, 0x2451))},
+                             **changes.pop('words', {})}.items():
+                struct.pack_into('<H', image, at, word)
+            profile = dict(grammar='lg-descriptor-low5-6x5-raw-v1', function=0, prologue=0, rows=6, columns=5,
+                           sense_bits=5, no_key=31, row_order=list(range(6)),
+                           single_key_column_sense=[30, 29, 27, 23, 15], register=0x300072c,
+                           descriptor_pointer=0x1800100, descriptor_mmio_provenance='ROM descriptor initializer',
+                           event_sink_validation='validated-raw-enqueue-callsites', timer_bridge={'scanner': 0},
+                           global_sense_sites=[0x26], row_sense_sites=[0xce, 0xe0])
+            config = SimpleNamespace(load_address=0, flash_size=len(image), ram_base=0x1800000, ram_size=0x800000,
+                                     board_status_input=status)
+            return MODULE.qemu_low5_matrix_property(bytes(image), config, {**profile, **changes})
+
+        self.assertIn('matrix-halfword-five-wires=3000728:1f:', scan()[0])
+        self.assertIsNotNone(scan(BoardStatusInput(0x03000720, 9, 9))[0])
+        for rejected in (scan(words={0xec: 0x2452}), scan(words={0xe4: 0x0909}), scan(row_sense_sites=[0xce, 0xe2]),
+                         scan(prologue=2)):
+            self.assertEqual(rejected, (None, 'ambiguous-sense-roles'))
+        self.assertEqual(scan(BoardStatusInput(0x03000720, 0x11, 0x11)), (None, 'conflicting-status-profile'))
+        self.assertEqual(scan(BoardStatusInput(0x03000724, 1, 1)), (None, 'conflicting-status-profile'))
 
     def test_low5_matrix_uses_actual_load_sites_and_scoped_packets(self):
         image = bytearray(0x100)

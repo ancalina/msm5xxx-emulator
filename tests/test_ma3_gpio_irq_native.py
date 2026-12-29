@@ -46,6 +46,7 @@ enum {
 typedef uint64_t hwaddr;
 typedef struct {
     uint8_t rex_irq_backing[0x50];
+    bool gpio_input_edge_irq_enabled;
     uint16_t rex_irq_pending[3], ma3_gpio_pending[3], ma3_parent_pending;
     uint32_t ma3_gpio_acks, ma3_parent_acks;
     unsigned rex_irq_bank_count;
@@ -139,6 +140,16 @@ int main(void) {
     msm5xxx_poc_ma3_gpio_irq_write(&state, 4, 0x2000, 2);
     assert(!state.ma3_parent_pending && !state.rex_irq_pending[1]);
     assert(state.ma3_gpio_acks == 1 && state.ma3_parent_acks == 1);
+    /* A board input edge in the same bank is seen and acknowledged on its own. */
+    state.gpio_input_edge_irq_enabled = true;
+    state.rex_irq_backing[8] = 1;
+    state.ma3_gpio_pending[0] = 0x80;
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 8, 2) == 0x81);
+    msm5xxx_poc_ma3_gpio_irq_write(&state, 8, 0x80, 2);
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 8, 2) == 1);
+    msm5xxx_poc_ma3_gpio_irq_write(&state, 8, 1, 2);
+    assert(msm5xxx_poc_ma3_gpio_irq_read(&state, 8, 2) == 0);
+    assert(state.rex_irq_backing[8] == 0);
     return 0;
 }
 '''

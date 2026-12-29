@@ -12,6 +12,7 @@ from msm5xxx_emulator.detection.registry import block_machine_properties, device
 from test_external_devices import _thumb_bl, put16, put32
 
 companion = device_domain('external_bus.companion')
+ring = device_domain('external_bus.companion_ring')
 
 READ, WRITE, GATE = 0x02E40000, 0x02A40000, 0x02840000
 EXPECTED = 'companion-mailbox=2840000:2a40000:2e40000:3000720:2000:dfe0:dfe4:dfe8:dff4:effe:e000'
@@ -79,6 +80,67 @@ def fixture(shift=0, *, read=READ, write=WRITE, skip=None, **changes):
     if skip != 'ring':
         data[site['ring'] + 2] = GATE >> 18
     return bytes(data)
+
+
+RING_WORDS = 0x1000F0, 0x1000F2, 0x1000F4, 0x1000F6, 0x1000F8, 0x1000FA, 0x1000FC, 0x14E000, 0x14F000
+RING_SITES = {name: 0x400 + 0x80 * index for index, name in enumerate(ring._CODE)}
+
+
+def ring_fixture(shift=0, *, skip=None, words=RING_WORDS, gate=5, running=0xAA55, other_table=0, store=COPIED + ROM_WRITE,
+                 read=0x02A00000, write=0x02800000):
+    data = bytearray(0x1000 + shift)
+    table, load, save = TABLE + shift, THUNK_READ + shift, THUNK_WRITE + shift
+    put32(data, ROM_READ + shift, arm_orr(read), 0xE1D000B0, 0xE12FFF1E)
+    # ORR r1, r4, #base inside the locked write.
+    put32(data, ROM_WRITE + shift, 0xE92D4030, 0xE1A05001, 0xE1A04000, 0xEB000000, arm_orr(write) & 0xFFF | 0xE3841000, 0xE1C150B0)
+    for thunk, target in ((load, COPIED + ROM_READ), (save, store)):
+        data[thunk:thunk + 8] = companion._THUNK
+        put32(data, thunk + 8, target)
+    put32(data, table, *words)
+    links = {
+        'produced': ({14: load}, {4: running, 10: table}),
+        'consumed': ({14: load}, {4: 0xAA55, 10: table}),
+        'sent': ({6: save}, {0: table}),
+        'answered': ({12: load}, {4: 0xAA55}),
+        'answer': ((), {0: table}),
+        'received': ({6: save}, {0: table + other_table}),
+        'result': ((), ()),
+        'doorbell': ((), ()),
+    }
+    for name, (calls, literals) in links.items():
+        if name != skip:
+            place(data, RING_SITES[name] + shift, ring._CODE[name], calls, literals)
+    if skip != 'doorbell':
+        data[RING_SITES['doorbell'] + shift + 2] = gate
+    return bytes(data)
+
+
+class CompanionRingDetectorTests(unittest.TestCase):
+    EXPECTED = 'companion-ring=2800000:2900000:2b00000:f0:f2:fc:f6:4e000:4f000'
+
+    def test_rings_close_and_relocate(self):
+        for shift in (0, 0x24):
+            self.assertEqual(ring.companion_ring_property(ring_fixture(shift)), self.EXPECTED)
+        image = ring_fixture()
+        config = SimpleNamespace(flash_size=len(image), detection_notes=[])
+        self.assertIn(self.EXPECTED, block_machine_properties(image, config))
+        self.assertTrue(any(note.startswith('companion processor') for note in config.detection_notes))
+
+    def test_every_step_is_required_once(self):
+        for name in ring._CODE:
+            with self.subTest(missing=name):
+                self.assertIsNone(ring.companion_ring_property(ring_fixture(skip=name)))
+        image = ring_fixture()
+        self.assertIsNone(ring.companion_ring_property(image + image[RING_SITES['doorbell']:]))
+
+    def test_open_links_reject(self):
+        for changes in ({'words': RING_WORDS[:7] + (0x14E000, 0x14E000)}, {'words': (0x1000F1, *RING_WORDS[1:])},
+                        {'words': (*RING_WORDS[:8], 0x1CF000)}, {'gate': 4}, {'running': 0xAA56}, {'other_table': 4},
+                        {'store': COPIED + ROM_WRITE + 4}, {'read': 0x02800000}, {'read': 0x03E00000}):
+            with self.subTest(changes):
+                self.assertIsNone(ring.companion_ring_property(ring_fixture(**changes)))
+        self.assertIsNone(ring.companion_ring_property(ring_fixture()[:0x700]))
+        self.assertIsNone(ring.companion_ring_property(None))
 
 
 class CompanionDetectorTests(unittest.TestCase):
@@ -154,9 +216,10 @@ static void msm5xxx_poc_backing_write(uint8_t *backing, hwaddr offset, uint64_t 
 }
 ''' + state + '\n'.join(function(name) for name in (
             'msm5xxx_poc_companion_word', 'msm5xxx_poc_companion_memory_read', 'msm5xxx_poc_companion_memory_write',
+            'msm5xxx_poc_companion_ring_answer', 'msm5xxx_poc_companion_ring_run', 'msm5xxx_poc_companion_ring_gate',
             'msm5xxx_poc_companion_gate_write', 'msm5xxx_poc_companion_pulse', 'msm5xxx_poc_companion_gpio_write',
             'msm5xxx_poc_companion_fields', 'msm5xxx_poc_companion_bus_address', 'msm5xxx_poc_set_companion',
-            'msm5xxx_poc_set_companion_lcd', 'msm5xxx_poc_companion_block_reset')) + r'''
+            'msm5xxx_poc_set_companion_ring', 'msm5xxx_poc_set_companion_lcd', 'msm5xxx_poc_companion_block_reset')) + r'''
 static MSM5xxxPOCMachineState machine;
 static MSM5xxxPOCCompanion *const c = &msm5xxx_poc_companion;
 static uint8_t gpio[1];
@@ -180,6 +243,80 @@ static void gate(unsigned value) { msm5xxx_poc_companion_gate_write(c, 0, value,
 static void pulse(void) {
     msm5xxx_poc_companion_gpio_write(c, 0, 0, 1);
     msm5xxx_poc_companion_gpio_write(c, 0, 0x20, 1);
+}
+static bool parse_ring(const char *text) {
+    Error *err = NULL;
+    memset(c, 0, sizeof(*c));
+    msm5xxx_poc_set_companion_ring((Object *)&machine, text, &err);
+    assert(err ? !c->enabled && !c->ring : c->enabled && c->ring);
+    return !err;
+}
+enum { CONSUMED = 0xf0, PRODUCED = 0xf2, ANSWERED = 0xf6, STATUS = 0xfc, ASK = 0x4e000, REPLY = 0x4f000 };
+/* Put one message at a word position and ring; return the answer index. */
+static unsigned ask(unsigned at, unsigned bytes, unsigned code, unsigned end) {
+    put(ASK + at * 2, bytes);
+    put(ASK + at * 2 + 4, code);
+    put(PRODUCED, end);
+    gate(2);
+    assert(get(CONSUMED) == end);
+    return get(ANSWERED);
+}
+static void check_reply(unsigned at, unsigned code, unsigned value) {
+    unsigned sum = 0;
+    for (unsigned i = 0; i < 11; i++) { sum += get(REPLY + (at + i) * 2); }
+    assert(get(REPLY + at * 2) == 24 && get(REPLY + at * 2 + 2) == 0x1400 && get(REPLY + at * 2 + 4) == code &&
+           get(REPLY + at * 2 + 6) == value << 8 && get(REPLY + at * 2 + 22) == (sum & 0xffff));
+}
+static void check_ring(void) {
+    const char *good = "2800000:2900000:2b00000:f0:f2:fc:f6:4e000:4f000";
+    const char *bad[] = {"", "2800000:2900000:2b00000:f0:f2:fc:f6:4e000", "2800000:2900000:2b00000:f0:f2:fc:f6:4e000:4f000:0",
+        "2800000:2900000:2900000:f0:f2:fc:f6:4e000:4f000", "2840000:2900000:2b00000:f0:f2:fc:f6:4e000:4f000",
+        "2800000:2900000:2b00000:f0:f0:fc:f6:4e000:4f000", "2800000:2900000:2b00000:f1:f2:fc:f6:4e000:4f000",
+        "2800000:2900000:2b00000:f0:f2:80000:f6:4e000:4f000", "2800000:2900000:2b00000:f0:f2:fc:f6:4e000:7f002"};
+    for (unsigned i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        assert(!parse_ring(bad[i]));
+    }
+    assert(parse_ring(good));
+    /* A held program answers nothing. */
+    put(PRODUCED, 12);
+    gate(2);
+    assert(!get(CONSUMED) && !get(ANSWERED) && !get(STATUS));
+    put(PRODUCED, 0);
+    gate(1);
+    assert(get(STATUS) == 0xaa55 && get(ANSWERED) == 12);
+    check_reply(0, 0x100e, 1);
+    /* The driver returns the gate to 0 while the program keeps running. */
+    gate(0);
+    assert(ask(0, 30, 0x1082, 15) == 24);
+    check_reply(12, 0x1082, 2);
+    /* Notices and other services are taken without an answer. */
+    assert(ask(15, 24, 0x100e, 27) == 24 && ask(27, 24, 0x100f, 39) == 24 && ask(39, 24, 0x1182, 51) == 24);
+    /* Two messages for one ring. */
+    put(ASK + 63 * 2, 24);
+    put(ASK + 63 * 2 + 4, 0x1001);
+    assert(ask(51, 24, 0x1090, 75) == 48);
+    check_reply(24, 0x1090, 2);
+    check_reply(36, 0x1001, 2);
+    /* Both rings start their next lap when a message does not fit. */
+    put(CONSUMED, 0x7fa);
+    put(ASK + 0x7fa * 2, 0);
+    put(ANSWERED, 0x7f8);
+    put(REPLY + 0x7f8 * 2, 0xffff);
+    assert(ask(0, 24, 0x1084, 0x800c) == 0x800c && !get(REPLY + 0x7f8 * 2));
+    check_reply(0, 0x1084, 2);
+    put(CONSUMED, 0x8800);
+    put(ANSWERED, 0x8800);
+    assert(ask(0, 24, 0x1085, 12) == 12);
+    /* Broken lengths and indexes drop the rest without an answer. */
+    const unsigned lengths[] = {0, 2, 22, 0x1001, 0xffff};
+    for (unsigned i = 0; i < 5; i++) {
+        put(CONSUMED, 12);
+        assert(ask(12, lengths[i], 0x1082, 24) == 12);
+    }
+    put(CONSUMED, 0x3fff);
+    assert(ask(0, 24, 0x1082, 12) == 12);
+    msm5xxx_poc_companion_block_reset(&machine);
+    assert(!c->running && !get(STATUS) && c->ring);
 }
 static void command(unsigned code) { put(0xe004, code); put(0xeffe, 0); gate(2); }
 int main(void) {
@@ -254,6 +391,7 @@ int main(void) {
     assert(get(0xdfe8) == 1);
     msm5xxx_poc_companion_block_reset(&machine);
     assert(!c->running && !get(0xdfe0) && c->enabled);
+    check_ring();
     puts("companion mailbox PASS");
     return 0;
 }

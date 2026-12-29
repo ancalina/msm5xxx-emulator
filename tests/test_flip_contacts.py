@@ -6,7 +6,8 @@ from unittest import mock
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.devices.input import flip_contacts as contacts, transport_projection
 from msm5xxx_emulator.detection.devices.input.descriptor_contacts import _LINE_CHECK, line_end_contact, navigation_events
-from msm5xxx_emulator.detection.devices.input.descriptor_contacts import name_end_contact
+from msm5xxx_emulator.detection.devices.input.descriptor_contacts import END_CELL_NAVIGATION, accessory_beside_fold, name_end_contact
+from msm5xxx_emulator.detection.devices.input.board_gpio_status import descriptor_flip_irq_source
 
 from test_external_devices import _thumb_bl, ldr_literal, put16, put32
 
@@ -76,9 +77,12 @@ LINKER = SimpleNamespace(data_source=0xC00, data_target=0x01000000, data_size=0x
 
 
 
-def _descriptor_flip(*, sink=SINK, port=0x03000720, roles=True, state=False):
+def _descriptor_flip(*, sink=SINK, port=0x03000720, roles=True, state=False, registers=False):
     image = bytearray(0x1000)
-    if state:
+    if registers:
+        _place(image, INIT, contacts._DESCRIPTOR_REGISTER_INIT, {0x1C: SINK, 0x22: SINK, 0x32: SINK, 0x38: sink},
+               {0: (0, 0x01000100), 0x0A: (1, STATE), 0x0C: (2, 0x100), 0x14: (6, OTHER | 1)})
+    elif state:
         _place(image, INIT, contacts._DESCRIPTOR_STATE_INIT, {0x1A: SINK, 0x20: SINK, 0x30: SINK, 0x36: sink},
                {0: (0, 0x01000100), 0x0A: (5, STATE), 0x12: (4, OTHER | 1)})
     else:
@@ -156,6 +160,70 @@ class FlipContactTests(unittest.TestCase):
                          _descriptor_flip(roles=False), _descriptor_flip()[:0xD20]):
             self.assertIsNone(contacts.find_flip_status(bytes(rejected)))
 
+    def test_descriptor_flip_accepts_the_register_form(self):
+        self.assertEqual(contacts.find_flip_status(bytes(_descriptor_flip(registers=True))),
+                         BoardStatusInput(0x03000720, 1, 1))
+        image = _descriptor_flip(registers=True)
+        image[INIT + 6] ^= 0x40  # another port bit
+        for rejected in (image, _descriptor_flip(registers=True, sink=OTHER), _descriptor_flip(registers=True, roles=False),
+                         _descriptor_flip(registers=True)[:INIT + 0x36]):
+            self.assertIsNone(contacts.find_flip_status(bytes(rejected)))
+
+    def test_register_form_closes_its_edge_interrupt(self):
+        callback, setter, handler, install, group, vector = 0x900, 0x980, 0xA00, 0xB00, 0x01000100 + 0x100, 0x01000300
+
+        def image(*, line=0x2A, gap=0x74, change=None):
+            data = _descriptor_flip(registers=True)
+            put16(data, INIT + 0x92, 0x1C32, 0x2101, 0x2000, *_thumb_bl(INIT + 0x98, setter))
+            put16(data, callback, 0xB500, 0x2200, 0x2101, 0x2000, *_thumb_bl(callback + 8, setter))
+            put32(data, (INIT + len(contacts._DESCRIPTOR_REGISTER_INIT) + 11 & ~3) + 12, callback | 1)
+            put16(data, handler, 0xB5B0, 0, 0x8920, 0, 0x8A0A, 0x4002)
+            put16(data, handler + 0x46, 0x5808, *_thumb_bl(handler + 0x48, OTHER), 0x8127)
+            put16(data, install + 2, 0x2000 | line, *_thumb_bl(install + 4, OTHER))
+            for at, register, value, pool in ((setter + 0x2C, 3, group, 0x9C0), (setter + 0x2E, 6, vector, 0x9C4),
+                                              (handler + 2, 4, 0x03000C80, 0xA60), (handler + 6, 1, group, 0xA64),
+                                              (handler + 0x26, 1, vector, 0xA68), (install, 1, handler | 1, 0xB10)):
+                put16(data, at, ldr_literal(register, at, pool))
+                put32(data, pool, value)
+            for at, words in ((0xE00, (0x03000C88, 0x03000CA4, 0x03000CB0, 0x0300074C)),
+                              (0xE00 - gap, (0x03000C84, 0x03000C98, 0x2000))):
+                for index, word in enumerate(words):
+                    put32(data, at + index * 4, word)
+            if change is not None:
+                data[change] ^= 1
+            return bytes(data)
+
+        for gap in (0x68, 0x74):
+            self.assertEqual(descriptor_flip_irq_source(image(gap=gap), 0x01000100),
+                             (group, vector, callback | 1, group - gap + 0x14, handler | 1))
+        self.assertIsNone(descriptor_flip_irq_source(image(), 0x01000104))
+        self.assertIsNone(descriptor_flip_irq_source(image()[:handler + 0x20], 0x01000100))
+        for changes in ({'line': 0x1D}, {'gap': 0x6C}, {'change': INIT + 0x94}, {'change': callback + 4},
+                        {'change': handler + 4}, {'change': 0xE00}, {'change': 0x9C0}, {'change': 0xA60}):
+            with self.subTest(changes):
+                self.assertIsNone(descriptor_flip_irq_source(image(**changes), 0x01000100))
+
+    def test_accessory_shares_the_port_of_the_fold(self):
+        def image(*, offset=4, event=0x71, sink=SINK, bit=3, change=None):
+            data = bytearray(0x1000)
+            put16(data, POLL, 0x2001, ldr_literal(2, POLL + 2, POLL + 0x60), 0x6800 | offset << 4 | 2 << 3 | 1, 0x8809,
+                  0x0800 | bit + 1 << 6 | 9, 0xD300, 0x2000, 0x0603)
+            put32(data, POLL + 0x60, 0x01000100)
+            put16(data, POLL + 0x14, 0x2000 | event, 0x2B00, 0xD100, 0x2001 + event, *_thumb_bl(POLL + 0x1C, sink))
+            if change is not None:
+                data[POLL + change] ^= 1
+            return bytes(data)
+
+        def mask(data):
+            return accessory_beside_fold(data, POLL, 0x01000100, SINK)
+
+        self.assertEqual((mask(image()), mask(image(bit=5))), (8, 0x20))
+        for changes in ({'offset': 0x14}, {'event': 0x70}, {'sink': OTHER}, {'bit': 0}, {'bit': 9},
+                        {'change': 0}, {'change': 0x1A}):
+            with self.subTest(changes):
+                self.assertEqual(mask(image(**changes)), 0)
+        self.assertEqual(mask(b''), 0)
+
     def test_descriptor_flip_accepts_the_stored_state_form(self):
         self.assertEqual(contacts.find_flip_status(bytes(_descriptor_flip(state=True))),
                          BoardStatusInput(0x03000720, 1, 1))
@@ -183,6 +251,9 @@ class FlipContactTests(unittest.TestCase):
         self.assertEqual(navigation_events(events), names)
         self.assertEqual(navigation_events(events + [0x83]), {})
         self.assertEqual(navigation_events(events[1:]), {})
+        other = [*range(0x0e, 0x17), 0x50, 0x52, 0x09]
+        self.assertEqual(navigation_events(other, (END_CELL_NAVIGATION,)), END_CELL_NAVIGATION)
+        self.assertEqual(navigation_events(other + [0x14], (END_CELL_NAVIGATION,)), {})
 
     def test_split_port_matrix_yields_only_to_a_status_on_its_own_ports(self):
         source = dict(row_ports=[0x03000728, 0x03000724], row_masks=[0x1f, 0x4000],

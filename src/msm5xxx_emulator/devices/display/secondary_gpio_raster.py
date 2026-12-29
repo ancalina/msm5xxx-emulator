@@ -5,14 +5,15 @@ from __future__ import annotations
 class SecondaryGpioRaster:
     owns_port = True
     complete_reason = "complete-copied-gpio-raster"
-    width, height = 128, 48
+    height = 48
     port = 0x03000728
     data_offset = 0
     bias = 0
     enabled = True
 
-    def __init__(self) -> None:
-        self.frame = bytes([255]) * (128 * 48 * 3)
+    def __init__(self, width: int = 128) -> None:
+        self.width = width
+        self.frame = bytes([255]) * (width * 48 * 3)
         self.committed = False
         self.rejection = None
         self.sequence = 0
@@ -49,15 +50,15 @@ class SecondaryGpioRaster:
             self._active = False
             if self._bits or len(self._payload) != 1600:
                 return True
-            rgb = bytearray(128 * 48 * 3)
+            rgb = bytearray(self.width * 48 * 3)
             for y in range(48):
-                for x in range(128):
+                for x in range(self.width):
                     byte = self._payload[y * 32 + (x // 8) * 2 + (x % 8) // 4]
                     pixel = byte >> ((2 * x) & 7) & 3
                     if pixel not in (0, 3):
                         return True
                     shade = 0 if pixel else 255
-                    offset = (y * 128 + x) * 3
+                    offset = (y * self.width + x) * 3
                     rgb[offset:offset + 3] = bytes((shade,)) * 3
             self.frame = bytes(rgb)
             self.committed = True

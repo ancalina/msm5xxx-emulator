@@ -1,6 +1,8 @@
 from __future__ import annotations
 import re
 
+from msm5xxx_emulator.detection.startup_layouts import late_copy_records
+
 LG_DESCRIPTOR_RAW = "lg-descriptor-raw-keypad-v1"
 LG_DESCRIPTOR_RAW_FINGERPRINT = "lg-descriptor-low5-6x5-raw-v1"
 RAW_CONSUMER_EVIDENCE = "shared-byte-ring32-r0-task-dispatch-v1"
@@ -140,17 +142,9 @@ def _descriptor_mmio_provenance(image: bytes, descriptor: int) -> dict[str, obje
     for offset in range(0, min(len(image) - 20, 0x40000) + 1, 4):
         if (provenance := scatter(offset)) is not None:
             return provenance
-    # Some images place the same startup copy/BSS descriptor after a large
-    # boot region.  Its following instruction signature closes the search
-    # without scanning every aligned word in the image.
-    tail = struct.pack("<3I", 0x43192301, 0x43996001, 0x46F7C006)
-    position = image.find(tail, 20)
-    while position >= 0:
-        # A second copy record, for the internal RAM, may stand in between.
-        for offset in (position - 20, position - 32):
-            if (offset >= 0 and not offset & 3 and (provenance := scatter(offset)) is not None):
-                return provenance
-        position = image.find(tail, position + 1)
+    for offset in late_copy_records(image):
+        if (provenance := scatter(offset)) is not None:
+            return provenance
     return None
 
 def _low5_senses(image: bytes, start: int, end: int, descriptor: int | None = None) -> list[tuple[int, int]]:

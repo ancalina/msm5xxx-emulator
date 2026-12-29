@@ -3482,7 +3482,7 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
                  data_offset == 128);
     ma3_valid = ma3 && base >= 0x01400000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 ||
-                 (base == 0x02800000 && data_offset == 128));
+                 (base >= 0x02001000 && data_offset == 128));
     opaque_valid = opaque && base >= 0x02880000 && base <= 0x02ffff00 &&
                    data_offset == 2;
     if (!ma2_valid && !ma3_valid && !ma5_valid && !opaque_valid) {

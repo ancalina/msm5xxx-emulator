@@ -32,18 +32,12 @@ from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .index_window_writer import find_index_window
+from .panel_admission import matches_panel as _matches_panel
+from .rect_window_writer import rect_window as _rect_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
-
-
-def _matches_panel(panel, original, loaded, cfg):
-    if panel is None or (getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                         and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
-        return False
-    return all(start + length <= len(loaded) and original[start:start + length] == loaded[start:start + length]
-               for start, length in panel['spans'])
 
 
 def _companion(original, loaded, cfg):
@@ -375,7 +369,8 @@ def _decision(ctx):
     if not (packed2 or cursor or page or window51 or indexed28 or indexed44 or indexed1c or byte_dcs or raster or pair):
         return (_split_window(original, loaded, cfg) or _page_clock(original, loaded, cfg)
                 or _linear_gram(original, loaded, cfg)
-                or _index_window(original, loaded, cfg)) if layout else None
+                or _index_window(original, loaded, cfg)
+                or _rect_window(original, loaded, cfg)) if layout else None
     selected = (packed2, cursor, page) + (('byte-dcs', 128, 128),) if byte_dcs else (packed2, cursor, page)
     if indexed28 is not None:
         selected += (('indexed28', indexed28['width'], indexed28['height']),)
