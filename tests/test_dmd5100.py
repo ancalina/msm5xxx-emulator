@@ -11,17 +11,17 @@ from corpus import FIRMWARE_ROOT
 
 _FIRMWARE_ROOT = FIRMWARE_ROOT
 _FIRMWARES = (
-    ("T030", (_FIRMWARE_ROOT / "incoming-20260719-r1/MSM5100/T030TEDT09_5.177_JTAG.bin"), "f236bcf02a9f16e9e5aa0d13c714a832f5e1ed8dbd5da4d58278ecfd103338ed", 0x7C31C),
-    ("T050", (_FIRMWARE_ROOT / "incoming-msm5xxx-all-manufacturers-20260726/Audiovox/CDM-8500/T050VMDM01_3.191_JTAG/T050VMDM01_3.191_JTAG.bin"), "67f47b9ab99e9f4c8477fc56d3b969f2dc02a9713ed28bb57b8812de557b0ef8", 0x83838),
-    ("T055-full", (_FIRMWARE_ROOT / "incoming-20260719-r1/MSM5100/T055BW1T19_1.242_JTAG.bin"), "24bf05931ac81cce005b1ad5e970e061b38daf25ea3d70f658e2fa66fb801491", 0x92070),
-    ("T055-partial", (_FIRMWARE_ROOT / "incoming-msm5xxx-candidates-20260726/Audiovox/CDM-8600/T055BM1T16_2.242_Memory/T055BM1T16_2.242_Memory.bin"), "3ce5fac1b66816972a11236f239d62207dd584f067c809a44922631e0cbd8753", 0x9205C),
+    ((_FIRMWARE_ROOT / "incoming-20260719-r1/MSM5100/T030TEDT09_5.177_JTAG.bin"), "f236bcf02a9f16e9e5aa0d13c714a832f5e1ed8dbd5da4d58278ecfd103338ed", 0x7C31C),
+    ((_FIRMWARE_ROOT / "incoming-msm5xxx-all-manufacturers-20260726/Audiovox/CDM-8500/T050VMDM01_3.191_JTAG/T050VMDM01_3.191_JTAG.bin"), "67f47b9ab99e9f4c8477fc56d3b969f2dc02a9713ed28bb57b8812de557b0ef8", 0x83838),
+    ((_FIRMWARE_ROOT / "incoming-20260719-r1/MSM5100/T055BW1T19_1.242_JTAG.bin"), "24bf05931ac81cce005b1ad5e970e061b38daf25ea3d70f658e2fa66fb801491", 0x92070),
+    ((_FIRMWARE_ROOT / "incoming-msm5xxx-candidates-20260726/Audiovox/CDM-8600/T055BM1T16_2.242_Memory/T055BM1T16_2.242_Memory.bin"), "3ce5fac1b66816972a11236f239d62207dd584f067c809a44922631e0cbd8753", 0x9205C),
 )
 _DRIVER_SIZE = 0xF4
 _CALL_OFFSETS = (0x0E, 0x26, 0x4E, 0x56, 0xD0, 0xD8)
 
 
 def _firmware(index=0):
-    _, path, digest, _ = _FIRMWARES[index]
+    path, digest, _ = _FIRMWARES[index]
     if not path.is_file():
         raise unittest.SkipTest("private original firmware fixture unavailable")
     image = path.read_bytes()
@@ -42,7 +42,7 @@ def _put_bl(image, address, target):
 
 def _relocated_fixture():
     original = _firmware(0)
-    old_entry = _FIRMWARES[0][3]
+    old_entry = _FIRMWARES[0][2]
     entry, caller, descriptor, payload = 0x100, 0x800, 0x4000, 0x1800
     image = bytearray(0x6000)
     image[entry:entry + _DRIVER_SIZE] = original[old_entry:old_entry + _DRIVER_SIZE]
@@ -68,7 +68,7 @@ class DMD5100DetectorTests(unittest.TestCase):
                     (0x92070, 0x25B500, 0x258D00),
                     (0x9205C, 0x25B2DC, 0x258ADC))
         for index, (entry, descriptor, payload) in enumerate(expected):
-            with self.subTest(source=_FIRMWARES[index][0]):
+            with self.subTest(source=index):
                 profile, reason = find_dmd5100_profile(_firmware(index))
                 self.assertEqual(reason, "accepted")
                 self.assertEqual(profile["entry_file_offset"], entry)
@@ -107,8 +107,14 @@ class DMD5100DetectorTests(unittest.TestCase):
         self.assertEqual(reason, "accepted")
         self.assertEqual(profile["report_string_interval"], (entry + 0xF0, entry + 0xFF))
         self.assertIn((entry, entry + 0xF0), profile["source_intervals"])
-        struct.pack_into("<H", image, entry + 0xD4, 0xA100 | ((entry + 0xF4 - ((entry + 0xD8) & ~3)) // 4))
-        self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-readonly-reference-unlinked")
+        # The ADR displacement is part of the typed driver shape. Mutate
+        # the report and reset independently so neither masks the other.
+        wrong_adr = image.copy()
+        wrong_adr[entry + 0xD4] += 1
+        self.assertEqual(find_dmd5100_profile(bytes(wrong_adr))[1], "dmd5100-typed-driver-not-found")
+        unlinked = _relocated_fixture()
+        struct.pack_into("<I", unlinked, entry + 0xF0, entry)
+        self.assertEqual(find_dmd5100_profile(bytes(unlinked))[1], "dmd5100-readonly-reference-unlinked")
         image[entry + 0x8E:entry + 0x92] = bytes.fromhex("90811088")
         self.assertEqual(find_dmd5100_profile(bytes(image))[1], "dmd5100-typed-driver-not-found")
 

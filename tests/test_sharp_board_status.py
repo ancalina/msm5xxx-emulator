@@ -17,15 +17,15 @@ RAM_SIZE = 0x00800000
 
 def images():
     return {
-        "T030": firmware_path(
+        "rf": firmware_path(
             "T030TEDT09_5.177_JTAG - Old Phone Preservation.bin"
         ).read_bytes(),
-        "T050": firmware_path(
+        "lid": firmware_path(
             "incoming-msm5xxx-all-manufacturers-20260726", "Audiovox",
             "CDM-8500", "T050VMDM01_3.191_JTAG",
             "T050VMDM01_3.191_JTAG.bin",
         ).read_bytes(),
-        "T000": firmware_path(
+        "lid_alt": firmware_path(
             "incoming-msm5xxx-all-manufacturers-20260726", "Audiovox",
             "CDM-8500", "T050VMDT09_2.191_JTAG_1",
             "T000VEDW00_0.000_JTAG.bin",
@@ -44,18 +44,18 @@ class SharpBoardStatusTests(unittest.TestCase):
     def setUpClass(cls):
         cls.images = images()
 
-    def test_t030_admits_rf_ready_only(self):
-        profile, reason = detect(self.images["T030"])
-        self.assertEqual(reason, "accepted-sharp-cdm-board-status")
+    def test_rf_getter_admits_rf_ready_only(self):
+        profile, reason = detect(self.images["rf"])
+        self.assertEqual(reason, "accepted-sharp-board-status")
         self.assertEqual(profile["rf"]["address"], 0x03000730)
         self.assertEqual((profile["rf"]["mask"], profile["rf"]["default"]), (1, 1))
         self.assertIsNone(profile["lid"])
 
-    def test_t050_and_t000_admit_lid_status_only(self):
-        for image_name in ("T050", "T000"):
+    def test_scanner_and_event_wrapper_admit_lid_status_only(self):
+        for image_name in ("lid", "lid_alt"):
             with self.subTest(image=image_name):
                 profile, reason = detect(self.images[image_name])
-                self.assertEqual(reason, "accepted-sharp-cdm-board-status")
+                self.assertEqual(reason, "accepted-sharp-board-status")
                 self.assertIsNone(profile["rf"])
                 self.assertEqual(profile["lid"]["address"], 0x03000728)
                 self.assertEqual((profile["lid"]["mask"], profile["lid"]["default"]),
@@ -69,7 +69,7 @@ class SharpBoardStatusTests(unittest.TestCase):
                 )
 
     def test_changed_rf_literal_does_not_admit_the_rf_input(self):
-        image = bytearray(self.images["T030"])
+        image = bytearray(self.images["rf"])
         profile, _ = detect(bytes(image))
         literal = profile["rf"]["status_literal"]
         struct.pack_into("<I", image, literal, 0x0300072C)
@@ -78,7 +78,7 @@ class SharpBoardStatusTests(unittest.TestCase):
         self.assertIsNone(changed)
 
     def test_changed_lid_descriptor_does_not_admit_the_lid_input(self):
-        image = bytearray(self.images["T050"])
+        image = bytearray(self.images["lid"])
         profile, _ = detect(bytes(image))
         source = profile["lid"]["descriptor_source"]
         struct.pack_into("<I", image, source + 0x24, 0x0300072C)
