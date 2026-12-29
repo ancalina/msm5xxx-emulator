@@ -111,6 +111,21 @@ class BankedNorDeviceTests(unittest.TestCase):
             self.assertEqual(remote.command("m2800000,2") + remote.command("m2800002,2"), "b000b100")
         self.launch(f"banked-nor={SHARP_CHIPS}", check)
 
+    def test_boot_sectors_erase_alone(self):
+        def check(remote):
+            for address in (0xFE0000, 0xFF0000, 0xFF2000):
+                for target, value in ((0xAAA, 0xAA), (0x554, 0x55), (0xAAA, 0xA0), (address, 0x1234)):
+                    store(remote, target, value)
+            for address, value in ((0xAAA, 0xAA), (0x554, 0x55), (0xAAA, 0x80), (0xAAA, 0xAA), (0x554, 0x55), (0xFF0000, 0x30)):
+                store(remote, address, value)
+            for _ in range(20000):
+                if remote.command("mff0000,2") == "ffff":
+                    break
+                remote.command("s")
+            self.assertEqual([remote.command(f"m{address:x},2") for address in (0xFE0000, 0xFF0000, 0xFF2000)],
+                             ["3412", "ffff", "3412"])
+        self.launch("banked-nor=0:1000000:c00000:98:74:8", check)
+
     def test_filesystem_chip_answers_with_its_identity(self):
         def check(remote):
             for address, value in ((0x2000AAA, 0xAA), (0x2000554, 0x55), (0x2000AAA, 0x90)):
@@ -154,6 +169,7 @@ class BankedNorDeviceTests(unittest.TestCase):
         cases = (("banked-nor=0:1000000:7b0000:0", "BASE:SIZE:DATA"), ("banked-nor=0:900000:0:0:0", "BASE:SIZE:DATA"),
                  ("banked-nor=0:1000000:7b0100:0:0", "BASE:SIZE:DATA"),
                  ("banked-nor=0:1000000:7b0000:0:0:x", "BASE:SIZE:DATA"),
+                 *((f"banked-nor=0:1000000:7b0000:0:0:{boot}", "BASE:SIZE:DATA") for boot in (0, 1, 3, 20)),
                  ("banked-nor=" + "+".join(["0:10000:0:0:0"] * 5), "one to four"),
                  ("gpio-serial-raster=200:2", "three pin masks"), ("gpio-serial-raster=200:3:400", "three pin masks"),
                  ("gpio-serial-raster=200:2:2", "share a pin"),

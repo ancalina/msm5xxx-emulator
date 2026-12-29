@@ -23,6 +23,7 @@ typedef struct MSM5xxxBankedNorChip {
     uint32_t id0;
     uint32_t id1;
     char blocks;
+    uint32_t boot;
     AddressSpace commands;
     MemoryRegion code;
     MemoryRegion array;
@@ -86,6 +87,8 @@ static char *banked_nor_get(Object *obj, Error **errp)
                                chip->id1);
         if (chip->blocks) {
             g_string_append_printf(value, ":%c", chip->blocks);
+        } else if (chip->boot) {
+            g_string_append_printf(value, ":%x", chip->boot);
         }
     }
     return g_string_free(value, false);
@@ -94,21 +97,18 @@ static char *banked_nor_get(Object *obj, Error **errp)
 static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
 {
     g_auto(GStrv) fields = g_strsplit(text, ":", -1);
-    uint64_t parsed[BANKED_NOR_FIELDS];
+    uint64_t parsed[BANKED_NOR_FIELDS + 1] = { 0 };
     const char *end;
     unsigned count = g_strv_length(fields);
     unsigned i;
 
-    if (count == BANKED_NOR_FIELDS + 1) {
-        if (strcmp(fields[count - 1], "u") && strcmp(fields[count - 1], "b") &&
-            strcmp(fields[count - 1], "t")) {
-            return false;
-        }
-        chip->blocks = fields[count - 1][0];
-    } else if (count != BANKED_NOR_FIELDS) {
+    if (count == BANKED_NOR_FIELDS + 1 && (!strcmp(fields[count - 1], "u") ||
+        !strcmp(fields[count - 1], "b") || !strcmp(fields[count - 1], "t"))) {
+        chip->blocks = fields[--count][0];
+    } else if (count != BANKED_NOR_FIELDS && count != BANKED_NOR_FIELDS + 1) {
         return false;
     }
-    for (i = 0; i < BANKED_NOR_FIELDS; i++) {
+    for (i = 0; i < count; i++) {
         if (!g_ascii_isxdigit(fields[i][0]) ||
             qemu_strtou64(fields[i], &end, 16, &parsed[i]) < 0 || *end ||
             parsed[i] > UINT32_MAX) {
@@ -119,7 +119,9 @@ static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
         parsed[1] > 0x01000000 || parsed[0] % parsed[1] ||
         parsed[0] + parsed[1] > 0x03000000 || parsed[2] >= parsed[1] ||
         parsed[2] % BANKED_NOR_SECTOR || parsed[3] > UINT16_MAX ||
-        parsed[4] > UINT16_MAX) {
+        parsed[4] > UINT16_MAX ||
+        (count > BANKED_NOR_FIELDS &&
+         (parsed[5] < 2 || parsed[5] > 16 || !is_power_of_2(parsed[5])))) {
         return false;
     }
     chip->base = parsed[0];
@@ -127,6 +129,7 @@ static bool banked_nor_parse(const char *text, MSM5xxxBankedNorChip *chip)
     chip->data = parsed[2];
     chip->id0 = parsed[3];
     chip->id1 = parsed[4];
+    chip->boot = parsed[5];
     return true;
 }
 
@@ -152,7 +155,7 @@ static void banked_nor_set(Object *obj, const char *value, Error **errp)
             (i && parsed[i].base <
              (uint64_t)parsed[i - 1].base + parsed[i - 1].size)) {
             error_setg(errp, "banked-nor chips must be ascending "
-                       "BASE:SIZE:DATA:ID0:ID1[:BLOCKS] fields in 64 KiB "
+                       "BASE:SIZE:DATA:ID0:ID1[:BLOCKS|:BOOT] fields in 64 KiB "
                        "sectors");
             return;
         }
@@ -193,6 +196,15 @@ static void banked_nor_map(MSM5xxxBankedNorChip *chip, DriveInfo *dinfo)
     } else {
         qdev_prop_set_uint32(dev, "num-blocks", chip->size / BANKED_NOR_SECTOR);
         qdev_prop_set_uint32(dev, "sector-length", BANKED_NOR_SECTOR);
+        if (chip->boot) {
+            /* The last sector is split into equal boot sectors. */
+            qdev_prop_set_uint32(dev, "num-blocks0",
+                                 chip->size / BANKED_NOR_SECTOR - 1);
+            qdev_prop_set_uint32(dev, "sector-length0", BANKED_NOR_SECTOR);
+            qdev_prop_set_uint32(dev, "num-blocks1", chip->boot);
+            qdev_prop_set_uint32(dev, "sector-length1",
+                                 BANKED_NOR_SECTOR / chip->boot);
+        }
         qdev_prop_set_uint8(dev, "mappings", 1);
         qdev_prop_set_uint8(dev, "big-endian", 0);
         /* The drivers poll DQ7 after a suspend and resume only on a busy
@@ -263,8 +275,9 @@ static void banked_nor_class_init(ObjectClass *oc)
                                   banked_nor_set);
     object_class_property_set_description(
         oc, "banked-nor",
-        "x16 NOR chips BASE:SIZE:DATA:ID0:ID1[:BLOCKS][+...]; DATA is the first "
-        "programmable offset, the primary ROM serves the code below it");
+        "x16 NOR chips BASE:SIZE:DATA:ID0:ID1[:BLOCKS|:BOOT][+...]; DATA is the "
+        "first programmable offset, the primary ROM serves the code below it; "
+        "BOOT splits an AMD chip's last sector into that many");
 }
 
 static const TypeInfo banked_nor_type = {
