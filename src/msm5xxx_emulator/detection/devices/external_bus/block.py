@@ -2,6 +2,7 @@
 from .boot_config import boot_config_inputs, config_boot_features
 from .c54x_hpi import c54x_hpi_base
 from .companion import companion_property
+from .companion_ring import companion_ring_property
 
 REQUIRES = {'has_boot_shadow_reset': ('memory.boot_shadow', 'has_boot_shadow_reset')}
 
@@ -29,11 +30,11 @@ def _boot_properties(image):
 def machine_properties(image, config):
     properties = _boot_properties(image)
     image = image[:getattr(config, "flash_size", None)]
-    companion = companion_property(image)
+    companion = companion_property(image) or companion_ring_property(image)
     if companion is not None:
         properties.append(companion)
         if config is not None:
-            config.detection_notes.append("companion processor mailbox answered by the device; companion program not executed")
+            config.detection_notes.append("companion processor link answered by the device; companion program not executed")
     base = c54x_hpi_base(image)
     if base is not None:
         properties.append(f"c54x-hpi={base:x}")
