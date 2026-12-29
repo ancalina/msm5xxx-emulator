@@ -11,7 +11,7 @@ from msm5xxx_emulator.detection.devices.storage.static_middle_nand import find_s
 from msm5xxx_emulator.detection.devices.storage.low_port_nand import find_low_port_nand_driver
 from msm5xxx_emulator.detection.devices.storage.guarded_middle_nand import find_guarded_middle_nand_profile
 from msm5xxx_emulator.detection.devices.storage.nv_nor import legacy_nv_tuple, select_legacy_nv_nor
-from msm5xxx_emulator.detection.devices.storage.rules import flash_id_for_size, find_adjacent_amd_x16_nor
+from msm5xxx_emulator.detection.devices.storage.rules import flash_id_for_size, find_adjacent_amd_x16_nor, gefs_x16_command_set
 from msm5xxx_emulator.detection.devices.storage.upper_nor import UPPER_FLASH_ADDRESS, UPPER_FLASH_SIZE
 RAW_NAND_STATUS_SIGNATURE = bytes.fromhex("00200521c9051522520580b4702717700b78c02b08d0c12b03d0044b01309842" "f5d3022080bc70470120fbe7")
 RAW_NAND_RESET_SIGNATURE = bytes.fromhex("ff201521490508707047")
@@ -274,7 +274,7 @@ def adjacent_amd_x16_flash_ids(config: object, image: bytes) -> tuple[int, int] 
     if (any(type(value) is not int for value in (load, primary_size, base, size, ram_base, identity,)) or size != 0x800000 or base != load + primary_size or
         base + size != ram_base or identity != flash_id_for_size(size)):
         return None
-    native = (getattr(config, "chipset", None) == "MSM5500" and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
+    native = (getattr(config, "chipset", None) == "MSM5500" and gefs_x16_command_set(image) == "amd")
     exact = (getattr(config, "chipset", None) == "MSM5100" and find_adjacent_amd_x16_nor(image[:primary_size], primary_size,) == (base, size, identity & 0xFFFF,
         identity >> 16))
     if not native and not exact:

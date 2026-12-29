@@ -2,6 +2,32 @@ from test_qemu_input_transport import *
 
 
 class QEMUInputTransportTests(InputProfile, unittest.TestCase):
+    def test_gefs_writers_distinguish_banked_and_primary_only_access(self):
+        detect = device_domain('storage.rules').gefs_x16_command_set
+        for path, expected in (
+            ("SCH-E110.bin", "amd"), ("SCH-E150.bin", "amd"), ("SCH-E510.bin", "amd"),
+            ("LG-KH5000.bin", "intel"), ("SCH-E200.bin", "intel"),
+            ("SPH-E3900.bin", None), ("SPH-V5100.bin", None),
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(detect(firmware_path(path).read_bytes()), expected)
+
+    def test_status_register_programmer_requires_linked_x16_descriptor(self):
+        detect = device_domain('storage.rules').gefs_x16_command_set
+        image = bytearray(512)
+        image.extend(b"\x0b$USER_DIRS\0")
+        struct.pack_into("<5I7I", image, 0, 0xb400b0, 0, 1, 0, 0x80000, *range(0x81, 0x9d, 4))
+        writer = 0x88
+        # Program via r4, poll bit 7 of the status, then restore read-array.
+        struct.pack_into("<3H", image, writer, 0x2140, 0x8021, 0x8025)
+        struct.pack_into("<10H", image, writer + 14, 0xf000, 0xf820, 0x8820, 0x0a01,
+                         0xd3fa, 0x231a, 0x4018, 0xd002, 0x20ff, 0x8020)
+        self.assertEqual(detect(bytes(image)), "intel")
+        for at in (0x1c, writer + 4, writer + 18, writer + 32):
+            bad = image.copy()
+            bad[at] ^= 1
+            self.assertIsNone(detect(bytes(bad)))
+
     def test_adjacent_amd_secondary_nor_requires_closed_class(self) -> None:
         config = SimpleNamespace(
             chipset="MSM5500",
@@ -12,7 +38,22 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             ram_base=0x1000000,
             flash_id_value=0x227E0001,
         )
-        image = b"fsd_amd.c\0...\x0b$USER_DIRS\0"
+        root = b"\x0b$USER_DIRS\0"
+        # Subtract r4 (bank), halve the offset, unlock through r4-relative
+        # pointers and program the indexed halfword on that same bank.
+        writer = struct.pack("<12H", 0x1b18, 0x0847, 0x22aa, 0x1820, 0x8142,
+                             0x2255, 0x1861, 0x828a, 0x22a0, 0x8142, 0x0078, 0x5225)
+        image = writer + root
+        self.assertIsNone(MODULE.adjacent_amd_x16_flash_ids(config, b"fsd_amd.c\0" + root))
+        self.assertIsNone(MODULE.adjacent_amd_x16_flash_ids(config, writer))
+        for at in (0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20):
+            changed = bytearray(image)
+            changed[at] ^= 1
+            self.assertIsNone(MODULE.adjacent_amd_x16_flash_ids(config, bytes(changed)))
+        primary = struct.pack("<6H", 0x22aa, 0x8142, 0x2255, 0x828a, 0x22a0, 0x8142)
+        self.assertIsNone(MODULE.adjacent_amd_x16_flash_ids(config, primary + root))
+        clobber = writer[:6] + struct.pack("<H", 0x2200) + writer[6:]
+        self.assertIsNone(MODULE.adjacent_amd_x16_flash_ids(config, clobber + root))
         self.assertEqual(
             MODULE.adjacent_amd_x16_flash_ids(config, image),
             (0x0001, 0x227E),

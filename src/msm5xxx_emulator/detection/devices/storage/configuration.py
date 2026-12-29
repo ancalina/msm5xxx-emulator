@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from .rules import find_fujitsu_x16_bulk_write, flash_id_for_size
+from .rules import find_fujitsu_x16_bulk_write, flash_id_for_size, gefs_x16_command_set
 from msm5xxx_emulator.detection.layout_queries import plausible_ram_seed_size
 from .upper_nor import UPPER_FLASH_ADDRESS, UPPER_FLASH_SIZE, find_upper_nor
 
@@ -69,23 +69,21 @@ def infer_secondary_nor(config, image: bytes, overrides, descriptor_flash_id: in
     # and SDRAM.  It is not a mirror of the firmware chip.
     secondary_nor_detected = (config.flash_id_address is not None and config.secondary_flash_read_address is not None and b"fsd_amd.c\0" in image and
         b"\x0b$USER_DIRS\0" in image and bytes.fromhex("0120c0052060") in image and config.flash_size == 0x800000)
-    # The wrapper signatures above are useful when present, but several
-    # otherwise identical MSM5500 builds inline their AMD routines.  The
-    # physical layout and filesystem fingerprints are independent evidence:
-    # an 8 MiB program NOR, another 8 MiB slot before SDRAM, the AMD driver,
-    # and a GEFS root marker.  This covers the E110/V-series family without
-    # treating an arbitrary partial image as a second flash chip.
-    family_secondary_nor_detected = (config.chipset == "MSM5500" and config.flash_size == config.secondary_flash_size == 0x800000 and config.ram_base - (config.load_address
-        + config.flash_size) == config.secondary_flash_size and b"fsd_amd.c\0" in image and b"\x0b$USER_DIRS\0" in image)
+    # Inlined writers can lack the read and ID wrappers. Verify the x16
+    # command set independently from the adjacent chip-select window.
+    gefs_driver = None
+    if (config.chipset == "MSM5500" and config.flash_size == config.secondary_flash_size == 0x800000
+            and config.ram_base == config.load_address + config.flash_size + config.secondary_flash_size):
+        gefs_driver = gefs_x16_command_set(image)
     legacy_secondary_nor_detected = (config.legacy_efs_page_read_address is not None and config.secondary_flash_read_address is not None and config.secondary_flash_write_address
         is not None and config.chipset == "MSM5500" and config.flash_size == 0x800000)
     fujitsu_secondary_nor_detected = (config.secondary_flash_write_address is not None and find_fujitsu_x16_bulk_write(image, config.load_address + config.flash_size)
         is not None)
-    if (config.secondary_flash_address is None and (secondary_nor_detected or legacy_secondary_nor_detected or family_secondary_nor_detected or
+    if (config.secondary_flash_address is None and (secondary_nor_detected or legacy_secondary_nor_detected or gefs_driver or
         fujitsu_secondary_nor_detected) and config.ram_base - (config.load_address + config.flash_size) == config.secondary_flash_size):
         config.secondary_flash_address = config.load_address + config.flash_size
-        if family_secondary_nor_detected and not (secondary_nor_detected or legacy_secondary_nor_detected):
-            config.detection_notes.append("secondary AMD NOR inferred from MSM5500 8+8 MiB layout and GEFS driver")
+        if gefs_driver and not (secondary_nor_detected or legacy_secondary_nor_detected):
+            config.detection_notes.append(f"secondary {gefs_driver.upper()} NOR inferred from MSM5500 8+8 MiB layout and GEFS driver")
     if (config.flash_id_address is not None and descriptor_flash_id is None and (overrides is None or getattr(overrides, "flash_id_value", None) is None)):
         detected_size = (config.secondary_flash_size if config.secondary_flash_address not in (None, 0) else config.flash_size)
         config.flash_id_value = flash_id_for_size(detected_size)
