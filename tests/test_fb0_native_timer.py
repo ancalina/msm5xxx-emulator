@@ -29,6 +29,7 @@ class FB0NativeTimerTests(unittest.TestCase):
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #define MiB (1024 * 1024)
 #define QEMU_CLOCK_VIRTUAL 0
@@ -40,6 +41,8 @@ typedef struct {
     uint32_t rex_irq_wrapper_address, rex_irq_handler_slot, rex_irq_handler_address;
     uint32_t rex_irq_handler_size, rex_irq_callback_slot, rex_irq_callback_address;
     uint32_t rex_irq_controller_size, rex_irq_gate_status;
+    uint32_t rex_irq_handler_rom;
+    bool rex_irq_byte_armed;
     uint8_t rex_irq_bank_count, rex_irq_arm_backing;
     bool rex_irq_c80, rex_irq_enabled, rex_irq_armed;
     int64_t rex_irq_next;
@@ -60,11 +63,28 @@ static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s) {
 }
 ''' + constants + '\n' + enum + '\n' + '\n'.join(function(name) for name in (
             'msm5xxx_poc_set_rex_static_c80',
+            'msm5xxx_poc_set_rex_byte_armed_c80',
             'msm5xxx_poc_rex_irq_arm_read',
             'msm5xxx_poc_rex_irq_arm_write')) + r'''
 int main(void) {
     MSM5xxxPOCMachineState old = {0}, s = {0};
     Error *error = NULL;
+    MSM5xxxPOCMachineState overlay = {0};
+    const char *bad[] = {
+        "on", "900:3000c80", "901:3000c80:3000c94:200:4c4b40:100:200:300:4000:38:304:600:3",
+        "900:3000c80:3000c94:200:4c4b40:100:200:300:4000:38:304:600:2",
+        "900:3000c80:3000c94:200:4c4b40:100:200:300:4000:38:304:600:3:",
+        "100000900:3000c80:3000c94:200:4c4b40:100:200:300:4000:38:304:600:3"
+    };
+    for (unsigned i = 0; i < sizeof(bad)/sizeof(bad[0]); i++) {
+        msm5xxx_poc_set_rex_byte_armed_c80(&overlay, bad[i], &error);
+        assert(error && !overlay.rex_irq_enabled && !overlay.rex_irq_byte_armed);
+        error = NULL;
+    }
+    msm5xxx_poc_set_rex_byte_armed_c80(&overlay,
+        "900:3000c80:3000c94:200:4c4b40:100:200:300:4000:38:304:600:3", &error);
+    assert(!error && overlay.rex_irq_byte_armed && overlay.rex_irq_handler_rom == 0x900);
+    assert(overlay.rex_irq_handler_size == 0x38 && overlay.rex_irq_arm_address == 0x30007a0);
     msm5xxx_poc_set_rex_static_c80(&old,
         "3000c80:3000c94:200:4c4b40:1000000:3520:10a5788:a9444:16a:1003078:b480",
         &error);

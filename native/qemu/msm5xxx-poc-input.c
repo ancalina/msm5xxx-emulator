@@ -2503,14 +2503,6 @@ invalid:
 
 /* Removed: matrix-low5 is represented by matrix wires. */
 
-/* Removed: matrix-kp-low5 is represented by matrix wires. */
-
-/* Removed: matrix-sv130 is represented by matrix wires. */
-
-/* Removed: matrix-sv130 is represented by matrix wires. */
-
-/* Removed: matrix-kp-low5 is represented by matrix wires. */
-
 /* Removed: matrix-halfword-loop is represented by matrix wires. */
 
 /* Removed: matrix-halfword-loop is represented by matrix wires. */

@@ -573,8 +573,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
         paired_image = bytearray(0x2400)
         for site in (0x82192, 0x822b8, 0x822d4):
             offset = site - paired_load
-            paired_image[offset:offset + 4] = snippet('test_qemu_input_transport',
-                                                      'sv130_low5_pair_load')
+            paired_image[offset:offset + 4] = struct.pack('<HH', 0x6b68, 0x8800)
         paired_config = SimpleNamespace(load_address=paired_load,
             flash_size=len(paired_image), ram_base=0x1800000,
             ram_size=0x800000, board_status_input=None)

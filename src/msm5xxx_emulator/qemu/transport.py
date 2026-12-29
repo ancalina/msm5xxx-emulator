@@ -77,7 +77,7 @@ resolve_indirect_board_status = device_domain('input.halfword_status').resolve_i
 _descriptor_mmio_provenance = device_domain('input.descriptor')._descriptor_mmio_provenance
 find_legacy_descriptor_low5_matrix_scanner = device_domain('input.legacy_descriptor_low5').find_legacy_descriptor_low5_matrix_scanner
 find_split_port_low5_matrix_scanner = device_domain('input.split_port_low5').find_split_port_low5_matrix_scanner
-sv130_keypad_source = device_domain('input.sv130').sv130_keypad_source
+byte_armed_keypad_source = device_domain('input.byte_armed_keypad').byte_armed_keypad_source
 board_gpio_status_irq_source = device_domain('input.board_gpio_status').board_gpio_status_irq_source
 board_gpio_status_profile = device_domain('input.board_gpio_status').board_gpio_status_profile
 ASCII_KEY_EVENTS = device_domain('input.matrix').ASCII_KEY_EVENTS
@@ -281,7 +281,7 @@ qemu_descriptor_status_source = device_domain('input.transport_projection').qemu
 qemu_low5_rex_c80_property = device_domain('input.transport_projection').qemu_low5_rex_c80_property
 
 
-qemu_sv130_initial_ram_seed = device_domain('input.transport_projection').qemu_sv130_initial_ram_seed
+qemu_low5_initial_ram_seed = device_domain('input.transport_projection').qemu_low5_initial_ram_seed
 
 
 qemu_ram_argument = device_domain('memory.transport_projection').qemu_ram_argument

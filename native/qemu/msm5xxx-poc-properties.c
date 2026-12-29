@@ -1470,11 +1470,11 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_set_description(
         oc, "rex-static-c80",
         "Explicit detector- and runtime-gated C80 periodic IRQ route");
-    object_class_property_add_str(oc, "rex-sv130",
-                                  msm5xxx_poc_get_rex_sv130,
-                                  msm5xxx_poc_set_rex_sv130);
+    object_class_property_add_str(oc, "rex-byte-armed-c80",
+                                  msm5xxx_poc_get_rex_byte_armed_c80,
+                                  msm5xxx_poc_set_rex_byte_armed_c80);
     object_class_property_set_description(
-        oc, "rex-sv130", "Source-qualified byte-armed overlay IRQ route");
+        oc, "rex-byte-armed-c80", "Source-qualified byte-armed overlay IRQ route");
     object_class_property_add_str(oc, "experimental-small-page-nand-state",
                                   msm5xxx_poc_get_small_nand_state, NULL);
     object_class_property_add_str(oc, "experimental-small-page-nand",

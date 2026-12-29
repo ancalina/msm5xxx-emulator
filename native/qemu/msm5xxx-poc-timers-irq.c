@@ -173,13 +173,23 @@ static bool msm5xxx_poc_rex_static_gate(MSM5xxxPOCMachineState *s)
         s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_CALLBACK_WAIT;
         return false;
     }
-    if (s->rex_irq_sv130_overlay) {
-        uint8_t loaded[0x27c], original[0x27c];
-        cpu_physical_memory_read(0x03800068, loaded, sizeof(loaded));
-        cpu_physical_memory_read(0x00de5d00, original, sizeof(original));
-        if (memcmp(loaded, original, sizeof(loaded))) {
-            s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_HANDLER_WAIT;
-            return false;
+    if (s->rex_irq_byte_armed) {
+        uint8_t loaded[256], original[256];
+        for (uint32_t offset = 0; offset < s->rex_irq_handler_size; ) {
+            unsigned count = s->rex_irq_handler_size - offset;
+
+            if (count > sizeof(loaded)) {
+                count = sizeof(loaded);
+            }
+            cpu_physical_memory_read(s->rex_irq_handler_address + offset,
+                                     loaded, count);
+            cpu_physical_memory_read(s->rex_irq_handler_rom + offset,
+                                     original, count);
+            if (memcmp(loaded, original, count)) {
+                s->rex_irq_gate_status = MSM5XXX_POC_REX_GATE_HANDLER_WAIT;
+                return false;
+            }
+            offset += count;
         }
     }
     s->rex_irq_route_active = true;
@@ -881,31 +891,53 @@ void msm5xxx_poc_set_rex_static_c80(Object *obj, const char *value,
 /* split-source: 5de2414c71a412b2 */
 
 
-char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp)
+char *msm5xxx_poc_get_rex_byte_armed_c80(Object *obj, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
     (void)errp;
-    return g_strdup(s->rex_irq_sv130_overlay ? "on" : "");
+    if (!s->rex_irq_byte_armed) {
+        return g_strdup("");
+    }
+    g_autofree char *route = msm5xxx_poc_get_rex_static_c80(obj, errp);
+    return g_strdup_printf("%x:%s", s->rex_irq_handler_rom, route);
 }
 /* split-source-end: 5de2414c71a412b2 */
 /* split-source: 1600c63d0f04130c */
 
 
-void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp)
+void msm5xxx_poc_set_rex_byte_armed_c80(Object *obj, const char *value, Error **errp)
 {
     MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    if (strcmp(value, "on") || s->rex_irq_enabled) {
-        error_setg(errp, "rex-sv130 requires exclusive source-qualified IRQ");
+    const char *field = value;
+    const char *route = NULL;
+    uint32_t rom = 0;
+
+    /* A ROM source followed by the complete three-bank static route. */
+    for (unsigned i = 0; i < 13; i++) {
+        size_t digits = strspn(field, "0123456789abcdefABCDEF");
+
+        if (!digits || digits > 8 || field[digits] != (i == 12 ? '\0' : ':') ||
+            (i == 12 && strcmp(field, "3"))) {
+            error_setg(errp, "rex-byte-armed-c80 requires ROM and three-bank route");
+            return;
+        }
+        if (!i) {
+            rom = strtoul(field, NULL, 16);
+            route = field + digits + 1;
+        }
+        field += digits + 1;
+    }
+    if (s->rex_irq_enabled || (rom & 1)) {
+        error_setg(errp, "rex-byte-armed-c80 requires exclusive IRQ and aligned ROM");
         return;
     }
-    msm5xxx_poc_set_rex_static_c80(obj,
-        "3000c80:3000c94:200:4c4b40:1800000:3460:1a3c398:"
-        "3800068:25c:183c548:e3a4:3", errp);
+    msm5xxx_poc_set_rex_static_c80(obj, route, errp);
     if (!s->rex_irq_enabled) {
         return;
     }
+    s->rex_irq_handler_rom = rom;
     s->rex_irq_arm_address = 0x030007a0;
-    s->rex_irq_sv130_overlay = true;
+    s->rex_irq_byte_armed = true;
 }
 /* split-source-end: 1600c63d0f04130c */
 /* split-source: abeddc2523c37255 */

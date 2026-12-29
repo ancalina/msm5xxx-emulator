@@ -24,14 +24,14 @@ from .stack_contact import stack_contact_property
 from .fold_switch import find_fold_switch
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_profile
-from .transport_projection.contacts import qemu_halfword_wire_property
+from .transport_projection.contacts import qemu_halfword_wire_property, qemu_low5_rex_c80_property
 from .latch_contacts import find_latch_contacts, navigation_events
 
-def sv130_rex_property(machine, controller_layout=None):
-    owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-sv130=')
+def byte_armed_rex_property(machine, controller_layout, image, config, profile):
+    owners = ('chip-irq-controller=', 'rex-irq=', 'rex-static-c80=', 'rex-byte-armed-c80=')
     if controller_layout is not None or any(part.startswith(owners) for part in machine.split(',')):
         return None
-    return 'rex-sv130=on'
+    return qemu_low5_rex_c80_property(config, profile, byte_arm_image=image)[0]
 
 def select_inputs(self, detector_image, legacy_keypad, machine, experimental_distributed, experimental_halfword, experimental_low5, experimental_ma5_irq,
     experimental_status_level, temporary):
@@ -169,23 +169,24 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         machine += f",{descriptor_global_sense_property}"
         self.matrix_input_profile = direct
-    sv130_source_closed = bool(direct is not None and self.rex_c80_profile is None and self.rex_w1c_profile is None
-        and self.rex_stack_w1c_profile is None and not experimental_ma5_irq and self.config.rex_irq_arm_address is None and sv130_keypad_source(detector_image,
+    byte_armed_source = bool(direct is not None and self.rex_c80_profile is None and self.rex_w1c_profile is None
+        and self.rex_stack_w1c_profile is None and not experimental_ma5_irq and self.config.rex_irq_arm_address is None and byte_armed_keypad_source(detector_image,
         self.config, direct) and _rex_legacy_irq_route_metadata_valid(direct['timer_bridge']['irq_route']))
-    if sv130_source_closed:
-        sv130_wire_property, sv130_wire_reject = qemu_low5_matrix_property(
+    if byte_armed_source:
+        byte_armed_wire_property, byte_armed_wire_reject = qemu_low5_matrix_property(
             detector_image, self.config, direct)
-        if sv130_wire_property is None:
-            sv130_source_closed = False
+        if byte_armed_wire_property is None:
+            byte_armed_source = False
             self.config.detection_notes.append(
-                f"SV130 keypad wiring rejected: {sv130_wire_reject}; native fallback retained")
-    if sv130_source_closed:
+                f"byte-armed C80 keypad wiring rejected: {byte_armed_wire_reject}; native fallback retained")
+    if byte_armed_source:
         direct = qemu_numeric_matrix_profile(direct)
         self.decoder.direct_input_profile = direct
         self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
         if "matrix-halfword-five-wires=" not in machine:
-            machine += "," + sv130_wire_property
-        rex_property = sv130_rex_property(machine, enabled_controller_layout(detector_image))
+            machine += "," + byte_armed_wire_property
+        rex_property = byte_armed_rex_property(machine, enabled_controller_layout(detector_image),
+                                                detector_image, self.config, direct)
         if rex_property is not None:
             machine += "," + rex_property
         self.matrix_input_profile = direct
@@ -218,16 +219,16 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
                     self.rex_c80_profile = input_rex_property.split("=", 1)[1]
                     self.config.rex_static_controller_experimental = True
                     self.config.detection_notes.append("QEMU explicit low-five input enables its closed 5 ms C80 parent route; live vector and callback gates remain active")
-                    seed_range = qemu_sv130_initial_ram_seed(detector_image, self.config, direct, input_rex_property, enabled=experimental_low5,)
+                    seed_range = qemu_low5_initial_ram_seed(detector_image, self.config, direct, input_rex_property, enabled=experimental_low5,)
                     if seed_range is not None:
                         seed_offset, seed_size, seed_base = seed_range
-                        seed_path = temporary / "sv130-initial-ram-seed.raw"
+                        seed_path = temporary / "byte-armed-initial-ram-seed.raw"
                         seed_path.write_bytes(detector_image[seed_offset:seed_offset + seed_size])
                         self.ram_seed_loader_args = [
                             "-device",
                             f"loader,file={seed_path},addr=0x{seed_base:x},force-raw=on",
                         ]
-                        self.config.detection_notes.append("QEMU explicit SV130 input experiment seeds the full validated RAM image; default RAM remains unseeded")
+                        self.config.detection_notes.append("QEMU explicit byte-armed C80 input experiment seeds the full validated RAM image; default RAM remains unseeded")
                 elif input_rex_reject is not None:
                     self.config.detection_notes.append(
                         f"QEMU low-five C80 parent route rejected: {input_rex_reject}; scanner remains untriggered"
@@ -540,15 +541,15 @@ REQUIRES = {'project_external_input': ('input.row_fallback_projection', 'project
     'qemu_descriptor_scan_status_source'), 'qemu_legacy_c80_matrix_irq_compatible': ('input.transport_projection', 'qemu_legacy_c80_matrix_irq_compatible'), 'qemu_split_port_matrix_property': ('input.transport_projection',
     'qemu_split_port_matrix_property'), 'qemu_legacy_descriptor_low5_matrix_property': ('input.transport_projection', 'qemu_legacy_descriptor_low5_matrix_property'), 'qemu_legacy_keypad_status_available': ('input.transport_projection',
     'qemu_legacy_keypad_status_available'), 'qemu_lg_matrix_irq_property': ('input.transport_projection', 'qemu_lg_matrix_irq_property'),
-    'qemu_low5_matrix_property': ('input.transport_projection', 'qemu_low5_matrix_property'), 'qemu_low5_rex_c80_property': ('input.transport_projection',
-    'qemu_low5_rex_c80_property'), 'qemu_matching_c80_irq': ('input.transport_projection', 'qemu_matching_c80_irq'), 'qemu_descriptor_menu_highlight_contact': ('input.transport_projection',
+    'qemu_low5_matrix_property': ('input.transport_projection', 'qemu_low5_matrix_property'),
+    'qemu_matching_c80_irq': ('input.transport_projection', 'qemu_matching_c80_irq'), 'qemu_descriptor_menu_highlight_contact': ('input.transport_projection',
     'qemu_descriptor_menu_highlight_contact'), 'qemu_descriptor_low5_contact_sites': ('input.transport_projection', 'qemu_descriptor_low5_contact_sites'), 'qemu_numeric_matrix_profile': ('input.transport_projection',
     'qemu_numeric_matrix_profile'), 'qemu_descriptor_status_source': ('input.transport_projection', 'qemu_descriptor_status_source'), 'qemu_rotated_low5_contact_sites': ('input.transport_projection',
     'qemu_rotated_low5_contact_sites'), 'qemu_seven_row_matrix_property': ('input.transport_projection', 'qemu_seven_row_matrix_property'),
-    'qemu_sv130_initial_ram_seed': ('input.transport_projection', 'qemu_sv130_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
+    'qemu_low5_initial_ram_seed': ('input.transport_projection', 'qemu_low5_initial_ram_seed'), 'resolve_distributed_matrix_input': ('input.matrix',
     'resolve_distributed_matrix_input'), 'resolve_indirect_matrix_input': ('input.halfword', 'resolve_indirect_matrix_input'), 'board_gpio_status_descriptor': ('input.board_gpio_status',
     'board_gpio_status_descriptor'), 'board_gpio_status_irq_source': ('input.board_gpio_status',
-    'board_gpio_status_irq_source'), 'sv130_keypad_source': ('input.sv130', 'sv130_keypad_source'),
+    'board_gpio_status_irq_source'), 'byte_armed_keypad_source': ('input.byte_armed_keypad', 'byte_armed_keypad_source'),
     'find_descriptor_flip': ('input.flip_contacts', 'find_descriptor_flip'), 'find_table7_matrix': ('input.table7', 'find_table7_matrix'),
     '_required_board_contact_property_value': ('board_contact', 'property_value'), '_rex_legacy_irq_route_metadata_valid': ('rex.route_metadata',
     'legacy_irq_route_metadata_valid'), 'qemu_boot_keysense_property': ('input.transport_projection', 'qemu_boot_keysense_property'),

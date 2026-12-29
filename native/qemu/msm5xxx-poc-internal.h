@@ -1563,7 +1563,8 @@ struct MSM5xxxPOCMachineState {
     QEMUTimer *legacy_decoder_timer, *legacy_roll_timer;
     MemoryRegion legacy_decoder_region, legacy_combiner_region;
     bool rex_irq_copied;
-    bool rex_irq_sv130_overlay;
+    bool rex_irq_byte_armed;
+    uint32_t rex_irq_handler_rom;
     uint32_t rex_irq_wrapper_rom, rex_irq_wrapper_size;
     uint32_t rex_irq_vector_rom;
     uint32_t rex_irq_status_address;
@@ -2053,7 +2054,7 @@ void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_rex_irq_tick(void *opaque);
 uint16_t msm5xxx_poc_fold_gpio_ack(uint16_t backing, uint16_t value);
-extern const MemoryRegionOps msm5xxx_poc_sv130_arm_ops;
+extern const MemoryRegionOps msm5xxx_poc_byte_timer_arm_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_copied_arm_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_irq_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_irq_arm_ops;
@@ -2447,8 +2448,8 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
 char *msm5xxx_poc_get_rex_static_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_static_c80(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp);
-void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_rex_byte_armed_c80(Object *obj, Error **errp);
+void msm5xxx_poc_set_rex_byte_armed_c80(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
                                           Error **errp);

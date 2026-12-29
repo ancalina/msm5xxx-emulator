@@ -61,7 +61,7 @@ uint32_t msm5xxx_poc_guest_u32(hwaddr address)
 /* split-source: 32f96d48c51403de */
 
 
-static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
+static uint64_t msm5xxx_poc_byte_timer_arm_read(void *opaque, hwaddr offset,
                                             unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -72,7 +72,7 @@ static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
 /* split-source: 563aa72b0d75fad7 */
 
 
-static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
+static void msm5xxx_poc_byte_timer_arm_write(void *opaque, hwaddr offset,
                                          uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -96,9 +96,9 @@ static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
 /* split-source: a2bb78ff75e887d1 */
 
 
-const MemoryRegionOps msm5xxx_poc_sv130_arm_ops = {
-    .read = msm5xxx_poc_sv130_arm_read,
-    .write = msm5xxx_poc_sv130_arm_write,
+const MemoryRegionOps msm5xxx_poc_byte_timer_arm_ops = {
+    .read = msm5xxx_poc_byte_timer_arm_read,
+    .write = msm5xxx_poc_byte_timer_arm_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
