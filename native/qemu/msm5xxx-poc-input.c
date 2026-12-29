@@ -2722,7 +2722,8 @@ void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
         value[consumed] || !group || !vector || !callback || !slot ||
         !handler || ((group | vector | slot) & 3) || !(callback & 1) ||
         !(handler & 1) ||
-        (slot != group - 0x54 && slot != group - 0x60)) {
+        (slot != group - 0x54 && slot != group - 0x60 &&
+         slot != group - 0x64)) {
         error_setg(errp, "gpio-input-edge-irq requires GROUP:VECTOR:CALLBACK:SLOT:HANDLER");
         return;
     }

@@ -104,6 +104,13 @@ def _last_row_on_first_port(image: bytes, scanner: int, descriptor: int) -> bool
     """The all-rows-low helper clears bit 4 of the descriptor's first port, 0x03000720."""
     from . import facts_for, struct
     facts = facts_for(image)
+    # One build clears it in the scan's own last-row path, through the register that holds the descriptor.
+    for site in range(max(scanner, 0), min(scanner + 0x200, len(image) - 14), 2):
+        base = image[site] >> 3 & 7
+        if (struct.unpack_from('<7H', image, site) == (0x8981 | base << 3, 0x2310, 0x4399, 0x8181 | base << 3,
+                                                       0x8981 | base << 3, 0x6802 | base << 3, 0x8011)
+                and any(facts.thumb_literal_value(at, base) == descriptor for at in range(scanner, site, 2))):
+            return True
     helper = facts.thumb_call_target(scanner + 0x20)
     # ldrh r1, [r7, #12]; movs r3, #16; bics r1, r3; strh; ldrh; ldr r2, [r7]; strh r1, [r2]
     return (helper is not None and 0 <= helper <= len(image) - 0x30
@@ -123,6 +130,20 @@ def low5_end_cell(image: bytes, config: object, profile: dict[str, object] | Non
     return (0 <= at <= len(image) - 12 and struct.unpack_from('<6H', image, at)
             == (0x8809, 0x0949, 0xd203, 0x2d00, 0xd101, 0x2451))
 
+def scanner_fold_read(image: bytes, profile: dict[str, object] | None) -> int | None:
+    """Return where startup reads the fold on the last-row port of a plain descriptor scan."""
+    from ..descriptor import _descriptor_mmio_provenance
+    from ..descriptor_contacts import fold_read
+    from . import struct
+    if profile is None or profile.get('grammar') != 'lg-descriptor-low5-6x5-raw-v1' or not profile.get('timer_bridge'):
+        return None
+    descriptor = int(profile['descriptor_pointer'])
+    row = _descriptor_mmio_provenance(image, descriptor)
+    if (row is None or struct.unpack_from('<2I', image, row['source']) != (0x03000720, 0x03000720)
+            or not _last_row_on_first_port(image, int(profile['function']), descriptor)):
+        return None
+    return fold_read(image, int(profile['function']), descriptor, int(profile['raw_enqueue']))
+
 def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
     """Serialize the code-proved GPIO row and active-low column wiring."""
     from . import facts_for, matrix_senses, qemu_descriptor_low5_contact_sites, qemu_descriptor_status_source, qemu_rotated_low5_contact_sites, board_gpio_status_descriptor, board_gpio_status_profile, struct
@@ -130,7 +151,8 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
     if profile is None or profile.get("grammar") != "lg-descriptor-low5-6x5-raw-v1":
         return None, None
     status = getattr(config, "board_status_input", None)
-    if status is not None and not ((getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) == (0x03000720, 1, 1) and
+    beside_fold = scanner_fold_read(image, profile) is not None and getattr(status, "address", None) == 0x03000720 and not status.mask & 0x10
+    if status is not None and not beside_fold and not ((getattr(status, "address", None), getattr(status, "mask", None), getattr(status, "default", None)) == (0x03000720, 1, 1) and
         ((board_gpio_status_profile(image) == (0x03000720, 1, 1) and profile.get("descriptor_pointer") == board_gpio_status_descriptor(image)) or qemu_descriptor_status_source(image,
         config, profile))) and not (low5_end_cell(image, config, profile) and getattr(status, "address", None) == 0x03000720
         and not status.mask & 0x10):
@@ -187,7 +209,7 @@ def qemu_low5_matrix_property(image: bytes, config: object, profile: dict[str, o
             row_wire_order=wiring['row_wire_order'],
             senses=matrix_senses(profile)), None
     contact_sites = (qemu_descriptor_low5_contact_sites(image, config, profile) or qemu_rotated_low5_contact_sites(image, config, profile))
-    if contact_sites is None and status is not None:
+    if contact_sites is None and status is not None and not beside_fold:
         # The scanner also checks the shared fifth sense line before driving
         # an individual row. Close both conditional halfword reads.
         start = int(profile["function"]) - config.load_address

@@ -19,6 +19,8 @@ _NAVIGATION = ({0: 0x09, 1: 0x13, 4: 0x11, 5: 0x15, 6: 0x10, 8: 0x0e, 9: 0x12, 1
                {0: 0x09, 1: 0x83, 4: 0x85, 5: 0x8b, 6: 0x86, 8: 0x8a, 9: 0x84, 10: 0x89})
 # The scan with an END cell sends another set; volume and list behavior name it.
 END_CELL_NAVIGATION = {0: 0x09, 1: 0x14, 4: 0x12, 5: 0x16, 6: 0x11, 8: 0x0f, 9: 0x13, 10: 0x10}
+# The scan beside its own fold read sends a third set, named by the same menu, list and volume behavior.
+FOLD_SCAN_NAVIGATION = {0: 0x09, 1: 0x85, 4: 0x87, 5: 0x8d, 6: 0x88, 8: 0x8c, 9: 0x86, 10: 0x8b}
 _PORTS = (0x03000720, 0x03000724, 0x03000728)
 
 
@@ -54,8 +56,17 @@ def _sent_events(image, start, end, sink):
             and facts.thumb_call_target(pc + 2) == sink]
 
 
+def fold_read(image, scanner, descriptor, sink):
+    """Return where startup reads bit 0 and sends the open or the closed event for it."""
+    sites = list(_fold_read_sites(image, scanner, descriptor, sink))
+    return sites[0] if len(sites) == 1 else None
+
+
 def _fold_reads(image, scanner, descriptor, sink):
-    """Startup tests bit 0: high sends the open event, low the closed event."""
+    return [0 for _ in _fold_read_sites(image, scanner, descriptor, sink)]
+
+
+def _fold_read_sites(image, scanner, descriptor, sink):
     facts = facts_for(image)
     for value, pc in _pin_reads(image, scanner, descriptor, 4):
         level = _word(image, pc) & 7
@@ -66,7 +77,7 @@ def _fold_reads(image, scanner, descriptor, sink):
         if test is not None and _word(image, test + 2) & 0xf800 == 0x4800:
             test += 2  # a literal load keeps the flags
         low = _branch(image, test + 2, 0xd0) if test is not None else None
-        if low is None or not test + 4 < low <= min(test + 0x30, len(image) - 0x10):
+        if low is None or not test + 4 < low <= min(test + 0x40, len(image) - 0x10):
             continue
         shift = 0x0800 | 31 << 6 | level * 9
         between = [at for at in range(pc + 2, test, 2) if _word(image, at) != shift]
@@ -82,7 +93,7 @@ def _fold_reads(image, scanner, descriptor, sink):
             if (a.ARM_REG_R0 + level not in written and a.ARM_REG_PC not in written
                     and _sent_events(image, test + 4, low, sink) == [_FOLD_OPEN]
                     and _sent_events(image, low, low + 0xc, sink) == [_FOLD_CLOSED]):
-                yield 0
+                yield pc
 
 
 def _accessory_reads(image, scanner, descriptor, sink):
@@ -112,7 +123,8 @@ def _inverted_accessory_reads(image, scanner, descriptor, sink, offset=0x14, con
     facts = facts_for(image)
     for value, pc in _pin_reads(image, scanner, descriptor, offset):
         shift, cleared = _word(image, pc) >> 6 & 31, _word(image, pc + 4) >> 8 & 7
-        extended = _word(image, pc + 6)
+        # A literal load may come before the pin state is narrowed to a byte.
+        extended = _word(image, pc + 8 if _word(image, pc + 6) & 0xf800 == 0x4800 else pc + 6)
         if (_word(image, pc) & 0xf83f != 0x0800 | value * 9 or not 1 <= shift <= 16
                 or _branch(image, pc + 2, 0xd3) != pc + 6
                 or _word(image, pc + 4) != 0x2000 | cleared << 8
