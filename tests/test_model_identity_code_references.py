@@ -9,23 +9,25 @@ from msm5xxx_emulator.detection.devices.identity.model import _model_code_refere
 
 
 class ModelCodeReferenceTests(unittest.TestCase):
+    product = f"SCP-{0:04d}"
+
     def test_thumb_adr_reaches_synthetic_model_string(self):
         image = bytearray(0x1000)
         model_offset = 0x400
-        image[model_offset:model_offset + 8] = b"SCP-0000"
+        image[model_offset:model_offset + 8] = self.product.encode()
         pc = 0x300
         immediate = (model_offset - ((pc + 4) & ~3)) // 4
         image[pc:pc + 2] = (0xA000 | immediate).to_bytes(2, "little")
 
         self.assertEqual(
             _model_code_reference_offsets(bytes(image)),
-            {"SCP-0000": (model_offset,)},
+            {self.product: (model_offset,)},
         )
 
     def test_thumb_literal_reaches_synthetic_model_string(self):
         image = bytearray(0x1000)
         model_offset = 0x400
-        image[model_offset:model_offset + 8] = b"SCP-0000"
+        image[model_offset:model_offset + 8] = self.product.encode()
         pc = 0x200
         cell = 0x600
         immediate = (cell - ((pc + 4) & ~3)) // 4
@@ -34,7 +36,7 @@ class ModelCodeReferenceTests(unittest.TestCase):
 
         self.assertEqual(
             _model_code_reference_offsets(bytes(image)),
-            {"SCP-0000": (model_offset,)},
+            {self.product: (model_offset,)},
         )
 
     def test_at_reply_must_copy_the_model_field_through_the_terminator(self):

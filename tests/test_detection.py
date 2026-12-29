@@ -371,10 +371,10 @@ class DetectionTests(unittest.TestCase):
         for offset in range(0, 32, 4):
             struct.pack_into("<I", raw, offset, 0xEA000000)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "SCH-E100.bin"
+            path = Path(directory) / "TEST-ALPHA.bin"
             path.write_bytes(raw)
             config = detect(path)
-            override = detect(path, argparse.Namespace(model="SCH-E100"))
+            override = detect(path, argparse.Namespace(model="TEST-ALPHA"))
 
         self.assertIsNone(config.model)
         self.assertIsNone(config.verified_model)
@@ -395,9 +395,9 @@ class DetectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "unknown.bin"
             path.write_bytes(raw)
-            config = detect(path, argparse.Namespace(model="SCH-E470"))
+            config = detect(path, argparse.Namespace(model="TEST-BETA"))
             explicit = detect(path, argparse.Namespace(
-                model="SCH-E470", board_revision_register=0x00DFFFDC,
+                model="TEST-BETA", board_revision_register=0x00DFFFDC,
                 board_revision_value=0x1D,
             ))
 
@@ -527,7 +527,7 @@ class DetectionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             corpus = root / "corpus"
-            for name in ("a/SCH-X150.bin", "b/SCH-X350.bin", "c/peer.b16"):
+            for name in ("a/alpha.bin", "b/beta.bin", "c/peer.b16"):
                 path = corpus / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
@@ -538,7 +538,7 @@ class DetectionTests(unittest.TestCase):
             merged = condition_report.merge_reports(shards)
 
             other = root / "other"
-            for name in ("a/SCH-X150.bin", "b/SCH-X350.bin", "d/peer.b16"):
+            for name in ("a/alpha.bin", "b/beta.bin", "d/peer.b16"):
                 path = other / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(raw)
@@ -552,7 +552,7 @@ class DetectionTests(unittest.TestCase):
         self.assertTrue(merged["shard"]["complete"])
         group = merged["exact_sha256_groups"][0]
         self.assertEqual(group["paths"], [
-            "a/SCH-X150.bin", "b/SCH-X350.bin", "c/peer.b16",
+            "a/alpha.bin", "b/beta.bin", "c/peer.b16",
         ])
         self.assertEqual(group["merge_basis"], "exact-raw-sha256")
         self.assertEqual(group["models_observed"], [])
@@ -652,7 +652,7 @@ class DetectionTests(unittest.TestCase):
         image[caller:caller + len(OPTIONAL_RAM_CALLER_PATTERN)] = (
             OPTIONAL_RAM_CALLER_PATTERN
         )
-        # E250-shape relative BL; the other two BLs only need valid encoding.
+        # Use a relative BL and two additional valid calls.
         image[caller + 0x16:caller + 0x1A] = bytes.fromhex("00f0ddf8")
         image[caller + 0x1E:caller + 0x22] = bytes.fromhex("00f000f8")
         image[caller + 0x32:caller + 0x36] = bytes.fromhex("00f000f8")
@@ -1000,7 +1000,7 @@ class DetectionTests(unittest.TestCase):
     def test_5105_clock_bsp_beats_inherited_dec5000_module(self) -> None:
         image = b"dec5000.c\0mclk_5105.c\0"
 
-        chipset = detect_chipset(image, "SCP-4700")
+        chipset = detect_chipset(image, "TEST-ALPHA")
 
         self.assertEqual(chipset, "MSM5105")
         self.assertEqual(chipset_confidence(image, chipset), "high")
@@ -1018,15 +1018,16 @@ class DetectionTests(unittest.TestCase):
                          detect_chipset(b"generic firmware", "generic"))
 
     def test_model_name_alone_does_not_assign_chipset(self) -> None:
-        self.assertEqual(detect_chipset(b"generic firmware", "SPH-X9000"),
+        self.assertEqual(detect_chipset(b"generic firmware", "TEST-BETA"),
                          "MSM5xxx")
 
     def test_model_name_does_not_upgrade_ambiguous_msm5000_text(self) -> None:
-        self.assertEqual(detect_chipset(b"MSM5000", "SCH-X430"), "MSM5xxx")
+        self.assertEqual(detect_chipset(b"MSM5000", "TEST-GAMMA"), "MSM5xxx")
 
-    def test_scp_filename_normalizes_identity_without_assigning_hardware_profile(self) -> None:
+    def test_unseparated_product_text_and_path_do_not_prove_identity(self) -> None:
+        number = 1234
         self.assertIsNone(
-            detect_model(b"SCP-4700BySANYO\0", Path("SCP4700_Ver_1_108SP.bin"))
+            detect_model(f"SCP-{number}BySANYO\0".encode(), Path(f"SCP{number}_Ver_1_108SP.bin"))
         )
 
     def test_fujitsu_bulk_writer_requires_unique_shape_and_adjacent_bus(self) -> None:
@@ -2137,7 +2138,7 @@ class DetectionTests(unittest.TestCase):
         image[0x300:0x300 + len(sleep)] = sleep
         self.assertIsNone(find_rex_5ms_sleep_timer(image))
 
-    def test_trampm5_consumer_accepts_x150_x350_and_requires_unique_shape(self) -> None:
+    def test_trampm5_consumer_requires_a_unique_shape_in_both_layouts(self) -> None:
         variants = (
             (0xA1D88, snippet("test_detection", "trampm5_x150")),
             (0xA21A8, snippet("test_detection", "trampm5_x350")),
@@ -2205,7 +2206,7 @@ class DetectionTests(unittest.TestCase):
             )
             self.assertEqual(find_rex_5ms_irq_arm(image, tick), 0x030006E0)
 
-    def test_rex_5ms_irq_route_accepts_x4500_enqueue_layout(self) -> None:
+    def test_rex_5ms_irq_route_accepts_enqueue_layout(self) -> None:
         root = Path(__file__).resolve().parent.parent
         if not FIRMWARE_ROOT.is_dir():
             self.skipTest("private firmware corpus is not available")

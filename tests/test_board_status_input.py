@@ -64,7 +64,7 @@ class BoardStatusInputTests(unittest.TestCase):
         image[0x106] = 0x04  # movs r3,#4: wrong mask/compare control shape.
         self.assertIsNone(find_board_status_input(image))
 
-    def test_delayed_compare_x250_style(self) -> None:
+    def test_delayed_compare_after_five_instructions(self) -> None:
         self.assertEqual(find_board_status_input(self._delayed_image(
             compare_delay=5, mask_register=1, result=1, source=0)),
                          BoardStatusInput(0x03000670, 0x08, 0x08))
@@ -80,7 +80,7 @@ class BoardStatusInputTests(unittest.TestCase):
         image[0x10A] = 8  # Mask and compare must agree.
         self.assertIsNone(find_board_status_input(image))
 
-    def test_delayed_branch_x4500_style(self) -> None:
+    def test_delayed_status_branch(self) -> None:
         self.assertEqual(find_board_status_input(self._delayed_image(
             branch_words=(0x4800,))),
                          BoardStatusInput(0x03000670, 0x08, 0x08))
