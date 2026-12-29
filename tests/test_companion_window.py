@@ -61,6 +61,31 @@ def image(*, main=MAIN, sub=SUB, columns=48, start_port=None, row_origin=(18, 18
     return bytes(data)
 
 
+def thumb_image(*, size=(48, 40), last=(47, 39), side=36, second_last=35, port=0x56, second_port=0x56, step=7, setter=0x1000,
+                fill_port=0x56):
+    """The Thumb writers: every bus cycle of the main panel is followed by two waits."""
+    data = bytearray(0x4000)
+    wait, high = bytes.fromhex('00f000f8') * 2, '02ff231b021840'
+
+    def clamp(width, height, right, bottom):
+        return bytes((width, 0x2D, 0, 0xDB, right, 0x25, height, 0x2E, 0, 0xDB, bottom, 0x26))
+
+    def put(at, *parts):
+        code = b''.join(bytes.fromhex(part) if isinstance(part, str) else part for part in parts)
+        data[at:at + len(code)] = code
+
+    p, q, f = (bytes((value,)) for value in (port, second_port, fill_port))
+    put(0x1000, 'f0b5', bytes(6), clamp(*size, *last), '15200002', p, '21c9048880', wait, '38' + high, p, '27ff04f880', wait,
+        '20' + high + 'f880', wait, '75200002b880', wait, '28' + high + 'f880', wait, '30' + high + 'f880')
+    put(0x1200, bytes(4), '17208002', f, '21c9048880029a0ae0301c03e0cc80')
+    put16(data, 0x1200, *_thumb_bl(0x1200, setter))
+    column, row = 15, 18
+    put(0x1300, clamp(side, side, second_last, second_last), '0049012008700000000000480 04a10814320'.replace(' ', ''), q,
+        '21c9040881f81d', bytes((column - step,)), '300881', bytes((column,)), '3528022843088142200881e01d', bytes((row - 7,)),
+        '300881', bytes((row,)), '36300230430881')
+    return bytes(data)
+
+
 def config(**changes):
     values = dict(image_kind='firmware', load_address=0, image_offset=0, entry=0, missing_overlays=[],
                   ram_bootstrap_profile=None, display_geometry_source='framebuffer-descriptor', width=48, height=40)
@@ -91,6 +116,23 @@ class CompanionWindowEvidenceTests(unittest.TestCase):
                 self.assertIsNone(evidence.find_companion_window(image(**changes)))
         self.link.return_value = None
         self.assertIsNone(evidence.find_companion_window(image()))
+
+    def test_thumb_writers_share_one_chip_select(self):
+        found = evidence.find_companion_window(thumb_image())
+        self.assertEqual({name: value for name, value in found.items() if name != 'spans'},
+                         {'width': 48, 'height': 40, 'port': 0x02B00004, 'secondary': (36, 36), 'secondary_port': 0x02B00008,
+                          'secondary_origin': (15, 18)})
+        plan = machine_plan(thumb_image(), thumb_image(), config())
+        self.assertEqual(machine_properties(plan), ',companion-lcd=2b00004:2b00008')
+
+    def test_mismatched_thumb_writers_reject(self):
+        for changes in ({'last': (46, 39)}, {'second_last': 34}, {'second_port': 0x57}, {'fill_port': 0x57}, {'step': 6},
+                        {'port': 0x40, 'second_port': 0x40, 'fill_port': 0x40}, {'setter': 0x1100}):
+            with self.subTest(changes):
+                self.assertIsNone(evidence.find_companion_window(thumb_image(**changes)))
+        data = thumb_image()
+        for rejected in (data[:0x1040], data[:0x1210], data[:0x1320], data + data):
+            self.assertIsNone(evidence.find_companion_window(rejected))
 
     def test_user_geometry_is_kept(self):
         data = image()
