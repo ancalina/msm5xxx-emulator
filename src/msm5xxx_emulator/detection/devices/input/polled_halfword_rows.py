@@ -29,6 +29,10 @@ _BYTE_KEYS = {0: 0xF3, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0xF1, 5: 0xF6, 6: 0xF2, 9: 
 # Host key bits of the scan that drives its lines on port[0]: menu, up, clear, send,
 # left, OK, right, volume down, down, volume up.
 _OUTPUT_KEYS = {0: 0x5A, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x8A, 5: 0x53, 6: 0x8B, 8: 0x89, 9: 0x55, 10: 0x88}
+# Host key bits of the switch scan: menu, up, clear, send, left, OK, right, volume down,
+# down, volume up. The shortcuts are video service, camera and web.
+_SWITCH_KEYS = {0: 0x5B, 1: 0x63, 2: 0x52, 3: 0x50, 4: 0x65, 5: 0x53, 6: 0x66, 8: 0x54, 9: 0x64, 10: 0x55,
+                23: 0xAF, 24: 0x80, 25: 0x8C}
 
 # fold level = port[0x14] bit 3 (posts 0x1F6 / 0x1F7 after a change)
 _FOLD_READ = re.compile(rb"(.)\x4c\xff\x27\x61\x69\x2e\x37\x09\x88\x01\x20\x09\x09\x00\xd2\x00\x20", re.S)
@@ -186,6 +190,58 @@ def find_shared_port_keypad(image: bytes) -> dict | None:
     return found[0] if len(found) == 1 else None
 
 
+# end key = port[0x34] bit 4, low for one to three scans; its bits 0-3 are the rows.
+_SWITCH_END = re.compile(rb"\x40\x6b\x00\x88\x10\x22\x02\x40(.)\x48.\x49.\x4c.\xd1", re.S)
+_SWITCH_END_CODE = re.compile(rb"\x53\x1e\x02\x2b.\xd8\x00\x7b\x00\x28.\xd1..\x02\x9b\x18\x7b\x00\x28\x01\xd0\x01\x20\x88\x70(.)\x27", re.S)
+# switch (line): each case drives bits 8-14 of port[0x10], one of them low.
+_SWITCH = re.compile(rb"\x00\x26....\x07\x2e\x00\xd3..\x01\xa3\x9b\x5d\x5b\x00\x9f\x44(.{7})\x00", re.S)
+_SWITCH_CASE = re.compile(rb"....(.)\x4a\x7f\x23\x91\x8b\x1b\x02\x99\x43(.)\x23(..)\x19\x43\x91\x83\x91\x8b\x12\x69\x11\x80\x00\x28", re.S)
+# code = byte table[row_of[sense] * 7 + line], row_of being 0x1c bytes past the table.
+_SWITCH_LOOKUP = re.compile(rb"(.)\x4a\x50\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x49\x08\x5c\xc3\x00\x18\x1a\x1c\x39\x40\x18\x87\x5d", re.S)
+# fold open = port[4] bit 2; ear-mic plug = port[4] bit 1, low; its button = port[4] bit 0, low
+_SWITCH_PINS = (re.compile(rb"(.)\x48\x00\x27\x40\x68\x00\x88\x04\x21\x01\x40", re.S),
+                re.compile(rb"(.)\x48\xf8\xb5\x40\x68\x00\x25\x00\x88\x02\x23\x18\x40", re.S),
+                re.compile(rb"(.)\x48\x40\x68\x00\x88\x40\x08.\xd3", re.S))
+
+
+def _switch_keypad(image: bytes) -> dict | None:
+    """Read the seven-line scan that selects its line through a switch."""
+    literal = facts_for(image).thumb_literal_value
+    found = []
+    for switch in _SWITCH.finditer(image):
+        start, base = switch.start(), switch.start(1) + 2
+        if start & 1:
+            continue
+        cases = [_SWITCH_CASE.match(image, base + 2 * step) for step in switch[1]]
+        lookup = _SWITCH_LOOKUP.search(image, base, base + 0x180)
+        end = _SWITCH_END.search(image, max(0, start - 0x120), start)
+        code = _SWITCH_END_CODE.search(image, end.end(), start) if end is not None else None
+        pins = [pattern.search(image, max(0, start - 0x420), start) for pattern in _SWITCH_PINS]
+        if None in (*cases, lookup, end, code, *pins) or any(match.start() & 1 for match in (lookup, end, code, *pins)):
+            continue
+        descriptor = literal(lookup.start(), 2)
+        row_of = literal(lookup.start(2), 1)
+        # LSLS r3, r3, #n: the seven constants are ~(1 << line) over bits 8-14.
+        shifts = [int.from_bytes(case[3], "little") for case in cases]
+        if (descriptor is None or descriptor & 3 or any(shift & 0xF83F != 0x1B for shift in shifts)
+                or [case[2][0] << (shift >> 6) for case, shift in zip(cases, shifts)] != [0x7F00 & ~(0x100 << line) for line in range(7)]
+                or any(literal(case.start(1), 2) != descriptor for case in cases)
+                or literal(end.start() - 2, 0) != descriptor or any(literal(pin.start(), 0) != descriptor for pin in pins)
+                or row_of is None or not 0x1C <= row_of <= len(image) - 16):
+            continue
+        provenance = _descriptor_mmio_provenance(image, descriptor)
+        source = provenance["source"] if provenance is not None else None
+        senses, codes = _column_senses(image, row_of), image[row_of - 0x1C:row_of]
+        if (source is None or senses is None or any(codes.count(key) != 1 for key in b"0123456789*#")
+                or any(struct.unpack_from("<I", image, source + offset)[0] != address for offset, address in
+                       ((0x04, OUTPUT), (0x10, PORT), (0x34, SENSE)))):
+            continue
+        found.append({"codes": codes, "senses": senses, "end": code[1][0],
+                      "dependencies": ((start, lookup.end() - start), (row_of - 0x1C, 0x2C), (source, 0x38),
+                                       *((match.start(), len(match[0])) for match in (end, code, *pins)))})
+    return found[0] if len(found) == 1 else None
+
+
 def _output_keypad(image: bytes) -> dict | None:
     """Read the scan that drives its lines on port[0]."""
     found = [[match for match in pattern.finditer(image) if not match.start() & 1]
@@ -228,7 +284,7 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     if (not isinstance(image, bytes) or getattr(config, "load_address", None) != 0
             or getattr(config, "board_status_input", None) is not None):
         return None, None
-    order, peer, side = None, [], {}
+    order, peer, side, fold = None, [], {}, _FOLD
     if (keypad := find_polled_keypad(image)) is not None:
         ports, masks = [LINES, PORT], [0x1F, 0x4000]
         board, levels = PORT, _FOLD | _EAR_PLUG | _EAR_BUTTON
@@ -251,17 +307,24 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
         codes = keypad["codes"]
         events = [code if code and codes.count(code) == 1 else 0x80 | i for i, code in enumerate(codes)]
         keys = _OUTPUT_KEYS if all(codes.count(code) == 1 for code in _OUTPUT_KEYS.values()) else {}
+    elif (keypad := _switch_keypad(image)) is not None:
+        ports, masks, fold = [PORT], [0x7F00], 4
+        board, levels = OUTPUT, 7
+        codes = keypad["codes"]
+        events = [code if code and codes.count(code) == 1 else 0x80 | i for i, code in enumerate(codes)]
+        keys = _SWITCH_KEYS if all(codes.count(code) == 1 for code in _SWITCH_KEYS.values()) else {}
     else:
         return None, None
     wires = qemu_halfword_wire_property(ports, masks, row_wire_order=order)
     # Fold open, no ear-mic plug, its button released.
     pins = [BoardStatusInput(board, levels, levels, "fold", "polled halfword scanner"), *peer]
     value = ",".join((wires, qemu_matrix_contact_property(SENSE), *board_properties(pins)))
-    profile = {"grammar": GRAMMAR, "rows": 6, "columns": 4, "single_key_column_sense": keypad["senses"], "no_key": 15,
-               "sense_address": SENSE, "register_width": 2, "row_wire_order": order or list(range(6)),
-               "event_codes": events, "fold_mask": _FOLD, "board_pins": (board, levels, levels),
+    lines = sum(mask.bit_count() for mask in masks)
+    profile = {"grammar": GRAMMAR, "rows": lines, "columns": 4, "single_key_column_sense": keypad["senses"], "no_key": 15,
+               "sense_address": SENSE, "register_width": 2, "row_wire_order": order or list(range(lines)),
+               "event_codes": events, "fold_mask": fold, "board_pins": (board, levels, levels),
                "handset_key_events": keys,
-               "sideband_input": {"register": SENSE, "register_width": 1, "mask": 0x10, "polarity": "active-low", "event": 0x51},
+               "sideband_input": {"register": SENSE, "register_width": 1, "mask": 0x10, "polarity": "active-low", "event": keypad.get("end", 0x51)},
                "dependencies": keypad["dependencies"]}
     if side:
         profile["status_key_masks"] = side
