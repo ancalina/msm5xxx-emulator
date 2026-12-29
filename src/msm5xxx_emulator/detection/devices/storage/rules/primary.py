@@ -1,4 +1,5 @@
 from __future__ import annotations
+import re
 from msm5xxx_emulator.detection.contracts import _normalized_thumb_sha256
 
 def primary_probe_x16_nor_profile(image: bytes, probe_address: int | None, load_address: int, flash_size: int, image_offset: int, ram_base: int,
@@ -220,6 +221,22 @@ def qualcomm_efs_seed(size: int, chipset: str) -> bytes:
     seed[0x1FC:0x200] = bytes.fromhex("0000d586")
     return bytes(seed)
 
+# AA to 5555, 55 to 2AAA, A0 to 5555, then the data word, with both unlock addresses from literals.
+_UNLOCK_AND_PROGRAM = rb"(?P<%b>.)\x4a\xaa\x21\x51\x81(?P<%b>.)\x4b\x55\x21\x99\x82\xa0\x21\x51\x81"
+# A word loop, then a single merged halfword for an odd start or length.
+_WORD_AND_BYTE_WRITER = re.compile(
+    rb"\xf8\xb5.{66,78}?" + _UNLOCK_AND_PROGRAM % (b"a0", b"b0") + rb"[\x28-\x2f]\x80"
+    rb".{56,80}?" + _UNLOCK_AND_PROGRAM % (b"a1", b"b1") + rb"\x00\x99[\x01\x09\x11\x19\x21\x29\x31\x39]\x80", re.S)
+
+def writes_words_and_bytes_at(image: bytes, position: int, secondary_base: int) -> bool:
+    """Say whether a routine programs every word of the chip through a full unlock."""
+    from . import thumb_literal_value
+    match = None if position < 0 or position & 1 else _WORD_AND_BYTE_WRITER.match(image, position)
+    return match is not None and all(
+        not match.start(name) - position & 1
+        and thumb_literal_value(image, match.start(name), 2 if name[0] == "a" else 3) == secondary_base + (0xAAA0 if name[0] == "a" else 0x5540)
+        for name in ("a0", "b0", "a1", "b1"))
+
 def fujitsu_x16_bulk_write_mode_at(image: bytes, position: int, secondary_base: int,) -> str | None:
     from . import FUJITSU_X16_BULK_WRITE_HASHED_SHAPES, FUJITSU_X16_BULK_WRITE_LEGACY_CALLS, FUJITSU_X16_BULK_WRITE_LEGACY_HASH, FUJITSU_X16_BULK_WRITE_LEGACY_PREFIX, FUJITSU_X16_BULK_WRITE_PATTERNS, facts_for, hashlib, struct
     for pattern, literal_offset, unlock_offset in FUJITSU_X16_BULK_WRITE_PATTERNS:
@@ -251,6 +268,9 @@ def find_fujitsu_x16_bulk_write(image: bytes, secondary_base: int) -> int | None
         candidates.update(find_all(image, prefix))
     candidates.update(find_all(image, FUJITSU_X16_BULK_WRITE_LEGACY_PREFIX))
     matches = [position for position in sorted(candidates) if fujitsu_x16_bulk_write_at(image, position, secondary_base)]
+    if not matches:  # A driver with a bulk writer also has word and byte writers.
+        matches = [match.start() for match in _WORD_AND_BYTE_WRITER.finditer(image)
+                   if writes_words_and_bytes_at(image, match.start(), secondary_base)]
     return matches[0] if len(matches) == 1 else None
 
 def find_adjacent_fujitsu_x16_nor(image: bytes, flash_size: int,) -> tuple[int, int, int, int] | None:

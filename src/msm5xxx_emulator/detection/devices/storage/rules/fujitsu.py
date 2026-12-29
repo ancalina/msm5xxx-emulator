@@ -159,12 +159,15 @@ def find_compound_fujitsu_layout(image: bytes, load_address: int = 0) -> tuple[i
 
 def fujitsu_x16_flash_ids(image: bytes, writer_address: int | None, load_address: int, secondary_base: int) -> tuple[int, int] | None:
     from . import FUJITSU_MB84VD2219X_IDS, fujitsu_x16_bulk_write_at
+    from .primary import writes_words_and_bytes_at
     position = -1 if writer_address is None else writer_address - load_address
     if (position >= 0 and fujitsu_x16_bulk_write_at(image, position, secondary_base)):
         return FUJITSU_MB84VD2219X_IDS
     inline = find_inline_x16_nor(image)
     if inline is not None and load_address + inline[0] == secondary_base:
         return inline[2:4]
+    if writes_words_and_bytes_at(image, position, secondary_base):
+        return FUJITSU_MB84VD2219X_IDS
     return None
 
 def _unlock_bases(image: bytes, entry: int) -> set[int]:
