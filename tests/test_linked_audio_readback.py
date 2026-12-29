@@ -259,6 +259,33 @@ class LinkedReadbackRecognitionTests(unittest.TestCase):
         self.assertEqual(profile["register_readback"], [[0x90, 0xA0, 0x60], [0xA0, 0xB0, 0x3C], [0x14A, 0x152, 0x40]])
         self.assertEqual(profile["sites"], {"write_0": [0x604], "write_2": [0x624], "read_2": [0x644], "read_0": [0x664]})
 
+    def _inline_image(self, *, select=0x7020, data=0x7125, read=0x7920, poll=0x7808, second=0x480):
+        """A register reader that drives both ports itself between two status polls."""
+        image = bytearray(_synthetic_profile_image())
+        image[0x200:0x2e0] = b"\xc0\x46" * 0x70
+        # PUSH; MOVS r4, #0xb0; LSLS r4, r4, #18; BL; STRB; BL; STRB; BL; LDRB; POP
+        code = (0xb5f0, 0x24b0, 0x04a4, 0, 0, select, 0, 0, data, 0, 0, read, 0xbdf0)
+        image[0x200:0x200 + 2 * len(code)] = _code(*code)
+        for at, target in ((0x206, 0x400), (0x20c, second), (0x212, 0x400)):
+            _put_bl(image, at, target)
+        for at in (0x400, 0x480):
+            image[at:at + 8] = _code(*_base_setup(), poll, 0x4770)
+        return bytes(image)
+
+    def test_reader_may_drive_the_ports_itself(self) -> None:
+        profile = find_linked_ma3_readback(self._inline_image())
+        self.assertIsNotNone(profile)
+        self.assertEqual((profile['base'], profile['data_offset']), (0x02C00000, 4))
+        self.assertEqual(profile['sites'], {'write_0': [0x20a], 'write_4': [0x210], 'read_4': [0x216], 'read_0': [0x404, 0x484]})
+        self.assertEqual(qemu_audio_aperture(profile), 'audio-aperture=2c00000:4:ma3')
+
+    def test_inline_reader_needs_one_byte_read_between_two_polls(self) -> None:
+        for changes in ({'select': 0x46c0}, {'data': 0x8085}, {'read': 0x7820}, {'read': 0x7a20}, {'poll': 0x7008},
+                        {'poll': 0x7848}, {'second': 0x400}):
+            with self.subTest(changes):
+                self.assertIsNone(find_linked_ma3_readback(self._inline_image(**changes)))
+        self.assertIsNone(find_linked_ma3_readback(self._inline_image()[:0x402]))
+
     def test_linkage_and_accessor_mutations_fail_closed(self) -> None:
         image = bytearray(_synthetic_profile_image())
         # Repoint one register reader accessor call at a distinct helper.
