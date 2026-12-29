@@ -5,9 +5,11 @@ Checks use Thumb instruction fields and the address-valued source expression.
 from __future__ import annotations
 from msm5xxx_emulator.detection.contracts import fields_match
 from msm5xxx_emulator.detection.facts import facts_for
+import re
 import struct
 
 GPIO_PORT_ADDRESS = 0x03000720
+_GROUP_ISR = re.compile(rb'\xb0\xb5.\x4c\x20\x89.\x49\x0a\x8a\x02\x40|\xf0\xb5.\x4c\x21\x89.\x48\x02\x8a\x0a\x40', re.S)
 
 def _u16(image: bytes, address: int) -> int | None:
     if address < 0 or address + 2 > len(image):
@@ -160,8 +162,66 @@ def board_gpio_status_irq_source(image: bytes, raw_enqueue: int, route: dict[str
     if len(installs) != 1:
         return None
     group_isr = installs[0]
-    if (group_isr + 0x50 > len(image) or facts_for(image).thumb_literal_value(group_isr + 2, 4) != 0x03000c80 or facts_for(image).thumb_literal_value(group_isr
-        + 6, 1) != group or facts_for(image).thumb_literal_value(group_isr + 0x26, 1) != vector or tuple(_u16(image, group_isr + offset) for offset in (0, 4, 8,
-        10, 0x46, 0x4c)) != (0xb5b0, 0x8920, 0x8a0a, 0x4002, 0x5808, 0x8127) or facts_for(image).thumb_call_target(group_isr + 0x48) is None):
+    if not _is_group_isr(image, group_isr, group, vector):
         return None
     return group, vector, callback, group - 0x54, group_isr | 1
+
+def _is_group_isr(image: bytes, group_isr: int, group: int, vector: int) -> bool:
+    """The parent handler reads the first bank's pins and calls the pin's vector."""
+    facts = facts_for(image)
+    # Builds swap the registers of the status and the table, and one keeps them in a longer frame.
+    return group_isr + 0x66 <= len(image) and any(
+        facts.thumb_literal_value(group_isr + 2, 4) == 0x03000c80
+        and facts.thumb_literal_value(group_isr + 6, pointer) == group
+        and facts.thumb_literal_value(group_isr + 0x26, 1) == vector
+        and tuple(_u16(image, group_isr + offset) for offset in (0, 4, 8, 10, call - 2, call + 4)) == (*head, 0x5808, 0x8127)
+        and facts.thumb_call_target(group_isr + call) is not None
+        for pointer, call, head in ((1, 0x48, (0xb5b0, 0x8920, 0x8a0a, 0x4002)),
+                                    (0, 0x5e, (0xb5f0, 0x8921, 0x8a02, 0x400a))))
+
+def descriptor_flip_irq_source(image: bytes, descriptor: int, start: int | None = None) -> tuple[int, int, int, int, int] | None:
+    """Close the fold's GPIO0 edge route from the start-up read that arms it."""
+    from .descriptor import _descriptor_mmio_provenance
+    from .flip_contacts import register_flip_init
+    facts = facts_for(image)
+    row = _descriptor_mmio_provenance(image, descriptor)
+    if start is None:
+        init = register_flip_init(image)
+        start = init[0] if init is not None and init[2][0] == descriptor else None
+    if start is None or row is None or start + 0xa0 > len(image):
+        return None
+    window = range(start, start + 0xa0, 2)
+    # The callback first detaches itself: push {.., lr}; movs r2, #0; movs r1, #1; movs r0, #0; bl setter
+    callbacks = {value for site in window for value in [facts.thumb_literal_value(site, 6)]
+                 if value is not None and value & 1 and value < len(image) - 12
+                 for words in [sorted(_u16(image, value - 1 + offset) for offset in (0, 2, 4, 6))]
+                 if words[:3] == [0x2000, 0x2101, 0x2200] and words[3] >> 8 == 0xb5}
+    if len(callbacks) != 1:
+        return None
+    callback = callbacks.pop()
+    setter = facts.thumb_call_target(callback + 7)
+    # Startup arms it: adds r2, r6, #0; movs r1, #level; movs r0, #0; bl setter
+    if setter is None or sum(facts.thumb_call_target(site) == setter and tuple(
+            _u16(image, site - offset) for offset in (6, 4, 2)) == (0x1c32, 0x2101, 0x2000) for site in window) != 1:
+        return None
+    group = facts.thumb_literal_value(setter + 0x2c, 3)
+    vector = facts.thumb_literal_value(setter + 0x2e, 6)
+    if type(group) is not int or type(vector) is not int or (group | vector) & 3:
+        return None
+    origin = row['source'] + group - descriptor
+    if not 0x80 <= origin <= len(image) - 16 or struct.unpack_from("<4I", image, origin) != (0x03000c88, 0x03000ca4, 0x03000cb0, 0x0300074c):
+        return None
+    parents = [gap for gap in (0x68, 0x74, 0x78)
+               if struct.unpack_from("<3I", image, origin - gap) == (0x03000c84, 0x03000c98, 0x2000)]
+    handlers = [match.start() for match in _GROUP_ISR.finditer(image)
+                if not match.start() & 1 and _is_group_isr(image, match.start(), group, vector)]
+    if len(parents) != 1 or len(handlers) != 1:
+        return None
+    # ldr r1, =handler; movs r0, #42; bl registrar: C84 bit 13 is line 42 of the three-bank controller.
+    installs = [use for use in facts.literal_references(handlers[0] | 1)
+                if use.instruction.isa == 'thumb' and _u16(image, use.instruction.address) >> 8 == 0x49
+                and _u16(image, use.instruction.address + 2) == 0x202a
+                and facts.thumb_call_target(use.instruction.address + 4) is not None]
+    if len(installs) != 1:
+        return None
+    return group, vector, callback, group - parents[0] + 0x14, handlers[0] | 1

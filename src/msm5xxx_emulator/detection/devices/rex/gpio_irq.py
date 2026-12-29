@@ -3,7 +3,7 @@ from __future__ import annotations
 import struct
 from msm5xxx_emulator.detection.arm import thumb_veneer_pointer
 from msm5xxx_emulator.detection.facts import facts_for
-from msm5xxx_emulator.detection.startup_layouts import layouts, StartupLayoutError
+from msm5xxx_emulator.detection.startup_layouts import late_copy_records, layouts, StartupLayoutError
 from .block import enabled_controller_layout
 
 
@@ -19,6 +19,17 @@ def veneer_target(image: bytes, address: int) -> int:
     return pointer & ~1 if pointer is not None and pointer & 1 else address
 
 
+def _reset_copies(image: bytes) -> list[tuple]:
+    """Reset copies, including a record that stands after a large boot region."""
+    result = layouts(image)
+    for offset in late_copy_records(image):
+        source, target, size, end, zero = struct.unpack_from('<5I', image, offset)
+        if (0 < size <= 0x800000 and source <= len(image) - size and 0x01000000 <= target < 0x02000000
+                and target + size == end and end + zero <= 0x02000000 and all(row[0] != offset for row in result)):
+            result.append((offset, source, target, size, end + zero))
+    return result
+
+
 def copied_c80_controller(image: bytes) -> dict | None:
     """Close a three-bank parent table whose registrar runs from code RAM.
 
@@ -29,7 +40,7 @@ def copied_c80_controller(image: bytes) -> dict | None:
     if enabled_controller_layout(image) != (0x03000C80, 3):
         return None
     try:
-        copies = layouts(image)
+        copies = _reset_copies(image)
     except StartupLayoutError:
         return None
     prefix = struct.pack('<3I', 0x03000C80, 0x03000C94, 0x200)
@@ -92,7 +103,7 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
     calls = facts.call_candidates()
     registrars = {}
     try:
-        copies = layouts(image)
+        copies = _reset_copies(image)
     except StartupLayoutError:
         copies = []
     # Literal offsets differ with register allocation and the nested lock tail.

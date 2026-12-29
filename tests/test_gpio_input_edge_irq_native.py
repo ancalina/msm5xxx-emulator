@@ -25,7 +25,7 @@ typedef struct {
     bool ma5_irq_configured;
     uint32_t gpio_input_edge_group, gpio_input_edge_vector, gpio_input_edge_callback;
     uint32_t gpio_input_edge_parent_slot, gpio_input_edge_parent_handler;
-    uint8_t msm[0x1000], rex_irq_backing[0x60];
+    uint8_t rex_irq_backing[0x60];
     uint16_t rex_irq_pending[3];
 } MSM5xxxPOCMachineState;
 static bool valid = true;
@@ -43,9 +43,8 @@ static uint32_t msm5xxx_poc_guest_u32(uint32_t address) {
     }
 }
 static uint16_t msm5xxx_poc_backing_read(uint8_t *p, unsigned o, unsigned n) {
-    assert(n == 2 && o + n <= 0x1000); return p[o] | ((uint16_t)p[o+1] << 8);
+    assert(n == 2 && o + n <= 0x60); return p[o] | ((uint16_t)p[o+1] << 8);
 }
-#define memory_region_get_ram_ptr(p) ((uint8_t *)(p))
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; updates++; }
 ''' + source[start:end] + '\n' + source[ack_start:ack_end] + r'''
 int main(void) {
@@ -55,7 +54,7 @@ int main(void) {
         .gpio_input_edge_callback=0x101, .gpio_input_edge_parent_slot=0x10000ac,
         .gpio_input_edge_parent_handler=0x201,
     };
-    s.msm[0xca4]=1; /* Enabled, falling edge selected. */
+    s.rex_irq_backing[0x24]=1; /* Enabled, falling edge selected. */
     msm5xxx_poc_gpio_status_edge_irq(&s, 1, 0);
     assert(s.rex_irq_backing[8] == 1 && s.rex_irq_pending[1] == 0x2000 && updates == 1);
     assert(msm5xxx_poc_fold_gpio_ack(1, 0) == 1);
@@ -64,16 +63,22 @@ int main(void) {
     s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0;
     msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Wrong polarity. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1] && updates == 1);
-    s.msm[0xcb0]=1;
+    s.rex_irq_backing[0x30]=1;
     msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1);
     assert(s.rex_irq_backing[8] == 1 && s.rex_irq_pending[1] == 0x2000 && updates == 2);
-    s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0; valid=false;
-    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Live descriptor no longer matches. */
+    s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0;
+    msm5xxx_poc_gpio_status_edge_irq(&s, 1, 9); /* Another pin of the port. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1] && updates == 2);
-    valid=true; s.msm[0xca4]=0;
+    msm5xxx_poc_gpio_status_edge_irq(&s, 8, 9);
+    assert(s.rex_irq_backing[8] == 1 && updates == 3);
+    s.rex_irq_backing[8]=0; s.rex_irq_pending[1]=0;
+    valid=false;
+    msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Live descriptor no longer matches. */
+    assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1] && updates == 3);
+    valid=true; s.rex_irq_backing[0x24]=0;
     msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* GPIO disabled. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1]);
-    s.msm[0xca4]=1; s.ma5_irq_configured=true;
+    s.rex_irq_backing[0x24]=1; s.ma5_irq_configured=true;
     msm5xxx_poc_gpio_status_edge_irq(&s, 0, 1); /* Separate IRQ owner. */
     assert(!s.rex_irq_backing[8] && !s.rex_irq_pending[1]);
     s.ma5_irq_configured=false; callback_valid=false;

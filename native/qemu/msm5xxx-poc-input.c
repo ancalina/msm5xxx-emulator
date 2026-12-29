@@ -1191,9 +1191,11 @@ const MemoryRegionOps msm5xxx_poc_matrix_external_ops = {
 static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
                                          unsigned old_level, unsigned new_level)
 {
-    uint8_t *msm;
     unsigned enabled, rising;
 
+    /* Other pins may share the board input; only GPIO0 has this route. */
+    old_level &= 1;
+    new_level &= 1;
     if (!s->gpio_input_edge_irq_enabled || old_level == new_level ||
         !s->rex_irq_c80 || !s->rex_irq_route_active ||
         s->ma5_irq_configured ||
@@ -1206,9 +1208,9 @@ static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
         !(msm5xxx_poc_guest_u32(s->gpio_input_edge_group + 0x10) & 1)) {
         return;
     }
-    msm = memory_region_get_ram_ptr(&s->msm);
-    enabled = msm5xxx_poc_backing_read(msm, 0xca4, 2);
-    rising = msm5xxx_poc_backing_read(msm, 0xcb0, 2) & 1;
+    /* A three-bank controller returns a status bank where polarity is written. */
+    enabled = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x24, 2);
+    rising = msm5xxx_poc_backing_read(s->rex_irq_backing, 0x30, 2) & 1;
     if (!(enabled & 1) || rising != !!new_level) {
         return;
     }
@@ -2719,7 +2721,9 @@ void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
                &slot, &handler, &consumed) != 5 || consumed < 0 ||
         value[consumed] || !group || !vector || !callback || !slot ||
         !handler || ((group | vector | slot) & 3) || !(callback & 1) ||
-        !(handler & 1) || group < 0x54 || slot != group - 0x54) {
+        !(handler & 1) ||
+        (slot != group - 0x54 && slot != group - 0x60 &&
+         slot != group - 0x64)) {
         error_setg(errp, "gpio-input-edge-irq requires GROUP:VECTOR:CALLBACK:SLOT:HANDLER");
         return;
     }

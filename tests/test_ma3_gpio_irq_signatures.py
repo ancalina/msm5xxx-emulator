@@ -143,6 +143,13 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
             candidate['vector_copy'][1] += 0x200000
             self.assertEqual(project(bytes(image), config, audio),
                 (None, 'ma3-audio-profile-unverified'))
+            config.ram_base = 0x1800000
+            candidate['vector_copy'][1] = config.ram_base
+            # The route's own tables must lie in that RAM too.
+            self.assertEqual(project(bytes(image), config, audio), (None, 'ma3-route-mapping-unverified'))
+            candidate['fields'] = [value + 0x800000 if 0x1000000 <= value < 0x1800000 else value
+                                   for value in candidate['fields']]
+            self.assertIsNotNone(project(bytes(image), config, audio)[0])
 
     def test_unqualified_extended_enable_coordination_stays_unchanged(self):
         image, controller, audio = fixture()
@@ -187,6 +194,17 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
         self.assertEqual(result['fields'][4], 0x01004100)
         image[0xc04] ^= 4
         self.assertEqual(self.copied_route(image, audio)['status'], 'rejected')
+
+    def test_copy_record_after_a_large_boot_region(self):
+        image, audio = copied_fixture()
+        record = bytes(image[0xC00:0xC14])
+        image[0xC00:0xC14] = bytes(20)
+        image.extend(bytes(0x40100 - len(image)))
+        for between, loop, status in ((0, 0x43192301, 'candidate'), (12, 0x43192301, 'candidate'),
+                                      (8, 0x43192301, 'rejected'), (0, 0x43192302, 'rejected')):
+            with self.subTest(between=between, loop=hex(loop)):
+                late = image + record + bytes(between) + struct.pack('<3I', loop, 0x43996001, 0x46F7C006)
+                self.assertEqual(self.copied_route(late, audio)['status'], status)
 
     def test_copied_parent_table_rejects_broken_links(self):
         # Registrar body, table literal, default callback, veneer, row and pin table.

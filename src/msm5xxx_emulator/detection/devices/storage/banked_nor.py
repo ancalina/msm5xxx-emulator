@@ -12,6 +12,7 @@ import struct
 from ...facts import facts_for
 from ...signatures import find_all
 from .device_bank_nor import find_device_bank_nor
+from .partitioned_nor import find_partitioned_nor
 from .upper_nor import _UPPER_X16_ERASE_COMMAND, _UPPER_X16_MAPPER_PREFIX
 
 RAM_BASE = 0x01800000
@@ -26,7 +27,7 @@ _RANGE_CHECK = bytes.fromhex("0849411803235b05994200d204e0054940188b10d84201d201
 _NV_RANGE = bytes.fromhex("07235b059c4203d309235b059c420ad3")
 _NV_ERASE = bytes.fromhex("01231b069c4200d31f1c5520400115218901ce19c519aa2169815522b282802068816981b28230212180")
 _NV_BASE, _NV_SIZE = 0x00E00000, 0x00400000
-_FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw")
+_FILES = ("banked-nor-0.raw", "banked-nor-1.raw", "banked-nor-2.raw", "banked-nor-3.raw")
 
 
 def _mapped_ranges(image, at):
@@ -125,9 +126,9 @@ def find_banked_nor(image):
 
 
 def _device_chips(image):
-    """The same chip list for drivers that take each chip address from a RAM table."""
-    return tuple(dict(zip(("base", "size", "data", "id0", "id1"), chip))
-                 for chip in find_device_bank_nor(image) or ()) or None
+    """The same chip list for drivers with a RAM table of chips or a partition setup."""
+    return tuple(dict(zip(("base", "size", "data", "id0", "id1", "blocks"), chip))
+                 for chip in find_device_bank_nor(image) or find_partitioned_nor(image) or ()) or None
 
 
 def standalone_upper(profile, banked_data):
@@ -149,7 +150,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
                    for chip in chips)
             or config.secondary_flash_address is not None or config.upper_flash_address is not None
             or config.nand_image is not None):
-        config.detection_notes.append("banked AMD x16 NOR rejected: memory map or another storage owner")
+        config.detection_notes.append("banked x16 NOR rejected: memory map or another storage owner")
         return "", (), None
     arguments = []
     for unit, (chip, name) in enumerate(zip(chips, _FILES)):
@@ -163,7 +164,7 @@ def prepare(config, original, loaded, state_dir, temporary, pflash_unit):
             seed = bytes(loaded[start:min(config.flash_size, chip["base"] + chip["size"])])
             state.write_bytes((b"\xff" * chip["data"] + seed).ljust(chip["size"], b"\xff"))
         arguments += ["-drive", f"file={state},if=pflash,format=raw,unit={unit}"]
-    config.detection_notes.append("banked AMD x16 NOR map selected from linked bank drivers")
+    config.detection_notes.append("banked x16 NOR map selected from linked bank drivers")
     fields = ("base", "size", "data", "id0", "id1")
-    value = "+".join(":".join(f"{chip[key]:x}" for key in fields) for chip in chips)
+    value = "+".join(":".join([*(f"{chip[key]:x}" for key in fields), *chip.get("blocks", "")]) for chip in chips)
     return ",banked-nor=" + value, arguments, chips[0]["base"] + chips[0]["data"]

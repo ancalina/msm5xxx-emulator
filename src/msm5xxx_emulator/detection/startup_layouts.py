@@ -93,6 +93,20 @@ def boot_copy(image: bytes) -> tuple[list[tuple], list[list[int]]]:
     deps.append([source_pointer, 12])
     return [(source_pointer, source, target, size, 0x01800000)], deps
 
+def late_copy_records(image: bytes):
+    """Yield the word offsets where a copy record may precede its copy loop, after a large boot region.
+
+    The loop's own instructions close the search without scanning every aligned word.
+    """
+    tail = struct.pack("<3I", 0x43192301, 0x43996001, 0x46F7C006)
+    position = image.find(tail, 20)
+    while position >= 0:
+        # A second copy record, for the internal RAM, may stand in between.
+        for offset in (position - 20, position - 32):
+            if offset >= 0 and not offset & 3:
+                yield offset
+        position = image.find(tail, position + 1)
+
 def layouts(image: bytes) -> list[tuple]:
     image = bytes(image) if isinstance(image, bytearray) else image
     result = []
