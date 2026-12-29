@@ -1,7 +1,7 @@
 """Source-qualified machine properties owned by this device domain."""
 from __future__ import annotations
 from msm5xxx_emulator.detection.contracts import fields_match
-from msm5xxx_emulator.detection.devices.audio.rules import (_KP6200_MA3_SITES, _SV130_MA3_SITES, find_audio_transport, find_ma5_readback_candidate)
+from msm5xxx_emulator.detection.devices.audio.rules import (find_audio_transport, find_ma5_readback_candidate)
 from msm5xxx_emulator.detection.devices.audio.ma5_gpio_irq import find_ma5_gpio_irq_candidate
 from msm5xxx_emulator.detection.devices.audio.ma3_gpio_irq import find_ma3_gpio_irq_candidate
 AUDIO_SITE_LIMIT = 64
@@ -292,7 +292,7 @@ def qemu_ma5_gpio_irq_property(image: bytes, config: object) -> tuple[str | None
         return None, "ma5-irq-controller-unverified"
     return "experimental-ma5-irq-route=" + ":".join(f"{value:x}" for value in fields), None
 
-def qemu_audio_aperture(audio: object) -> str | None:
+def qemu_audio_aperture(audio: object, image: bytes | None = None) -> str | None:
     """Return an admitted register-port layout without exporting code PCs."""
     if not isinstance(audio, dict):
         return None
@@ -341,18 +341,19 @@ def qemu_audio_aperture(audio: object) -> str | None:
                 and type(data_offset) is int and data_offset in (2, 4)))
         and isinstance(audio.get("verifier_entry"), int) and isinstance(audio.get("register_reader"), int) and audio.get("register_readback") ==[[0x90, 0xA0,
         0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]])
-    ma3_indexed = (family == 'ma3' and grammar == 'ma3-indexed-v1' and fields_match(audio, (('static_status', 'accepted'), ('verifier_entry', 573450), ('register_reader',
-        569660), ('fifo_writers',[569544, 569868, 570192]), ('status_poller', 575054), ('wrapper_helper', 574744), ('register_readback',[[144, 160, 96],[160,
-        176, 60],[330, 338, 64]]), ('sites', {'write_0':[574780], 'read_0':[574798], 'write_2':[574822], 'read_2':[574840]}))) and (base == 20971520) and (data_offset
-        == 2))
-    ma3_packetized = (family == 'ma3' and grammar == 'ma3-readback-fifo-v1' and fields_match(audio, (('static_status', 'accepted'), ('verifier_entry', 1533886),
-        ('register_reader', 1530148), ('fifo_writers',[1530032, 1530640]), ('status_pollers',[1795838, 1795800, 1795948]), ('register_readback',[[144, 160, 96],[160,
-        176, 60],[330, 338, 64]]))) and (base == 41943040) and (data_offset == 128) and (audio.get('sites') == {name: list(sites) for name, sites in
-        _SV130_MA3_SITES.items()}))
-    ma3_kp6200 = (family == 'ma3' and grammar == 'ma3-kp-readback-fifo-v1' and fields_match(audio, (('static_status', 'accepted'), ('verifier_entry', 930158), ('register_reader',
-        926476), ('fifo_writers',[926372]), ('status_pollers',[1132704, 1132522, 1132580]), ('register_readback',[[144, 160, 96],[160, 176, 60],[330, 338, 64]])))
-        and (base == 46137344) and (data_offset == 4) and (audio.get('sites') == {name: list(sites) for name, sites in _KP6200_MA3_SITES.items()}))
-    ma3 = ma3_readback or ma3_indexed or ma3_packetized or ma3_kp6200
+    ma3_indexed = family == "ma3" and grammar == "ma3-indexed-v1"
+    ma3_packetized = family == "ma3" and grammar == "ma3-readback-fifo-v1"
+    ma3_callback = family == "ma3" and grammar == "ma3-callback-readback-fifo-v1"
+    ma3_wide = ma3_packetized or ma3_callback
+    if ma3_indexed or ma3_wide:
+        # Recheck the complete driver against the loaded source. No site
+        # list supplied by a cached or external profile proves ownership.
+        if image is None or audio.get("static_status") != "accepted":
+            return None
+        from .rules import find_ma3_readback_candidate
+        if not fields_match(audio, find_ma3_readback_candidate(image).items()):
+            return None
+    ma3 = ma3_readback or ma3_indexed or ma3_wide
     begin = audio.get("begin")
     opaque_sites = audio.get("sites")
     opaque = (family == "opaque" and grammar == "command-status-data-v1" and base == 0x02880000 and data_offset == 2 and type(begin) is int and not begin & 1
@@ -380,7 +381,6 @@ def qemu_audio_aperture(audio: object) -> str | None:
         if not is_write and not is_data_read:
             continue
         suffix = name[name.index("_") + 1:]
-        ma3_wide = ma3_packetized or ma3_kp6200
         if (not suffix or len(suffix) > (3 if ma3_packetized else 2) or any(character not in "0123456789" for character in suffix)):
             return None
         port = int(suffix, 10)

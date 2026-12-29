@@ -23,7 +23,7 @@ class MA3GPIOIRQDetectionTests(unittest.TestCase):
             ram_base=0x01000000, ram_size=0x00800000,
         )
 
-    def test_sc_gpio23_route_matches_linked_copy_and_registrations(self):
+    def test_indexed_gpio23_route_matches_linked_copy_and_registrations(self):
         candidate = find_ma3_gpio_irq_candidate(self.image)
         self.assertEqual(candidate["status"], "candidate")
         self.assertEqual(candidate["vector_copy"],
@@ -37,7 +37,7 @@ class MA3GPIOIRQDetectionTests(unittest.TestCase):
             0x03000C84, 0x03000C98,
         ])
 
-    def test_property_is_ma3_sc_only_and_serializes_exact_native_gate(self):
+    def test_property_requires_indexed_ma3_and_serializes_exact_native_gate(self):
         value, reason = qemu_ma3_gpio_irq_property(
             self.image, self.config, self.audio)
         self.assertIsNone(reason)

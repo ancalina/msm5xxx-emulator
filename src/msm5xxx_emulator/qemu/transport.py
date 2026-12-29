@@ -95,8 +95,6 @@ from msm5xxx_emulator.detection.firmware_image import load_firmware_image
 from msm5xxx_emulator.detection.facts import bind_facts, source_prefix, with_fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
 from msm5xxx_emulator.detection.layout_queries import restore_sparse_nor_gap
-_KP6200_MA3_SITES = device_domain('audio.rules')._KP6200_MA3_SITES
-_SV130_MA3_SITES = device_domain('audio.rules')._SV130_MA3_SITES
 find_audio_transport = device_domain('audio.rules').find_audio_transport
 find_ma5_readback_candidate = device_domain('audio.rules').find_ma5_readback_candidate
 find_ma5_gpio_irq_candidate = device_domain('audio.ma5_gpio_irq').find_ma5_gpio_irq_candidate
