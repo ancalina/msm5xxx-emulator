@@ -28,9 +28,9 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
                   c80_gpio_registrars(image, controller).items()
                   if ('registrars' in controller or audio.get('grammar') == 'ma3-readback-v1'
                       or values[5] and audio.get('grammar') == 'ma3-indexed-v1')
-                  and values[4] == controller.get('rom_seed',
-                      controller.get('descriptor_file_offset')) +
-                  (72 if controller.get('status_bank_count', 2) == 2 else 88)}
+                  # The bank rows follow the parent groups; a four-group table is one word longer.
+                  and values[4] - controller.get('rom_seed', controller.get('descriptor_file_offset'))
+                  in ((72,) if controller.get('status_bank_count', 2) == 2 else (88, 92))}
     if not registrars:
         return rejected
     banks = controller.get('status_bank_count', 2)
@@ -51,6 +51,10 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
         before = call - 4
         if _words(image, before, 1) == (0xB500,):
             before -= 2
+        if callback is None:
+            # The same three moves with the callback, chosen by a branch, loaded first.
+            callback = facts.thumb_literal_value(call - 6, 2)
+            before = call - 2
         pin_word = _words(image, before, 1)
         if (callback is None or not callback & 1 or not 0 <= (callback & ~1) <= len(image) - 2 or not pin_word or
                 pin_word[0] & 0xFF00 != 0x2000 or pin_word[0] & 255 >= 48 or
@@ -62,13 +66,15 @@ def find_ma3_gpio_irq_candidate(image: bytes, controller=None) -> dict[str, obje
         # shortcut: four call levels and 192 instructions per function, extend for a proven deeper ISR ABI.
         frontier, seen = {callback & ~1}, set()
         sites = {p for values in audio.get('sites', {}).values() for p in values}
+        ports = {audio['base'], audio['base'] + audio['data_offset']}
         linked = False
         for _ in range(4):
             next_frontier = set()
             for entry in frontier - seen:
                 seen.add(entry)
                 body = facts.function(CodeAddress(entry), budget=192, stop_at_initial_return=True)
-                linked |= any(pc.address in sites for pc in body.instructions)
+                linked |= (any(pc.address in sites for pc in body.instructions) or
+                           any(access.address in ports for access in body.accesses))
                 next_frontier.update(t.address for _, t in body.calls
                     if t.isa == 'thumb' and 0 <= t.address <= len(image) - 2)
             frontier = next_frontier

@@ -2,6 +2,7 @@
 from __future__ import annotations
 import struct
 from msm5xxx_emulator.detection.arm import thumb_veneer_pointer
+from msm5xxx_emulator.detection.arm import arm_b_word_target
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.startup_layouts import late_copy_records, layouts, StartupLayoutError
 from .block import enabled_controller_layout
@@ -60,15 +61,18 @@ def copied_c80_controller(image: bytes) -> dict | None:
     facts = facts_for(image)
     bodies = []
     offset = 0
-    while (offset := image.find(struct.pack('<3H', 0xB5F0, 0x1C04, 0x1C0F), offset)) >= 0:
-        words = gpio_words(image, offset, 30)
-        if (not offset & 1 and len(words) == 30 and words[5:7] == (0x1C05, 0x2F00) and
-                words[8:14] == (0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C2C, 0xDB05) and
-                (words[20], *words[22:24]) == (0x201C, 0x4360, 0x1840) and
-                words[27:30] == (0x620F, 0xE000, 0x6147) and
-                facts.thumb_literal_value(offset + 14, 6) == default and
-                facts.thumb_literal_value(offset + 42, 1) == table):
-            bodies.append(offset)
+    while (offset := image.find(struct.pack('<2H', 0x1C04, 0x1C0F), offset)) >= 0:
+        entry = offset - 2
+        words = gpio_words(image, entry, 34)
+        # The range check branches over an assertion of either length to the row arithmetic.
+        row = 15 + (words[13] & 0xFF) if len(words) == 34 else 0
+        if (not entry & 1 and row in (20, 24) and words[0] in (0xB5F0, 0xB5F8) and words[5:7] == (0x1C05, 0x2F00) and
+                words[8:13] == (0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C2C) and words[13] >> 8 == 0xDB and
+                (words[row], *words[row + 2:row + 4]) == (0x201C, 0x4360, 0x1840) and
+                words[row + 7:row + 10] == (0x620F, 0xE000, 0x6147) and
+                facts.thumb_literal_value(entry + 14, 6) == default and
+                facts.thumb_literal_value(entry + row * 2 + 2, 1) == table):
+            bodies.append(entry)
         offset += 1
     if len(bodies) != 1:
         return None
@@ -79,6 +83,9 @@ def copied_c80_controller(image: bytes) -> dict | None:
                   (0x8848, 0x3001, 0x8048, 0x4770)}
     if len(registrars) != 1:
         return None
+    # The vectors may have a reset copy of their own.
+    vector = arm_b_word_target(struct.unpack_from('<I', image, 0x18)[0], 0x18)
+    source, target, size = next((copy[1:4] for copy in copies if copy[2] == vector), (source, target, size))
     return {'accepted': True, 'status': 0x03000C80, 'status_bank_count': 3,
             'rom_seed': seed, 'registrars': registrars, 'handler_runtime_address': 0,
             'vector_copy_source': source, 'vector_target': target, 'vector_copy_size': size}
@@ -135,11 +142,13 @@ def c80_gpio_registrars(image: bytes, controller: dict) -> dict:
             continue
         dispatcher = default + 4
         dispatch = dispatcher & ~1
-        if (gpio_words(image, dispatch, 1) != (0xB5B0,) or
-                facts.thumb_literal_value(dispatch + 2, 4) != 0x03000C80 or
-                gpio_words(image, dispatch + 4, 1) != (0x8920,) or
-                facts.thumb_literal_value(dispatch + 6, 1) != table or
-                gpio_words(image, dispatch + 8, 2) != (0x8A0A, 0x4002)):
+        head = gpio_words(image, dispatch, 6)
+        # Builds swap the registers that take the bank status and the table.
+        if (len(head) != 6 or facts.thumb_literal_value(dispatch + 2, 4) != 0x03000C80 or
+                not any((head[0], head[2], *head[4:]) == shape and
+                        facts.thumb_literal_value(dispatch + 6, pointer) == table
+                        for shape, pointer in (((0xB5B0, 0x8920, 0x8A0A, 0x4002), 1),
+                                               ((0xB5F0, 0x8921, 0x8A02, 0x400A), 0)))):
             continue
         adjacent = parent_source + (timer_index + 1) * 28 + (44 if banks == 2 else 60)
         sources = {source + table - target for _, source, target, size, _ in copies
