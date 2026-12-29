@@ -26,6 +26,7 @@ from .cursor_raster import CursorRaster
 from .packed_pair import PackedPair
 
 from .split_window import SplitWindow
+from .videocore_panels import VideocorePanels
 
 from .page_clock import PageClock
 from .linear_gram import LinearGram
@@ -75,6 +76,8 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = CompanionIndexed(*choices['companion'])
     elif choices.get('companion_window'):
         decoder._lcd_b0_source_page = CompanionWindow(*choices['companion_window'])
+    elif choices.get('videocore'):
+        decoder._lcd_b0_source_page = VideocorePanels(*choices['videocore'])
     elif choices.get('format_window'):
         decoder._lcd_b0_source_page = FormatWindow(*choices['format_window'])
     elif choices.get('paired_window'):
