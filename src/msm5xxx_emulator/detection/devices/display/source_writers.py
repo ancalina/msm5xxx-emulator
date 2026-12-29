@@ -32,19 +32,12 @@ from .format_window import find_format_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .index_window_writer import find_index_window
-from .rect_window_writer import find_rect_window
+from .panel_admission import matches_panel as _matches_panel
+from .rect_window_writer import rect_window as _rect_window
 from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
-
-
-def _matches_panel(panel, original, loaded, cfg):
-    if panel is None or (getattr(cfg, 'display_geometry_source', 'external-config') != 'auto-default'
-                         and (cfg.width, cfg.height) != (panel['width'], panel['height'])):
-        return False
-    return all(start + length <= len(loaded) and original[start:start + length] == loaded[start:start + length]
-               for start, length in panel['spans'])
 
 
 def _companion(original, loaded, cfg):
@@ -114,20 +107,6 @@ def _index_window(original, loaded, cfg):
         parameters=(('index_window', geometry),),
         claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000004),
                 ResourceClaim('address', 'source-display-writer', 0x02800000, 0x02800003)))
-
-
-def _rect_window(original, loaded, cfg):
-    """Admit the packed register panel from its full-frame refresh."""
-    panel = find_rect_window(original)
-    if not _matches_panel(panel, original, loaded, cfg):
-        return None
-    geometry = (panel['width'], panel['height'], panel['data'])
-    evidence = Evidence('display-writer', ('rect-window', *geometry),
-                        tuple(start for start, _ in panel['spans']), 'linkage')
-    return Capability('source-display-writer', (evidence.name,), (evidence,),
-        parameters=(('rect_window', geometry),),
-        claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000002),
-                ResourceClaim('address', 'source-display-writer', panel['data'], panel['data'] + 2)))
 
 
 def _companion_window(original, loaded, cfg):

@@ -9,6 +9,8 @@ import struct
 
 from msm5xxx_emulator.detection.arm import _thumb_function_start
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
+from ...capabilities import Capability, Evidence, ResourceClaim
+from .panel_admission import matches_panel
 
 PORT = 0x02000000
 DATA_OFFSETS = (0x80,)
@@ -55,3 +57,17 @@ def find_rect_window(image: bytes):
                 continue
             found[first] = dict(width=width, height=height, data=data, spans=[(first, end - first)])
     return found.popitem()[1] if len(found) == 1 else None
+
+
+def rect_window(original, loaded, cfg):
+    """Admit the packed register panel from its full-frame refresh."""
+    panel = find_rect_window(original)
+    if not matches_panel(panel, original, loaded, cfg):
+        return None
+    geometry = (panel['width'], panel['height'], panel['data'])
+    evidence = Evidence('display-writer', ('rect-window', *geometry),
+                        tuple(start for start, _ in panel['spans']), 'linkage')
+    return Capability('source-display-writer', (evidence.name,), (evidence,),
+        parameters=(('rect_window', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', 0x02000000, 0x02000002),
+                ResourceClaim('address', 'source-display-writer', panel['data'], panel['data'] + 2)))
