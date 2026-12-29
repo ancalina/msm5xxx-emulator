@@ -786,7 +786,7 @@ class DeviceStateMixin:
         self._lcd_window_raw8_separate_payload = bytearray()
         self._lcd_window_raw8_separate_qualified = False
         self._lcd_window_raw8_separate_ram = bytearray(64 * 96)
-        # The E370-class +8/+C controller packs two RGB332 pixels into one
+        # The +8/+C controller packs two RGB332 pixels into one
         # data word.  Keep it wholly separate from the ordinary 0x020/+4
         # command state: unrelated LCD traffic must not turn register 0x22
         # into a generic GRAM transfer halfway through a packed frame.

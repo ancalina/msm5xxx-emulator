@@ -962,7 +962,7 @@ class PageProtocolMixin:
             self._lcd_raw_streams[port] = stream
         stream.append(value & 0xFFFF)
         self._lcd_raw_counts[port] += 1
-        # X800-class boards use +2 as a raw RGB565 FIFO.  Preserve each
+        # The raw RGB565 FIFO uses the +2 data port.  Preserve each
         # command-delimited transfer separately so an exact 128x160 raster
         # cannot be obscured by later short register/rectangle writes.
         if port == (0x02000002, 2):
@@ -989,7 +989,7 @@ class PageProtocolMixin:
                 and len(commands) >= 3 and 0xB0 <= commands[-3] <= 0xB7
                 and commands[-2:] == (0x12, 0x00)
                 and not any(pixel > 0xFF for pixel in stream)):
-            # X150 sends 96 low-byte page words after this exact grammar.
+            # The page writer sends 96 low-byte page words after this exact grammar.
             # They are not fragments of a rolling RGB565 raster.
             stream.clear()
             self._lcd_raw_counts[port] = 0
@@ -1202,7 +1202,7 @@ class PageProtocolMixin:
                 self._set_display_geometry(
                     128, 160, source="runtime:raw-fifo"
                 )
-            # The KP8500/LP2400-style FIFO has a fixed 160x240 transfer at
+            # The portrait FIFO has a fixed 160x240 transfer at
             # an otherwise unused LCD aperture.  Its exact 38,400-pixel run
             # is sufficient proof of panel size before publishing a frame.
             elif (getattr(self.config, "display_geometry_source", "external-config")
