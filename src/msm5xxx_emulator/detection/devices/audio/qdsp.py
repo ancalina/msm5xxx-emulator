@@ -13,6 +13,8 @@ vocoder state machine waits for after the commands that lead to them.
 
 from __future__ import annotations
 
+import re
+
 from msm5xxx_emulator.detection.facts import facts_for
 
 _IRQ = "??4a01205168126989184880 7047"
@@ -33,6 +35,7 @@ _POLL_MODE = "90b5??????????49??24cf1d2937??2807d0"
 # (command 0x100) and stops it with commands of their own.
 _LATER_POLL_RESET = "90b5????????0e4ce71d3937431c0bd0"
 _LATER_POLL_CONFIG = "f8b5????????274def1d3937??2808d0"
+_LATER_POLL_CONFIG_SPLIT = "f8b5????????1d4d0d24ef1d2937??2807d0"
 _LATER_POLL_MODE = "90b5????????13490d24cf1d3937??2808d0"
 _START = "8cb5071c032000ab1880ff20013058809f806846????????002808d1"
 _ENTER = "00b5042803d0082809d1422000e04120????????002807d0022008bc1847"
@@ -48,30 +51,15 @@ _SHIFTED_POLL_MODE = "f0b5????????1b4e0d25f71d3937??2807d0"
 _SHIFTED_ENTER = "00b5042803d0082809d1422000e04120????????002808d0022008bc1847"
 _SHIFTED_IDLE = "08b5??48????????6946??????????49002088714871ca1d0e21115401300006000e0828f9db6846????????01b008bc1847"
 _SHIFTED_STOP = "08b5??48????????6946????????6846????????01b008bc1847"
+# The same hold and release for every DSP, whose descriptor the caller passes.
+_SHARED_RESET = "98b5071c4868096900244018002f06d0012f06d10121018098bc08bc18470480fae7"
 _MSM = (0x03000000, 0x04000000)
 
 
-def _pattern(mask: str) -> tuple[bytes, list[int | None]]:
-    tokens = [mask.replace(" ", "")[i:i + 2] for i in range(0, len(mask.replace(" ", "")), 2)]
-    values = [None if token == "??" else int(token, 16) for token in tokens]
-    anchor = bytearray()
-    for value in values:
-        if value is None:
-            break
-        anchor.append(value)
-    return bytes(anchor), values
-
-
 def _find(image: bytes, mask: str) -> list[int]:
-    anchor, values = _pattern(mask)
-    found, at = [], 0
-    while True:
-        at = image.find(anchor, at) if anchor else at
-        if at < 0 or at + len(values) > len(image):
-            return found
-        if not at & 1 and all(value is None or image[at + index] == value for index, value in enumerate(values)):
-            found.append(at)
-        at += 1 if anchor else 2
+    tokens = [mask.replace(" ", "")[i:i + 2] for i in range(0, len(mask.replace(" ", "")), 2)]
+    code = b"".join(b"." if token == "??" else re.escape(bytes.fromhex(token)) for token in tokens)
+    return [match.start() for match in re.finditer(b"(?=" + code + b")", image, re.S) if not match.start() & 1]
 
 
 def _unique(image: bytes, mask: str) -> int | None:
@@ -79,10 +67,16 @@ def _unique(image: bytes, mask: str) -> int | None:
     return found[0] if len(found) == 1 else None
 
 
+def _unique_form(image: bytes, *masks: str) -> int | None:
+    found = [at for mask in masks for at in _find(image, mask)]
+    return found[0] if len(found) == 1 else None
+
+
 def _later_layout(image: bytes) -> dict[str, int | None]:
     """Sites of the later vocstate; the stop command is the one its leave step calls."""
-    sites = {name: _unique(image, mask) for name, mask in (
-        ("poll_reset", _LATER_POLL_RESET), ("poll_config", _LATER_POLL_CONFIG), ("poll_mode", _LATER_POLL_MODE),
+    sites = {name: _unique_form(image, *masks) for name, *masks in (
+        ("reset", _RESET, _SHARED_RESET), ("poll_reset", _LATER_POLL_RESET, _POLL_RESET),
+        ("poll_config", _LATER_POLL_CONFIG, _LATER_POLL_CONFIG_SPLIT), ("poll_mode", _LATER_POLL_MODE, _POLL_MODE),
         ("start", _START), ("enter", _ENTER), ("leave", _LEAVE))}
     stop = None if sites["leave"] is None else facts_for(image).thumb_call_target(sites["leave"] + 0x1C)
     sites["stop"] = stop if stop in _find(image, _STOP) else None
@@ -107,7 +101,7 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
         ("state", _STATE), ("reset", _RESET), ("send", _SEND), ("config", _CONFIG), ("mode", _MODE), ("idle", _IDLE),
         ("poll_reset", _POLL_RESET), ("poll_config", _POLL_CONFIG), ("poll_mode", _POLL_MODE))}
     shifted = sites["send"] is None
-    later = shifted or sites["poll_reset"] is None
+    later = shifted or None in (sites["poll_reset"], sites["reset"])
     if shifted:
         sites["send"] = _unique(image, _SHIFTED_SEND)
         sites.update(_shifted_layout(image))
@@ -175,7 +169,8 @@ def find_qdsp_vocoder(image: bytes) -> dict[str, object] | None:
         if at is None or not words.covers(at, 4):
             return None
         constants[name] = int.from_bytes(image[at + 2:at + 4], "little")
-    config_state = image[sites["poll_config"] + (0xE if shifted else 0xC)]
+    # CMP r0, #state: one form loads another constant before it.
+    config_state = image[sites["poll_config"] + (0xC if image[sites["poll_config"] + 0xD] == 0x28 else 0xE)]
     mode_state = image[sites["poll_mode"] + 0xE]
     commands = [(config_code, config_state), (0x100 if later else mode_code, mode_state), (constants["idle"], 0xFFFF)]
     if later:

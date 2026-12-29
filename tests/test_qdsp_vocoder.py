@@ -93,6 +93,22 @@ def later_fixture(stop_code=7, mode_state=3, start_target=0x4E0, leave_target=0x
     return bytes(data)
 
 
+def shared_reset_fixture(config_state=1, second_reset=False):
+    """The later vocstate with one reset for every DSP and the earlier reset and mode polls."""
+    data = bytearray(later_fixture())
+    data[0x200:0x240] = bytes(0x40)
+    data[0x420:0x4E0] = bytes(0xC0)
+    for at, mask in ((0x200, qdsp._SHARED_RESET), (0x420, qdsp._POLL_RESET), (0x460, qdsp._LATER_POLL_CONFIG_SPLIT),
+                     (0x4A0, qdsp._POLL_MODE)):
+        place(data, at, mask)
+    if second_reset:
+        place(data, 0x700, qdsp._SHARED_RESET)
+    data[0x46E], data[0x4AE] = config_state, 3
+    for site in (0x422, 0x462, 0x4A2):
+        bl(data, site, 0x1C0)
+    return bytes(data)
+
+
 def shifted_fixture(flag=0x325, stop_code=7, config_state=1, leave_target=0x5A0, irq_target=0x100):
     """The later vocstate with a shifted buffer index and copied constant commands."""
     data = bytearray(later_fixture())
@@ -132,6 +148,12 @@ class QdspDetectorTests(unittest.TestCase):
                          'qdsp-vocoder=3078000:1a1f50c:2d2:32a:ffff:301=1;100=3;2=ffff;7=1')
         for image in (later_fixture(stop_code=2), later_fixture(mode_state=1), later_fixture(start_target=0x240),
                       later_fixture(leave_target=0x3C0), later_fixture()[:0x5B0]):
+            self.assertIsNone(qdsp.find_qdsp_vocoder(image))
+
+    def test_shared_reset_closes_the_later_layout(self):
+        self.assertEqual(qdsp.qdsp_vocoder_property(shared_reset_fixture()),
+                         'qdsp-vocoder=3078000:1a1f50c:2d2:32a:ffff:301=1;100=3;2=ffff;7=1')
+        for image in (shared_reset_fixture(config_state=3), shared_reset_fixture(second_reset=True), shared_reset_fixture()[:0x4A8]):
             self.assertIsNone(qdsp.find_qdsp_vocoder(image))
 
     def test_contract_closes_and_relocates(self):
