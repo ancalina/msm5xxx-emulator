@@ -22,13 +22,16 @@ def _matrix_input_position(self, bit: int, event_code: int | None,) -> tuple[int
             return position
     position = _evidenced_matrix_position(self, bit, event_code)
     profile = self.matrix_input_profile
+    navigation = (profile.get("navigation_events") or {}) if isinstance(profile, dict) else {}
+    if position is None and event_code is None and bit in navigation:
+        return _manual_event_position(profile, navigation[bit])
     if (position is None and event_code is None and bit in SHARED_CALL_KEY_EVENTS
             and isinstance(profile, dict) and not any(key.endswith("_mapping_status") for key in profile)):
         # Clear/send/end use the same handset event codes in every surveyed key table;
         # grammars with per-key evidence gates keep their own decision.
         # Beside a whole proven numbering, two clear cells raise the same event and the first one serves.
         return _manual_event_position(self.matrix_input_profile, SHARED_CALL_KEY_EVENTS[bit],
-                                      repeated=bit == 2 and bool(profile.get("navigation_events")))
+                                      repeated=bit == 2 and bool(navigation))
     return position if position is not None or event_code is None else _manual_event_position(self.matrix_input_profile, event_code)
 
 

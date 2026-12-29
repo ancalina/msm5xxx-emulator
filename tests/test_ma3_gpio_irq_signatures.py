@@ -65,7 +65,7 @@ def fixture(old=False, delta=0):
         'status_bank_count': 2 if old else 3, 'rom_seed': source + timer * 28,
         'registrar': parent_registrar, 'handler_file_offset': 0x800}
     audio = {'static_status': 'accepted', 'grammar': 'ma3-indexed-v1' if old else 'ma3-readback-v1',
-             'sites': {'read_0': [bus]}}
+             'base': 0x02C00000, 'data_offset': 2, 'sites': {'read_0': [bus]}}
     return image, controller, audio
 
 
@@ -96,6 +96,28 @@ def copied_fixture(target=0x1000000):
     word(body + 0x7C, default)
     word(((body + 46) & ~3) + 21 * 4, table)
     half(body + 0xA2, 0x8848, 0x3001, 0x8048, 0x4770)
+    return image, audio
+
+
+def four_group_fixture():
+    """The same parent table with four groups, a longer registrar body and the other register allocation."""
+    image, audio = copied_fixture()
+    source, body = 0x1100, 0x900
+    banks = source + 43 * 28 + 88
+    image[banks:banks + 76] = bytes(4) + image[banks:banks + 72]
+    # The reset copy also places the GPIO table.
+    for literal in (0x2C0, 0x6C4):
+        struct.pack_into('<I', image, literal, 0x1000000 + banks + 4 - 0x1000)
+    row = bytes(image[body + 40:body + 60])
+    image[body + 40:body + 68] = bytes(8) + row
+    struct.pack_into('<H', image, body, 0xB5F8)
+    struct.pack_into('<H', image, body + 26, 0xDB09)
+    struct.pack_into('<H', image, body + 50, 0x4900 | (0x980 - ((body + 54) & ~3)) // 4)
+    # LDR r0, =table and LDRH r2, [r1, #16] in place of r1 and r0.
+    struct.pack_into('<3H', image, 0x600, 0xB5F0, 0x4C00 | image[0x602], 0x8921)
+    struct.pack_into('<3H', image, 0x606, 0x4800 | image[0x606], 0x8A02, 0x400A)
+    # LDR r2, =callback; MOVS r1, #0; MOVS r0, #pin
+    struct.pack_into('<3H', image, 0x100, 0x4A00 | (0x180 - 0x104) // 4, 0x2100, 0x2017)
     return image, audio
 
 
@@ -143,6 +165,13 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
             candidate['vector_copy'][1] += 0x200000
             self.assertEqual(project(bytes(image), config, audio),
                 (None, 'ma3-audio-profile-unverified'))
+            config.ram_base = 0x1800000
+            candidate['vector_copy'][1] = config.ram_base
+            # The route's own tables must lie in that RAM too.
+            self.assertEqual(project(bytes(image), config, audio), (None, 'ma3-route-mapping-unverified'))
+            candidate['fields'] = [value + 0x800000 if 0x1000000 <= value < 0x1800000 else value
+                                   for value in candidate['fields']]
+            self.assertIsNotNone(project(bytes(image), config, audio)[0])
 
     def test_unqualified_extended_enable_coordination_stays_unchanged(self):
         image, controller, audio = fixture()
@@ -181,12 +210,57 @@ class MA3GPIOSignaturesTests(unittest.TestCase):
         self.assertEqual(result['registration_sites'], [0x106, 0x1C6])
         self.assertEqual(result['vector_copy'], [0x1000, 0x1000000, 0x900])
 
+    def test_four_group_parent_table_and_swapped_registers(self):
+        image, audio = four_group_fixture()
+        result = self.copied_route(image, audio)
+        self.assertEqual(result['status'], 'candidate')
+        self.assertEqual(result['gpio_table_source'], 0x1100 + 43 * 28 + 92)
+        self.assertEqual(result['fields'][:2], [23, 42])
+        # Bank rows, range check, dispatcher table register, contact level and pin.
+        for offset in (0x1100 + 43 * 28 + 92, 0x91A, 0x932, 0x608, 0x103, 0x104):
+            with self.subTest(offset=hex(offset)):
+                broken = bytearray(image)
+                broken[offset] ^= 0x40
+                self.assertEqual(self.copied_route(broken, audio)['status'], 'rejected')
+
+    def test_handler_may_reach_the_ports_without_a_listed_site(self):
+        image, controller, audio = fixture()
+        audio.update(sites={}, base=0x02C00000, data_offset=2)
+        # MOVS r1, #0xb0; LSLS r1, r1, #18; LDRB r0, [r1, #2]; BX lr
+        struct.pack_into('<4H', image, 0x500, 0x21B0, 0x0489, 0x7888, 0x4770)
+        self.assertEqual(self.route(image, controller, audio)['status'], 'candidate')
+        struct.pack_into('<H', image, 0x504, 0x7908)
+        self.assertEqual(self.route(image, controller, audio)['status'], 'rejected')
+
+    def test_vectors_with_their_own_copy_name_that_copy(self):
+        image, audio = copied_fixture()
+        record = (0x1000, 0x1000000, 0x900)
+        self.assertEqual(self.copied_route(image, audio)['vector_copy'], list(record))
+        vectors = (0, 0x0800, 0x1400000, 0x100, 0x1400100)
+        shared = device_domain('rex.gpio_irq').copied_c80_controller.__globals__
+        copies = [(0xC00, *record, 0x1001000), vectors]
+        # B 0x1400000 from the interrupt vector.
+        struct.pack_into('<I', image, 0x18, 0xEA000000 | (0x1400000 - 0x20) // 4)
+        with patch.dict(shared, {'_reset_copies': lambda _: copies}):
+            self.assertEqual(self.copied_route(image, audio)['vector_copy'], [0x800, 0x1400000, 0x100])
+
     def test_parent_table_tracks_the_scatter_destination(self):
         image, audio = copied_fixture(0x01004000)
         result = self.copied_route(image, audio)
         self.assertEqual(result['fields'][4], 0x01004100)
         image[0xc04] ^= 4
         self.assertEqual(self.copied_route(image, audio)['status'], 'rejected')
+
+    def test_copy_record_after_a_large_boot_region(self):
+        image, audio = copied_fixture()
+        record = bytes(image[0xC00:0xC14])
+        image[0xC00:0xC14] = bytes(20)
+        image.extend(bytes(0x40100 - len(image)))
+        for between, loop, status in ((0, 0x43192301, 'candidate'), (12, 0x43192301, 'candidate'),
+                                      (8, 0x43192301, 'rejected'), (0, 0x43192302, 'rejected')):
+            with self.subTest(between=between, loop=hex(loop)):
+                late = image + record + bytes(between) + struct.pack('<3I', loop, 0x43996001, 0x46F7C006)
+                self.assertEqual(self.copied_route(late, audio)['status'], status)
 
     def test_copied_parent_table_rejects_broken_links(self):
         # Registrar body, table literal, default callback, veneer, row and pin table.

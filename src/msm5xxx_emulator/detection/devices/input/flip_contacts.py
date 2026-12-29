@@ -46,6 +46,11 @@ _DESCRIPTOR_INIT = bytes.fromhex('084800b540680088400805d20820fff719fdff20fff716
 _DESCRIPTOR_STATE_INIT = bytes.fromhex(
     '16484068008838406721164d49014919' '0028134c09d04f73062000f041faff2000f03efa' '221c002109e000204873082000f036faff2000f033fa')
 
+# The same choice from a build that keeps the constants of both paths in registers.
+_DESCRIPTOR_REGISTER_INIT = bytes.fromhex(
+    '594840680088c007c00f5949594a012751180028554e09d04f700620fef71effff20fef71bff321c002134e0'
+    '002048700820fef713ffff20fef710ff')
+
 
 def _unique(image, pattern, anchor, size, calls, literals):
     """Match the only occurrence of a fixed instruction run and its masked sites."""
@@ -113,6 +118,12 @@ def find_fold_poll(image):
         if 0x03000000 <= port < 0x03001000:
             found.add(BoardStatusInput(port, 8, 8, "fold", "fold poll events", 1))
     return next(iter(found)) if len(found) == 1 else None
+def register_flip_init(image):
+    """Match the display task that reads the contact and arms its edge interrupt."""
+    return _unique(image, _DESCRIPTOR_REGISTER_INIT, 2, 8, (0x1c, 0x22, 0x32, 0x38),
+                   ((0, 0), (0x0a, 1), (0x0c, 2), (0x14, 6)))
+
+
 def find_descriptor_flip(image, config=None, *, display_task=False):
     """Return the flip contact read through an initialised port table, open by default."""
     if config is None:
@@ -125,6 +136,8 @@ def find_descriptor_flip(image, config=None, *, display_task=False):
             if init is None:
                 init = _unique(image, _DESCRIPTOR_STATE_INIT, 2, 8, (0x1a, 0x20, 0x30, 0x36),
                                ((0, 0), (0x0a, 5), (0x12, 4)))
+            if init is None:
+                init = register_flip_init(image)
         if init is None or len({target for offset, target in init[1].items() if offset != 0x42}) != 1:
             return None
         row = _descriptor_mmio_provenance(image, init[2][0])

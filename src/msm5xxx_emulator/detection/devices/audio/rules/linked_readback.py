@@ -1,6 +1,7 @@
 """MA3 register verification linked to leaf byte-port accessors."""
 from __future__ import annotations
 
+import re
 import struct
 from capstone import arm as a
 
@@ -8,6 +9,30 @@ from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_f
 
 
 SOURCE_CLASS = "linked-byte-port-readback-v1"
+# adds r0, r4, r7; narrow r0 to 16 bits; movs r1, #2; bl reader; narrow r0 to 8 bits
+_NARROW_READ = rb"\xe0\x19\x00\x04\x00\x0c\x02\x21.[\xf0-\xf7].[\xf8-\xff]\x00\x06\x00\x0e"
+_NARROW_VERIFIER = re.compile(
+    rb"\x90\x24\x00\x27\xfd\x43" + _NARROW_READ + rb"\x60\x28.\xd1\x01\x37\x10\x2f.\xd3"
+    rb"\xa0\x24\x00\x27" + _NARROW_READ + rb"\x3c\x28.\xd1\x01\x37\x10\x2f.\xd3"
+    rb"\xff\x24\x4b\x34\x00\x27" + _NARROW_READ + rb"\x40\x28.\xd0.{8}\x01\x37\x08\x2f.\xd3", re.S)
+
+
+def _narrow_verifiers(image):
+    """Find the three-range verifier of compilers that narrow the register number before each read."""
+    from . import _thumb_short_branch_target
+    from ..tone import find_tone_generator
+    facts = facts_for(image)
+    for match in _NARROW_VERIFIER.finditer(image):
+        start = match.start()
+        branches = {0x18: 0x58, 0x1e: 0x06, 0x36: 0x58, 0x3c: 0x24, 0x56: 0x60, 0x64: 0x44}
+        readers = {facts.thumb_call_target(start + offset) for offset in (0x0e, 0x2c, 0x4c)}
+        if (not start & 1 and len(readers) == 1 and None not in readers
+                and all(_thumb_short_branch_target(image, start + at) == start + target
+                        for at, target in branches.items())):
+            # shortcut: a phone whose tones already sound keeps them, admit both once the engine mixes the two sources.
+            if find_tone_generator(image)["static_status"] == "accepted":
+                return
+            yield start, readers.pop(), len(match[0])
 
 
 def _leaf(image, entry, delay=None):
@@ -88,17 +113,55 @@ def _shared_delay(image, entries):
     return None if not region.complete or touched else calls[0]
 
 
+def _inline_reader(image, reader):
+    """Return the port accesses of a register reader that drives the chip without accessors."""
+    facts = facts_for(image)
+    if not 0 <= reader <= len(image) - 2:
+        return None
+    region = facts.function(CodeAddress(reader), budget=256)
+    pollers = sorted({target.address for _, target in region.calls})
+    bodies = [region, *(facts.function(CodeAddress(entry), budget=64) for entry in pollers)]
+    if len(pollers) != 2 or not all(body.complete for body in bodies):
+        return None
+    ports = [[(access.address, access.operation, access.width, access.instruction.address) for access in body.accesses
+              if 0x02000000 <= access.address < 0x03000000] for body in bodies]
+    base = min((port[0] for body in ports for port in body), default=0)
+    stride = max((port[0] for port in ports[0]), default=0) - base
+    # The reader selects the register, writes its number and reads one byte back; the pollers only read the status.
+    if (stride not in (2, 4, 0x80) or not 0x02001000 <= base <= 0x02ffff00
+            or any(port[2] != 1 for body in ports for port in body)
+            or {port[:2] for port in ports[0]} != {(base, 'write'), (base + stride, 'write'), (base + stride, 'read')}
+            or sum(port[1] == 'read' for port in ports[0]) != 1
+            or any({port[:2] for port in body} != {(base, 'read')} for body in ports[1:])):
+        return None
+    sites = {}
+    for address, operation, _, site in (port for body in ports for port in body):
+        sites.setdefault(f'{operation}_{address - base}', []).append(site)
+    nor = {(pc.address, facts.decode(pc).size) for body in bodies for pc in body.instructions}
+    nor.update((literal.pool, 4) for body in bodies for literal in body.literals)
+    return {'base': base, 'data_offset': stride, 'status_pollers': pollers, 'sites': sites, 'nor_dependencies': nor}
+
+
 def find_linked_ma3_readback(image):
     from .ma3 import _thumb_readback_verifiers
     from .ma5 import _thumb_bl_targets
     facts = facts_for(image)
     found = []
-    for verifier, reader in _thumb_readback_verifiers(image):
+    verifiers = [(verifier, reader, 90) for verifier, reader in _thumb_readback_verifiers(image)]
+    for verifier, reader, verifier_size in (*verifiers, *_narrow_verifiers(image)):
         if not 0 <= reader <= len(image) - 0xdc:
             continue
         word = lambda off: struct.unpack_from("<H", image, reader + off)[0]
         if tuple(word(off) for off in (0, 2, 4, 6, 0xc, 0x14, 0x16, 0x18)) != (
                 0xb5f8, 0x1c07, 0x1c0d, 0x2003, 0x2f80, 0x2301, 0x039b, 0x429f):
+            inline = _inline_reader(image, reader)
+            if inline is not None:
+                found.append({"family": "ma3", "grammar": "ma3-readback-v1",
+                    "static_status": "accepted", "reject_reason": None,
+                    "source_class": SOURCE_CLASS, "verifier_entry": verifier, "register_reader": reader,
+                    "block_write_offsets": [], "ram_dependencies": [], **inline,
+                    "nor_dependencies": sorted(inline["nor_dependencies"] | {(verifier, verifier_size)}),
+                    "register_readback": [[0x90, 0xa0, 0x60], [0xa0, 0xb0, 0x3c], [0x14a, 0x152, 0x40]]})
             continue
         entries = {"write_0": facts.thumb_call_target(reader + 8),
                    "write_2": facts.thumb_call_target(reader + 0x84),
@@ -118,7 +181,7 @@ def find_linked_ma3_readback(image):
                 or leaves["write_0"]["kind"] != "write"
                 or leaves["write_2"]["kind"] != "write"
                 or leaves["read_2"]["kind"] != "read"
-                or stride not in (2, 4)
+                or stride not in (2, 4, 0x80)
                 or leaves["read_2"]["address"] != base + stride):
             continue
         calls = set(_thumb_bl_targets(image, reader, size))
@@ -141,7 +204,7 @@ def find_linked_ma3_readback(image):
         leaves["read_0"] = statuses[0]
         if len({leaf["entry"] for leaf in leaves.values()}) != 4:
             continue
-        nor = {(verifier, 90), (reader, size), *((poller, 0x90) for poller in pollers)}
+        nor = {(verifier, verifier_size), (reader, size), *((poller, 0x90) for poller in pollers)}
         ram = set()
         for leaf in leaves.values():
             nor.update(leaf["nor"]); ram.update(leaf["ram"])

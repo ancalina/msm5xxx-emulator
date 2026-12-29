@@ -4,7 +4,9 @@ from msm5xxx_emulator.core.board_inputs import board_properties
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection.facts import source_prefix
-from .descriptor_contacts import name_end_contact
+from .board_gpio_status import descriptor_flip_irq_source
+from .descriptor_contacts import END_CELL_NAVIGATION, accessory_beside_fold, name_end_contact
+from .descriptor_contacts import navigation_events as descriptor_navigation
 from .table_rows import table_row_property
 from .three_port_rows import three_port_row_property
 from .sparse_rows import sparse_row_property
@@ -25,6 +27,7 @@ from .fold_switch import find_fold_switch
 from .row_timer import row_timer_profile
 from .wire_boot_contact import wire_boot_contact_profile
 from .transport_projection.contacts import qemu_halfword_wire_property
+from .transport_projection.matrix import low5_end_cell
 from .latch_contacts import find_latch_contacts, navigation_events
 
 def sv130_rex_property(machine, controller_layout=None):
@@ -196,7 +199,29 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             machine += "," + _required_board_contact_property_value(fold)
             self._fold_level_only = True
             self.config.detection_notes.append("fold GPIO input: open/high default; its edge interrupt is not modelled")
-    if experimental_low5 or board_gpio_status or descriptor_contact_source_closed or rotated_contact_source_closed:
+    end_cell = low5_end_cell(detector_image, self.config, direct)
+    if end_cell:
+        events = list(direct["event_codes"])
+        events[4 * direct["rows"]] = 0x51
+        direct = self.decoder.direct_input_profile = qemu_numeric_matrix_profile({
+            **direct, "event_codes": events, "navigation_events": descriptor_navigation(events, (END_CELL_NAVIGATION,))})
+        self.decoder.direct_input_positions = self.decoder._direct_matrix_positions(direct)
+        if board_status is not None and board_status.kind == "fold" and (board_status.address, board_status.mask) == (0x03000720, 1):
+            descriptor = int(direct["descriptor_pointer"])
+            accessory = accessory_beside_fold(detector_image, int(direct["function"]), descriptor, direct["raw_enqueue"])
+            if accessory:
+                direct["fold_mask"] = 1
+                plain = "," + _required_board_contact_property_value(board_status)
+                board_status = self.config.board_status_input = BoardStatusInput(
+                    0x03000720, 1 | accessory, 1 | accessory, "fold", "descriptor fold and accessory", 1)
+                machine = machine.replace(plain, "," + _required_board_contact_property_value(board_status), 1)
+                self.config.detection_notes.append("accessory contact beside the fold released")
+            edge = descriptor_flip_irq_source(detector_image, descriptor)
+            self._fold_level_only = edge is None
+            if edge is not None:
+                machine += (f",board-status-descriptor={descriptor:x},gpio-input-edge-irq="
+                            + ":".join(f"{field:x}" for field in edge))
+    if experimental_low5 or board_gpio_status or descriptor_contact_source_closed or rotated_contact_source_closed or end_cell:
         low5_property, low5_reject = qemu_low5_matrix_property(detector_image, self.config, direct)
         if low5_property is not None:
             if "matrix-halfword-five-wires=" not in machine:
