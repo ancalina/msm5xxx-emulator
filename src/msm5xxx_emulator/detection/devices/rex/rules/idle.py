@@ -69,11 +69,11 @@ def find_rex_legacy_5ms_irq_route(image: bytes, bridge: dict[str, object], file_
         default_callback = facts_for(image).thumb_literal_value(registrar + 10, 1)
         global_slot = facts_for(image).thumb_literal_value(registrar + 30, 3)
     else:
-        if not (words[:3] == (0xB5F0, 0x1C04, 0x1C0F) and words[5:14] == (0x1C05, 0x2F00, words[7], 0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C00 | (0x1F if index ==
+        if not (words[0] in (0xB5F0, 0xB5F8) and words[1:3] == (0x1C04, 0x1C0F) and words[5:14] == (0x1C05, 0x2F00, words[7], 0xD100, 0x1C37, 0x2C00, 0xDB01, 0x2C00 | (0x1F if index ==
             0x1E else 0x2C), words[13],)):
             return None
         store = 0x630F if index == 0x1E else 0x620F
-        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26), (28, 58, 35),) if words[multiply:multiply +
+        layouts = [(multiply, descriptor_load) for multiply, descriptor_load, stores in ((21, 44, 28), (20, 42, 27), (19, 40, 26), (24, 50, 31), (28, 58, 35),) if words[multiply:multiply +
             4] == (0x201C, words[multiply + 1], 0x4360, 0x1840) and words[stores:stores + 3] == (store, 0xE000, 0x6147)]
         if len(layouts) != 1:
             return None

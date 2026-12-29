@@ -253,6 +253,24 @@ class LegacyTimerRegistrationTests(unittest.TestCase):
             struct.pack_into("<H", tighter, registrar + 42, 0x4361)
             self.assertIsNone(find_rex_legacy_5ms_irq_route(tighter, bridge))
 
+        # The same body with one more saved register and a longer assertion.
+        asserted = bytearray(compact)
+        asserted_words = list(struct.unpack_from("<56H", asserted, registrar))
+        asserted_words[0] = 0xB5F8
+        asserted_words[20:35] = (0, 0, 0, 0, 0x201C, 0x4916, 0x4360, 0x1840, 0, 0, 0, 0x630F, 0xE000, 0x6147, 0)
+        struct.pack_into("<56H", asserted, registrar, *asserted_words)
+
+        def asserted_literals(_image, position, register):
+            if register == 1 and position in (registrar + 42, registrar + 50):
+                return base if position == registrar + 50 else None
+            return compact_literals(_image, position, register)
+
+        with (_patch_literal_values(asserted_literals),
+              _patch_call_targets(targets)):
+            self.assertIsNotNone(find_rex_legacy_5ms_irq_route(asserted, bridge))
+            struct.pack_into("<H", asserted, registrar, 0xB5FC)
+            self.assertIsNone(find_rex_legacy_5ms_irq_route(asserted, bridge))
+
         newer = bytearray(compact)
         newer_handler = loop - 0x150
         struct.pack_into("<2H", newer, handler, 0, 0)
