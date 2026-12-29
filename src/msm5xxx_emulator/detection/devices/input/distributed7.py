@@ -21,6 +21,49 @@ _LID_READ = (0x44, 'a396a5bf6a5faa5e2b20ec364f5aa916d55830f6cb68b385c2a3b7dfeb63
 _LID_SCAN = (0x94, '0b40b21b0bb585ca6d71086fac776e7cf01756da9cb3503f6a344a54239537df', (2, 64, 72, 78, 84, 122, 128, 134), (12, 28, 68))
 _TIMER = (0x18, 'db59bd7e31d4d60da9b416d2bb372b1ee63bf79e336993f543bd83828c77f3a0', (4, 20), (0, 18))
 
+PORT_BASE = 0x03000660
+# Bit 23 exposes the separate service key to headless KEYS= input; it
+# does not change the shared GUI's key count or invent a branded legend.
+SEVEN_ROW_KEYS = {0: 0x5b, 1: 0x63, 2: 0x52, 3: 0x50, 4: 0x65, 5: 0x53, 6: 0x66, 8: 0x55, 9: 0x64, 10: 0x54, 23: 0x87,
+    **dict(zip(range(11, 23), b'123456789*0#'))}
+SEVEN_ROW_LABELS = {0: 'Menu', 1: 'Up', 2: 'Clear', 3: 'Call', 4: 'Left', 5: 'OK', 6: 'Right', 8: 'Volume down', 9: 'Down', 10: 'Volume up', 23:
+    'Internet/service connect', **dict(zip(range(11, 23), '123456789*0#'))}
+
+def switch_row_values(image, cases):
+    """Return (row values, shadows, locks) of row cases that each update three locked GPIO shadows."""
+    facts, row_values, shadows, locks = facts_for(image), [], set(), set()
+    for cursor in cases:
+        row, owners = [], []
+        for port, mask in zip((12, 8, 4), (0x66, 6, 0x80)):
+            lock, shadow = facts.thumb_call_target(cursor), facts.thumb_literal_value(cursor + 4, 2)
+            if lock is None or shadow is None or image[cursor + 6:cursor + 10] != bytes((mask, 0x23, 0x11, 0x78)):
+                return None
+            locks.add(lock)
+            owners.append(shadow)
+            cursor += 10
+            op = int.from_bytes(image[cursor:cursor + 2], 'little')
+            if op == 0x4319:
+                value = mask
+                cursor += 2
+            elif op == 0x4399:
+                value = 0
+                cursor += 2
+                if image[cursor + 1:cursor + 2] == b'\x23':
+                    value = image[cursor]
+                    cursor += 4  # MOVS r3,#value; ORRS r1,r3
+            else:
+                return None
+            if (facts.thumb_literal_value(cursor + 4, 2) != PORT_BASE + 0x30 or image[cursor:cursor + 4] != bytes.fromhex('11701178')
+                    or image[cursor + 6:cursor + 10] != bytes((0x30, 0x3a, 0x11, 0x70 | (port >> 2)))):
+                return None
+            row.append(value)
+            cursor += 18
+        row_values.append(row)
+        shadows.add(tuple(owners))
+    if len(shadows) != 1 or len(locks) != 1 or len({tuple(row) for row in row_values}) != len(row_values):
+        return None
+    return row_values, shadows.pop(), locks.pop()
+
 def find_seven_row_input_profile(image: bytes, load_address: int = 0):
     """Return one signature-closed electrical profile, with firmware-owned debounce."""
     if load_address != 0:
@@ -64,41 +107,11 @@ def find_seven_row_input_profile(image: bytes, load_address: int = 0):
             continue
         # The switch has seven complete protected GPIO groups. The signature
         # retains the masks and immediates; also verify all relocated owners.
-        arm_offsets = (0x126, 0x184, 0x1e2, 0x240, 0x29e, 0x2fc, 0x354)
-        row_values = []
-        consistent = True
-        for off in arm_offsets:
-            cursor, row = start + off,[]
-            for port, mask, shadow in zip((12, 8, 4), (0x66, 6, 0x80), (cl[6], cl[34], cl[60])):
-                if (facts_for(image).thumb_call_target(cursor) != lock or facts_for(image).thumb_literal_value(cursor + 4, 2) != shadow or image[cursor + 6:cursor
-                    + 10] != bytes((mask, 0x23, 0x11, 0x78))):
-                    consistent = False
-                    break
-                cursor += 10
-                op = int.from_bytes(image[cursor:cursor+2], 'little')
-                if op == 0x4319:
-                    value = mask
-                    cursor += 2
-                elif op == 0x4399:
-                    value = 0
-                    cursor += 2
-                    if image[cursor + 1] == 0x23:
-                        value = image[cursor]
-                        cursor += 4  # MOVS r3,#value; ORRS r1,r3
-                else:
-                    consistent = False
-                    break
-                if (facts_for(image).thumb_literal_value(cursor + 4, 2) != base + 0x30 or image[cursor:cursor+4] != bytes.fromhex('11701178') or image[cursor+6:cursor+10]
-                    != bytes((0x30, 0x3a, 0x11, 0x70 | (port >> 2)))):
-                    consistent = False
-                    break
-                row.append(value)
-                cursor += 18
-            if not consistent:
-                break
-            row_values.append(row)
-        if not consistent or len({tuple(row) for row in row_values}) != 7:
+        cases = [start + off for off in (0x126, 0x184, 0x1e2, 0x240, 0x29e, 0x2fc, 0x354)]
+        decoded = switch_row_values(image, cases)
+        if decoded is None or decoded[1:] != ((cl[6], cl[34], cl[60]), lock):
             continue
+        row_values = decoded[0]
         dequeues = [p - 2 for p in find_all(image, bytes.fromhex('50781178884201d100207047')) if p >= 2 and thumb_normalized_source_shape(image, p-2, _DEQUEUE)
             is not None and facts_for(image).thumb_literal_value(p-2, 2) == ring]
         timers = []
@@ -113,12 +126,6 @@ def find_seven_row_input_profile(image: bytes, load_address: int = 0):
             continue
         # Numeric legends are ASCII bytes. Functional control names are checked
         # against this scanner family's UI consumers.
-        # Bit 23 exposes the separate service key to headless KEYS= input; it
-        # does not change the shared GUI's key count or invent a branded legend.
-        mapping = {0: 0x5b, 1: 0x63, 2: 0x52, 3: 0x50, 4: 0x65, 5: 0x53, 6: 0x66, 8: 0x55, 9: 0x64, 10: 0x54, 23: 0x87, **dict(zip(range(11, 23),
-            b'123456789*0#'))}
-        labels = {0: 'Menu', 1: 'Up', 2: 'Clear', 3: 'Call', 4: 'Left', 5: 'OK', 6: 'Right', 8: 'Volume down', 9: 'Down', 10: 'Volume up', 23:
-            'Internet/service connect', **dict(zip(range(11, 23), '123456789*0#'))}
         profiles.append(dict(grammar='distributed-seven-byte-v1', function=start, family= 'distributed-filtered-byte-ring32-v1', event_sink_family='distributed-filtered-byte-ring32-v1',
             evidence='normalized-complete-scanner+row-switch+ring32+periodic-registration', register=base + 0x34, register_width=1, presence_site=start+0xe2,
             sense_site=start+0x3b4, rows=7, columns=4, sense_bits= 4, no_key=15, single_key_column_sense= [14, 13, 11, 7], gpio_ports= [dict(address=base+off,
@@ -128,9 +135,12 @@ def find_seven_row_input_profile(image: bytes, load_address: int = 0):
             clock_register=timers[0][2], period_ms=25, producer=dict(family= 'distributed-filtered-byte-ring32-v1', ring=ring, state=state, enqueue=queue,
             dequeue=dequeues[0], event_store=queue+0x50, write_index_store=queue+0x5a, read_index_store=dequeues[0]+0x18, slots=32, wrap_mask=31), lid_input=dict(address=base,
             mask=1, open_value=1, reader=lid_reader, scanner=lid, closed_flag=state+8), sideband_input=dict(address=base+0x34, mask=0x10, released_value=0x10,
-            read_site=start+0x3c, press_event=0x51), provisional_mappings={bit:dict(event=event, label=labels[bit], rule='same-image-table-and-functional-controls',
-            semantic_status= 'source-verified-functional-control') for bit,event in mapping.items() if events.count(event)==1}, unmapped_events= [],
-            extra_host_keys={23: 'Internet/service connect'},))
+            read_site=start+0x3c, press_event=0x51), provisional_mappings={bit:dict(event=event, label=SEVEN_ROW_LABELS[bit], rule='same-image-table-and-functional-controls',
+            semantic_status= 'source-verified-functional-control') for bit,event in SEVEN_ROW_KEYS.items() if events.count(event)==1}, unmapped_events= [],
+            extra_host_keys={23: SEVEN_ROW_LABELS[23]},))
     from .distributed7_compact import find_compact_seven_row_profiles
+    from .distributed7_switch import find_switched_seven_row_profiles
     profiles.extend(find_compact_seven_row_profiles(image))
+    if not profiles:
+        profiles.extend(find_switched_seven_row_profiles(image))
     return (profiles[0], 'accepted') if len(profiles) == 1 else (None, 'ambiguous' if profiles else 'not-found')
