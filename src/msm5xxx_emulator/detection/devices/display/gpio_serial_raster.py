@@ -4,8 +4,9 @@ from __future__ import annotations
 import re
 import struct
 
-from msm5xxx_emulator.detection.devices.input.descriptor import _descriptor_mmio_provenance
 from msm5xxx_emulator.detection.facts import facts_for
+
+REQUIRES = {"_descriptor_mmio_provenance": ("input.descriptor", "descriptor_mmio_provenance")}
 
 # Pack the canvas into two bits per pixel (96 by 48), send the 0x52/0x54 start
 # commands, select the panel and send 50 lines of 32 bytes.
