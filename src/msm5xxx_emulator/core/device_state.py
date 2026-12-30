@@ -441,13 +441,13 @@ class DeviceStateMixin:
                          *register_ranges[:index]]
             for other_start, other_end, other_label in conflicts:
                 if max(start, other_start) < min(end, other_end):
-                    # The explicit boot-key bit refines the stable board
+                    # A source-closed boot contact refines the stable board
                     # strap byte; its other bits retain their seeded values.
                     if (label == "board status input"
                             and other_label == "stable MSM MMIO"
                             and start == other_start == 0x0300072C
                             and end == other_end == start + 1
-                            and config.board_status_input.mask in (1, 4, 0x10)):
+                            and config.board_status_input.mask in (1, 2, 4, 0x10)):
                         from msm5xxx_emulator.detection.registry import device_domain
                         detect_input = device_domain('input.rules').find_board_status_input
                         if detect_input(available[:config.flash_size]) == config.board_status_input:
