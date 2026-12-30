@@ -1130,7 +1130,11 @@ class DisplayControllerMixin:
         the binding before processing the event. Admitted observers retain the
         complete path, since they can independently own the same aperture.
         """
-        if getattr(self._lcd_b0_source_page, "disable_fast", False):
+        page = self._lcd_b0_source_page
+        if hasattr(page, "collecting") and page.collecting(address, size):
+            self._lcd_fast_write = (address, size, page.collect)
+            return
+        if getattr(page, "disable_fast", False):
             return
         panel = self._lcd_secondary_panel
         packed_rect = ((address, size) == (0x02800080, 2)

@@ -20,6 +20,7 @@ from .companion_indexed import CompanionIndexed
 from .gram_window import GramWindow
 from .companion_window import CompanionWindow
 from .format_window import FormatWindow
+from .latch_window import LatchWindow
 from .paired_window import PairedWindow
 from .byte_register import ByteRegisterPanel
 from .cursor_raster import CursorRaster
@@ -77,6 +78,8 @@ def apply_source_plan(decoder, plan):
         decoder._lcd_b0_source_page = CompanionWindow(*choices['companion_window'])
     elif choices.get('format_window'):
         decoder._lcd_b0_source_page = FormatWindow(*choices['format_window'])
+    elif choices.get('latch_window'):
+        decoder._lcd_b0_source_page = LatchWindow(*choices['latch_window'])
     elif choices.get('paired_window'):
         decoder._lcd_b0_source_page = PairedWindow(*choices['paired_window'])
     elif choices.get('byte_register'):
