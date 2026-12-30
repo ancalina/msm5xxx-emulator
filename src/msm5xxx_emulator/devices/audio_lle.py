@@ -96,7 +96,7 @@ class _MA5FIFOReceiver:
 
 
 class AudioTransport:
-    """Normalize exact driver-site MMIO without synthesizing reads or IRQs."""
+    """Normalize audio port MMIO without synthesizing reads or IRQs."""
 
     def __init__(self, metadata: dict[str, object] | None) -> None:
         self.metadata = metadata or {
@@ -125,6 +125,13 @@ class AudioTransport:
         self.sequence = 0
         self.counts: Counter[str] = Counter()
         self.recent: deque[dict[str, int | str | bool | None]] = deque(maxlen=32)
+        self.ma5_index: int | None = None
+        self.ma5_fifo = _MA5FIFOReceiver()
+        self.ma5_registers = bytearray(0x234)
+        self.ma5_voice_ram = bytearray(0x6000)
+        self.reset_ma2()
+
+    def reset_ma2(self) -> None:
         self.ma2_bank = 0
         self.ma2_index: int | None = None
         # Index stays selected; page-0 indexes 0..5 are FIFO ports.
@@ -147,10 +154,6 @@ class AudioTransport:
             else "unsupported"
         )
         self.renderer_reject_reason: str | None = None
-        self.ma5_index: int | None = None
-        self.ma5_fifo = _MA5FIFOReceiver()
-        self.ma5_registers = bytearray(0x234)
-        self.ma5_voice_ram = bytearray(0x6000)
 
     def _site(self, kind: str, port: int, pc: int) -> bool:
         return pc in self.sites.get(f"{kind}_{port}", ())
@@ -159,6 +162,11 @@ class AudioTransport:
         if self.static_status != "accepted" or size != 1:
             return False
         port = address - self.base
+        if self.family == "ma2":
+            if self.grammar != "ma2-command-v1" or self.data_offset != 2:
+                return False
+            return (port == 0 or (port == 1 and bool(self.sites.get("write_1")))
+                    or (port == self.data_offset and self.ma2_index is not None))
         return 0 <= port <= self.data_offset and self._site("write", port, pc)
 
     def owns_read(self, pc: int, address: int, size: int) -> bool:
@@ -210,9 +218,7 @@ class AudioTransport:
         if port == 1:
             self._emit({"kind": "ma2-control", "value": value})
             return
-        if port != self.data_offset or self.ma2_index is None:
-            self.counts["unmatched-writes"] += 1
-            return
+        assert port == self.data_offset and self.ma2_index is not None
         if self.ma2_index == 0x0F:
             self.ma2_bank = value & 1
             self._emit({

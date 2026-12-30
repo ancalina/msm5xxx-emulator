@@ -108,6 +108,34 @@ class QEMUAudioTransportTests(unittest.TestCase):
             detector.assert_not_called()
             temporary.assert_not_called()
 
+    def test_ma2_replay_uses_port_and_current_index(self):
+        events = []
+        for writer in (0x100, 0x200):
+            owner = AudioMixin()
+            audio = owner.audio_transport = AudioTransport({
+                "family": "ma2", "grammar": "ma2-command-v1",
+                "static_status": "accepted", "base": 0x02080000, "data_offset": 2,
+                "sites": {"write_0": [0x100], "write_2": [0x102]},
+            })
+            transport = self.native_transport()
+            transport.decoder = owner
+            for order, (port, value) in enumerate(
+                    ((0, 15), (2, 1), (0, 34), (2, 24), (2, 25)), 1):
+                record = struct.pack("<BB2xIII", AUDIO_WRITE, 1, writer + port,
+                                     port | value << 8, order)
+                transport._replay_record(record)
+            self.assertEqual(transport.audio_stream_order, 5)
+            self.assertEqual(audio.ma2_registers[0x122], 25)
+            self.assertFalse(owner._audio_transport_owns_write(None, audio.base, 1))
+            events.append(list(audio.recent))
+            transport._replay_record(struct.pack(
+                "<BB2xIII", AUDIO_STATUS, AUDIO_STATUS_RESET, 1, 0, 0))
+            self.assertEqual((audio.ma2_bank, audio.ma2_index), (0, None))
+            transport._replay_record(struct.pack(
+                "<BB2xIII", AUDIO_WRITE, 1, writer + 2, 2, 1))
+            self.assertEqual(transport.audio_stream_status, "rejected")
+        self.assertEqual(events[0], events[1])
+
     def test_native_ma5_pcm_ignores_unclassified_mmio_write_replay(self):
         transport = self.native_transport()
         transport.decoder = SimpleNamespace(audio_transport=None)

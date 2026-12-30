@@ -2884,9 +2884,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             self.audio_stream_seen = True
             self.audio_stream_order = order
             return
-        if (port > transport.data_offset or not transport.write(
+        if (transport is None or port > transport.data_offset or not transport.write(
                 pc, transport.base + port, 1, value)):
-            self._reject_audio_stream("qemu-audio-site-mismatch")
+            self._reject_audio_stream("qemu-audio-port-mismatch")
             return
         self.audio_stream_seen = True
         self.audio_stream_order = order
@@ -2915,6 +2915,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         elif (status == AUDIO_STATUS_RESET and (order or dropped)
               and detail == 0):
             reset_epoch = order | dropped << 32
+            audio = getattr(self.decoder, "audio_transport", None)
+            if audio is not None and audio.family == "ma2":
+                audio.reset_ma2()
             with self._audio_lock:
                 self.audio_stream_seen = False
                 self.audio_stream_order = 0
