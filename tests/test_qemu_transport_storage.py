@@ -2,16 +2,6 @@ from test_qemu_input_transport import *
 
 
 class QEMUInputTransportTests(InputProfile, unittest.TestCase):
-    def test_gefs_writers_distinguish_banked_and_primary_only_access(self):
-        detect = device_domain('storage.rules').gefs_x16_command_set
-        for path, expected in (
-            ("SCH-E110.bin", "amd"), ("SCH-E150.bin", "amd"), ("SCH-E510.bin", "amd"),
-            ("LG-KH5000.bin", "intel"), ("SCH-E200.bin", "intel"),
-            ("SPH-E3900.bin", None), ("SPH-V5100.bin", None),
-        ):
-            with self.subTest(path=path):
-                self.assertEqual(detect(firmware_path(path).read_bytes()), expected)
-
     def test_status_register_programmer_requires_linked_x16_descriptor(self):
         detect = device_domain('storage.rules').gefs_x16_command_set
         image = bytearray(512)

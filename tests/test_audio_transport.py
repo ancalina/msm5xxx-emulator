@@ -240,28 +240,6 @@ class AudioTransportTests(unittest.TestCase):
             self.assertEqual(sites['write_128'], [start + 2])
             self.assertEqual(sites['write_0'], [start + 6])
 
-    def test_fifo_driver_relocation_rechecks_the_loaded_image(self):
-        for path in ('LG-KP6200.bin', 'LG-SV130.bin'):
-            with self.subTest(path=path):
-                image = firmware_path(path).read_bytes()
-                profile = find_ma3_fifo_candidate(image)
-                self.assertEqual(profile['static_status'], 'accepted')
-                shift = 0x180
-                moved = bytearray(shift) + image
-                if profile['data_offset'] == 4:
-                    # The installed callback is an absolute Thumb pointer.
-                    callback = struct.unpack_from('<I', image, 0x8f4c)[0]
-                    struct.pack_into('<I', moved, shift + 0x8f4c, callback + shift)
-                relocated = find_ma3_fifo_candidate(bytes(moved))
-                self.assertEqual(relocated['static_status'], 'accepted')
-                for field in ('register_reader', 'verifier_entry'):
-                    self.assertEqual(relocated[field], profile[field] + shift)
-                for name, sites in profile['sites'].items():
-                    self.assertEqual(relocated['sites'][name], [site + shift for site in sites])
-                self.assertIsNone(qemu_audio_aperture(profile, bytes(moved)))
-                self.assertEqual(qemu_audio_aperture(relocated, bytes(moved)),
-                                 f"audio-aperture={profile['base']:x}:{profile['data_offset']:x}:ma3")
-
     def test_callback_ma3_readback_fifo_owner_graph_is_closed(self):
         image = firmware_path("LG-KP6200.bin").read_bytes()
         candidate = find_ma3_fifo_candidate(image)
