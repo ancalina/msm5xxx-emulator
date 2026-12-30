@@ -1,5 +1,7 @@
 #include "msm5xxx-poc-internal.h"
 
+#include "msm5xxx-poc-internal.h"
+
 static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
                                            const char *reason);
 static MemTxResult msm5xxx_poc_uart_console_forward(
@@ -21,15 +23,6 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
 static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
                                                  uint64_t value, unsigned size,
                                                  MemTxAttrs attrs);
-/* split-source: 5710e13bad1d71d0 */
-
-
-static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
-                                               unsigned size);
-static void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,
-                                            uint64_t value, unsigned size);
-
-/* split-source-end: 5710e13bad1d71d0 */
 /* split-source: 1eafeec9a10ec7a3 */
 
 
@@ -138,14 +131,11 @@ static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s)
            pending <= s->uart_console_tfwr ? 1 : 0;
 }
 /* split-source-end: e0760e643fac6c4e */
-/* split-source: 62751892d6f23d09 */
+/* split-source: 17f6103aa1b1575c */
 
 
 /* The register-file dialect owns occupancy and baud-clock transitions. */
-/* split-source-end: 62751892d6f23d09 */
 
-
-/* split-source: 4a2e69fbe0828dfd */
 
 
 static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offset,
@@ -181,7 +171,7 @@ static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offs
     }
     return MEMTX_OK;
 }
-/* split-source-end: 4a2e69fbe0828dfd */
+/* split-source-end: 17f6103aa1b1575c */
 /* split-source: dc66e7ecbd2b9f02 */
 
 
@@ -280,6 +270,7 @@ reject:
     return msm5xxx_poc_uart_console_forward(s, offset, &value, size, attrs, true);
 }
 /* split-source-end: dc66e7ecbd2b9f02 */
+/* split-source: 0ec5583a6461ebc6 */
 
 
 
@@ -290,7 +281,6 @@ reject:
 
 
 
-/* split-source: 66e16cd21149b53c */
 
 
 static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
@@ -299,7 +289,7 @@ static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
 {
     return msm5xxx_poc_uart_console_read_fixed(opaque, offset, value, size, attrs);
 }
-/* split-source-end: 66e16cd21149b53c */
+/* split-source-end: 0ec5583a6461ebc6 */
 /* split-source: 24f6a9b1fa233f99 */
 
 
@@ -412,22 +402,19 @@ malformed:
                      "aligned in MSM with class 2:99, 2:dd or 1:ff");
 }
 /* split-source-end: b447ad5eebd2c4c1 */
+/* split-source: 655097e84ea4d6ef */
 
 
-/* split-source: 0ca2576cec9e1e7e */
 
 
 /* The source-qualified ready bridge already identifies these classic UART
  * aliases. Existing UART owners keep their admission and status semantics. */
-/* split-source-end: 0ca2576cec9e1e7e */
 
 
 
 
 
 
-
-/* split-source: 8b52c554f9ded250 */
 
 
 char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
@@ -451,8 +438,9 @@ char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp)
         s->uart_console_empty ? "true" : "false", s->uart_console_accepted,
         s->uart_console_last_byte, s->uart_console_reject_reason ? s->uart_console_reject_reason : "");
 }
-/* split-source-end: 8b52c554f9ded250 */
-/* split-source: 6d324af0a7fa7c8d */
+/* split-source-end: 655097e84ea4d6ef */
+/* split-source: ec0ed2533dfc7c6e */
+
 
 
 static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
@@ -467,7 +455,7 @@ static uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,
     default: return 0;
     }
 }
-/* split-source-end: 6d324af0a7fa7c8d */
+/* split-source-end: ec0ed2533dfc7c6e */
 /* split-source: abeb715faf3ae7e5 */
 
 

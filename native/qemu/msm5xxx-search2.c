@@ -521,6 +521,13 @@ static void sync_set_bits(uint8_t *message, unsigned start, unsigned width,
     }
 }
 
+uint64_t msm5xxx_sync_clock_epoch(uint64_t epoch, uint64_t frame)
+{
+    const uint64_t mask = (UINT64_C(1) << 36) - 1;
+
+    return (epoch - 3 * (frame / 3)) & mask;
+}
+
 bool msm5xxx_sync_clock_frame(const uint8_t *message, unsigned length,
                               uint64_t frame, uint64_t epoch,
                               uint16_t words[8])

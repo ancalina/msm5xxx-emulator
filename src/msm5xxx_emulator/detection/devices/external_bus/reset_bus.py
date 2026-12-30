@@ -33,6 +33,7 @@ def reset_bus(image: bytes) -> tuple[int, list[str]]:
     pcs = {p.address for p in reset.instructions if p.isa == 'arm'}
     stack = set()
     calls = set()
+    reset_blx = False
     context = None
     accesses = list(reset.accesses)
     for pc in sorted(pcs):
@@ -50,9 +51,11 @@ def reset_bus(image: bytes) -> tuple[int, list[str]]:
                 word(pc + 12) == 0xe8ac0800 and word(pc + 16) == 0xe14fb000 and
                 word(pc + 20) == 0xe8ac0800 and value <= 0xffffff00):
             context = value
-        if (following == 0xe12fff30 + reg and 0xffff0000 <= value < 0xffff3000 and
-                covered(value & 0xfffe, 4) and (value & 1 or not value & 3)):
-            calls.add(value & 0xffff)
+        if (following == 0xe12fff30 + reg and covered(value & 0xfffe, 4) and
+                (value & 1 or not value & 3)):
+            reset_blx = True
+            if 0xffff0000 <= value < 0xffff3000:
+                calls.add(value & 0xffff)
         # LDR r4, table; LDR r0,[r4],#4; CMP r0,#0; BEQ; mode switch; BLX r0.
         if (reg != 4 or following != 0xe4940004 or word(pc + 8) != 0xe3500000 or
                 word(pc + 12) >> 24 != 0x0a or pc + 28 not in pcs or
@@ -64,11 +67,15 @@ def reset_bus(image: bytes) -> tuple[int, list[str]]:
             target = word(pos)
             if target <= 0 or not covered(target & ~1, 2 if target & 1 else 4):
                 break
+            reset_blx = True
             if target & 1:
                 callback = CodeAddress(target - 1, 'thumb', 'reset', 'primary')
                 accesses.extend(facts.function(callback, budget=128).accesses)
 
-    return _windows(facts, accesses, calls, stack, context)
+    mode, options = _windows(facts, accesses, calls, stack, context)
+    if reset_blx:
+        options.append('reset-blx=on')
+    return mode, options
 
 
 def _windows(facts, accesses, calls, stack, context):
@@ -147,7 +154,10 @@ def add_reset_windows(image: bytes, properties: list[str], machine: str) -> bool
             if mode & 8:  # Existing controller mode already includes the DRAM port.
                 mode &= ~0x200
         properties.append(f'boot-inputs={mode:x}')
+    requires_armv5 = 'reset-blx=on' in options
     for option in options:
+        if option == 'reset-blx=on':
+            continue
         key = option.split('=')[0] + '='
         if key in machine or option in properties:
             continue
@@ -160,4 +170,4 @@ def add_reset_windows(image: bytes, properties: list[str], machine: str) -> bool
                     continue
         if not any(p.startswith(key) for p in properties):
             properties.append(option)
-    return any(p.startswith('boot-shadow=') for p in options)
+    return requires_armv5

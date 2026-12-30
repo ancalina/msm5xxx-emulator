@@ -1,5 +1,7 @@
 #include "msm5xxx-poc-internal.h"
 
+#include "msm5xxx-poc-internal.h"
+
 /* split-source: aee11dcd725818b6 */
 
 
@@ -87,6 +89,7 @@ static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
     msm5xxx_poc_watchdog_pulse(s, value);
 }
 /* split-source-end: 6100b247f6a84f1a */
+#include "msm5xxx-poc-internal.h"
 /* split-source: e4144a942d8785d2 */
 
 

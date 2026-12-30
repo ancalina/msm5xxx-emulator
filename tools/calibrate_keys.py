@@ -117,7 +117,7 @@ def sweep(guest, stop, check):
 def verify_end(guest, stop, codes):
     # A dedicated End contact can post to the same firmware queue. Never
     # substitute a guessed matrix location when the contact is unavailable.
-    if guest._status_key_mask(7) or guest._sideband_input_producer(7, None):
+    if guest._status_key(7) is not None or guest._sideband_input_producer(7, None) is not None:
         if not guest.can_set_key(7):
             return False
         # Scheduled keys wait for acknowledgement on the actual input

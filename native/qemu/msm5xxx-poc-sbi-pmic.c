@@ -1,5 +1,7 @@
 #include "msm5xxx-poc-internal.h"
 
+#include "msm5xxx-poc-internal.h"
+
 /* split-source: f17561f5a92e0c54 */
 
 
@@ -177,6 +179,8 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     }
 }
 /* split-source-end: ee37a4dc6f2c2ad1 */
+#include "msm5xxx-poc-internal.h"
+
 /* split-source: 92e273b806a5d66f */
 
 
@@ -325,14 +329,6 @@ const MemoryRegionOps msm5xxx_poc_sbi_a80_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 4,
 };
 /* split-source-end: 98d7e446c1e1f8a7 */
-/* split-source: 8f4b756a79f98b12 */
-
-
-typedef struct PmicPins {
-    uint16_t output, input, direction, select_port;
-    uint8_t width, data, clock, select;
-} PmicPins;
-/* split-source-end: 8f4b756a79f98b12 */
 /* split-source: f68ae399f5a2fc57 */
 
 

@@ -1,4 +1,13 @@
 #include "msm5xxx-poc-internal.h"
+
+static void msm5xxx_poc_fingers_latch(MSM5xxxPOCMachineState *s);
+static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,
+                                           uint32_t registered);
+static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s);
+static uint64_t msm5xxx_poc_decoder_init_read(void *opaque, hwaddr offset,
+                                            unsigned size);
+static void msm5xxx_poc_decoder_init_write(void *opaque, hwaddr offset,
+                                          uint64_t value, unsigned size);
 /* split-source: 40d9bba93aa55133 */
 
 static void msm5xxx_poc_legacy_search_start(MSM5xxxPOCMachineState *s);
@@ -7,7 +16,6 @@ static void msm5xxx_poc_legacy_search_start(MSM5xxxPOCMachineState *s);
 static void msm5xxx_poc_fingers_latch(MSM5xxxPOCMachineState *s);
 static bool msm5xxx_poc_tx_traffic_callback(MSM5xxxPOCMachineState *s,
                                            uint32_t registered);
-static bool msm5xxx_poc_tx_context_ready(MSM5xxxPOCMachineState *s);
 static uint64_t msm5xxx_poc_decoder_init_read(void *opaque, hwaddr offset,
                                             unsigned size);
 static void msm5xxx_poc_decoder_init_write(void *opaque, hwaddr offset,
@@ -2073,7 +2081,7 @@ static void msm5xxx_poc_decoder_register_service(MSM5xxxPOCMachineState *s,
     msm5xxx_poc_rex_irq_update(s);
 }
 /* split-source-end: 7778b20450610d64 */
-/* split-source: 8a8be983c62ac1a1 */
+/* split-source: 56f78b13fb89d0e3 */
 
 
 
@@ -2139,6 +2147,9 @@ static void msm5xxx_poc_traffic_tick(MSM5xxxPOCMachineState *s,
         }
     }
 }
+/* split-source-end: 56f78b13fb89d0e3 */
+/* split-source: 4404d348435ba65b */
+
 
 static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
 {
@@ -2228,7 +2239,7 @@ static void msm5xxx_poc_decoder_register_tick(MSM5xxxPOCMachineState *s)
     }
     timer_mod(s->decoder_init_timer, s->decoder_sync_epoch + deadline);
 }
-/* split-source-end: 8a8be983c62ac1a1 */
+/* split-source-end: 4404d348435ba65b */
 /* split-source: 6a4fba5f5b006d29 */
 
 
@@ -4234,7 +4245,7 @@ char *msm5xxx_poc_get_legacy_decoder(Object *obj, Error **errp)
     return g_strdup(MSM5XXX_POC_MACHINE(obj)->legacy_decoder_description);
 }
 /* split-source-end: 965d9e1c32e8ef94 */
-/* split-source: ff17bc065c2cb880 */
+/* split-source: 6c183a376491d7a7 */
 
 
 void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
@@ -4284,12 +4295,12 @@ void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
     memcpy(s->legacy_sync, sync, sizeof(sync));
     memcpy(s->legacy_paging, paging, sizeof(paging));
     memcpy(s->legacy_paging_lengths, lengths, sizeof(lengths));
-    s->legacy_epoch = epoch;
+    s->legacy_epoch = msm5xxx_sync_clock_epoch(epoch, s->legacy_frame);
     s->legacy_decoder_enabled = true;
     g_free(s->legacy_decoder_description);
     s->legacy_decoder_description = g_strdup(value);
 }
-/* split-source-end: ff17bc065c2cb880 */
+/* split-source-end: 6c183a376491d7a7 */
 /* split-source: 9ce0de97be6016ff */
 
 
@@ -4436,6 +4447,489 @@ bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp)
     return MSM5XXX_POC_MACHINE(obj)->decoder_register_model;
 }
 /* split-source-end: 45c0464b184c1ccf */
+
+extern const MemoryRegionOps msm5xxx_poc_legacy_rf_ops;
+void msm5xxx_poc_legacy_rf_low_edge(MSM5xxxPOCMachineState *s,
+                                         uint16_t old, uint16_t value);
+void msm5xxx_poc_legacy_decoder_tick(void *opaque);
+void msm5xxx_poc_legacy_roll_tick(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_legacy_decoder_ops;
+extern const MemoryRegionOps msm5xxx_poc_legacy_combiner_ops;
+extern const MemoryRegionOps msm5xxx_poc_sbi_ops;
+void msm5xxx_poc_sbi_a00_reset(void *opaque);
+uint64_t msm5xxx_poc_sbi_a80_read(void *opaque, hwaddr offset,
+                                        unsigned size);
+void msm5xxx_poc_sbi_a80_write(void *opaque, hwaddr offset,
+                                     uint64_t value, unsigned size);
+extern const MemoryRegionOps msm5xxx_poc_sbi_a00_ops;
+extern const MemoryRegionOps msm5xxx_poc_sbi_a80_ops;
+extern const MemoryRegionOps msm5xxx_poc_dc0_ops;
+void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
+                                        hwaddr address, uint64_t value,
+                                        unsigned size);
+void msm5xxx_poc_raw_nand_controller_reset(
+    MSM5xxxPOCMachineState *s);
+uint64_t msm5xxx_poc_raw_nand_ready_read(
+    void *opaque, hwaddr offset, unsigned size);
+void msm5xxx_poc_raw_nand_ready_write(
+    void *opaque, hwaddr offset, uint64_t value, unsigned size);
+extern const MemoryRegionOps msm5xxx_poc_raw_nand_ready_gpio_ops;
+const MemoryRegionOps *msm5xxx_poc_raw_nand_ready_ops_for(
+    const MSM5xxxPOCMachineState *s);
+extern const MemoryRegionOps msm5xxx_poc_raw_nand_command_ops;
+extern const MemoryRegionOps msm5xxx_poc_raw_nand_address_ops;
+extern const MemoryRegionOps msm5xxx_poc_raw_nand_data_ops;
+bool msm5xxx_poc_audio_packet_read(MSM5xxxPOCMachineState *s,
+                                         hwaddr address, unsigned size,
+                                         uint64_t *value);
+bool msm5xxx_poc_audio_packet_write(MSM5xxxPOCMachineState *s,
+                                          hwaddr address, uint64_t value,
+                                          unsigned size);
+extern const MemoryRegionOps msm5xxx_poc_audio_packet_ops;
+extern const MemoryRegionOps msm5xxx_poc_lcd029_ops;
+char *msm5xxx_poc_get_lcd029(Object *obj, Error **errp);
+void msm5xxx_poc_set_lcd029(Object *obj, const char *value, Error **errp);
+extern const MemoryRegionOps msm5xxx_poc_lcd_aperture_ops;
+int msm5xxx_poc_ma5_shared_lcd_port(const MSM5xxxPOCMachineState *s);
+extern const MemoryRegionOps msm5xxx_poc_ma5_shared_lcd_ops;
+bool msm5xxx_poc_intel_adjacent_valid(const MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_sharp_boot_block(const MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_sharp_primary_valid(const MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_amd_mapping_valid(const MSM5xxxPOCMachineState *s,
+                                         uint64_t ram_size);
+bool msm5xxx_poc_direct_lcd_audio_conflict(const MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_direct_lcd_reset(MSM5xxxPOCMachineState *s);
+extern const MemoryRegionOps msm5xxx_poc_direct_lcd_ops;
+extern const MemoryRegionOps msm5xxx_poc_direct_lcd_control_ops;
+extern const MemoryRegionOps msm5xxx_poc_lcd_ops;
+uint64_t msm5xxx_poc_read(void *opaque, hwaddr offset, unsigned size);
+void msm5xxx_poc_write(void *opaque, hwaddr offset,
+                              uint64_t value, unsigned size);
+void msm5xxx_poc_audio_reset(void *opaque);
+void msm5xxx_poc_small_nand_poison(MSM5xxxPOCMachineState *s,
+                                          const char *operation);
+bool msm5xxx_poc_small_nand_sync(MSM5xxxPOCMachineState *s,
+                                       uint64_t now);
+void msm5xxx_poc_small_nand_arm(MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_small_nand_reset(void *opaque);
+void msm5xxx_poc_small_nand_init(MachineState *machine,
+                                       MSM5xxxPOCMachineState *s, Error **errp);
+char *msm5xxx_poc_get_small_nand_state(Object *obj, Error **errp);
+char *msm5xxx_poc_get_small_nand(Object *obj, Error **errp);
+void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
+                                       Error **errp);
+char *msm5xxx_poc_get_nand_part(Object *obj, Error **errp);
+void msm5xxx_poc_set_nand_part(Object *obj, const char *value, Error **errp);
+bool msm5xxx_poc_boot_storage_guest(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_boot_storage_hex(const char *value, uint32_t *out,
+                                         unsigned count);
+void msm5xxx_poc_boot_keysense_reset(MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_boot_keysense_init(MachineState *machine,
+                                          MSM5xxxPOCMachineState *s,
+                                          Error **errp);
+void msm5xxx_poc_boot_contact_init(MachineState *machine,
+                                         MSM5xxxPOCMachineState *s,
+                                         Error **errp);
+char *msm5xxx_poc_get_boot_contact(Object *obj, Error **errp);
+void msm5xxx_poc_set_boot_contact(Object *obj, const char *value,
+                                        Error **errp);
+char *msm5xxx_poc_get_boot_contact_state(Object *obj, Error **errp);
+void msm5xxx_poc_gpio_lcd_init(MachineState *machine,
+                                      MSM5xxxPOCMachineState *s, Error **errp);
+char *msm5xxx_poc_get_gpio_lcd(Object *obj, Error **errp);
+void msm5xxx_poc_set_gpio_lcd(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_gpio_lcd_state(Object *obj, Error **errp);
+bool msm5xxx_poc_get_gpio728_raster(Object *obj, Error **errp);
+void msm5xxx_poc_set_gpio728_raster(Object *obj, bool value, Error **errp);
+void msm5xxx_poc_gpio728_raster_init(MachineState *machine,
+                                           MSM5xxxPOCMachineState *s);
+char *msm5xxx_poc_get_boot_keysense_release(Object *obj, Error **errp);
+void msm5xxx_poc_set_boot_keysense_release(Object *obj, const char *value,
+                                                 Error **errp);
+char *msm5xxx_poc_get_boot_keysense_state(Object *obj, Error **errp);
+char *msm5xxx_poc_get_spi_nv_source_geometry(Object *obj, Error **errp);
+void msm5xxx_poc_set_spi_nv_source_geometry(Object *obj, const char *value,
+                                                  Error **errp);
+void msm5xxx_poc_spi_nv_sync(MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_spi_nv_reset(void *opaque);
+void msm5xxx_poc_spi_nv_init(MachineState *machine,
+                                   MSM5xxxPOCMachineState *s, Error **errp);
+char *msm5xxx_poc_get_spi_nv_write_ns(Object *obj, Error **errp);
+void msm5xxx_poc_set_spi_nv_write_ns(Object *obj, const char *value,
+                                          Error **errp);
+char *msm5xxx_poc_get_spi_nv_state(Object *obj, Error **errp);
+void msm5xxx_poc_protected_reset(void *opaque);
+char *msm5xxx_poc_get_protected(Object *obj, Error **errp);
+char *msm5xxx_poc_get_protected_stats(Object *obj, Error **errp);
+void msm5xxx_poc_set_protected(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_protected_source(Object *obj, Error **errp);
+void msm5xxx_poc_set_protected_source(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_protected_bank(Object *obj, Error **errp);
+void msm5xxx_poc_set_protected_bank(Object *obj, const char *value,
+                                           Error **errp);
+void msm5xxx_poc_protected_realize(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_ram_reserved_valid(MSM5xxxPOCMachineState *s);
+char *msm5xxx_poc_get_whole_primary_x16(Object *obj, Error **errp);
+void msm5xxx_poc_set_whole_primary_x16(Object *obj, const char *value,
+                                             Error **errp);
+bool msm5xxx_poc_configure_whole_primary(MSM5xxxPOCMachineState *s,
+                                               Error **errp);
+bool msm5xxx_poc_external_uart_configuration_valid(
+    MSM5xxxPOCMachineState *s);
+extern const MemoryRegionOps msm5xxx_poc_external_uart_ops;
+extern const MemoryRegionOps msm5xxx_poc_indexed_18_ops;
+void msm5xxx_poc_indexed_18_reset(void *opaque);
+void msm5xxx_poc_external_lcd_18_window_reset(void *opaque);
+void msm5xxx_poc_external_lcd_register_reset(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_external_lcd_18_window_ops;
+extern const MemoryRegionOps msm5xxx_poc_external_lcd_ops;
+uint64_t msm5xxx_poc_gpio_input_merge(MSM5xxxPOCMachineState *s,
+                                              hwaddr address, uint64_t value,
+                                              unsigned size);
+void msm5xxx_poc_gpio_pmic_serial_reset(void *opaque);
+void msm5xxx_poc_pmic_control_init(MachineState *machine,
+                                         MSM5xxxPOCMachineState *s);
+char *msm5xxx_poc_get_pmic_control(Object *obj, Error **errp);
+void msm5xxx_poc_set_pmic_control(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_pmic_control_state(Object *obj, Error **errp);
+uint64_t msm5xxx_poc_gpio_bank_read(void *opaque, hwaddr offset,
+                                           unsigned size);
+void msm5xxx_poc_gpio_bank_write(void *opaque, hwaddr offset,
+                                        uint64_t value, unsigned size);
+extern const MemoryRegionOps msm5xxx_poc_gpio_bank_ops;
+extern const MemoryRegionOps msm5xxx_poc_experimental_status_ops;
+void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s);
+uint64_t msm5xxx_poc_boot_rex_ticks(void);
+void msm5xxx_poc_boot_rex_expired(void *opaque);
+void msm5xxx_poc_boot_rex_schedule(MSM5xxxPOCMachineState *s,
+                                          uint32_t value);
+void msm5xxx_poc_boot_legacy_reset(void *opaque);
+void msm5xxx_poc_boot_legacy_init(MachineState *machine,
+                                         MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_boot_legacy_map_reset(void *opaque);
+void msm5xxx_poc_boot_legacy_map_init(MachineState *machine,
+                                             MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_mdsp_reset(void *opaque);
+void msm5xxx_poc_mdsp_init(MachineState *machine,
+                                  MSM5xxxPOCMachineState *s);
+extern const MemoryRegionOps msm5xxx_poc_boot_events_ops;
+extern const MemoryRegionOps msm5xxx_poc_boot_presence_ops;
+extern const MemoryRegionOps msm5xxx_poc_boot_lcd_ops;
+extern const MemoryRegionOps msm5xxx_poc_boot_video_ops;
+void msm5xxx_poc_boot_nand_reset(void *opaque);
+char *msm5xxx_poc_get_mdsp_master(Object *obj, Error **errp);
+void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
+                                        Error **errp);
+char *msm5xxx_poc_get_boot_control_windows(Object *obj, Error **errp);
+void msm5xxx_poc_set_boot_control_windows(Object *obj, const char *value,
+                                          Error **errp);
+char *msm5xxx_poc_get_a80_timer_stats(Object *obj, Error **errp);
+extern const MemoryRegionOps msm5xxx_poc_boot_keys_ops;
+void msm5xxx_poc_boot_control_init(MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_boot_nand_init(MachineState *machine,
+                                       MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_external_lcd_18_data_configuration_valid(
+    MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_matrix_wires_conflict(MSM5xxxPOCMachineState *s);
+bool msm5xxx_poc_matrix_wire_board_status_descriptor_valid(
+    MSM5xxxPOCMachineState *s, uint64_t ram_start, uint64_t ram_end);
+bool msm5xxx_poc_matrix_encoded_conflict(MSM5xxxPOCMachineState *s);
+uint32_t msm5xxx_poc_upper_nor_base(const MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_init(MachineState *machine);
+bool msm5xxx_poc_get_sbi(Object *obj, Error **errp);
+bool msm5xxx_poc_get_audio_pcm(Object *obj, Error **errp);
+bool msm5xxx_poc_get_tone(Object *obj, Error **errp);
+void msm5xxx_poc_set_tone(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_tone_log(Object *obj, Error **errp);
+void msm5xxx_poc_set_tone_log(Object *obj, bool value, Error **errp);
+void msm5xxx_poc_set_audio_pcm(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_ma5_pcm_output(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma5_pcm_output(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_audio_readback(Object *obj, Error **errp);
+void msm5xxx_poc_set_audio_readback(Object *obj, bool value, Error **errp);
+char *msm5xxx_poc_get_ma5_byte_ns(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma5_byte_ns(Object *obj, const char *value,
+                                       Error **errp);
+char *msm5xxx_poc_get_ma5_clki_hz(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma5_clki_hz(Object *obj, const char *value,
+                                      Error **errp);
+char *msm5xxx_poc_get_ma5_target_rate_hz(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma5_target_rate_hz(Object *obj, const char *value,
+                                               Error **errp);
+char *msm5xxx_poc_get_ma5_irq_route(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma5_irq_route(Object *obj, const char *value,
+                                         Error **errp);
+char *msm5xxx_poc_get_ma3_gpio_irq(Object *obj, Error **errp);
+void msm5xxx_poc_set_ma3_gpio_irq(Object *obj, const char *value,
+                                          Error **errp);
+void msm5xxx_poc_set_audio_packet_sequence(Object *obj, bool value,
+                                                Error **errp);
+bool msm5xxx_poc_get_audio_packet_clear_pulse(Object *obj, Error **errp);
+void msm5xxx_poc_set_audio_packet_clear_pulse(Object *obj, bool value,
+                                                   Error **errp);
+bool msm5xxx_poc_get_sbi_a00(Object *obj, Error **errp);
+void msm5xxx_poc_set_sbi_a00(Object *obj, bool value, Error **errp);
+void msm5xxx_poc_set_sbi(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_direct_lcd(Object *obj, Error **errp);
+void msm5xxx_poc_set_direct_lcd(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_upper_x8_nor(Object *obj, Error **errp);
+void msm5xxx_poc_set_upper_x8_nor(Object *obj, bool value,
+                                         Error **errp);
+char *msm5xxx_poc_get_upper_nor_base(Object *obj, Error **errp);
+void msm5xxx_poc_set_upper_nor_base(Object *obj, const char *value,
+                                           Error **errp);
+bool msm5xxx_poc_get_upper_x16_nor(Object *obj, Error **errp);
+void msm5xxx_poc_set_upper_x16_nor(Object *obj, bool value,
+                                          Error **errp);
+bool msm5xxx_poc_get_display_native(Object *obj, Error **errp);
+void msm5xxx_poc_set_display_native(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_lcd_trace(Object *obj, Error **errp);
+void msm5xxx_poc_set_lcd_trace(Object *obj, bool value, Error **errp);
+char *msm5xxx_poc_get_lcd_trace_chardev(Object *obj, Error **errp);
+void msm5xxx_poc_set_lcd_trace_chardev(Object *obj, const char *value,
+                                               Error **errp);
+char *msm5xxx_poc_get_input_chardev(Object *obj, Error **errp);
+void msm5xxx_poc_set_input_chardev(Object *obj, const char *value,
+                                           Error **errp);
+char *msm5xxx_poc_get_audio_stream_chardev(Object *obj, Error **errp);
+void msm5xxx_poc_set_audio_stream_chardev(Object *obj,
+                                                  const char *value,
+                                                  Error **errp);
+char *msm5xxx_poc_get_fujitsu_x16_nor(Object *obj, Error **errp);
+char *msm5xxx_poc_get_primary_x16_nor(Object *obj, Error **errp);
+char *msm5xxx_poc_get_record_x16_nor(Object *obj, Error **errp);
+char *msm5xxx_poc_get_intel_x16_nor(Object *obj, Error **errp);
+char *msm5xxx_poc_get_amd_x16_nor(Object *obj, Error **errp);
+char *msm5xxx_poc_get_mapped_primary_x16_nor(Object *obj,
+                                                     Error **errp);
+char *msm5xxx_poc_get_matrix_input(Object *obj, Error **errp);
+char *msm5xxx_poc_get_board_status_input(Object *obj, Error **errp);
+char *msm5xxx_poc_get_board_status_peer(Object *obj, Error **errp);
+void msm5xxx_poc_set_board_status_peer(Object *obj, const char *value,
+                                             Error **errp);
+char *msm5xxx_poc_get_board_revision(Object *obj, Error **errp);
+void msm5xxx_poc_set_board_revision(Object *obj, const char *value,
+                                            Error **errp);
+void msm5xxx_poc_set_board_status_input(Object *obj, const char *value,
+                                                Error **errp);
+char *msm5xxx_poc_get_board_status_descriptor(Object *obj, Error **errp);
+void msm5xxx_poc_set_board_status_descriptor(Object *obj,
+                                                      const char *value,
+                                                      Error **errp);
+char *msm5xxx_poc_get_audio_aperture(Object *obj, Error **errp);
+void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
+                                            Error **errp);
+char *msm5xxx_poc_get_audio_irq_route(Object *obj, Error **errp);
+void msm5xxx_poc_set_audio_irq_route(Object *obj, const char *value,
+                                            Error **errp);
+void msm5xxx_poc_set_matrix_input(Object *obj, const char *value,
+                                          Error **errp);
+char *msm5xxx_poc_get_matrix_halfword(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_halfword_wires(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_halfword_five_wires(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_halfword(Object *obj, const char *value,
+                                             Error **errp);
+char *msm5xxx_poc_get_matrix_third_port(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_third_port(Object *obj, const char *value,
+                                              Error **errp);
+char *msm5xxx_poc_get_matrix_key_irq(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_key_irq(Object *obj, const char *value,
+                                           Error **errp);
+char *msm5xxx_poc_get_matrix_halfword_wire_registers(Object *obj,
+                                                         Error **errp);
+void msm5xxx_poc_set_matrix_halfword_wire_registers(Object *obj,
+    const char *value, Error **errp);
+void msm5xxx_poc_set_matrix_halfword_wires(Object *obj,
+    const char *value, Error **errp);
+void msm5xxx_poc_set_matrix_halfword_five_wires(Object *obj,
+    const char *value, Error **errp);
+char *msm5xxx_poc_get_matrix_encoded_ports(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_encoded_ports(Object *obj,
+                                                  const char *value,
+                                                  Error **errp);
+char *msm5xxx_poc_get_matrix_contact_input(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_contact_input(Object *obj,
+                                                       const char *value,
+                                                       Error **errp);
+char *msm5xxx_poc_get_matrix_external_wires(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_external_wires(Object *obj,
+                                                  const char *value,
+                                                  Error **errp);
+char *msm5xxx_poc_get_matrix_gpio(Object *obj, Error **errp);
+char *msm5xxx_poc_get_matrix_gpio_five_senses(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_gpio_five_senses(Object *obj, const char *value,
+                                             Error **errp);
+void msm5xxx_poc_set_matrix_gpio(Object *obj, const char *value,
+                                       Error **errp);
+void msm5xxx_poc_set_fujitsu_x16_nor(Object *obj, const char *value,
+                                             Error **errp);
+void msm5xxx_poc_set_primary_x16_nor(Object *obj, const char *value,
+                                             Error **errp);
+void msm5xxx_poc_set_record_x16_nor(Object *obj, const char *value,
+                                            Error **errp);
+void msm5xxx_poc_set_intel_x16_nor(Object *obj, const char *value,
+                                           Error **errp);
+char *msm5xxx_poc_get_intel_adjacent_nv(Object *obj, Error **errp);
+void msm5xxx_poc_set_intel_adjacent_nv(Object *obj, const char *value,
+                                             Error **errp);
+char *msm5xxx_poc_get_intel_adjacent_nv16(Object *obj, Error **errp);
+void msm5xxx_poc_set_intel_adjacent_nv16(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_sharp_primary_nv(Object *obj, Error **errp);
+void msm5xxx_poc_set_sharp_primary_nv(Object *obj, const char *value, Error **errp);
+bool msm5xxx_poc_get_amd_adjacent_nv(Object *obj, Error **errp);
+void msm5xxx_poc_set_amd_adjacent_nv(Object *obj, bool value, Error **errp);
+void msm5xxx_poc_set_amd_x16_nor(Object *obj, const char *value,
+                                         Error **errp);
+void msm5xxx_poc_set_mapped_primary_x16_nor(Object *obj,
+                                                    const char *value,
+                                                    Error **errp);
+char *msm5xxx_poc_get_rex_irq(Object *obj, Error **errp);
+void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
+                                     Error **errp);
+char *msm5xxx_poc_get_rex_static_c80(Object *obj, Error **errp);
+void msm5xxx_poc_set_rex_static_c80(Object *obj, const char *value,
+                                            Error **errp);
+char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp);
+void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp);
+void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
+                                          Error **errp);
+char *msm5xxx_poc_get_raw_nand_main(Object *obj, Error **errp);
+void msm5xxx_poc_set_raw_nand_main(Object *obj, const char *value,
+                                           Error **errp);
+char *msm5xxx_poc_get_raw_nand_ready(Object *obj, Error **errp);
+void msm5xxx_poc_set_raw_nand_ready(Object *obj, const char *value,
+                                         Error **errp);
+char *msm5xxx_poc_get_eeprom_gpio(Object *obj, Error **errp);
+void msm5xxx_poc_set_eeprom_gpio(Object *obj, const char *value,
+                                         Error **errp);
+void msm5xxx_poc_get_watchdog_register(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+void msm5xxx_poc_set_watchdog_register(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+void msm5xxx_poc_get_watchdog_mask(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+void msm5xxx_poc_set_watchdog_mask(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+void msm5xxx_poc_get_watchdog_timeout_ms(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+void msm5xxx_poc_set_watchdog_timeout_ms(Object *obj, Visitor *v,
+    const char *name, void *opaque, Error **errp);
+char *msm5xxx_poc_get_sbi_battery_input(Object *obj, Error **errp);
+void msm5xxx_poc_set_sbi_battery_input(Object *obj, const char *value,
+                                            Error **errp);
+void msm5xxx_poc_get_board_adc_value(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp);
+void msm5xxx_poc_set_board_adc_value(Object *obj, Visitor *v,
+                                             const char *name, void *opaque,
+                                             Error **errp);
+void msm5xxx_poc_set_dc0_board_adc_value(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp);
+void msm5xxx_poc_get_dc0_battery_mux(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp);
+void msm5xxx_poc_set_dc0_battery_mux(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp);
+char *msm5xxx_poc_get_memory_profile(Object *obj, Error **errp);
+void msm5xxx_poc_set_memory_profile(Object *obj, const char *value,
+                                            Error **errp);
+char *msm5xxx_poc_get_ram_reserved(Object *obj, Error **errp);
+void msm5xxx_poc_set_ram_reserved(Object *obj, const char *value,
+                                         Error **errp);
+char *msm5xxx_poc_get_searcher_register_inputs(Object *obj, Error **errp);
+void msm5xxx_poc_set_searcher_register_inputs(Object *obj, const char *value,
+                                               Error **errp);
+bool msm5xxx_poc_get_access_response_probe(Object *obj, Error **errp);
+void msm5xxx_poc_set_access_response_probe(Object *obj, bool value,
+                                                 Error **errp);
+char *msm5xxx_poc_get_access_assignment_code(Object *obj, Error **errp);
+void msm5xxx_poc_set_access_assignment_code(Object *obj, const char *value,
+                                                  Error **errp);
+char *msm5xxx_poc_get_tx_init_probe(Object *obj, Error **errp);
+void msm5xxx_poc_set_tx_init_probe(Object *obj, const char *value,
+                                        Error **errp);
+char *msm5xxx_poc_get_decoder_init_probe(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_init_probe(Object *obj, const char *value,
+                                        Error **errp);
+char *msm5xxx_poc_get_decoder_sync_source(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_sync_source(Object *obj, const char *value,
+                                               Error **errp);
+char *msm5xxx_poc_get_decoder_paging_source(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_paging_source(Object *obj, const char *value,
+                                                 Error **errp);
+char *msm5xxx_poc_get_decoder_traffic_source(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_traffic_source(Object *obj, const char *value,
+                                                 Error **errp);
+char *msm5xxx_poc_get_decoder_traffic_frame(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_traffic_frame(Object *obj, const char *value,
+                                                Error **errp);
+void msm5xxx_poc_set_decoder_traffic_response(Object *obj, const char *value,
+                                                   Error **errp);
+char *msm5xxx_poc_get_traffic_service_source(Object *obj, Error **errp);
+void msm5xxx_poc_set_traffic_service_source(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_virtual_service(Object *obj, Error **errp);
+void msm5xxx_poc_set_virtual_service(Object *obj, const char *value,
+                                             Error **errp);
+char *msm5xxx_poc_get_legacy_cdma(Object *obj, Error **errp);
+void msm5xxx_poc_set_legacy_cdma(Object *obj, const char *value,
+                                        Error **errp);
+char *msm5xxx_poc_get_legacy_search(Object *obj, Error **errp);
+void msm5xxx_poc_set_legacy_search(Object *obj, const char *value,
+                                          Error **errp);
+char *msm5xxx_poc_get_legacy_profile(Object *obj, Error **errp);
+void msm5xxx_poc_set_legacy_profile(Object *obj, const char *value,
+                                           Error **errp);
+char *msm5xxx_poc_get_legacy_decoder(Object *obj, Error **errp);
+void msm5xxx_poc_set_legacy_decoder(Object *obj, const char *value,
+                                            Error **errp);
+char *msm5xxx_poc_get_gpio_input_edge_irq(Object *obj, Error **errp);
+void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
+                                           Error **errp);
+char *get_verification_pause(Object *obj, Error **errp);
+void set_verification_pause(Object *obj, const char *value, Error **errp);
+char *get_verification_lcd_pending(Object *obj, Error **errp);
+char *msm5xxx_poc_get_searcher_register_access_summary(Object *obj,
+                                                       Error **errp);
+char *msm5xxx_poc_get_decoder_register_access_summary(Object *obj,
+                                                      Error **errp);
+void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data);
+bool msm5xxx_poc_ma3_ram_overlap_profile_valid(
+    const MSM5xxxPOCMachineState *s, uint64_t ram_size);
+bool msm5xxx_poc_get_audio_packet_sequence(Object *obj, Error **errp);
+hwaddr msm5xxx_poc_dmd_program_port_address(MSM5xxxPOCMachineState *s,
+                                             unsigned index);
+void msm5xxx_poc_dmd_program_reset(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_dmd_program_ops;
+void msm5xxx_poc_dmd_5500_complete(void *opaque);
+extern const MemoryRegionOps msm5xxx_poc_dmd_5500_start_ops;
+extern const MemoryRegionOps msm5xxx_poc_dmd_5500_completion_ops;
+extern const MemoryRegionOps msm5xxx_poc_dmd_5500_status_ops;
+bool msm5xxx_poc_get_dmd_programming(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_programming(Object *obj, bool value, Error **errp);
+bool msm5xxx_poc_get_dmd_program_readback_760(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_program_readback_760(Object *obj, bool value,
+                                               Error **errp);
+bool msm5xxx_poc_get_dmd_5500_device(Object *obj, Error **errp);
+void msm5xxx_poc_set_dmd_5500_device(Object *obj, bool value, Error **errp);
+void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
+                                                 const char *name,
+                                                 void *opaque, Error **errp);
+char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp);
+void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp);
+char *msm5xxx_poc_get_matrix_halfword_wire_sites(Object *obj, Error **errp);
+void msm5xxx_poc_set_matrix_halfword_wire_sites(Object *obj, const char *value, Error **errp);
+bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
+void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
+                                             Error **errp);
+bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
+void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
+                                            Error **errp);
+
+void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s);
+
 /* split-source: 627e55319daed45a */
 
 

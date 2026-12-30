@@ -30,55 +30,6 @@ static uint64_t msm5xxx_poc_external_intel_probe_read(void *opaque,
                                     s->external_intel_fields[3] + offset, size);
 }
 /* split-source-end: cb8cbce1930adf03 */
-
-
-/* split-source: 89d8ffd645d81313 */
-/* The page-program part answers its ID at the chip base as well as in the
- * file system window, which has its own pflash device.
- */
-static uint64_t msm5xxx_poc_page_nor_read(void *opaque, hwaddr offset, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (size == 2 && offset < 4) {
-        return offset ? s->primary_x16_nor_id1 : s->primary_x16_nor_id0;
-    }
-    return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->nor), offset, size);
-}
-/* split-source-end: 89d8ffd645d81313 */
-/* split-source: 56eab1af4e0719ce */
-
-
-static void msm5xxx_poc_page_nor_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (!offset && size == 2 && (value == 0x90 || value == 0xff)) {
-        memory_region_rom_device_set_romd(&s->nor, value == 0xff);
-    }
-}
-/* split-source-end: 56eab1af4e0719ce */
-/* split-source: ec46b15d684ea381 */
-
-
-static const MemoryRegionOps msm5xxx_poc_page_nor_ops = {
-    .read = msm5xxx_poc_page_nor_read,
-    .write = msm5xxx_poc_page_nor_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = { .min_access_size = 1, .max_access_size = 4 },
-    .impl = { .min_access_size = 1, .max_access_size = 2 },
-};
-/* split-source-end: ec46b15d684ea381 */
-/* split-source: 2a68037e7c4ff78d */
-
-
-static void msm5xxx_poc_page_nor_reset(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    memory_region_rom_device_set_romd(&s->nor, true);
-}
-/* split-source-end: 2a68037e7c4ff78d */
 /* split-source: 0613180a444ecbce */
 
 

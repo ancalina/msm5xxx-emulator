@@ -30,6 +30,24 @@ from ..core.initial_state import REGISTER_NAMES, initial_register_state
 from msm5xxx_emulator.core.constants import STABLE_MSM_MMIO
 from msm5xxx_emulator.detection import detect
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
+
+
+def _handoff_signal_memory(handoff_page, copy):
+    ranges = []
+    if handoff_page is not None:
+        ranges.append(f'{handoff_page:x}:1000')
+    if copy is not None:
+        source, target, _ = copy
+        ranges.extend((f'{source & ~0xfff:x}:1000', f'{target & ~0xfff:x}:1000'))
+    return ':'.join(ranges)
+
+
+def _boot_cpu(detector_image, irq_page, high_stack_boot, context_boot,
+              boot_events_500, handoff_page, copy, reset_blx):
+    requires_armv5 = (irq_page is not None or high_stack_boot or context_boot or
+                      boot_events_500 or handoff_page is not None or copy is not None or
+                      reset_blx or device_domain("memory.irq_boot").requires_armv5(detector_image))
+    return "arm926" if requires_armv5 else "ti925t"
 find_boot_format_nor = device_domain('storage.boot_format_nor').find_boot_format_nor
 find_high_fs_nor = device_domain('storage.high_fs_nor').find_high_fs_nor
 find_high_intel_fs_nor = device_domain('storage.high_fs_nor').find_high_intel_fs_nor
@@ -2357,11 +2375,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             elif (bootstrap_binding is None and (handoff_page is not None or copy is not None) and
                   'memory-profile=' in machine and 'signal-memory=' not in machine):
                 # shortcut: handoff SRAM power-on contents are unknown; upgrade when a retained image is supplied.
-                memory_page = handoff_page if handoff_page is not None else 0xffffd000
-                machine += f',signal-memory={memory_page:x}:1000'
+                signal_memory = _handoff_signal_memory(handoff_page, copy)
+                if signal_memory:
+                    machine += f',signal-memory={signal_memory}'
                 if copy is not None:
                     source, target, size = copy
-                    machine += f':{source & ~0xfff:x}:1000:{target & ~0xfff:x}:1000'
                     # Seed only the source. Guest stores initialize the destination.
                     part = temporary / 'boot-copy-source.raw'
                     offset = source & 0xffff
@@ -2479,9 +2497,9 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 machine += ',audio-pcm=off'
             qemu_argv = [
                     *qemu_prefix, str(qemu), "-M", machine, "-cpu",
-                    bootstrap_binding.cpu if bootstrap_binding is not None else (
-                        "arm926" if irq_page is not None or high_stack_boot or context_boot or boot_events_500 or handoff_page or reset_blx or device_domain("memory.irq_boot").requires_armv5(detector_image)
-                        else "ti925t"),
+                    bootstrap_binding.cpu if bootstrap_binding is not None else _boot_cpu(
+                        detector_image, irq_page, high_stack_boot, context_boot,
+                        boot_events_500, handoff_page, copy, reset_blx),
                     "-m", qemu_ram_argument(native_ram_size),
                     *(bootstrap_loader_args if bootstrap_binding is not None else (
                         *raw_loader_arguments(

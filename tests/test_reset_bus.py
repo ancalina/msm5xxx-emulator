@@ -4,6 +4,7 @@ import unittest
 from msm5xxx_emulator.detection.devices.external_bus.reset_bus import (
     add_reset_windows, reset_bus,
 )
+from msm5xxx_emulator.qemu.transport import _boot_cpu
 
 
 class ResetBusTest(unittest.TestCase):
@@ -66,9 +67,19 @@ class ResetBusTest(unittest.TestCase):
         struct.pack_into('<7H', self.image, 0x100, 0x4907, 0x2000, 0x6008,
                          0x4907, 0x2020, 0x8208, 0x4770)
         self.emit(0x120, 0x80001600, 0x600001a0)
-        self.assertEqual(reset_bus(bytes(self.image)), (0x40, ['standalone-boot-events=on']))
+        self.assertEqual(reset_bus(bytes(self.image)), (0x40, ['standalone-boot-events=on', 'reset-blx=on']))
+        properties = []
+        self.assertTrue(add_reset_windows(bytes(self.image), properties, 'board'))
+        self.assertEqual(properties, ['boot-inputs=40', 'standalone-boot-events=on'])
+        self.assertEqual(_boot_cpu(bytes(self.image), None, False, False, False,
+                                   None, None, True), 'arm926')
         self.emit(0x200, 0, 0x101)
         self.assertEqual(reset_bus(bytes(self.image)), (0, []))
+        self.assertFalse(add_reset_windows(bytes(self.image), [], 'board'))
+        self.assertEqual(_boot_cpu(bytes(self.image), None, False, False, False,
+                                   None, None, False), 'ti925t')
+        self.assertEqual(_boot_cpu(b'', None, False, False, False,
+                                   None, (0xffff4140, 0xffff7500, 0x24), False), 'arm926')
 
     def test_static_bus_pin_outputs_require_the_matching_store_widths(self):
         self.store(0x80001600)
@@ -102,9 +113,10 @@ class ResetBusTest(unittest.TestCase):
         struct.pack_into('<5H', self.image, 0x180, 0x4903, 0x2001, 0x6008, 0x6088, 0x4770)
         self.emit(0x190, 0x63800000)
         self.assertEqual(self.result(), (0x200, ['standalone-boot-events=on', 'boot-shadow=ram',
-                                                'signal-memory=ffff5000:1000']))
+                                                'signal-memory=ffff5000:1000', 'reset-blx=on']))
         properties = ['boot-inputs=9']
-        add_reset_windows(bytes(self.image), properties, 'board,signal-memory=ffff2000:1000')
+        self.assertTrue(add_reset_windows(bytes(self.image), properties,
+                                          'board,signal-memory=ffff2000:1000'))
         self.assertEqual(properties, ['boot-inputs=9', 'standalone-boot-events=on'])
         self.emit(0x190, 0x63800010)
         self.assertEqual(self.result()[0], 0)

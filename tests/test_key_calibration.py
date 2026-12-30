@@ -92,11 +92,12 @@ class CalibrationTests(unittest.TestCase):
 
     @patch("tools.calibrate_keys.save_calibration")
     @patch("tools.calibrate_keys.sweep")
-    @patch("tools.calibrate_keys.CalibrationGuest")
+    @patch("tools.calibrate_keys.CalibrationGuest", autospec=True)
     def test_incomplete_measurement_never_replaces_saved_calibration(self, start, scan, save):
         guest = start.return_value
-        guest.config.firmware_sha256 = "a" * 64
-        guest._status_key_mask.return_value = 0
+        guest.config = SimpleNamespace(firmware_sha256="a" * 64)
+        guest.matrix_input_profile = {}
+        guest._status_key.return_value = None
         guest._sideband_input_producer.return_value = None
         for missing in (b"1234567890P", b"1234567890Q", b"123456789PQ"):
             scan.return_value = list(missing)
@@ -106,15 +107,20 @@ class CalibrationTests(unittest.TestCase):
         self.assertTrue(calibrate(None, None, False)["cached"])
         save.assert_called_once()
 
-    def test_end_requires_observed_event_on_the_active_route(self):
-        guest = Mock()
-        guest._status_key_mask.return_value = 0
-        guest._sideband_input_producer.return_value = None
-        self.assertFalse(verify_end(guest, None, [0x50]))
-        self.assertTrue(verify_end(guest, None, [0x50, 0x51]))
-        guest._sideband_input_producer.return_value = {"event": 0x51}
-        guest.advance.side_effect = [[], [], [], [], [0x51], [0xd1]]
-        self.assertFalse(verify_end(guest, None, [0x50, 0x51]))
-        self.assertTrue(verify_end(guest, None, [0x50]))
-        self.assertEqual([c.args[2:] for c in guest.advance.call_args_list],
-                         [(((7, True),),), (((7, False),),), ()] * 2)
+    def test_end_requires_observed_event_on_matrix_and_both_status_routes(self):
+        matrix = Mock(spec=CalibrationGuest)
+        matrix._status_key.return_value = None
+        matrix._sideband_input_producer.return_value = None
+        self.assertFalse(verify_end(matrix, None, [0x50]))
+        self.assertTrue(verify_end(matrix, None, [0x50, 0x51]))
+
+        for endpoint in (0, 1):
+            with self.subTest(endpoint=endpoint):
+                guest = Mock(spec=CalibrationGuest)
+                guest._status_key.return_value = (endpoint, 0x04, 0)
+                guest._sideband_input_producer.return_value = None
+                guest.can_set_key.return_value = True
+                guest.advance.side_effect = [[], [0x51], []]
+                self.assertTrue(verify_end(guest, None, [0x50]))
+                self.assertEqual([c.args[2:] for c in guest.advance.call_args_list],
+                                 [(((7, True),),), (((7, False),),), ()])

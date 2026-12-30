@@ -10,12 +10,21 @@ from msm5xxx_emulator.detection.devices.memory.boot_shadow import (
 from msm5xxx_emulator.detection.facts import bind_facts, fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
 from msm5xxx_emulator.detection.registry import device_domain
+from msm5xxx_emulator.qemu.transport import _handoff_signal_memory
 
 context_boot_properties = device_domain("memory.boot_shadow").context_boot_properties
 has_high_handoff = device_domain("memory.boot_rules").has_high_handoff
 
 
 class BootShadowTest(unittest.TestCase):
+    def test_copy_ranges_are_only_added_with_stack_evidence(self):
+        copy = (0xffff4140, 0xffff7500, 0x24)
+        self.assertEqual(_handoff_signal_memory(None, copy),
+                         'ffff4000:1000:ffff7000:1000')
+        self.assertEqual(_handoff_signal_memory(0xffffd000, copy),
+                         'ffffd000:1000:ffff4000:1000:ffff7000:1000')
+        self.assertEqual(_handoff_signal_memory(None, None), '')
+
     def test_reset_copies_resolve_bounded_executable_low_ram(self):
         image = bytearray(0x400)
         struct.pack_into('<I', image, 0, 0xea000006)

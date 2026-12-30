@@ -12,6 +12,13 @@ static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
                                          bool write);
 static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
                                            uint8_t value);
+
+static bool msm5xxx_poc_ma3_stream_active(MSM5xxxPOCMachineState *s);
+static bool msm5xxx_poc_audio_packet_gate(MSM5xxxPOCMachineState *s,
+                                         hwaddr address, unsigned size,
+                                         bool write);
+static void msm5xxx_poc_audio_packet_reject(MSM5xxxPOCMachineState *s,
+                                           uint8_t value);
 /* split-source: de4b4c8b8bef3400 */
 
 

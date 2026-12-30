@@ -169,6 +169,26 @@ static int msm5xxx_poc_lcd_read(void) { return msm5xxx_poc_uart_read(); }
             self.assertEqual(read_native_source(root / 'msm5xxx-poc.c'),
                              'static int read(void) { return 7; }')
 
+    def test_mapped_reader_leaves_later_definitions_in_their_files(self):
+        import tempfile
+        import json
+        from native_source import read_mapped_native_source, read_native_source
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            mapped = 'static int read(void) { return 7; }\n'
+            (root / 'msm5xxx-poc.c').write_text('')
+            (root / 'msm5xxx-poc-internal.h').write_text('')
+            (root / 'msm5xxx-poc-uart.c').write_text(
+                '/* split-source: abc */\n' + mapped + '\n/* split-source-end: abc */\n'
+                'static int later(void) { return 8; }\n'
+                'MSM5XXX_POC_BLOCK(later_block)\n')
+            (root / 'msm5xxx-poc-source-map.json').write_text(json.dumps(
+                [['msm5xxx-poc-uart.c', 'abc', '']]))
+            self.assertEqual(read_mapped_native_source(root / 'msm5xxx-poc.c'), mapped)
+            source = read_native_source(root / 'msm5xxx-poc.c')
+            self.assertIn('static int later(void) { return 8; }', source)
+            self.assertIn('MSM5XXX_POC_BLOCK(later_block)', source)
+
     def test_source_reader_places_late_header_types_before_their_use(self):
         import tempfile
         import json

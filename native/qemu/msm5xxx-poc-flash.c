@@ -1,5 +1,54 @@
 #include "msm5xxx-poc-internal.h"
 
+/* split-source: 89d8ffd645d81313 */
+/* The page-program part answers its ID at the chip base as well as in the
+ * file system window, which has its own pflash device.
+ */
+static uint64_t msm5xxx_poc_page_nor_read(void *opaque, hwaddr offset, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (size == 2 && offset < 4) {
+        return offset ? s->primary_x16_nor_id1 : s->primary_x16_nor_id0;
+    }
+    return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->nor), offset, size);
+}
+/* split-source-end: 89d8ffd645d81313 */
+/* split-source: 56eab1af4e0719ce */
+
+
+static void msm5xxx_poc_page_nor_write(void *opaque, hwaddr offset, uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (!offset && size == 2 && (value == 0x90 || value == 0xff)) {
+        memory_region_rom_device_set_romd(&s->nor, value == 0xff);
+    }
+}
+/* split-source-end: 56eab1af4e0719ce */
+/* split-source: a4eb631ca988d7e4 */
+
+
+const MemoryRegionOps msm5xxx_poc_page_nor_ops = {
+    .read = msm5xxx_poc_page_nor_read,
+    .write = msm5xxx_poc_page_nor_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+    .impl = { .min_access_size = 1, .max_access_size = 2 },
+};
+/* split-source-end: a4eb631ca988d7e4 */
+/* split-source: a8f533040c2f05d1 */
+
+
+void msm5xxx_poc_page_nor_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    memory_region_rom_device_set_romd(&s->nor, true);
+}
+/* split-source-end: a8f533040c2f05d1 */
+#include "msm5xxx-poc-internal.h"
+
 /* split-source: edc8f8e8255671fe */
 
 

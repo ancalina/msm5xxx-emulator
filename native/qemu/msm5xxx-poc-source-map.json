@@ -1063,14 +1063,7 @@
   ],
   [
     "msm5xxx-poc-uart.c",
-    "62751892d6f23d09",
-    "static "
-  ],
-  "\n",
-  "\n",
-  [
-    "msm5xxx-poc-uart.c",
-    "4a2e69fbe0828dfd",
+    "17f6103aa1b1575c",
     ""
   ],
   [
@@ -1078,17 +1071,9 @@
     "dc66e7ecbd2b9f02",
     ""
   ],
-  "\n\n\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
   [
     "msm5xxx-poc-uart.c",
-    "66e16cd21149b53c",
+    "0ec5583a6461ebc6",
     ""
   ],
   [
@@ -1121,23 +1106,9 @@
     "2bc104c2ce8dcd85",
     "static "
   ],
-  "\n",
-  "\n",
   [
     "msm5xxx-poc-uart.c",
-    "0ca2576cec9e1e7e",
-    "static "
-  ],
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  "\n",
-  [
-    "msm5xxx-poc-uart.c",
-    "8b52c554f9ded250",
+    "655097e84ea4d6ef",
     "static "
   ],
   [
@@ -2310,7 +2281,12 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "8a8be983c62ac1a1",
+    "56f78b13fb89d0e3",
+    ""
+  ],
+  [
+    "msm5xxx-poc-radio-dsp.c",
+    "4404d348435ba65b",
     ""
   ],
   [
@@ -2524,24 +2500,24 @@
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-flash.c",
     "89d8ffd645d81313",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-flash.c",
     "56eab1af4e0719ce",
     ""
   ],
   [
-    "msm5xxx-poc.c",
-    "ec46b15d684ea381",
-    ""
+    "msm5xxx-poc-flash.c",
+    "a4eb631ca988d7e4",
+    "static "
   ],
   [
-    "msm5xxx-poc.c",
-    "2a68037e7c4ff78d",
-    ""
+    "msm5xxx-poc-flash.c",
+    "a8f533040c2f05d1",
+    "static "
   ],
   [
     "msm5xxx-poc.c",
@@ -3581,14 +3557,11 @@
   ],
   "\n\nstatic uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,\n                                               unsigned size);",
   "\nstatic void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,\n                                            uint64_t value, unsigned size);",
+  "\n\nstatic uint64_t msm5xxx_poc_external_uart_read(void *opaque, hwaddr offset,\n                                               unsigned size);",
+  "\nstatic void msm5xxx_poc_external_uart_write(void *opaque, hwaddr offset,\n                                            uint64_t value, unsigned size);",
   [
     "msm5xxx-poc-uart.c",
-    "5710e13bad1d71d0",
-    ""
-  ],
-  [
-    "msm5xxx-poc-uart.c",
-    "6d324af0a7fa7c8d",
+    "ec0ed2533dfc7c6e",
     ""
   ],
   [
@@ -3707,7 +3680,7 @@
     ""
   ],
   [
-    "msm5xxx-poc-sbi-pmic.c",
+    "msm5xxx-poc-internal.h",
     "8f4b756a79f98b12",
     ""
   ],
@@ -5465,7 +5438,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "ff17bc065c2cb880",
+    "6c183a376491d7a7",
     "static "
   ],
   [
