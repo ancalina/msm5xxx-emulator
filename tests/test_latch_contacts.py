@@ -44,6 +44,23 @@ class LatchContactsTest(unittest.TestCase):
         upper = contacts.find_latch_contacts(bytes(fixture(shift=12, offset=4)), matrix(), None)
         self.assertEqual(upper["fold"], {"address": 0x03000729, "mask": 8, "default": 8})
 
+    def test_a_state_byte_beside_the_pin_keeps_its_value(self):
+        def image(second=2, between=0x46C0):
+            """A closed folder counts as open while a state byte is 2, but is not reported then."""
+            code = fixture()
+            struct.pack_into("<24H", code, FOLD,
+                0xB580, 0x480F, 0x6A41, 0x8808, 0x2304, 0x4018, 0x2800, 0xD103,  # pin set: go to the second read
+                0x4A0D, 0x7950, 0x2802, 0xD109,                                  # state != 2: closed
+                0x8808, 0x08C0, 0xD204, between,                                 # pin set: opened
+                0x4A09, 0x7950, 0x2800 | second, 0xD002,                         # state == 2: no event
+                0x275F, 0xE000, 0x2760, 0xBD80)
+            struct.pack_into("<3I", code, FOLD + 0x40, TABLE, 0, 0x01000900)
+            return bytes(code)
+        self.assertEqual(contacts.find_latch_contacts(image(), matrix(), None)["fold"],
+                         {"address": 0x03000728, "mask": 4, "default": 4})
+        self.assertIsNone(contacts.find_latch_contacts(image(second=3), matrix(), None))
+        self.assertIsNone(contacts.find_latch_contacts(image(between=0x7150), matrix(), None))  # STRB r0,[r2,#5]
+
     def test_unproven_contacts_are_rejected(self):
         for name, image in (("swapped events", fixture(opened=0x60, closed=0x5F)), ("no end event", fixture(end=0x55))):
             self.assertIsNone(contacts.find_latch_contacts(bytes(image), matrix(), None), name)
