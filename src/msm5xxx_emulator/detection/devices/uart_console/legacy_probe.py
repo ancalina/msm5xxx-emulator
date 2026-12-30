@@ -5,7 +5,7 @@ import re
 import struct
 from ...arm import arm_b_target
 from .legacy_constants import HIGH_RAM_TEST_SHA256
-from .legacy_half_ff import (_FF_IRQ_RESTORE, _FF_IRQ_SAVE, _FF_SPECS, _FF_THUNK, _HalfFFUnclosed, _ff_overlap, _ff_ram, _ff_thunk, _source_thumb_shape,
+from .legacy_half_ff import (_FF_IRQ_RESTORE, _FF_IRQ_SAVE, _FF_SPECS, _FF_THUNK, _HalfFFUnclosed, _ff_overlap, _ff_ram, _ff_valid_ram_test, _ff_thunk, _source_thumb_shape,
     find_uart_console_profile)
 from .legacy_simple import _word
 
@@ -219,12 +219,14 @@ def _probe_profile(image, console, console_shape, ffcc=False):
     ram.extend((sp-56,sp) for sp in stacks)
     test=arm_literal(reset+0x48);table=test-28
     _probe_need(not test&3 and table>=0 and test+0x150<=len(image) and hashlib.sha256(image[test:test+0x150]).hexdigest()==HIGH_RAM_TEST_SHA256,'ram-test-body')
-    base,extent,stride,word,half,byte,pulse=struct.unpack_from('<7I',image,table)
-    _probe_need((base,extent,stride,word,half,byte,pulse)== (0x01000000,0x3fffff if ffcc else 0x1fffff,16, 0x55aa0f,0xaa0f,0x55,0x03000700),'ram-test-span')
+    fields = struct.unpack_from('<7I', image, table)
+    _probe_need(_ff_valid_ram_test(*fields), 'ram-test-span')
+    ram_start, extent, *_, pulse = fields
+    ram_end = ram_start + extent + 1
     for off,field in ((0,0),(0x10,8),(0x40,24),(0x6c,4),(0x80,4),(0xf4,12),(0x108,16),(0x11c,20)):
         _probe_need(arm_literal(test+off)==table+field,'ram-test-field')
     _probe_need(arm_literal(test+0x148)!=0,'ram-test-failure-return')
-    code.append((test,test+0x150));data.append((table,table+28));ram.append((base,base+extent+1))
+    code.append((test,test+0x150));data.append((table,table+28));ram.append((ram_start, ram_end))
     copy=arm_literal(reset+0x80)-1;cc,cv=_probe_shape(image,copy,'copy',ffcc)
     _probe_need(not cc and all(cv[o]==pulse for o in (2,0x3a,0x68,0xa0,0xd0,0xdc)),'copy-domain')
     copies= [];zeros= []
@@ -330,6 +332,8 @@ def _probe_profile(image, console, console_shape, ffcc=False):
         _probe_need(u32(normal+off)&mask==expect&mask,'application-body')
     for off in (4,12,24):
         sp=arm_literal(normal+off);_probe_need(not sp&3 and _ff_ram(sp-56,56),'application-stack');ram.append((sp-56,sp))
+    _probe_need(all(ram_start <= lo < hi <= ram_end for lo, hi in ram),
+                'ram-test-coverage')
     app=arm_literal(normal+32)
     app_size=6 if ffcc else 4
     _probe_need(app&1 and 0<=app-1<=len(image)-app_size,'application-thumb-entry')
