@@ -1757,7 +1757,7 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertTrue(emulator._lcd_page_column_ready)
         self.assertEqual(emulator._lcd_page_data_count, 1)
 
-    def test_x150_page_packets_do_not_join_raw_raster(self) -> None:
+    def test_word_page_packets_do_not_join_raw_raster(self) -> None:
         emulator = self._routing_emulator()
         port = (0x02000004, 2)
         for page in (2, 3):
@@ -1774,7 +1774,7 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertFalse(emulator._lcd_page_qualified)
         self.assertIsNone(emulator._lcd_page_port)
 
-    def test_e100_lowbyte_page_packets_do_not_join_raw_raster(self) -> None:
+    def test_lowbyte_page_packets_do_not_join_raw_raster(self) -> None:
         emulator = self._routing_emulator(width=128, height=160)
         port = (0x02000004, 2)
         for page in range(8):
@@ -1790,7 +1790,7 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertEqual(emulator.lcd_port_writes[(0x02000000, 1)], 24)
         self.assertEqual(emulator.lcd_port_writes[port], 768)
 
-    def test_e100_sidecar_requires_two_adjacent_rows_before_suppression(self) -> None:
+    def test_lowbyte_sidecar_requires_two_adjacent_rows_before_suppression(self) -> None:
         emulator = self._routing_emulator(width=128, height=160)
         port = (0x02000004, 2)
         for page in (0, 1):
@@ -1809,7 +1809,7 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertEqual(emulator.frame_sequence, 7)
         self.assertEqual(emulator._lcd_protocol, "parallel-2")
 
-    def test_e100_sidecar_replays_wrong_column_and_wide_word(self) -> None:
+    def test_lowbyte_sidecar_replays_wrong_column_and_wide_word(self) -> None:
         wrong_column = self._routing_emulator(width=128, height=160)
         port = (0x02000004, 2)
         for command in (0xB0, 0x10, 0x05):
@@ -1827,7 +1827,7 @@ class LCDGeometryTests(unittest.TestCase):
         self.assertEqual(wide_word._lcd_raw_counts[port], 96)
         self.assertEqual(wide_word._lcd_lowbyte_page_stage, "")
 
-    def test_e100_sidecar_replays_on_size2_base_or_other_port(self) -> None:
+    def test_lowbyte_sidecar_replays_on_size2_base_or_other_port(self) -> None:
         size2_base = self._routing_emulator(width=128, height=160)
         port = (0x02000004, 2)
         size2_base._lcd_write(None, 0, 0x02000000, 1, 0xB0, None)

@@ -19,8 +19,7 @@ _synthesized_base_accesses = device_domain('audio.rules')._synthesized_base_acce
 from msm5xxx_emulator.detection.registry import device_domain
 find_audio_transport = device_domain('audio.rules').find_audio_transport
 find_ma3_indexed_candidate = device_domain('audio.rules').find_ma3_indexed_candidate
-find_ma3_kp6200_candidate = device_domain('audio.rules').find_ma3_kp6200_candidate
-find_ma3_packetized_candidate = device_domain('audio.rules').find_ma3_packetized_candidate
+find_ma3_fifo_candidate = device_domain('audio.rules').find_ma3_fifo_candidate
 find_ma3_readback_candidate = device_domain('audio.rules').find_ma3_readback_candidate
 find_ma5_readback_candidate = device_domain('audio.rules').find_ma5_readback_candidate
 from msm5xxx_emulator.detection.arm import thumb_bl_target
@@ -228,11 +227,46 @@ class AudioTransportTests(unittest.TestCase):
             "irq_controller_candidate", {}).get("profile"),
             "byte-count-halfword-mask-v1")
 
-    def test_kp6200_ma3_readback_fifo_owner_graph_is_closed(self):
+    def test_packet_index_restore_tracks_the_loaded_data_pointer(self):
+        from msm5xxx_emulator.detection.devices.audio.rules.ma3_fifo import _packet_sites
+        for start in (0x20, 0x100):
+            image = bytearray(start + 20)
+            base = 0x02800000
+            # Load the data pointer, store a byte, subtract the stride to
+            # restore the index, then overwrite the pointer before a decoy.
+            struct.pack_into('<6H', image, start, 0x4a03, 0x7011, 0x3a80, 0x7010, 0x2200, 0x7010)
+            struct.pack_into('<I', image, start + 16, base + 128)
+            sites = _packet_sites(bytes(image), start, start + 12, base, base + 128)
+            self.assertEqual(sites['write_128'], [start + 2])
+            self.assertEqual(sites['write_0'], [start + 6])
+
+    def test_fifo_driver_relocation_rechecks_the_loaded_image(self):
+        for path in ('LG-KP6200.bin', 'LG-SV130.bin'):
+            with self.subTest(path=path):
+                image = firmware_path(path).read_bytes()
+                profile = find_ma3_fifo_candidate(image)
+                self.assertEqual(profile['static_status'], 'accepted')
+                shift = 0x180
+                moved = bytearray(shift) + image
+                if profile['data_offset'] == 4:
+                    # The installed callback is an absolute Thumb pointer.
+                    callback = struct.unpack_from('<I', image, 0x8f4c)[0]
+                    struct.pack_into('<I', moved, shift + 0x8f4c, callback + shift)
+                relocated = find_ma3_fifo_candidate(bytes(moved))
+                self.assertEqual(relocated['static_status'], 'accepted')
+                for field in ('register_reader', 'verifier_entry'):
+                    self.assertEqual(relocated[field], profile[field] + shift)
+                for name, sites in profile['sites'].items():
+                    self.assertEqual(relocated['sites'][name], [site + shift for site in sites])
+                self.assertIsNone(qemu_audio_aperture(profile, bytes(moved)))
+                self.assertEqual(qemu_audio_aperture(relocated, bytes(moved)),
+                                 f"audio-aperture={profile['base']:x}:{profile['data_offset']:x}:ma3")
+
+    def test_callback_ma3_readback_fifo_owner_graph_is_closed(self):
         image = firmware_path("LG-KP6200.bin").read_bytes()
-        candidate = find_ma3_kp6200_candidate(image)
+        candidate = find_ma3_fifo_candidate(image)
         self.assertEqual(candidate["static_status"], "accepted")
-        self.assertEqual(candidate["grammar"], "ma3-kp-readback-fifo-v1")
+        self.assertEqual(candidate["grammar"], "ma3-callback-readback-fifo-v1")
         self.assertEqual(candidate["base"], 0x02C00000)
         self.assertEqual(candidate["data_offset"], 4)
         self.assertEqual(candidate["verifier_entry"], 0xE316E)
@@ -244,37 +278,37 @@ class AudioTransportTests(unittest.TestCase):
                           "read_0": 6, "read_4": 1})
         transport = find_audio_transport(image)
         self.assertEqual(transport, candidate)
-        serialized = qemu_audio_aperture(transport)
+        serialized = qemu_audio_aperture(transport, image)
         self.assertEqual(serialized, "audio-aperture=2c00000:4:ma3")
         altered = dict(transport)
         altered["sites"] = dict(transport["sites"])
         altered["sites"]["write_4"] = list(altered["sites"]["write_4"])
         altered["sites"]["write_4"][0] ^= 2
-        self.assertIsNone(qemu_audio_aperture(altered))
+        self.assertIsNone(qemu_audio_aperture(altered, image))
 
-    def test_kp6200_ma3_profile_fails_closed_on_link_and_owner_changes(self):
+    def test_callback_ma3_profile_fails_closed_on_link_and_owner_changes(self):
         image = bytearray(firmware_path("LG-KP6200.bin").read_bytes())
-        self.assertEqual(find_ma3_kp6200_candidate(image)["static_status"],
+        self.assertEqual(find_ma3_fifo_candidate(image)["static_status"],
                          "accepted")
 
         changed = bytearray(image)
         changed[0xE3178] ^= 1
-        self.assertNotEqual(find_ma3_kp6200_candidate(changed)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(changed)["static_status"],
                             "accepted")
 
         changed = bytearray(image)
         changed[0xE22C6] = 0x00
-        self.assertNotEqual(find_ma3_kp6200_candidate(changed)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(changed)["static_status"],
                             "accepted")
 
         changed = bytearray(image)
         changed[0x8F4C:0x8F50] = b"\x00\x00\x00\x00"
-        self.assertNotEqual(find_ma3_kp6200_candidate(changed)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(changed)["static_status"],
                             "accepted")
 
-    def test_sv130_packetized_ma3_owner_graph_and_transport(self):
+    def test_packetized_ma3_owner_graph_and_transport(self):
         image = firmware_path("LG-SV130.bin").read_bytes()
-        candidate = find_ma3_packetized_candidate(image)
+        candidate = find_ma3_fifo_candidate(image)
         self.assertEqual(candidate["static_status"], "accepted")
         self.assertEqual(candidate["grammar"], "ma3-readback-fifo-v1")
         self.assertEqual(candidate["base"], 0x02800000)
@@ -283,30 +317,32 @@ class AudioTransportTests(unittest.TestCase):
         self.assertEqual(candidate["register_reader"], 0x175924)
         self.assertEqual(candidate["sites"]["read_128"], [0x175810, 0x1759D4])
         self.assertNotIn(0xAAA4, candidate["sites"]["write_0"])
+        self.assertIn(0x1758a0, candidate["sites"]["write_0"])
+        self.assertIn(0x1765bc, candidate["sites"]["write_0"])
 
         transport = find_audio_transport(image)
         self.assertEqual(transport, candidate)
-        serialized = qemu_audio_aperture(transport)
+        serialized = qemu_audio_aperture(transport, image)
         self.assertEqual(serialized, "audio-aperture=2800000:80:ma3")
 
-    def test_sv130_packetized_ma3_profile_fails_closed_on_linkage_changes(self):
+    def test_packetized_ma3_profile_fails_closed_on_linkage_changes(self):
         image = bytearray(firmware_path("LG-SV130.bin").read_bytes())
-        self.assertEqual(find_ma3_packetized_candidate(image)["static_status"],
+        self.assertEqual(find_ma3_fifo_candidate(image)["static_status"],
                          "accepted")
 
         bad = bytearray(image)
         bad[0x1767D0] ^= 1
-        self.assertNotEqual(find_ma3_packetized_candidate(bad)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(bad)["static_status"],
                             "accepted")
 
         bad = bytearray(image)
         bad[0x175982] ^= 1
-        self.assertNotEqual(find_ma3_packetized_candidate(bad)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(bad)["static_status"],
                             "accepted")
 
         bad = bytearray(image)
         bad[0x176845] ^= 0x08
-        self.assertNotEqual(find_ma3_packetized_candidate(bad)["static_status"],
+        self.assertNotEqual(find_ma3_fifo_candidate(bad)["static_status"],
                             "accepted")
         self.assertNotEqual(find_audio_transport(bad)["static_status"],
                             "accepted")

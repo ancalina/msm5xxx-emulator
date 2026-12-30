@@ -5,7 +5,7 @@ from types import SimpleNamespace as NS
 from unittest.mock import patch
 
 from msm5xxx_emulator.detection.registry import device_domain
-source = device_domain('input.sv130')
+source = device_domain('input.byte_armed_keypad')
 from msm5xxx_emulator.detection.devices.input.matrix import ASCII_KEY_EVENTS
 
 
@@ -90,7 +90,7 @@ class CopiedKeypadSourceTests(unittest.TestCase):
     def detect(self, image, config, profile):
         with patch.object(source, '_descriptor_mmio_provenance',
                           return_value={'source': 0x60, 'kind': 'validated-scatter'}):
-            return source.sv130_keypad_source(bytes(image), config, profile)
+            return source.byte_armed_keypad_source(bytes(image), config, profile)
 
     def test_relocation_and_linked_vector_restore_timer_operands(self):
         for scanner, restore, outer in ((0x400, 0x200, 0x800), (0x500, 0x100, 0xa00)):
@@ -110,9 +110,25 @@ class CopiedKeypadSourceTests(unittest.TestCase):
             self.assertFalse(self.detect(image[:0x2700], config, profile))
             self.assertFalse(self.detect(bytes(len(image)), config, profile))
 
+    def test_byte_arm_includes_the_pool_referenced_by_the_handler_exit(self):
+        from msm5xxx_emulator.detection.devices.input.machine import byte_armed_rex_property
+        image, config, profile = self.fixture()
+        route = profile['timer_bridge']['irq_route']
+        start = route['handler_file_offset']
+        route['handler_validation_size'] = 0x20
+        struct.pack_into('<H', image, start, 0x480b)  # first pool word at +0x30
+        struct.pack_into('<H', image, start + 0x20, 0x4904)  # last at +0x34
+        with patch.object(source, '_descriptor_mmio_provenance',
+                          return_value={'source': 0x60, 'kind': 'validated-scatter'}):
+            prop = byte_armed_rex_property('msm5xxx-poc', None, bytes(image), config, profile)
+            self.assertEqual(prop, 'rex-byte-armed-c80=2468:3000c80:3000c94:200:4c4b40:'
+                             '1000000:1200:1003000:3800068:38:1004000:800:3')
+            config.overlays[0].size = start - config.overlays[0].source + 0x34
+            self.assertIsNone(byte_armed_rex_property('msm5xxx-poc', None, bytes(image), config, profile))
+
     def test_serializers_and_ram_tail_follow_the_discovered_source(self):
         from msm5xxx_emulator.detection.devices.input.transport_projection.matrix import qemu_low5_matrix_property
-        from msm5xxx_emulator.detection.devices.input.transport_projection.contacts import qemu_low5_rex_c80_property, qemu_sv130_initial_ram_seed
+        from msm5xxx_emulator.detection.devices.input.transport_projection.contacts import qemu_low5_rex_c80_property, qemu_low5_initial_ram_seed
         image, config, profile = self.fixture(scanner=0x500, restore=0x100, outer=0xa00)
         matrix, error = qemu_low5_matrix_property(bytes(image), config, profile)
         self.assertIsNone(error)
@@ -135,7 +151,7 @@ class CopiedKeypadSourceTests(unittest.TestCase):
         struct.pack_into('<I', image, config.ram_image_offset, 0xea000000 | (delta & 0xffffff))
         with patch.object(source, '_descriptor_mmio_provenance',
                           return_value={'source': 0x60, 'kind': 'validated-scatter'}):
-            self.assertEqual(qemu_sv130_initial_ram_seed(bytes(image), config, profile, rex, enabled=True),
+            self.assertEqual(qemu_low5_initial_ram_seed(bytes(image), config, profile, rex, enabled=True),
                              (config.flash_size, config.ram_size, config.ram_base))
             image[config.ram_image_offset] ^= 1
-            self.assertIsNone(qemu_sv130_initial_ram_seed(bytes(image), config, profile, rex, enabled=True))
+            self.assertIsNone(qemu_low5_initial_ram_seed(bytes(image), config, profile, rex, enabled=True))

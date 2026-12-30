@@ -1,4 +1,4 @@
-"""Source-closed status inputs used by Sharp CDM-8500 startup paths."""
+"""RF-ready and panel-open inputs for boards with Sharp flash."""
 from __future__ import annotations
 from msm5xxx_emulator.detection.facts import facts_for
 import struct
@@ -73,11 +73,10 @@ def _rf_getter_candidates(image: bytes) -> list[dict]:
                 return_moves.append(at)
         if not return_moves:
             continue
-        variant = "t030-r4-r7" if preserve == 0x1C04 and result_reg == 7 else ("shared-r5-r4" if preserve == 0x1C05 and result_reg == 4 else None)
-        if variant is None:
+        if (preserve, result_reg) not in ((0x1C04, 7), (0x1C05, 4)):
             continue
         candidates.append({"entry": entry, "load": literal_load, "status_literal": ((literal_load + 4) & ~3) + (_half(image, literal_load) & 0xFF) * 4, "branch":
-            branch, "result_register": result_reg, "variant": variant})
+            branch, "result_register": result_reg})
     return candidates
 
 def _thumb_calls_to(image: bytes, target: int) -> list[int]:
@@ -214,7 +213,7 @@ def _lid_candidates(image: bytes, flash_size: int) -> list[dict]:
     return found
 
 def find_sharp_board_status_profile(image: bytes, flash_size: int, ram_base: int, ram_size: int) -> tuple[dict | None, str]:
-    """Recognize the RF-ready and panel-open status paths in Sharp CDM images.
+    """Recognize the RF-ready and panel-open status paths on boards with Sharp flash.
 
     Admission requires the independently closed Sharp LCD and EFS source
     profiles. The returned bits are hardware inputs; filenames and hashes are
@@ -238,7 +237,7 @@ def find_sharp_board_status_profile(image: bytes, flash_size: int, ram_base: int
     if len(rf_matches) > 1 or len(lid_matches) > 1:
         return None, "sharp-board-status-source-ambiguous"
     rf = None
-    if len(rf_matches) == 1 and rf_matches[0][0]["variant"] == "t030-r4-r7":
+    if len(rf_matches) == 1 and rf_matches[0][0]["result_register"] == 7:
         getter, init = rf_matches[0]
         rf = {"address": _RF_ADDRESS, "mask": 1, "default": 1, "getter": getter["entry"], "initializer": init["initializer"], "status_literal": getter["status_literal"],
             "first_call": init["first_call"], "second_call": init["second_call"], "failure_value_site": init["failure_value_site"]}
@@ -249,7 +248,7 @@ def find_sharp_board_status_profile(image: bytes, flash_size: int, ram_base: int
             "descriptor_source": match["descriptor_source"], "event_pair": match["event_pair"], "event_wrapper": match["event_wrapper"]}
     if rf is None and lid is None:
         return None, "sharp-board-status-paths-not-matched"
-    return {"signature": "sharp-cdm-board-status-v1", "rf": rf, "lid": lid, "lcd_source": page, "efs_source": efs}, "accepted-sharp-cdm-board-status"
+    return {"signature": "sharp-board-status-v1", "rf": rf, "lid": lid, "lcd_source": page, "efs_source": efs}, "accepted-sharp-board-status"
 
 # Required evidence providers are bound by registry discovery.
 REQUIRES = {'find_byte_lane_page_profile': ('display.byte_lane_page', 'find_byte_lane_page_profile')}

@@ -14,7 +14,7 @@ REQUIRES = {
 }
 
 
-def sv130_keypad_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
+def byte_armed_keypad_source(image: bytes, config: object, profile: dict[str, object] | None) -> bool:
     """Verify the scanner, restore helper, timer and copied vector as one source."""
     image = source_prefix(image, getattr(config, "flash_size", len(image)))
     if (profile is None or getattr(config, 'board_status_input', None) is not None

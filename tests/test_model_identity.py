@@ -13,6 +13,13 @@ embedded_model_scores = device_domain('identity.model').embedded_model_scores
 verified_embedded_model = device_domain('identity.model').verified_embedded_model
 from corpus import FIRMWARE_ROOT
 
+# Exercise the product grammars with synthetic serials.
+PRODUCT_CODE = "AB123"
+PRODUCT = f"LG-{PRODUCT_CODE}"
+OTHER = f"LG-{PRODUCT_CODE[:2]}456"
+OVERRIDE = "TEST-OVERRIDE"
+MISLEADING_PATH = "unrelated-product.bin"
+
 
 def _body():
     return snippet("test_model_identity", "product_constructor")
@@ -20,7 +27,7 @@ def _allocator():
     return snippet("test_model_identity", "product_allocator")
 
 
-def fixture(start=0x100, *, at_product=b'LG-AB123', company=b'LG ELECTRONICS CO. LTD'):
+def fixture(start=0x100, *, at_product=PRODUCT.encode(), company=b'LG ELECTRONICS CO. LTD'):
     raw = bytearray(b'\xff' * (start + 0x600))
     raw[start:start + len(_body())] = _body()
     model = (start + 0xBB) & ~3
@@ -43,7 +50,7 @@ def fixture(start=0x100, *, at_product=b'LG-AB123', company=b'LG ELECTRONICS CO.
         struct.pack_into('<H', raw, start + offset, 0xA100 | ((target - pc) // 4))
     pc = (start + 0x4E + 4) & ~3
     struct.pack_into('<H', raw, start + 0x4E, 0x4900 | ((literal - pc) // 4))
-    raw[model:model + 6] = b'AB123\0'
+    raw[model:model + 6] = PRODUCT_CODE.encode() + b'\0'
     raw[vendor:vendor + len(company) + 1] = company + b'\0'
     raw[locale:locale + 3] = b'en\0'
     struct.pack_into('<I', raw, literal, 0xFFFF)
@@ -54,13 +61,14 @@ def fixture(start=0x100, *, at_product=b'LG-AB123', company=b'LG ELECTRONICS CO.
 
 class ModelIdentityTests(unittest.TestCase):
     def test_manufacturer_record_needs_separate_version_record(self):
-        record = b"CDM9999\0UTStarcom Incorporated\0"
+        serial = 9999
+        record = f"CDM{serial}\0UTStarcom Incorporated\0".encode()
         version = b"UTStarcom Incorporated\0S/W VER:"
         raw = record + b"\xff" * 0x2000 + version
         notes = []
-        self.assertEqual(detect_model(raw, Path("anything.bin"), notes=notes), "CDM-9999")
+        self.assertEqual(detect_model(raw, Path("anything.bin"), notes=notes), f"CDM-{serial}")
         self.assertTrue(any("manufacturer-cdm" in note and "0x0" in note for note in notes))
-        self.assertIsNone(detect_model(record, Path("CDM9999.bin")))
+        self.assertIsNone(detect_model(record, Path(f"CDM{serial}.bin")))
 
     def test_product_label_survives_renaming(self):
         image = firmware_path("Motorola-V741.bin").read_bytes()
@@ -71,18 +79,20 @@ class ModelIdentityTests(unittest.TestCase):
     def test_close_conflicting_evidence_is_unknown(self):
         notes = []
         self.assertIsNone(detect_model(b"", Path("unrelated.bin"),
-                                       {"LG-AB123": 8, "LG-CD456": 6}, notes=notes))
+                                       {PRODUCT: 8, OTHER: 6}, notes=notes))
         self.assertIn("model-evidence conflict", notes)
 
     def test_mobiletype_repeated_identity_and_conflict(self):
         raw = bytearray(b"\xff" * 0x4000)
-        raw[0x100:0x100 + len(b"m_MobileType: LG-KP2006;FW")] = b"m_MobileType: LG-KP2006;FW"
-        raw[0x1100:0x1109] = b"LG-KP2006"
-        raw[0x2100:0x2109] = b"LG-KP2006"
+        product = f"LG-ZZ{1234}"
+        record = f"m_MobileType: {product};FW".encode()
+        raw[0x100:0x100 + len(record)] = record
+        for offset in (0x1100, 0x2100):
+            raw[offset:offset + len(product)] = product.encode()
         notes = []
-        self.assertEqual(detect_model(bytes(raw), Path("other.bin"), notes=notes), "LG-KP2006")
+        self.assertEqual(detect_model(bytes(raw), Path("other.bin"), notes=notes), product)
         self.assertTrue(any("mobiletype-repeated" in note and "0x100" in note for note in notes))
-        self.assertEqual(detect_model(bytes(raw), Path("LG-KP2006.bin"), {"SCH-X777": 10}), "SCH-X777")
+        self.assertEqual(detect_model(bytes(raw), Path(product + ".bin"), {OVERRIDE: 10}), OVERRIDE)
 
 
     def test_full_detection_changes_identity_notes_without_hardware_or_state_layout(self):
@@ -91,13 +101,13 @@ class ModelIdentityTests(unittest.TestCase):
         for offset in range(0, 32, 4):
             struct.pack_into('<I', raw, offset, 0xEA000000)
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / 'SCH-X123.bin'
+            path = Path(directory) / MISLEADING_PATH
             path.write_bytes(raw)
             actual = detect(path)
             with patch('msm5xxx_emulator.detection.plan.detect_model',
-                       return_value='SCH-X123'):
+                       return_value='TEST-MODEL'):
                 filename_only = detect(path)
-        self.assertEqual(actual.model, 'LG-AB123')
+        self.assertEqual(actual.model, PRODUCT)
         self.assertIsNone(actual.verified_model)
         self.assertTrue(any('provisional-product-constructor-at' in note for note in actual.detection_notes))
         before, after = dataclasses.asdict(filename_only), dataclasses.asdict(actual)
@@ -111,19 +121,19 @@ class ModelIdentityTests(unittest.TestCase):
             with self.subTest(start=start):
                 raw = bytes(fixture(start))
                 self.assertEqual(_product_constructor_model(raw),
-                                 ('LG-AB123', 'provisional-product-constructor-at'))
-                for name in ('neutral.bin', 'SCH-X123.bin', 'renamed-copy.bin'):
+                                 (PRODUCT, 'provisional-product-constructor-at'))
+                for name in ('neutral.bin', MISLEADING_PATH, 'renamed-copy.bin'):
                     notes = []
-                    self.assertEqual(detect_model(raw, Path(name), notes=notes), 'LG-AB123')
+                    self.assertEqual(detect_model(raw, Path(name), notes=notes), PRODUCT)
                     self.assertTrue(any('provisional-product-constructor-at' in note for note in notes))
                 self.assertIsNone(verified_embedded_model(raw))
 
     def test_missing_mismatched_or_duplicate_independent_record(self):
         raw = fixture()
-        for changed in (raw[:0x500], fixture(at_product=b'LG-CD456'),
+        for changed in (raw[:0x500], fixture(at_product=OTHER.encode()),
                         fixture(company=b'OTHER ELECTRONICS CO. LTD')):
             self.assertIsNone(_product_constructor_model(bytes(changed))[0])
-        for extra in (b'LG-AB123', b'LG-CD456'):
+        for extra in (PRODUCT.encode(), OTHER.encode()):
             changed = fixture()
             record = b'LG Electronics Inc.\0' + extra + b'\0OK\0CONNECT\0RING\0NO CARRIER\0'
             changed[0x620:0x620 + len(record)] = record
@@ -185,35 +195,37 @@ class ModelIdentityTests(unittest.TestCase):
                          (None, 'product-constructor-ambiguous'))
 
     def test_inherited_at_empty_mobiletype_and_heuristic_behavior_preserved(self):
-        at_only = b'LG Electronics Inc.\0LG-CD456\0OK\0CONNECT\0RING\0NO CARRIER\0+CIS707'
+        at_only = b'LG Electronics Inc.\0' + OTHER.encode() + b'\0OK\0CONNECT\0RING\0NO CARRIER\0+CIS707'
         self.assertIsNone(verified_embedded_model(at_only))
-        self.assertIsNone(detect_model(at_only, Path('SCH-X123.bin')))
+        self.assertIsNone(detect_model(at_only, Path(MISLEADING_PATH)))
         empty = b'BRAND\0AB123\0MSM5000\0m_MobileType: \0\0\r\nm_authS2: '
         self.assertIsNone(detect_model(empty, Path('neutral.bin'), chipset='MSM5000'))
         raw = bytes(fixture())
         notes = []
-        self.assertEqual(detect_model(raw, Path('SCH-X123.bin'),
-                                      {'SCH-X777': 10}, notes=notes), 'SCH-X777')
+        self.assertEqual(detect_model(raw, Path(MISLEADING_PATH),
+                                      {OVERRIDE: 10}, notes=notes), OVERRIDE)
         self.assertIn('model-evidence conflict', notes)
-        self.assertIsNone(detect_model(b'none', Path('SCH-X123.bin')))
-        self.assertEqual(detect_model(raw, Path('other.bin')), detect_model(raw, Path('SCH-X123.bin')))
-        self.assertEqual(embedded_model_scores(at_only)['LG-CD456'], 2)
+        self.assertIsNone(detect_model(b'none', Path(MISLEADING_PATH)))
+        self.assertEqual(detect_model(raw, Path('other.bin')), detect_model(raw, Path(MISLEADING_PATH)))
+        self.assertEqual(embedded_model_scores(at_only)[OTHER], 2)
 
     def test_at_revision_identity_needs_swver_slot(self):
-        record = (b'SAMSUNG ELECTRONICS CO.,LTD.\0SPH-X2509\0S/W VER: \0'
-                  b'OK\0CONNECT\0RING\0NO CARRIER\0')
+        def revision(product):
+            return (f'SAMSUNG ELECTRONICS CO.,LTD.\0{product}\0S/W VER: \0'
+                    'OK\0CONNECT\0RING\0NO CARRIER\0').encode()
+
+        product = f"SPH-Z{1234}"
+        record = revision(product)
         notes = []
         self.assertEqual(detect_model(record, Path('neutral.bin'), notes=notes),
-                         'SPH-X2509')
+                         product)
         self.assertIsNone(verified_embedded_model(record))
-        self.assertTrue(any('at-revision-identity' in note and 'SPH-X2509' in note
+        self.assertTrue(any('at-revision-identity' in note and product in note
                             for note in notes))
         self.assertIsNone(detect_model(
-            b'LG Electronics Inc.\0LG-CD456\0OK\0CONNECT\0RING\0NO CARRIER\0',
+            b'LG Electronics Inc.\0' + OTHER.encode() + b'\0OK\0CONNECT\0RING\0NO CARRIER\0',
             Path('neutral.bin')))
-        conflict = record + b'\xff' * 16 + (
-            b'SAMSUNG ELECTRONICS CO.,LTD.\0SPH-X2700\0S/W VER: \0'
-            b'OK\0CONNECT\0RING\0NO CARRIER\0')
+        conflict = record + b'\xff' * 16 + revision(f"SPH-Z{5678}")
         self.assertIsNone(detect_model(conflict, Path('neutral.bin')))
 
 
@@ -267,20 +279,21 @@ class CodeReferencedModelTests(unittest.TestCase):
 
     def test_code_referenced_user_agent_and_ambiguous_models(self):
         raw = bytearray(b'\xff' * 0x400)
-        first = b'Mozilla/1.22 (compatible; LG-AB123; CellPhone)\0'
+        first = f'Mozilla/1.22 (compatible; {PRODUCT}; CellPhone)\0'.encode()
         raw[0x200:0x200 + len(first)] = first
         struct.pack_into('<H', raw, 0x100, 0xa03f)
-        self.assertEqual(verified_embedded_model(bytes(raw)), 'LG-AB123')
+        self.assertEqual(verified_embedded_model(bytes(raw)), PRODUCT)
 
-        second = b'Mozilla/1.22 (compatible; SPH-X1234; CellPhone)\0'
+        second = f'Mozilla/1.22 (compatible; {OTHER}; CellPhone)\0'.encode()
         raw[0x240:0x240 + len(second)] = second
         struct.pack_into('<H', raw, 0x104, 0xa04e)
         self.assertIsNone(verified_embedded_model(bytes(raw)))
 
     def test_code_referenced_uncommon_user_agent_mobiletype_and_brew_names(self):
+        mobile = f"ABC-{PRODUCT_CODE[1:]}"
         cases = (
             (b'Mozilla/1.22 (compatible; ZX1234; CellPhone)\0', 'ZX1234'),
-            (b'm_MobileType: ABC-X1234;DEVICE01\0', 'ABC-X1234'),
+            (f'm_MobileType: {mobile};DEVICE01\0'.encode(), mobile),
             (b'DeviceID\0ID123\0Name\0TEST1234\0Manufacturer\0Example Inc.\0Status\0Version\0', 'TEST1234'),
         )
         for record, expected in cases:
@@ -291,7 +304,7 @@ class CodeReferencedModelTests(unittest.TestCase):
                 self.assertEqual(verified_embedded_model(bytes(raw)), expected)
 
     def test_code_referenced_usb_string_descriptor(self):
-        text = 'SPH-Z1234'
+        text = PRODUCT
         payload = text.encode('utf-16le')
         descriptor = bytes((len(payload) + 2, 3)) + payload
         raw = bytearray(b'\xff' * 0x400)
@@ -300,11 +313,11 @@ class CodeReferencedModelTests(unittest.TestCase):
         notes = []
         self.assertEqual(detect_model(bytes(raw), Path('unrelated.bin'), notes=notes), text)
         self.assertEqual(verified_embedded_model(bytes(raw)), text)
-        self.assertTrue(any('usb-descriptor SPH-Z1234' in note for note in notes))
+        self.assertTrue(any(f'usb-descriptor {text}' in note for note in notes))
 
 
 # Separate namespace: browser product software label, not the AT model alias.
-def browser_fixture(start=0x100, label=b'CDM-1234/T10'):
+def browser_fixture(start=0x100, label=b'QRS-1234/T10'):
     from msm5xxx_emulator.detection.registry import device_domain
     _BROWSER_BODIES = device_domain('identity.model')._BROWSER_BODIES
     raw=bytearray(b'\xff'*0x6000)
@@ -342,25 +355,29 @@ class BrowserModelIdentityTests(unittest.TestCase):
         for start in (0x100,0x240,0x400):
             raw,sites=browser_fixture(start)
             self.assertEqual(_browser_product_model(bytes(raw)),
-                             ('CDM-1234/T10','provisional-browser-product-constructor'))
+                             ('QRS-1234/T10','provisional-browser-product-constructor'))
             notes=[]
-            self.assertEqual(detect_model(bytes(raw),Path('SCH-X123.bin'),notes=notes),'CDM-1234/T10')
-            self.assertEqual(verified_embedded_model(bytes(raw)), 'CDM-1234/T10')
+            self.assertEqual(detect_model(bytes(raw),Path(MISLEADING_PATH),notes=notes),'QRS-1234/T10')
+            self.assertEqual(verified_embedded_model(bytes(raw)), 'QRS-1234/T10')
             self.assertTrue(any('provisional-browser-product-constructor' in note for note in notes))
             notes=[]
-            self.assertEqual(detect_model(bytes(raw),Path('SCH-X123.bin'),{'SCH-X777':10},notes=notes),'SCH-X777')
+            self.assertEqual(detect_model(bytes(raw),Path(MISLEADING_PATH),{OVERRIDE:10},notes=notes),OVERRIDE)
             self.assertIn('model-evidence conflict',notes)
     def test_existing_constructor_identity_keeps_priority(self):
-        raw,_=browser_fixture();strong=fixture(0x3000)
+        # A numeric model field reached by code is verified independently.
+        # Use only a provisional browser label to test constructor priority.
+        raw,_=browser_fixture(label=b'DEMO-ALPHA/T')
+        strong=fixture(0x3000)
         raw[0x3000:len(strong)]=strong[0x3000:]
         notes=[]
-        self.assertEqual(detect_model(bytes(raw),Path('neutral.bin'),notes=notes),'LG-AB123')
+        self.assertEqual(detect_model(bytes(raw),Path('neutral.bin'),notes=notes),PRODUCT)
         self.assertIn('model-evidence conflict',notes)
-        raw,_=browser_fixture()
-        record=b'BRAND\0X123\0MSM5000\0m_MobileType: BRAND-X123;FW'
+        raw,_=browser_fixture(label=b'DEMO-ALPHA/T')
+        part = PRODUCT_CODE[1:]
+        record = f'BRAND\0{part}\0MSM5000\0m_MobileType: BRAND-{part};FW'.encode()
         raw[0x5000:0x5000+len(record)]=record
         notes=[]
-        self.assertEqual(detect_model(bytes(raw),Path('neutral.bin'),chipset='MSM5000',notes=notes),'BRAND-X123')
+        self.assertEqual(detect_model(bytes(raw),Path('neutral.bin'),chipset='MSM5000',notes=notes),f'BRAND-{part}')
         self.assertIn('model-evidence conflict',notes)
     def test_raw_record_missing_or_foreign_callee_and_caller_reject(self):
         from msm5xxx_emulator.detection.registry import device_domain
@@ -399,7 +416,7 @@ class BrowserModelIdentityTests(unittest.TestCase):
                 if offset in variable:continue
                 changed=bytearray(raw);changed[sites[kind]+offset]^=1
                 with self.subTest(kind=kind,offset=offset):self.assertIsNone(_browser_product_model(bytes(changed))[0])
-        other,_=browser_fixture(0x3000,label=b'CDM-5678/T20')
+        other,_=browser_fixture(0x3000,label=b'QRS-5678/T20')
         raw[0x3000-0x18:]=other[0x3000-0x18:]
         self.assertEqual(_browser_product_model(bytes(raw)),(None,'browser-product-ambiguous'))
 
@@ -448,11 +465,11 @@ class ADRBrowserIdentityTests(unittest.TestCase):
         for start,label in((0x100,b'XYZ-1234/T10'),(0x400,b'ABC-4321/T20')):
             raw,_=adr_browser_fixture(start,label)
             self.assertEqual(_browser_product_model(bytes(raw)),(label.decode(),'provisional-browser-product-adr-constructor'))
-            for filename in('neutral.bin','SCH-X123.bin','renamed.bin'):
+            for filename in('neutral.bin',MISLEADING_PATH,'renamed.bin'):
                 self.assertEqual(detect_model(bytes(raw),Path(filename)),label.decode())
             self.assertIsNone(verified_embedded_model(bytes(raw)))
             notes=[]
-            self.assertEqual(detect_model(bytes(raw),Path('SCH-X123.bin'),{'SCH-X777':10},notes=notes),'SCH-X777')
+            self.assertEqual(detect_model(bytes(raw),Path(MISLEADING_PATH),{OVERRIDE:10},notes=notes),OVERRIDE)
             self.assertIn('model-evidence conflict',notes)
     def test_fixed_bodies_calls_getter_record_frame_and_bounds_fail_closed(self):
         from msm5xxx_emulator.detection.registry import device_domain
@@ -493,7 +510,7 @@ class ADRBrowserIdentityTests(unittest.TestCase):
         self.assertEqual(_browser_product_model(bytes(mixed)),(None,'browser-product-ambiguous'))
         # A partial new prefix cannot veto a complete existing literal class.
         partial=bytearray(literal);partial[0x5000:0x500e]=adr[0x3000:0x300e]
-        self.assertEqual(_browser_product_model(bytes(partial))[0],'CDM-1234/T10')
+        self.assertEqual(_browser_product_model(bytes(partial))[0],'QRS-1234/T10')
     def test_two_supplied_full_and_partial_labels_only(self):
         import hashlib
         from msm5xxx_emulator.detection.registry import device_domain
@@ -501,19 +518,20 @@ class ADRBrowserIdentityTests(unittest.TestCase):
         root=FIRMWARE_ROOT
         cases=[('incoming-20260719-r1/MSM5100/T055BW1T19_1.242_JTAG.bin','24bf05931ac81cce005b1ad5e970e061b38daf25ea3d70f658e2fa66fb801491'),
                ('incoming-msm5xxx-candidates-20260726/Audiovox/CDM-8600/T055BM1T16_2.242_Memory/T055BM1T16_2.242_Memory.bin','3ce5fac1b66816972a11236f239d62207dd584f067c809a44922631e0cbd8753')]
+        expected = Path(cases[1][0]).parents[1].name + "/T10"
         for relative,digest in cases:
             path=root/relative
             if not path.exists():self.skipTest('private supplied control unavailable')
             before=path.stat();raw=path.read_bytes();self.assertEqual(hashlib.sha256(raw).hexdigest(),digest)
-            self.assertEqual(_browser_product_model(raw),('CDM-8600/T10','provisional-browser-product-adr-constructor'))
-            self.assertEqual(detect_model(raw,Path('neutral.bin')),'CDM-8600/T10')
+            self.assertEqual(_browser_product_model(raw),(expected,'provisional-browser-product-adr-constructor'))
+            self.assertEqual(detect_model(raw,Path('neutral.bin')),expected)
             self.assertIsNone(verified_embedded_model(raw))
             self.assertEqual(path.stat().st_mtime_ns,before.st_mtime_ns)
     def test_old_literal_getter_still_requires_record_pointer_identity(self):
         from msm5xxx_emulator.detection.registry import device_domain
         _browser_product_model = device_domain('identity.model')._browser_product_model
         raw,sites=browser_fixture();copy_at=0x5f00
-        raw[copy_at:copy_at+13]=b'CDM-1234/T10\0'
+        raw[copy_at:copy_at+13]=b'QRS-1234/T10\0'
         from msm5xxx_emulator.detection.arm import thumb_bl_target
         getter=thumb_bl_target(raw,sites['producer']+0x3c)
         struct.pack_into('<I',raw,getter+4,copy_at)

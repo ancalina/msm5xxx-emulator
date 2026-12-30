@@ -2497,19 +2497,11 @@ invalid:
                "SENSE_REGISTER:ACTIVE_LOW_MASK:RELEASED_LEVEL");
 }
 /* split-source-end: f2291ad41b8c3d40 */
-/* split-source: 634f246fb5ebddbb */
+/* split-source: e4e5f0a4c4153451 */
 
 /* Removed: matrix-low5 is represented by matrix wires. */
 
 /* Removed: matrix-low5 is represented by matrix wires. */
-
-/* Removed: matrix-kp-low5 is represented by matrix wires. */
-
-/* Removed: matrix-sv130 is represented by matrix wires. */
-
-/* Removed: matrix-sv130 is represented by matrix wires. */
-
-/* Removed: matrix-kp-low5 is represented by matrix wires. */
 
 /* Removed: matrix-halfword-loop is represented by matrix wires. */
 
@@ -2530,7 +2522,7 @@ char *msm5xxx_poc_get_matrix_external_wires(Object *obj, Error **errp)
         s->matrix_input_wire_port[0], (unsigned)s->matrix_input_wire_mask[0],
         s->matrix_input_wire_port[1], (unsigned)s->matrix_input_wire_mask[1]);
 }
-/* split-source-end: 634f246fb5ebddbb */
+/* split-source-end: e4e5f0a4c4153451 */
 /* split-source: 8460f207bb8fdf10 */
 
 

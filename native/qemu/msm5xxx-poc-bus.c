@@ -58,21 +58,21 @@ uint32_t msm5xxx_poc_guest_u32(hwaddr address)
     return le32_to_cpu(value);
 }
 /* split-source-end: db6877f5f0a292b7 */
-/* split-source: 32f96d48c51403de */
+/* split-source: 75be0c3cb98aa47c */
 
 
-static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
+static uint64_t msm5xxx_poc_byte_timer_arm_read(void *opaque, hwaddr offset,
                                             unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
     return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
                                    0x7a0 + offset, size);
 }
-/* split-source-end: 32f96d48c51403de */
-/* split-source: 563aa72b0d75fad7 */
+/* split-source-end: 75be0c3cb98aa47c */
+/* split-source: 5796c8fbe36ca028 */
 
 
-static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
+static void msm5xxx_poc_byte_timer_arm_write(void *opaque, hwaddr offset,
                                          uint64_t value, unsigned size)
 {
     MSM5xxxPOCMachineState *s = opaque;
@@ -92,18 +92,38 @@ static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
                       s->rex_irq_interval;
     msm5xxx_poc_rex_irq_schedule(s);
 }
-/* split-source-end: 563aa72b0d75fad7 */
-/* split-source: a2bb78ff75e887d1 */
+/* split-source-end: 5796c8fbe36ca028 */
+/* split-source: d4a63d88ec131b75 */
 
 
-const MemoryRegionOps msm5xxx_poc_sv130_arm_ops = {
-    .read = msm5xxx_poc_sv130_arm_read,
-    .write = msm5xxx_poc_sv130_arm_write,
+const MemoryRegionOps msm5xxx_poc_byte_timer_arm_ops = {
+    .read = msm5xxx_poc_byte_timer_arm_read,
+    .write = msm5xxx_poc_byte_timer_arm_write,
     .endianness = DEVICE_LITTLE_ENDIAN,
     .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
     .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
 };
-/* split-source-end: a2bb78ff75e887d1 */
+/* split-source-end: d4a63d88ec131b75 */
+
+/* Keep the earlier native entry-point names as wrappers around the generic route. */
+static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
+                                            unsigned size)
+    __attribute__((unused));
+static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
+                                            unsigned size)
+{
+    return msm5xxx_poc_byte_timer_arm_read(opaque, offset, size);
+}
+
+static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
+                                         uint64_t value, unsigned size)
+    __attribute__((unused));
+static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
+                                         uint64_t value, unsigned size)
+{
+    msm5xxx_poc_byte_timer_arm_write(opaque, offset, value, size);
+}
+
 /* split-source: c22cf1a951d8415d */
 
 

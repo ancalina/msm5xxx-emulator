@@ -100,7 +100,7 @@ def owner(name):
             return group
     if accessor or name == 'machine_class_init':
         return 'properties'
-    if name in ('read', 'write') or re.search(r'backing|guest_u32|arm_b_target|experimental_status|sv130_arm', name):
+    if name in ('read', 'write') or re.search(r'backing|guest_u32|arm_b_target|experimental_status|byte_timer_arm', name):
         return 'bus'
     return 'machine'
 

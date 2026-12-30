@@ -916,7 +916,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "6fe4055b674191de",
+    "95637512dd32a679",
     ""
   ],
   [
@@ -1807,7 +1807,7 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "68d67b42edf3c593",
+    "cc29741e2dbb306f",
     ""
   ],
   [
@@ -1857,17 +1857,17 @@
   ],
   [
     "msm5xxx-poc-bus.c",
-    "32f96d48c51403de",
+    "75be0c3cb98aa47c",
     ""
   ],
   [
     "msm5xxx-poc-bus.c",
-    "563aa72b0d75fad7",
+    "5796c8fbe36ca028",
     ""
   ],
   [
     "msm5xxx-poc-bus.c",
-    "a2bb78ff75e887d1",
+    "d4a63d88ec131b75",
     "static "
   ],
   [
@@ -4498,7 +4498,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "a143a7556083c1a6",
+    "a70fc9549a497227",
     "static "
   ],
   [
@@ -5003,7 +5003,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "634f246fb5ebddbb",
+    "e4e5f0a4c4153451",
     "static "
   ],
   [
@@ -5143,12 +5143,12 @@
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "5de2414c71a412b2",
+    "8d8793fd337171c2",
     "static "
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "1600c63d0f04130c",
+    "95bf6ec0faeb548b",
     "static "
   ],
   [
@@ -5513,7 +5513,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "2d3fc26dcc081ac8",
+    "de0e9e8ffc0be462",
     ""
   ],
   [

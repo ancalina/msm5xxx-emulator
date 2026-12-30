@@ -89,12 +89,12 @@ class GuiLocaleTests(unittest.TestCase):
                          "Unknown (sample)")
         self.assertEqual(display_model_name(None, None, "ko", "sample"),
                          "알 수 없음 (sample)")
-        self.assertEqual(display_model_name("SCH-E100", None, "ko"),
-                         "SCH-E100 (미확인)")
-        self.assertEqual(display_model_name("SCH-E100", None, "en"),
-                         "SCH-E100 (unverified)")
-        self.assertEqual(display_model_name("SCH-A650", "SCH-A650", "en"),
-                         "SCH-A650")
+        self.assertEqual(display_model_name("TEST-ALPHA", None, "ko"),
+                         "TEST-ALPHA (미확인)")
+        self.assertEqual(display_model_name("TEST-ALPHA", None, "en"),
+                         "TEST-ALPHA (unverified)")
+        self.assertEqual(display_model_name("TEST-BETA", "TEST-BETA", "en"),
+                         "TEST-BETA")
 
     def test_known_preferences_and_safe_default(self) -> None:
         self.assertEqual(normalize_ui_language("auto"), "auto")
@@ -159,7 +159,7 @@ class GuiLocaleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             config_path = Path(directory) / "last_config.json"
             window = Window.__new__(Window)
-            window.firmware = Path(directory) / "X430.bin"
+            window.firmware = Path(directory) / "unverified.bin"
             window.overrides = {"width": 128}
             window.ui_language_preference = "en"
             with mock.patch("msm5xxx_emulator.gui.controls.LAST_CONFIG", config_path):
@@ -457,13 +457,13 @@ class GuiLocaleTests(unittest.TestCase):
 
     def test_saved_model_requires_explicit_user_provenance(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            firmware = Path(directory) / "SCH-E100.bin"
+            firmware = Path(directory) / "TEST-ALPHA.bin"
             path = Path(directory) / "last_config.json"
             window = Window.__new__(Window)
             window.firmware = firmware
             window.ui_language_preference = "en"
             key = str(firmware.resolve())
-            path.write_text(json.dumps({"profiles": {key: {"model": "SCH-E100", "width": 128}}}))
+            path.write_text(json.dumps({"profiles": {key: {"model": "TEST-ALPHA", "width": 128}}}))
             with mock.patch("msm5xxx_emulator.gui.controls.LAST_CONFIG", path):
                 self.assertEqual(window._load_config(), {"width": 128})
                 window.overrides = merge_settings_overrides(
@@ -479,9 +479,9 @@ class GuiLocaleTests(unittest.TestCase):
             self.assertIs(config, overridden)
             self.assertEqual(overrides["model"], "CUSTOM")
             with mock.patch("msm5xxx_emulator.backend.profile.detect", return_value=baseline):
-                self.assertEqual(detect_profile(firmware, {"model": "SCH-E100"})[1], {})
+                self.assertEqual(detect_profile(firmware, {"model": "TEST-ALPHA"})[1], {})
             self.assertEqual(merge_settings_overrides(
-                {"model": "SCH-E100"}, {"width"}, {"width": 176}, False),
+                {"model": "TEST-ALPHA"}, {"width"}, {"width": 176}, False),
                 {"width": 176})
             with self.assertRaises(ValueError):
                 merge_settings_overrides({}, {"model"}, {"model": "  "}, False)

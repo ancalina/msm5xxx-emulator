@@ -77,7 +77,7 @@ resolve_indirect_board_status = device_domain('input.halfword_status').resolve_i
 _descriptor_mmio_provenance = device_domain('input.descriptor')._descriptor_mmio_provenance
 find_legacy_descriptor_low5_matrix_scanner = device_domain('input.legacy_descriptor_low5').find_legacy_descriptor_low5_matrix_scanner
 find_split_port_low5_matrix_scanner = device_domain('input.split_port_low5').find_split_port_low5_matrix_scanner
-sv130_keypad_source = device_domain('input.sv130').sv130_keypad_source
+byte_armed_keypad_source = device_domain('input.byte_armed_keypad').byte_armed_keypad_source
 board_gpio_status_irq_source = device_domain('input.board_gpio_status').board_gpio_status_irq_source
 board_gpio_status_profile = device_domain('input.board_gpio_status').board_gpio_status_profile
 ASCII_KEY_EVENTS = device_domain('input.matrix').ASCII_KEY_EVENTS
@@ -95,8 +95,6 @@ from msm5xxx_emulator.detection.firmware_image import load_firmware_image
 from msm5xxx_emulator.detection.facts import bind_facts, source_prefix, with_fact_scope
 from msm5xxx_emulator.detection.image_view import ImageView
 from msm5xxx_emulator.detection.layout_queries import restore_sparse_nor_gap
-_KP6200_MA3_SITES = device_domain('audio.rules')._KP6200_MA3_SITES
-_SV130_MA3_SITES = device_domain('audio.rules')._SV130_MA3_SITES
 find_audio_transport = device_domain('audio.rules').find_audio_transport
 find_ma5_readback_candidate = device_domain('audio.rules').find_ma5_readback_candidate
 find_ma5_gpio_irq_candidate = device_domain('audio.ma5_gpio_irq').find_ma5_gpio_irq_candidate
@@ -281,7 +279,7 @@ qemu_descriptor_status_source = device_domain('input.transport_projection').qemu
 qemu_low5_rex_c80_property = device_domain('input.transport_projection').qemu_low5_rex_c80_property
 
 
-qemu_sv130_initial_ram_seed = device_domain('input.transport_projection').qemu_sv130_initial_ram_seed
+qemu_low5_initial_ram_seed = device_domain('input.transport_projection').qemu_low5_initial_ram_seed
 
 
 qemu_ram_argument = device_domain('memory.transport_projection').qemu_ram_argument

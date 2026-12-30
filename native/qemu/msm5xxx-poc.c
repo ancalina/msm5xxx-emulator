@@ -1368,7 +1368,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: a143a7556083c1a6 */
+/* split-source: a70fc9549a497227 */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -1777,7 +1777,7 @@ void msm5xxx_poc_init(MachineState *machine)
                  0x03810000) :
             s->rex_irq_wrapper_address >= s->primary_nor_size;
 
-        if ((s->rex_irq_sv130_overlay && s->ma5_irq_configured) ||
+        if ((s->rex_irq_byte_armed && (s->ma5_irq_configured || !handler_in_iram)) ||
                 vector_invalid || wrapper_invalid ||
                 (!handler_in_nor && !handler_in_iram) ||
                 s->rex_irq_callback_address >= s->primary_nor_size ||
@@ -2939,7 +2939,7 @@ void msm5xxx_poc_init(MachineState *machine)
         );
     }
     if (s->rex_irq_enabled && !msm5xxx_poc_chip_irq_configured()) {
-        if (s->rex_irq_sv130_overlay) {
+        if (s->rex_irq_byte_armed) {
             MemoryRegionSection section = memory_region_find(
                 get_system_memory(), 0x030007a0, 4);
             bool conflict = section.mr != &s->msm ||
@@ -2949,9 +2949,10 @@ void msm5xxx_poc_init(MachineState *machine)
                 memory_region_unref(section.mr);
             }
             if (conflict || !s->memory_profile_enabled ||
-                (uint64_t)0x00de5d00 + 0x27c > s->primary_nor_size ||
-                0xe416 > s->primary_nor_size) {
-                error_report("SV130 IRQ requires exclusive arm and bounded ROM source");
+                (uint64_t)s->rex_irq_handler_rom + s->rex_irq_handler_size >
+                    s->primary_nor_size ||
+                (uint64_t)s->rex_irq_callback_address + 0x76 > s->primary_nor_size) {
+                error_report("byte-armed C80 IRQ requires exclusive arm and bounded ROM source");
                 exit(EXIT_FAILURE);
             }
         }
@@ -3006,10 +3007,10 @@ void msm5xxx_poc_init(MachineState *machine)
                 "msm5xxx-poc.rex-copied-arm", 4);
             memory_region_add_subregion_overlap(get_system_memory(),
                 0x030007a0, &s->rex_irq_arm, 1);
-        } else if (s->rex_irq_sv130_overlay) {
+        } else if (s->rex_irq_byte_armed) {
             memory_region_init_io(&s->rex_irq_arm, OBJECT(machine),
-                                  &msm5xxx_poc_sv130_arm_ops, s,
-                                  "msm5xxx-poc.sv130-arm", 4);
+                                  &msm5xxx_poc_byte_timer_arm_ops, s,
+                                  "msm5xxx-poc.byte-timer-arm", 4);
             memory_region_add_subregion_overlap(get_system_memory(),
                                                 0x030007a0, &s->rex_irq_arm, 1);
         } else {
@@ -4253,7 +4254,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: a143a7556083c1a6 */
+/* split-source-end: a70fc9549a497227 */
 /* split-source: 3fae46f08cdfd10b */
 
 

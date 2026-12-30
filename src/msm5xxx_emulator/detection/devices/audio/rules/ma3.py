@@ -150,7 +150,7 @@ def _thumb_ma3_014_fifo_writer(image: bytes, wrappers: dict[str, int], poller: i
     return unique_matches or None
 
 def find_ma3_indexed_candidate(image: bytes) -> dict[str, object]:
-    """Require SC-7080 readback, packet, FIFO, poller and MMIO linkage."""
+    """Require indexed readback, packet, FIFO, poller and MMIO linkage."""
     from . import _thumb_bl_targets, _thumb_ma3_014_fifo_writer, _thumb_ma3_014_wrappers, _thumb_readback_verifiers
     rejected = {"family": "ma3", "grammar": "ma3-indexed-v1", "static_status": "rejected", "reject_reason": "verifier-none"}
     wrapper_result = _thumb_ma3_014_wrappers(image)
@@ -182,124 +182,15 @@ def find_ma3_indexed_candidate(image: bytes) -> dict[str, object]:
         {name:[site] for name, site in wrappers.items()}, "block_write_offsets":[], "register_readback":[[0x90, 0xA0, 0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152,
         0x40]], }
 
-_SV130_MA3_SITES: dict[str, tuple[int, ...]] = { "write_0": (0x17580C, 0x175840, 0x175858, 0x175870, 0x175888, 0x1758BC, 0x1758F8, 0x175916, 0x17592E, 0x1759C0,
-    0x1759D2, 0x1759DC, 0x175A06, 0x175AD0, 0x175B04, 0x175B28, 0x175BAC, 0x175BC2, 0x17645E, 0x176480, 0x17653C, 0x176558, 0x17660C, 0x17663C, 0x1766E4,
-    0x17679E, 0x176844, 0x17684E, 0x176856, 0x176862, 0x17686E, 0x176894, 0x1768A2, 0x1768A8, 0x1768B0, 0x1768BC, 0x1768C6, 0x1768D4, 0x1768E6, 0x17690C,
-    0x176914, 0x176920, 0x176954, 0x17695E, 0x17696C, 0x17697C, 0x17698A, 0x176A06, 0x176A34, 0x176A42, 0x176A50, 0x176A5E, 0x176A6E, 0x176A78, 0x176A8A,
-    0x176A9A, 0x176AA2, 0x176ABE, 0x176AC8, 0x176ACE, 0x176ADE, 0x176B36, 0x176B48, 0x176D6A,), "read_0": (0x1B66BA, 0x1B66E0, 0x1B6706, 0x1B670E, 0x1B6724,
-    0x1B672E, 0x1B6772,), "write_128": (0x175844, 0x17585E, 0x175892, 0x1758D4, 0x175904, 0x175996, 0x175A6A, 0x175A8E, 0x175AAC, 0x175AF0, 0x175B70, 0x175B88,
-    0x175BB0, 0x176464, 0x176472, 0x176542, 0x17654E, 0x1765C2, 0x1765CE, 0x1767A2, 0x17684A, 0x176852, 0x17685A, 0x176866, 0x17686A, 0x176874, 0x176878,
-    0x17689A, 0x17689E, 0x1768A6, 0x1768AC, 0x1768B6, 0x1768C0, 0x1768CA, 0x1768D8, 0x1768DC, 0x1768EC, 0x1768EE, 0x176910, 0x176916, 0x17692A, 0x176932,
-    0x176936, 0x17693A, 0x176942, 0x17694E, 0x176958, 0x176962, 0x176970, 0x176974, 0x176978, 0x17697E, 0x176994, 0x17699C, 0x1769A0, 0x1769A4, 0x1769A8,
-    0x1769B2, 0x1769BA, 0x1769C4, 0x1769C8, 0x1769CA, 0x176A0A, 0x176A38, 0x176A54, 0x176A6A, 0x176A70, 0x176A80, 0x176A8E, 0x176A9E, 0x176AA4, 0x176AC4,
-    0x176ACA, 0x176AD4, 0x176D6E, 0x176D72,), "read_128": (0x175810, 0x1759D4), }
-_KP6200_MA3_SITES: dict[str, tuple[int, ...]] = { "write_0": (0xE2204, 0xE220C, 0xE223E, 0xE2256, 0xE2270, 0xE2282, 0xE2298, 0xE22B0, 0xE22E6, 0xE2316, 0xE23D6,
-    0xE2482, 0xE24AE, 0xE24E4, 0xE2504, 0xE2E28, 0xE2E4A, 0xE2F06, 0xE2F1E, 0xE2F7C, 0xE2FC6, 0xE2FF4, 0xE309C, 0xE31F8, 0xE31FE, 0xE3206, 0xE3212, 0xE3222,
-    0xE3248, 0xE3254, 0xE325A, 0xE326E, 0xE3274, 0xE327C, 0xE3288, 0xE3298, 0xE32BE, 0xE32C4, 0xE32D4, 0xE32DA, 0xE32EA, 0xE32F0, 0xE32FA, 0xE3302, 0xE330A,
-    0xE331A, 0xE3326, 0xE3340, 0xE3348, 0xE334E, 0xE3366, 0xE336C, 0xE338A, 0xE33BA, 0xE33EA, 0xE33F6, 0xE340A, 0xE3418, 0xE3424, 0xE343C, 0xE3442, 0xE3452,
-    0xE36F2,), "write_4": (0xE2240, 0xE225A, 0xE228A, 0xE22C6, 0xE243C, 0xE2462, 0xE248A, 0xE24D0, 0xE2E2C, 0xE2E3C, 0xE2F0A, 0xE2F16, 0xE2F80, 0xE2F8C, 0xE31FA,
-    0xE3202, 0xE320A, 0xE3216, 0xE321A, 0xE3226, 0xE3228, 0xE324C, 0xE3250, 0xE3258, 0xE325E, 0xE3270, 0xE3278, 0xE3280, 0xE328C, 0xE3290, 0xE329C, 0xE329E,
-    0xE32C0, 0xE32C6, 0xE32D6, 0xE32DE, 0xE32E2, 0xE32E6, 0xE32EE, 0xE32FE, 0xE3306, 0xE330E, 0xE331E, 0xE3322, 0xE3324, 0xE332A, 0xE3336, 0xE334A, 0xE3352,
-    0xE3356, 0xE335A, 0xE335E, 0xE3368, 0xE3370, 0xE337A, 0xE337E, 0xE3380, 0xE33BC, 0xE33EC, 0xE33FC, 0xE3414, 0xE341A, 0xE3426, 0xE343E, 0xE3444, 0xE36F6,
-    0xE36F8,), "read_0": (0x1147F4, 0x11482C, 0x114834, 0x11484A, 0x114854, 0x1148A8,), "read_4": (0xE220E,), }
-
-def find_ma3_kp6200_candidate(image: bytes) -> dict[str, object]:
-    """Require the closed KP6200 verifier, reset, FIFO, and callback paths."""
-    from . import _KP6200_MA3_SITES, _synthesized_base_accesses, _thumb_readback_verifiers, facts_for, struct
-    rejected = { "family": "ma3", "grammar": "ma3-kp-readback-fifo-v1", "static_status": "rejected", "reject_reason": "verifier-none", }
-    verifier, reader = 0xE316E, 0xE230C
-    verifier_body = verifier - 2
-    if (verifier, reader) not in _thumb_readback_verifiers(image):
-        rejected["reject_reason"] = "verifier-reader-linkage-mismatch"
-        return rejected
-    required_calls = { (0xE3178, reader), (0xE3192, reader), (0xE31AE, reader), (0xE322A, verifier_body), (0xE32A0, verifier_body), (0xE22B6, 0x1148A0), (0xE22D6,
-        0x1148A0), (0xE236A, 0x1148A0), (0xE2394, 0x1147EA), (0xE1884, 0xE31CC), (0xE189C, 0xE31CC), (0xE1B9E, 0xE36B4), (0xE36DA, verifier_body), (0xE1C38,
-        0x8EB0), }
-    for source, target in required_calls:
-        if facts_for(image).thumb_call_target(source) != target:
-            rejected["reject_reason"] = "verifier-poller-reset-callgraph-mismatch"
-            return rejected
-    # The byte callback at E21F6 is installed through the same initializer
-    # that reaches the verifier-backed device setup.
-    if (facts_for(image).thumb_literal_value(0x8EE8, 2) != 0xE21F5 or facts_for(image).thumb_call_target(0xE1C38) != 0x8EB0):
-        rejected["reject_reason"] = "fifo-callback-linkage-mismatch"
-        return rejected
-    expected = {name: list(sites) for name, sites in _KP6200_MA3_SITES.items()}
-    actual = [a for a in _synthesized_base_accesses(image) if a["base"] == 0x02C00000]
-    excluded = {(0x8E9C, "write", 0), (0x1147BC, "read", 0)}
-    actual_keys = { (int(a["offset"]), str(a["kind"]), int(a["port_offset"])) for a in actual }
-    expected_keys = { (site, "write", int(name[6:])) for name, sites in expected.items() if name.startswith("write_") for site in sites } | { (site, "read", int(name[5:]))
-        for name, sites in expected.items() if name.startswith("read_") for site in sites }
-    if actual_keys != expected_keys | excluded:
-        rejected["reject_reason"] = "owned-site-set-mismatch"
-        return rejected
-    for name, sites in expected.items():
-        opcode = 0x7000 if name.startswith("write_") else 0x7800
-        for site in sites:
-            if struct.unpack_from("<H", image, site)[0] & 0xF800 != opcode:
-                rejected["reject_reason"] = "owned-site-opcode-mismatch"
-                return rejected
-    return { "family": "ma3", "grammar": "ma3-kp-readback-fifo-v1", "static_status": "accepted", "reject_reason": None, "base": 0x02C00000, "data_offset": 4,
-        "verifier_entry": verifier, "register_reader": reader, "fifo_writers":[0xE22A4], "status_pollers":[0x1148A0, 0x1147EA, 0x114824], "block_write_offsets":[],
-        "sites": expected, "register_readback":[[0x90, 0xA0, 0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]], }
-
-def find_ma3_packetized_candidate(image: bytes) -> dict[str, object]:
-    """Require the closed SV130 readback, packet, FIFO, and poll graph."""
-    from . import _SV130_MA3_SITES, _thumb_readback_verifiers, facts_for, struct
-    rejected = { "family": "ma3", "grammar": "ma3-readback-fifo-v1", "static_status": "rejected", "reject_reason": "verifier-none", }
-    verifier, reader = 0x1767BE, 0x175924
-    if (verifier, reader) not in _thumb_readback_verifiers(image):
-        rejected["reject_reason"] = "verifier-reader-linkage-mismatch"
-        return rejected
-    required_calls = { (0x1767C8, reader), (0x1767E2, reader), (0x1767FE, reader), (reader + 0x5E, 0x1B676C), (reader + 0x8A, 0x1B66D8), (0x17687A, verifier - 2),
-        (0x1768F0, verifier - 2), (0x176CA4, 0x17681C), (0x176CC2, 0x1758B0), (0x176CD8, 0x1758B0), (0x1758C4, 0x1B676C), (0x1758E4, 0x1B676C), (0x175710,
-        0x1B6744), (0x1B6748, 0x1B66FE), (0x175C50, 0x1759E8), (0x175C7E, 0x1759E8), (0x175CA6, 0x175B10), (0x175D30, reader), (0x175DC8, 0x1759E8), (0x175DF4,
-        0x175B10), (0x175E00, 0x1759E8), (0x175E46, 0x1759E8), (0x175E54, 0x175B10), (0x175E80, 0x1759E8), (0x175EF4, 0x1759E8), (0x175F02, 0x175B10), (0x175F2A,
-        0x1759E8), (0x1760D6, reader), (0x17610C, reader), (0x17612C, 0x1758B0), (0x1761E4, 0x1758B0), (0x17621C, reader), (0x176298, 0x1758B0), (0x1762AA,
-        reader), (0x1762C8, 0x1758B0), (0x1763F2, 0x1766F0), (0x176400, 0x1758B0), (0x176442, 0x1766F0), (0x176562, 0x176630), (0x176584, 0x1758B0), (0x1765D4,
-        0x1758B0), (0x176670, 0x1758B0), (0x176696, 0x1758B0), (0x1766B2, 0x1758B0), (0x176746, 0x1758B0), (0x176B22, 0x1758B0), (0x176D44, 0x1769F0), (0x176D48,
-        verifier - 2), (0x176D74, verifier - 2), (0x176D98, 0x1758B0), (0x176DAE, 0x1758B0), (0x1BBF72, 0x1763C8), (0x1BBF7A, 0x176630), (0x1BBE1E, 0x1766F0), (0x1BC524,
-        0x1766F0), (0x1BC7F8, 0x1769F0), (0x1BC800, 0x1765B4), (0x1BCB3C, 0x1769F0), (0x1BCB88, 0x1769F0), (0x1BCC4C, 0x1769F0), }
-    for source, target in required_calls:
-        if facts_for(image).thumb_call_target(source) != target:
-            rejected["reject_reason"] = "packet-poller-callgraph-mismatch"
-            return rejected
-    # The common state object is used by the bus readback path, packet error
-    # handling, and the reset path. This also excludes the isolated early
-    # LCD-port initialization store from device ownership.
-    shared_state_refs = ((0x175812, 2, 0x01872D9C), (0x175986, 5, 0x01872D9C), (0x176918, 1, 0x01872D9C),)
-    for position, register, expected in shared_state_refs:
-        if facts_for(image).thumb_literal_value(position, register) != expected:
-            rejected["reject_reason"] = "shared-audio-state-unmatched"
-            return rejected
-    expected = {name: list(sites) for name, sites in _SV130_MA3_SITES.items()}
-    for name, sites in expected.items():
-        is_write = name.startswith("write_")
-        opcode = 0x7000 if is_write else 0x7800
-        for site in sites:
-            if site < 0 or site + 2 > len(image):
-                rejected["reject_reason"] = "owned-site-out-of-range"
-                return rejected
-            instruction = struct.unpack_from("<H", image, site)[0]
-            if instruction & 0xF800 != opcode:
-                rejected["reject_reason"] = "owned-site-opcode-mismatch"
-                return rejected
-    return { "family": "ma3", "grammar": "ma3-readback-fifo-v1", "static_status": "accepted", "reject_reason": None, "base": 0x02800000, "data_offset": 0x80,
-        "verifier_entry": verifier, "register_reader": reader, "fifo_writers":[0x1758B0, 0x175B10], "status_pollers":[0x1B66FE, 0x1B66D8, 0x1B676C],
-        "block_write_offsets":[], "sites": expected, "register_readback":[[0x90, 0xA0, 0x60],[0xA0, 0xB0, 0x3C],[0x14A, 0x152, 0x40]], }
-
 def _find_ma3_readback_candidate(image: bytes) -> dict[str, object]:
     """Require a linked reset verifier, transaction reader, and MMIO wrappers."""
-    from . import _synthesized_base_accesses, _thumb_bl_targets, _thumb_readback_verifiers, defaultdict, find_ma3_indexed_candidate, find_ma3_kp6200_candidate, find_ma3_packetized_candidate
+    from . import _synthesized_base_accesses, _thumb_bl_targets, _thumb_readback_verifiers, defaultdict, find_ma3_indexed_candidate, find_ma3_fifo_candidate
     indexed = find_ma3_indexed_candidate(image)
     if indexed["static_status"] == "accepted":
         return indexed
-    packetized = find_ma3_packetized_candidate(image)
-    if packetized["static_status"] == "accepted":
-        return packetized
-    kp6200 = find_ma3_kp6200_candidate(image)
-    if kp6200["static_status"] == "accepted":
-        return kp6200
+    fifo = find_ma3_fifo_candidate(image)
+    if fifo["static_status"] == "accepted":
+        return fifo
     rejected = {"family": "ma3", "grammar": "ma3-readback-v1", "static_status": "rejected", "reject_reason": "verifier-none"}
     # The one independently confirmed window. Other bus encodings need their
     # own verifier/helper linkage before this profile can admit them.

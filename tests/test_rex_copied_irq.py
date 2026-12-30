@@ -97,10 +97,11 @@ typedef struct {
     uint32_t rex_irq_vector_target, rex_irq_wrapper_address;
     uint32_t rex_irq_wrapper_rom, rex_irq_wrapper_size, rex_irq_vector_rom;
     uint32_t rex_irq_handler_slot, rex_irq_handler_address;
+    uint32_t rex_irq_handler_rom, rex_irq_handler_size;
     uint32_t rex_irq_callback_slot, rex_irq_callback_address;
     uint32_t rex_irq_interval;
     uint64_t rex_irq_next;
-    bool rex_irq_copied, rex_irq_armed, rex_irq_sv130_overlay;
+    bool rex_irq_copied, rex_irq_armed, rex_irq_byte_armed;
 } MSM5xxxPOCMachineState;
 static uint8_t memory[0x4000];
 static unsigned scheduled, dirtied;
@@ -177,8 +178,8 @@ int main(void) {
     return 0;
 }
 '''
-        code = code.replace('    bool rex_irq_copied, rex_irq_armed, rex_irq_sv130_overlay;',
-                            '    bool rex_irq_copied, rex_irq_armed, rex_irq_sv130_overlay, rex_irq_route_active;')
+        code = code.replace('    bool rex_irq_copied, rex_irq_armed, rex_irq_byte_armed;',
+                            '    bool rex_irq_copied, rex_irq_armed, rex_irq_byte_armed, rex_irq_route_active;')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path/'check.c').write_text(code)

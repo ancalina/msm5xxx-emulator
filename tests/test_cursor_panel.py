@@ -145,7 +145,7 @@ class PackedCursorPanelTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         trace = root / "evidence/r13/analysis/dual-display-20260929/e160-complete-trace-r2/SCH-E160/lcd-records.bin"
         if not trace.exists():
-            self.skipTest("saved E160 trace is unavailable")
+            self.skipTest("saved dual-display trace is unavailable")
         panel = PackedCursorPanel(PORT)
         raw = trace.read_bytes()
         self.assertEqual(len(raw) % 16, 0)

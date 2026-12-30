@@ -19,12 +19,12 @@ HARNESS = r"""
 #include "msm5xxx-ma5-waveform.h"
 
 int main(void) {
-    const uint8_t x850_alg3[30] = {
+    const uint8_t voice_alg3[30] = {
         0x79,0x43,0x02,0x64,0xff,0x9d,0x00,0x10,0x40,
         0x13,0x32,0xe2,0x67,0x00,0x50,0x00,0x02,0x41,0xd2,0x54,
         0x01,0x10,0x00,0x23,0x62,0xd4,0x02,0x01,0x10,0x00
     };
-    const uint8_t x850_alg5[30] = {
+    const uint8_t voice_alg5[30] = {
         0x79,0x45,0x31,0x3f,0xf0,0x98,0x44,0x70,0x0d,0x40,
         0x47,0xf0,0x2e,0x44,0x50,0x00,0x00,0x11,0x60,0x62,
         0x03,0x17,0x0e,0x00,0x51,0x81,0x02,0x03,0x10,0x00
@@ -58,14 +58,14 @@ int main(void) {
     };
     memset(&voice,0xa5,sizeof(voice)); before=voice;
     assert(!msm5xxx_ma5_fm_voice_decode(NULL,30,&voice));
-    assert(!msm5xxx_ma5_fm_voice_decode(x850_alg3,29,&voice));
+    assert(!msm5xxx_ma5_fm_voice_decode(voice_alg3,29,&voice));
     assert(!memcmp(&voice,&before,sizeof(voice)));
-    assert(msm5xxx_ma5_fm_voice_decode(x850_alg3,30,&voice));
+    assert(msm5xxx_ma5_fm_voice_decode(voice_alg3,30,&voice));
     assert(voice.pan==15 && voice.base_octave==1 && voice.lfo==1);
     assert(voice.algorithm==3 && voice.operator_count==4 && voice.record_size==30);
     assert(voice.operators[0].attack_rate==15 && voice.operators[0].waveform==8);
     assert(voice.operators[0].feedback==0 && voice.operators[0].total_level==39);
-    assert(msm5xxx_ma5_fm_voice_decode(x850_alg5,30,&voice));
+    assert(msm5xxx_ma5_fm_voice_decode(voice_alg5,30,&voice));
     assert(voice.algorithm==5 && voice.operator_count==4 && voice.record_size==30);
     assert(msm5xxx_ma5_fm_attack_step(1,0,48000)==14560);
     assert(msm5xxx_ma5_fm_attack_step(1,0,32000)==21839);
@@ -145,7 +145,7 @@ int main(void) {
 
 
 class MA5FMCoreTests(unittest.TestCase):
-    def test_uploaded_x850_voice_decode_and_operator_primitives(self) -> None:
+    def test_uploaded_voice_decode_and_operator_primitives(self) -> None:
         with tempfile.TemporaryDirectory(prefix="ma5-fm-core-") as directory:
             root = Path(directory)
             source = root / "fm-core.c"

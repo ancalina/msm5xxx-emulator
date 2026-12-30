@@ -82,7 +82,8 @@ def qemu_descriptor_status_source(image: bytes, config: object, profile: dict[st
     checks = {struct.unpack_from("<H", image, pos)[0] for pos in range(classifier + 0x1a, classifier + 0x4c, 2)}
     return all((0x2f00 | event) in checks for event in ASCII_KEY_EVENTS)
 
-def qemu_low5_rex_c80_property(config: object, profile: dict[str, object] | None,) -> tuple[str | None, str | None]:
+def qemu_low5_rex_c80_property(config: object, profile: dict[str, object] | None, *,
+                                byte_arm_image: bytes | None = None) -> tuple[str | None, str | None]:
     """Encode the paired scanner's independently validated 5 ms parent route."""
     from . import _rex_legacy_irq_route_metadata_valid
     if profile is None or not fields_match(profile, (('grammar', 'lg-descriptor-low5-6x5-raw-v1'),
@@ -126,22 +127,44 @@ def qemu_low5_rex_c80_property(config: object, profile: dict[str, object] | None
         <= handler_file and handler_file + handler_size <= item.source + item.size and item.target + handler_file - item.source == route["handler"]]
     if len(overlay) != 1:
         return None, "scanner-c80-handler-overlay-unclosed"
+    prefix = "rex-static-c80="
+    if byte_arm_image is not None:
+        from . import byte_armed_keypad_source, struct
+        if not byte_armed_keypad_source(byte_arm_image, config, profile):
+            return None, "scanner-byte-arm-unclosed"
+        # The dispatch loop ends before the register restores. Include the
+        # epilogue and the entire literal pool referenced by the copied code.
+        end = handler_file + handler_size
+        pool = min(overlay[0].source + overlay[0].size, flash_size, len(byte_arm_image))
+        pos = handler_file
+        while pos + 2 <= pool:
+            word = struct.unpack_from("<H", byte_arm_image, pos)[0]
+            if word & 0xf800 == 0x4800:
+                literal = ((pos + 4) & ~3) + (word & 255) * 4
+                pool = min(pool, literal)
+                end = max(end, literal + 4)
+            pos += 2
+        if (pool < handler_file + handler_size or end <= pool
+                or end > min(overlay[0].source + overlay[0].size, flash_size, len(byte_arm_image))):
+            return None, "scanner-handler-pool-unclosed"
+        handler_size = end - handler_file
+        prefix = f"rex-byte-armed-c80={handler_file:x}:"
     values = (int(route["status"]), int(route["enable"]), int(route["mask"]), int(bridge["tick_ms"]) * 1_000_000, int(route["vector_target"]), int(route["wrapper"]),
         int(route["handler_slot"]), int(route["handler"]), handler_size, int(route["callback_slot"]), int(route["outer_callback"]), 3,)
-    return "rex-static-c80=" + ":".join(f"{value:x}" for value in values), None
+    return prefix + ":".join(f"{value:x}" for value in values), None
 
-def qemu_sv130_initial_ram_seed(image: bytes, config: object, profile: dict[str, object] | None, rex_property: str | None, *, enabled: bool,) -> tuple[int, int,
+def qemu_low5_initial_ram_seed(image: bytes, config: object, profile: dict[str, object] | None, rex_property: str | None, *, enabled: bool,) -> tuple[int, int,
     int] | None:
-    """Return the validated SV130 RAM-seed source and destination range.
+    """Return the validated byte-armed C80 RAM-seed source and destination range.
 
     This is intentionally opt-in and bound to the exact low-five scanner/C80
     route. The segment must be the complete detector-qualified RAM tail, and
     its initial vector branch must point at the route's checked wrapper.
     """
-    from . import qemu_low5_matrix_property, qemu_low5_rex_c80_property, struct, sv130_keypad_source
+    from . import qemu_low5_matrix_property, qemu_low5_rex_c80_property, struct, byte_armed_keypad_source
     if type(enabled) is not bool or not enabled or profile is None:
         return None
-    if (not sv130_keypad_source(image, config, profile)
+    if (not byte_armed_keypad_source(image, config, profile)
             or getattr(config, 'image_offset', None) != 0 or getattr(config, 'entry', None) != 0
             or any(type(getattr(config, field, None)) is not int for field in
                    ('flash_size', 'ram_base', 'ram_size', 'ram_image_offset', 'ram_image_size'))

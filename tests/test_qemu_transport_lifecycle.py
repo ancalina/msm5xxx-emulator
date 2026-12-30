@@ -3,13 +3,13 @@ from test_qemu_input_transport import _thumb_bl_bytes, _complete_byte_gpio_fixtu
 
 
 class QEMUInputTransportTests(InputProfile, unittest.TestCase):
-    def test_sv130_low5_property_from_real_qemu_decoder(self):
+    def test_byte_armed_low5_property_from_real_qemu_decoder(self):
         from msm5xxx_emulator.detection.registry import device_domain
         detect = boot_plan.detect
         from msm5xxx_emulator.qemu.decoder import QemuDecoder
 
         source = firmware_path("LG-SV130.bin")
-        with tempfile.TemporaryDirectory(prefix="sv130-qemu-decoder-") as directory:
+        with tempfile.TemporaryDirectory(prefix="byte_armed-qemu-decoder-") as directory:
             copied = Path(directory) / "renamed-input.bin"
             shutil.copyfile(source, copied)
             config = detect(copied)
@@ -31,7 +31,7 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
             self.assertEqual(decoder.direct_input_positions[11], (ord("1"), 1, 3))
             self.assertEqual(MODULE.qemu_low5_matrix_property(
                 decoder.image, config, profile
-            ), ("matrix-halfword-five-wires=3000728:1f:3000724:4000:543210:68808000,matrix-contact-input=300072c:10:10", None))
+            ), ("matrix-halfword-five-wires=3000728:1f:3000720:10:543210:68808000", None))
             self.assertEqual(MODULE.qemu_low5_rex_c80_property(
                 config, profile
             ), ("rex-static-c80=3000c80:3000c94:200:4c4b40:1800000:3460:"
@@ -41,35 +41,35 @@ class QEMUInputTransportTests(InputProfile, unittest.TestCase):
                 config, profile
             )[0]
             expected_seed = (0x01800000, 0x00800000, 0x01800000)
-            self.assertEqual(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertEqual(MODULE.qemu_low5_initial_ram_seed(
                 full_image, config, profile, rex_property, enabled=True
             ), expected_seed)
             from copy import copy
             without_model = copy(config)
             without_model.model = None
-            self.assertEqual(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertEqual(MODULE.qemu_low5_initial_ram_seed(
                 full_image, without_model, profile, rex_property, enabled=True
             ), expected_seed)
             altered_code = bytearray(full_image)
             altered_code[0x00da1530] ^= 1
-            self.assertIsNone(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertIsNone(MODULE.qemu_low5_initial_ram_seed(
                 altered_code, without_model, profile, rex_property, enabled=True
             ))
-            self.assertIsNone(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertIsNone(MODULE.qemu_low5_initial_ram_seed(
                 full_image, config, profile, rex_property, enabled=False
             ))
-            self.assertIsNone(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertIsNone(MODULE.qemu_low5_initial_ram_seed(
                 full_image, config, profile, "rex-static-c80=wrong", enabled=True
             ))
             from copy import copy, deepcopy
             bad_layout = copy(config)
             bad_layout.ram_image_offset += 4
-            self.assertIsNone(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertIsNone(MODULE.qemu_low5_initial_ram_seed(
                 full_image, bad_layout, profile, rex_property, enabled=True
             ))
             bad_source = bytearray(full_image)
             bad_source[0x01800000] = 0
-            self.assertIsNone(MODULE.qemu_sv130_initial_ram_seed(
+            self.assertIsNone(MODULE.qemu_low5_initial_ram_seed(
                 bad_source, config, profile, rex_property, enabled=True
             ))
             wrong_scanner = dict(profile, row_sense_sites=[0x822b8])

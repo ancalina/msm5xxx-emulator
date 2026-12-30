@@ -229,6 +229,127 @@ def find_primary_fsd_amd_x16_nor(image: bytes, flash_id_address: int | None, fla
     return profiles[0] if len(profiles) == 1 else None
 
 # ldr r0, =-base; adds r0, r5, r0; movs r3, #1; lsls r3, r3, #16; cmp r0, r3; bhs; adds r5, r5, r6
+def _thumb_unlock_program(image: bytes, entry: int, *, banked: bool) -> bool:
+    """Follow MOVS values to the three halfword stores of an x16 unlock."""
+    from . import struct
+    from msm5xxx_emulator.detection.arm import _thumb_writes_register
+
+    registers = {}
+    step = 0
+    bank = None
+    for at in range(entry, min(len(image) - 1, entry + 96), 2):
+        op = struct.unpack_from('<H', image, at)[0]
+        if op >= 0xd000 or op & 0xff00 == 0x4700 or op & 0xff00 == 0xbd00:
+            break
+        if op & 0xf800 == 0x2000:
+            registers[op >> 8 & 7] = op & 255
+        elif op & 0xf800 == 0x8000:
+            value = registers.get(op & 7)
+            if (op & 7) == (op >> 3 & 7):
+                return False
+            if (op >> 6 & 31) * 2 != (10, 20, 10)[step]:
+                return False
+            if step == 2:
+                if not banked:
+                    return value in (0xa0, 0x20)  # descriptor program or unlock bypass
+                if value != 0xa0 or at + 6 > len(image):
+                    return False
+                # The final halfword store uses that bank and a doubled word
+                # index. A primary-only unlock at fixed ports cannot prove it.
+                shift, write = struct.unpack_from('<2H', image, at + 2)
+                if (shift & 0xffc0 != 0x0040 or write & 0xfff8 !=
+                        (0x5200 | (shift & 7) << 6 | bank << 3)):
+                    return False
+                # SUBS offset, address, bank and LSRS index, offset, #1.
+                for pc in range(max(0, entry - 32), entry - 2, 2):
+                    sub, half = struct.unpack_from('<2H', image, pc)
+                    if (sub & 0xffc0 == (0x1a00 | bank << 6)
+                            and half == (0x0840 | (sub & 7) << 3 | (shift >> 3 & 7))):
+                        return True
+                return False
+            if banked:
+                add = struct.unpack_from('<H', image, at - 2)[0]
+                pointer = op >> 3 & 7
+                if add & 0xfe07 != (0x1800 | pointer) or (add >> 6 & 7) != pointer:
+                    return False
+                source = add >> 3 & 7
+                if source == pointer or bank is not None and source != bank:
+                    return False
+                bank = source
+            if value != (0xaa, 0x55)[step]:
+                return False
+            step += 1
+        else:
+            for reg in tuple(registers):
+                if _thumb_writes_register(op, reg):
+                    del registers[reg]
+    return False
+
+
+def _intel_program_callback(image: bytes, entry: int) -> bool:
+    """Verify program, data, ready polling and read-array restore on one port."""
+    from . import struct, thumb_bl_target
+
+    for at in range(entry, min(entry + 0x100, len(image) - 33), 2):
+        command, store, data = struct.unpack_from('<3H', image, at)
+        if command & 0xf8ff != 0x2040:
+            continue
+        port = store & 0x38
+        if (store != (0x8000 | port | (command >> 8 & 7)) or data & 0xfff8 != (0x8000 | port)
+                or len({port >> 3, store & 7, data & 7}) != 3):
+            continue
+        # Paired byte lanes clear status, restore read mode and program
+        # the word. The loop polls the high lane's ready bit before reset.
+        if at >= entry + 18:
+            clear, clear_store, read_mode = struct.unpack_from('<3H', image, at - 6)
+            status, shift, retry = struct.unpack_from('<3H', image, at + 6)
+            restore = struct.unpack_from('<H', image, at + 20)[0]
+            if (clear == (command | 0x10) and clear_store == store and read_mode == restore
+                    and read_mode & 0xfff8 == (0x8000 | port)
+                    and struct.unpack_from('<H', image, at - 18)[0] == (0x20ff | (restore & 7) << 8)
+                    and status & 0xfff8 == (0x8800 | port) and shift & 0xfff8 == (0x0c00 | (status & 7) << 3)
+                    and retry == 0xd3fc):
+                return True
+        # The status loop retries the preceding call while bit 7 is clear.
+        status, shift, retry, mask, test, done, reset, restore = struct.unpack_from('<8H', image, at + 18)
+        wait = thumb_bl_target(image, at + 14)
+        if (wait is not None and 0 <= wait < len(image) and status == (0x8800 | port)
+                and shift == 0x0a01 and retry == 0xd3fa and mask == 0x231a and test == 0x4018
+                and done == 0xd002 and reset == 0x20ff and restore == (0x8000 | port)):
+            return True
+    return False
+
+
+def gefs_x16_command_set(image: bytes) -> str | None:
+    """Require both a GEFS root and code that actually programs x16 NOR."""
+    from . import find_all, parse_x16_descriptor, struct
+
+    if b"\x0b$USER_DIRS\0" not in image:
+        return None
+    unlock = re.compile(rb'\xaa[\x20-\x27]')
+    for match in unlock.finditer(image):
+        if not match.start() & 1 and _thumb_unlock_program(image, match.start(), banked=True):
+            return 'amd'
+    # Other drivers select the bank through their descriptor. Follow
+    # the program callback and check the command set against the part.
+    for at in find_all(image, struct.pack('<II', 0, 1)):
+        if at & 3:
+            continue
+        desc = parse_x16_descriptor(image, at - 4, callback_count=7)
+        if (not desc or not desc.usable_words or desc.manufacturer not in (1, 0xb0)
+                or not all(1 < addr < len(image) and addr & 1 for addr in desc.callbacks)):
+            continue
+        writer = desc.callbacks[2] & ~1
+        if desc.manufacturer == 0xb0:
+            if _intel_program_callback(image, writer):
+                return 'intel'
+        elif desc.base_words * 2 >= 0x800000:
+            for match in unlock.finditer(image, writer, writer + 0x100):
+                if not match.start() & 1 and _thumb_unlock_program(image, match.start(), banked=False):
+                    return 'amd'
+    return None
+
+
 def _adjacent_amd_x16_writer_at(image: bytes, position: int) -> bool:
     from . import ADJACENT_AMD_X16_WRITER_CALLS, ADJACENT_AMD_X16_WRITER_HASH, ADJACENT_AMD_X16_WRITER_PREFIX, ADJACENT_AMD_X16_WRITER_SIZE, facts_for, hashlib
     if (position < 0 or position + ADJACENT_AMD_X16_WRITER_SIZE > len(image) or image[position:position + len(ADJACENT_AMD_X16_WRITER_PREFIX)] !=

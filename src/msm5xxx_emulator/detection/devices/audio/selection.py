@@ -38,7 +38,7 @@ def register_transport_eligible(audio, config, ma3_indexed_ram_profile, upper_no
                 or any(not config.ram_base <= at <= config.ram_base + config.ram_size - size for at, size in audio.get("ram_dependencies", ()))):
             return False
     return audio is not None and audio.get('static_status') == 'accepted' and ((audio_family, audio_grammar) in {('ma5', 'indexed-rw-v1'), ('ma3',
-        'ma3-readback-v1'), ('ma3', 'ma3-readback-fifo-v1'), ('ma3', 'ma3-kp-readback-fifo-v1'), ('ma3', 'ma3-indexed-v1'), ('opaque', 'command-status-data-v1'), ('opaque', 'turnaround-byte-port-v1')}) and (audio_grammar
+        'ma3-readback-v1'), ('ma3', 'ma3-readback-fifo-v1'), ('ma3', 'ma3-callback-readback-fifo-v1'), ('ma3', 'ma3-indexed-v1'), ('opaque', 'command-status-data-v1'), ('opaque', 'turnaround-byte-port-v1')}) and (audio_grammar
         != 'ma3-indexed-v1' or ma3_indexed_ram_profile) and (not upper_nor_present)
 
 def automatic_irq(detector_image):
@@ -73,7 +73,7 @@ def boot_transport_selection(detector_image, audio, config, *, ma3_indexed_ram_p
                     f'QEMU audio refill rejected: {irq_reject}; native fallback retained')
         return {'branch': 'ma2', 'properties': tuple(properties), 'notes': tuple(notes), 'stream': aperture is not None, 'ma3_native': False}
     if register_transport_eligible(audio, config, ma3_indexed_ram_profile, upper_nor_present):
-        aperture = projection.qemu_audio_aperture(audio)
+        aperture = projection.qemu_audio_aperture(audio, detector_image)
         properties, notes = [], []
         if aperture is not None:
             properties.append(aperture)

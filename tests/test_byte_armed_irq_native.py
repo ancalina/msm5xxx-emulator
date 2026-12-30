@@ -1,4 +1,4 @@
-"""Exercise the SV130 byte arm and live copied-handler gate."""
+"""Exercise the C80 byte arm and live copied-handler gate."""
 from native_source import read_native_source
 import subprocess
 import tempfile
@@ -8,7 +8,7 @@ from pathlib import Path
 from test_matrix_row734_native import native_function
 
 
-class SV130NativeIRQTest(unittest.TestCase):
+class ByteArmedNativeIRQTest(unittest.TestCase):
     def test_arm_and_live_overlay_guard(self):
         source = read_native_source(Path(__file__).resolve().parents[1] / 'native/qemu/msm5xxx-poc.c')
         code = r'''
@@ -28,9 +28,10 @@ typedef struct {
     uint32_t rex_irq_vector_target, rex_irq_wrapper_address, rex_irq_handler_slot;
     uint32_t rex_irq_handler_address, rex_irq_callback_slot, rex_irq_callback_address;
     uint32_t rex_irq_wrapper_rom, rex_irq_wrapper_size, rex_irq_vector_rom, primary_nor_size;
+    uint32_t rex_irq_handler_rom, rex_irq_handler_size;
     uint64_t rex_irq_next, rex_irq_interval;
     void *rex_irq_timer;
-    bool rex_irq_copied, rex_irq_sv130_overlay, rex_irq_route_active, rex_irq_armed;
+    bool rex_irq_copied, rex_irq_byte_armed, rex_irq_route_active, rex_irq_armed;
 } MSM5xxxPOCMachineState;
 static uint8_t overlay[0x27c], rom[0x27c], msm[0x1000];
 static uint32_t vector0, vector1, handler, callback;
@@ -39,8 +40,8 @@ static uint32_t branch(uint32_t from,uint32_t to) {
     return 0xea000000 | (((to-from-8)>>2)&0xffffff);
 }
 static void cpu_physical_memory_read(uint64_t p,void *out,unsigned n) {
-    if (p==0x03800068 && n==sizeof(overlay)) memcpy(out,overlay,n);
-    else if (p==0x00de5d00 && n==sizeof(rom)) memcpy(out,rom,n);
+    if (p>=0x4000 && p+n<=0x4000+sizeof(overlay)) memcpy(out,overlay+(p-0x4000),n);
+    else if (p>=0x900 && p+n<=0x900+sizeof(rom)) memcpy(out,rom+(p-0x900),n);
     else assert(0);
 }
 static uint32_t msm5xxx_poc_guest_u32(uint32_t p) {
@@ -61,29 +62,30 @@ static void timer_del(void *timer) {(void)timer;cancelled++;}
 static void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s) {assert(s->rex_irq_armed);scheduled++;}
 ''' + '\n'.join(native_function(source, n) for n in (
             'msm5xxx_poc_arm_b_target', 'msm5xxx_poc_rex_static_gate',
-            'msm5xxx_poc_sv130_arm_read', 'msm5xxx_poc_sv130_arm_write')) + r'''
+            'msm5xxx_poc_byte_timer_arm_read', 'msm5xxx_poc_byte_timer_arm_write')) + r'''
 int main(void) {
     CPU cpu={.env={.thumb=true,.regs={2,0x030007a0}}};
-    MSM5xxxPOCMachineState s={.cpu=&cpu,.rex_irq_sv130_overlay=true,
+    MSM5xxxPOCMachineState s={.cpu=&cpu,.rex_irq_byte_armed=true,
         .rex_irq_vector_target=0x01800000,.rex_irq_wrapper_address=0x3460,
-        .rex_irq_handler_slot=0x01a3c398,.rex_irq_handler_address=0x03800068,
+        .rex_irq_handler_slot=0x01a3c398,.rex_irq_handler_address=0x4000,
+        .rex_irq_handler_rom=0x900,.rex_irq_handler_size=sizeof(overlay),
         .rex_irq_callback_slot=0x0183c548,.rex_irq_callback_address=0xe3a4,
         .rex_irq_interval=5000000};
     vector0=branch(0x18,0x01800000);vector1=branch(0x01800000,0x3460);
-    handler=0x03800069;callback=0xe3a5;
+    handler=0x4001;callback=0xe3a5;
     assert(msm5xxx_poc_rex_static_gate(&s));
     for(unsigned i=0;i<sizeof(overlay);i++) {
         overlay[i]^=1;s.rex_irq_route_active=false;
         assert(!msm5xxx_poc_rex_static_gate(&s));overlay[i]^=1;
     }
     callback=0;assert(!msm5xxx_poc_rex_static_gate(&s));callback=0xe3a5;
-    msm5xxx_poc_sv130_arm_write(&s,1,2,1);assert(!scheduled);
-    msm5xxx_poc_sv130_arm_write(&s,0,2,2);assert(!scheduled);
-    msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==1 && s.rex_irq_next==5000100);
-    msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==2);
-    msm5xxx_poc_sv130_arm_write(&s,0,1,1);assert(cancelled==1 && !s.rex_irq_armed);
-    msm5xxx_poc_sv130_arm_write(&s,0,2,1);assert(scheduled==3 && s.rex_irq_armed);
-    assert(msm5xxx_poc_sv130_arm_read(&s,0,1)==2);
+    msm5xxx_poc_byte_timer_arm_write(&s,1,2,1);assert(!scheduled);
+    msm5xxx_poc_byte_timer_arm_write(&s,0,2,2);assert(!scheduled);
+    msm5xxx_poc_byte_timer_arm_write(&s,0,2,1);assert(scheduled==1 && s.rex_irq_next==5000100);
+    msm5xxx_poc_byte_timer_arm_write(&s,0,2,1);assert(scheduled==2);
+    msm5xxx_poc_byte_timer_arm_write(&s,0,1,1);assert(cancelled==1 && !s.rex_irq_armed);
+    msm5xxx_poc_byte_timer_arm_write(&s,0,2,1);assert(scheduled==3 && s.rex_irq_armed);
+    assert(msm5xxx_poc_byte_timer_arm_read(&s,0,1)==2);
 }
 '''
         # Keep -Werror useful without depending on indentation in the C fixture.

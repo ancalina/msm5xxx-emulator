@@ -315,10 +315,11 @@ class SbiBootstrapDetectionTest(unittest.TestCase):
             if layout == 'reloaded':
                 changed = bytearray(image); changed[entry + 0x44] ^= 1
                 self.assertIsNotNone(_matches(bytes(changed)))
-        self.assertIsNone(_matches(
-            bytes(self._image('reloaded')[0]) * 2))
-        first, _ = self._image('reloaded'); second, _ = self._image('preserved')
-        self.assertIsNone(_matches(bytes(first) + bytes(second)))
+        # Discovery reports every proved entry, including repeated transactions.
+        first, entry = self._image('reloaded')
+        second, other = self._image('preserved')
+        self.assertEqual(_matches(bytes(first) * 2), (entry, len(first) + entry))
+        self.assertEqual(_matches(bytes(first) + bytes(second)), (entry, len(first) + other))
 
     def test_preserved_prefix_supplies_registers_and_rejects_odd_alignment(self) -> None:
         self.assertIsNone(_matches(bytes(4)))
