@@ -38,7 +38,8 @@ def intel_fragment(base, size, sector_size, id0, id1, sharp_intel, loader_exclud
     selector = "sharp-primary-nv" if sharp_intel is not None else "intel-x16-nor"
     if sharp_intel is not None:
         loader_exclude = base, base + size
-        fragment += ",sharp-nv-status-mirror=on"
+        if sharp_intel.get("signature") != "uniform-x16-block-unlock":
+            fragment += ",sharp-nv-status-mirror=on"
         if sharp_intel.get("signature") == "sharp-address-pcr-block-lock-x16-v1":
             fragment += ",sharp-nv-wp-high=on"
     fragment += (

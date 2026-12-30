@@ -162,6 +162,19 @@ class NativeNandTransportStateTests(unittest.TestCase):
         with exclusive_path_lock(self.state_path, timeout=0.1):
             pass
 
+    def test_partial_input_keeps_oob_and_pads_only_whole_rows(self):
+        self.state_path.unlink()
+        prefix = self.qualified[:528]
+        self.seed.write_bytes(prefix)
+        value = self.prepare()
+        self.assertEqual(value.native_nand_status, "supplied-partial-raw")
+        self.assertEqual(value._native_nand_working.read_bytes(), self.qualified)
+        self.assertEqual(self.seed.read_bytes(), prefix)
+        value._discard_native_nand()
+        self.seed.write_bytes(prefix[:-1])
+        with self.assertRaisesRegex(ValueError, "complete main/OOB pages"):
+            self.prepare()
+
     def test_clone_isolation_qualified_close_and_fresh_restore(self):
         value = self.prepare()
         self.assertEqual(value._native_nand_working.read_bytes(), self.qualified)

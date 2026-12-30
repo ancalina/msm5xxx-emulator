@@ -31,7 +31,7 @@ _TABLE_COMPARE = re.compile(re.escape(bytes.fromhex('11235b01')) + rb'.\x48.\xe0
 def find_page_primary_profile(image: bytes, flash_size: int):
     """Return (base, size, erase regions, manufacturer, device) or None."""
     if len(image) < flash_size:
-        return None
+        return partial_page_profile(image, flash_size)
     inline = [m for m in _INLINE_PROBE.finditer(image) if not m.start() & 1]
     if inline:
         return _inline_profile(image, flash_size, inline[0]) if len(inline) == 1 else None
@@ -111,3 +111,49 @@ def _part(image, flash_size, part, identity, routines, chip=0):
     if sectors != (0x10000,) * (count - 8) + (0x2000,) * 8 or sum(sectors) != words * 2 or base & 0xffff:
         return None
     return base, words * 2, regions, manufacturer, device
+
+
+# The selector clears the chip base before calling the ID walk. The walk
+# reads the start in words and compares the ID at (255 + imm + 4) in each part.
+_SELECT = re.compile(rb'\xf0\xb5\x00\x26.\x4d\x37\x1c.\x4c\x00\x20\x2e\x60\x20\x60'
+                     rb'.[\xf0-\xf7].[\xf8-\xff]\x00\x28\x02\xd1'
+                     rb'.[\xf0-\xf7].[\xf8-\xff]\x20\x60\x20\x68\x00\x28', re.S)
+_WORD_START = re.compile(rb'.\x48\x90\xb5.\x49\x00\x69\x09\x68\x40\x00\x47\x18\xff\x20\x38\x80', re.S)
+_ID_WALK = re.compile(rb'\xff\x31(.)\x31\x8a\x88\xc9\x88\x09\x04\x11\x43\xb9\x42'
+                      rb'.\xd0\x04\x30\x01\x68\x00\x29.\xd1\x00\x68', re.S)
+
+
+def partial_page_profile(image: bytes, limit: int):
+    """Resolve the missing top-boot bank from its selector and both callbacks."""
+    if len(image) >= limit:
+        return None
+    facts = facts_for(image)
+    selectors = [m.start() for m in _SELECT.finditer(image) if not m.start() & 1]
+    if len(selectors) != 1:
+        return None
+    caller = selectors[0]
+    probe = facts.thumb_call_target(caller + 24)
+    base = facts.thumb_literal_value(caller + 4, 5)
+    selected = facts.thumb_literal_value(caller + 8, 4)
+    if (probe is None or probe < 0 or not _WORD_START.match(image, probe) or
+            not base or not selected or (base | selected) & 3 or base == selected or
+            facts.thumb_literal_value(probe + 4, 1) != base):
+        return None
+    anchor = facts.thumb_literal_value(probe, 0)
+    walk = _ID_WALK.search(image, probe + 18, probe + 0x50)
+    if not anchor or anchor & 3 or not walk or walk.start() & 1:
+        return None
+    descriptor = anchor + 4
+    identity = 255 + walk[1][0] + 4
+    part = descriptor - identity
+    if (part < 0 or part & 3 or descriptor + 0x2c > len(image) or
+            struct.unpack_from('<2I', image, part) != (descriptor + 0x2c, (identity - 8) // 4)):
+        return None
+    _, reserved, mode, start, words, _, program, erase = struct.unpack_from('<8I', image, descriptor)
+    end = 2 * (start + words)
+    if (reserved or mode != 2 or not len(image) < end <= limit or not start or
+            not (program & erase & 1) or program >= len(image) or erase >= len(image) or
+            facts.thumb_literal_value(program - 1 + 2, 3) != selected or
+            facts.thumb_literal_value(program - 1 + 10, 7) != base):
+        return None
+    return _part(image, end, part, identity, identity + 24)

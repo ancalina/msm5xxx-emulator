@@ -140,7 +140,10 @@ def capture_spi(layout):
 
 from .rules import find_compound_fujitsu_layout
 from .rules import find_inline_x16_nor
-from .boot_extent import boot_nor_extent
+from .boot_extent import boot_nor_extent, missing_nor_ranges
+from .fs_bypass_nor import partial_bypass_bank
+from .page_primary import partial_page_profile
+from .sharp_intel import partial_intel_bank
 from .boot_rules import MAX_FLASH_SIZE
 from msm5xxx_emulator.detection.image_view import ADDRESS_SPACE
 from msm5xxx_emulator.detection.layout_queries import referenced_flash_extent
@@ -153,6 +156,26 @@ def capture_primary_extent(image, requested_load_address, requested_flash_size, 
     if inline_nor is not None and len(image) <= inline_nor[0]:
         # References past the dump belong to the second chip, not to a larger first one.
         required_flash_extent = min(required_flash_extent, inline_nor[0])
+    if not requested_load_address and not compound_fujitsu:
+        limit = min(scan_ram_base, inline_nor[0]) if inline_nor is not None else scan_ram_base
+        reads = tuple(missing_nor_ranges(image, scan_ram_base))
+        bank = partial_page_profile(image, limit) or partial_intel_bank(image, limit)
+        if bank is None and any(role == "checksum" for _, _, role in reads):
+            bank = partial_bypass_bank(image, limit)
+        if bank is not None:
+            start, size = bank[:2]
+            required_flash_extent = max(required_flash_extent, normalised_flash_size(
+                start + size, limit, allow_trailer=False))
+            detection_notes.append(f"program and erase reference missing NOR "
+                                   f"[0x{max(len(image), start):X}, 0x{start + size:X})")
+        for start, end, role in reads:
+            if end > limit:
+                continue
+            detection_notes.append(f"{role} reads missing NOR [0x{start:X}, 0x{end:X})")
+            if end > len(image):
+                # A proven read across a chip boundary cannot be a short RAM trailer.
+                required_flash_extent = max(required_flash_extent, normalised_flash_size(
+                    end, limit, allow_trailer=False))
     copied_tail_extent = boot_copy_tail_nor_extent(image, requested_load_address)
     if copied_tail_extent:
         required_flash_extent = max(required_flash_extent, copied_tail_extent)

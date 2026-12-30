@@ -41,13 +41,15 @@ def thumb_word_copy_tables(image: bytes):
         yield at, row
 
 
-def thumb_word_copy_rows(image: bytes):
+def thumb_word_copy_rows(image: bytes, *, source_limit: int | None = None):
     """Yield scatter rows referenced by the matching word-copy loop."""
+    if source_limit is None:
+        source_limit = len(image)
     for _, row in thumb_word_copy_tables(image):
         if row > len(image) - 12:
             continue
         source, target, size = struct.unpack_from('<3I', image, row)
-        if (not size or (source | target | size) & 3 or source + size > len(image)
+        if (not size or (source | target | size) & 3 or source + size > source_limit
                 or target + size >= 0x100000000):
             continue
         yield row, source, target, size

@@ -348,7 +348,10 @@ class DeviceStateMixin:
                 seed = Path(config.secondary_flash_image).read_bytes()
                 if len(seed) > config.secondary_flash_size:
                     raise ValueError("secondary flash image is larger than configured size")
-                seed += b"\xff" * (config.secondary_flash_size - len(seed))
+                if len(seed) < config.secondary_flash_size:
+                    config.detection_notes.append(
+                        f"missing secondary NOR [0x{secondary_base + len(seed):X}, 0x{secondary_end:X}) starts erased")
+                    seed = seed.ljust(config.secondary_flash_size, b"\xff")
             elif config.secondary_flash_image_offset is not None:
                 start = config.secondary_flash_image_offset
                 seed = available[start:start + config.secondary_flash_size]
@@ -673,6 +676,12 @@ class DeviceStateMixin:
                 supplied = Path(config.nand_image).read_bytes()
                 self.nand_image = self._normalise_nand(supplied, nand_backing_size,
                                                        "NAND image")
+                stride = (self.nand_raw_page_size if len(supplied) % self.nand_raw_page_size == 0
+                          else config.nand_page_size)
+                rows = len(supplied) // stride
+                if rows < self.nand_page_count:
+                    config.detection_notes.append(
+                        f"missing NAND rows [{rows}, {self.nand_page_count}) start erased")
             else:
                 self.nand_image = bytearray(b"\xff" * nand_backing_size)
         self.nand_original = bytes(self.nand_image)

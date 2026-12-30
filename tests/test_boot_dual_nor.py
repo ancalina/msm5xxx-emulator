@@ -49,8 +49,12 @@ class BootDualNorTest(unittest.TestCase):
             image[dram] ^= 1
             self.assertFalse(boot_dual_nor.has_boot_dual_nor(bytes(image)))
 
-    def test_low_secondary_seed_uses_full_bank_or_erased_media(self):
+    def test_low_secondary_seed_preserves_each_supplied_byte(self):
         size = 0x01000000
         image = b'\x12' * size + b'\x34' * size
         self.assertEqual(boot_dual_nor.low_boot_secondary_seed(image), b'\x34' * size)
         self.assertEqual(boot_dual_nor.low_boot_secondary_seed(image[:size]), b'\xff' * size)
+        partial = boot_dual_nor.low_boot_secondary_seed(image[:size + 3])
+        self.assertEqual(len(partial), size)
+        self.assertEqual(partial[:4], b'\x34\x34\x34\xff')
+        self.assertEqual(partial[-1], 0xff)

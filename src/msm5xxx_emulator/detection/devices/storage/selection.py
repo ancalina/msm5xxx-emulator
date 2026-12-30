@@ -4,7 +4,7 @@ from __future__ import annotations
 import struct
 from .banked_nor import find_banked_nor
 from .boot_primary import find_boot_primary_profile, find_tail_primary_profile
-from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile
+from .fs_bypass_nor import find_bypass_fs_nor, find_fs_bypass_nor_profile, partial_bypass_bank
 from .nand_part import find_nand_part_profile
 from .page_primary import find_page_primary_profile
 from .rules.fujitsu import _boot_sector_map_layout, _bottom_boot_driver, find_inline_x16_nor
@@ -69,6 +69,13 @@ def select_primary(self, detector_image):
                 f"seeded x16 NOR detector rejected: {seeded_reject}; "
                 "native fallback retained"
             )
+    if (self.config.load_address == 0 and len(detector_image) < self.config.flash_size and
+            not direct_protocol_conflict and self.config.secondary_flash_address is None and
+            all(p is None for p in (primary_profile, probe_profile, intel_profile, amd_profile, mapped_primary_profile))):
+        primary_profile = partial_bypass_bank(detector_image, self.config.flash_size)
+        if primary_profile is not None:
+            self.config.detection_notes.append(
+                "unlock bypass NOR uses virtual 64 KiB sectors, unknown ID")
     primary_profile, primary_regions, profile_reject = (select_primary_x16_nor_profile(primary_profile, probe_profile))
     if primary_profile is not None and yield_to_banked_nor(primary_profile, detector_image) is None:
         primary_profile = primary_regions = probe_profile = None

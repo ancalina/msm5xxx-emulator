@@ -210,3 +210,50 @@ def find_bypass_fs_nor(image: bytes, flash_size: int, ram_base: int, ram_size: i
         if profile is not None:
             profiles.add(profile)
     return profiles.pop() if len(profiles) == 1 else None
+
+
+def partial_bypass_bank(image: bytes, limit: int):
+    """Recover the writable interval when the descriptor itself is absent."""
+    from .descriptor_bank import _mov_shift
+    from ...compact_image import _checksum_plan
+
+    # r4 = 2 * descriptor->start + chip_base + offset. Both failed
+    # comparisons branch to the same exit, before the unlock cycles.
+    checks = bytes.fromhex('5b693f685b00df197c18')
+    sites = [p for p in find_all(image, checks) if not p & 1]
+    if len(sites) != 1:
+        return None
+    at = sites[0]
+    facts = facts_for(image)
+    if (at < 0x26 or image[at - 0x26:at - 0x24] != b'\xf0\xb4' or
+            image[at - 0x22:at - 0x16] != bytes.fromhex('8f181b68ff3301339c696400') or
+            image[at + 14:at + 18] != bytes.fromhex('9c4200d2') or
+            image[at + 22:at + 26] != bytes.fromhex('9c4200d9') or
+            at + 28 > len(image)):
+        return None
+    below, above = (struct.unpack_from('<H', image, at + off)[0] for off in (18, 26))
+    start = _mov_shift(image, at + 10, at + 12, 3)
+    last = facts.thumb_literal_value(at + 20, 3)
+    if (not start or last is None or not len(image) <= start <= last < limit or
+            start % _SECTOR or (last + 1) % _SECTOR or not 0xe000 <= above < below < 0xe400 or
+            below - above != 4 or at + 22 + (below - 0xe000) * 2 >= len(image)):
+        return None
+    plan = _checksum_plan(image)
+    if not plan or plan[0][-1][0] != last + 1 or plan[0][-1][1] > limit:
+        return None
+    # Program and erase dereference the same RAM descriptor and chip base.
+    record = facts.thumb_literal_value(at - 0x24, 3)
+    chip = facts.thumb_literal_value(at - 2, 7)
+    if (record is None or chip is None or (chip | record) & 3 or chip == record or
+            not limit <= min(chip, record) <= max(chip, record) < 0x02000000 or
+            not _ordered(image, at + 28, at + 0x130, ('aa231d017f197b81', *_WRITER[1:]))):
+        return None
+    erasers = [p for p in find_all(image, bytes.fromhex('0068ff300130406979084018'))
+               if not p & 1 and p >= 2 and facts.thumb_literal_value(p - 2, 0) == record
+               and facts.thumb_literal_value(p + 16, 1) == chip
+               and _ordered(image, p + 18, p + 0x40, _ERASER)]
+    if len(erasers) != 1:
+        return None
+    # shortcut: unknown IDs and the common 64 KiB erase unit, replace when a
+    # supplied sector table can be linked to the same driver.
+    return start, last + 1 - start, _SECTOR, 0xffff, 0xffff

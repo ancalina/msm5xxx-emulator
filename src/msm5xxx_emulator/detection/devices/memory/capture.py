@@ -86,9 +86,14 @@ def capture_layout(primary_image, linker, chipset, requested_load_address, reque
             primary_image = primary_image[:ram_base - requested_load_address]
             detection_notes.append("source-linked boot/application RAM scatter envelope detected; "
                 "private boot layout preserved, physical capacity unverified")
-        elif requested_load_address == 0 and banked_nor.find_banked_nor(primary_image) is not None:
+        elif requested_load_address == 0 and (chips := banked_nor.find_banked_nor(primary_image)) is not None:
             ram_base, ram_size = banked_nor.RAM_BASE, banked_nor.RAM_SIZE
             detection_notes.append("NOR mapper range ends at the high SDRAM bank")
+            for chip in chips:
+                start = max(len(primary_image), chip["base"] + chip["data"])
+                end = chip["base"] + chip["size"]
+                if start < end:
+                    detection_notes.append(f"bank driver maps missing NOR [0x{start:X}, 0x{end:X})")
         elif has_dual_sdram_bootstrap(primary_image, linker):
             ram_base = 0x01000000
             ram_size = 0x01000000

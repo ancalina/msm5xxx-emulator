@@ -471,7 +471,7 @@ def interval_gaps(start: int, end: int, excluded: list[tuple[int, int]]) -> list
         gaps.append((cursor, end))
     return gaps
 
-def normalised_flash_size(size: int, address_limit: int) -> int:
+def normalised_flash_size(size: int, address_limit: int, *, allow_trailer: bool = True) -> int:
     """Recover physical NOR capacity from partial dumps and small trailers."""
     capacities = (0x200000, 0x400000, 0x800000, 0x1000000, 0x1800000, 0x2000000)
     for capacity in capacities:
@@ -479,7 +479,7 @@ def normalised_flash_size(size: int, address_limit: int) -> int:
             return capacity
         # A short trailer beyond an exact NOR capacity is normally a captured
         # RAM prefix, not a non-standard flash chip size.
-        if capacity < address_limit and capacity < size <= capacity + 0x10000:
+        if allow_trailer and capacity < address_limit and capacity < size <= capacity + 0x10000:
             return capacity
     return min(size, address_limit)
 

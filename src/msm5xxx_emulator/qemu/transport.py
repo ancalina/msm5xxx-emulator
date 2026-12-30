@@ -383,21 +383,23 @@ def prepare_spi_nv_state(path: Path, inputs: tuple[Path, ...]) -> Path:
     return path
 
 
-def prepare_protected_nor_state(path: Path, seed: bytes, inputs: tuple[Path, ...]) -> Path:
-    """Keep existing native state and seed only from provided NOR bytes."""
+def prepare_protected_nor_state(path: Path, seed: bytes, inputs: tuple[Path, ...],
+                                label: str = "protected NOR") -> Path:
+    """Keep existing native state and seed only private flash backings."""
     if not isinstance(seed, bytes) or not seed or len(seed) > 32 * 1024 * 1024 or len(seed) % 256:
-        raise ValueError("invalid protected NOR seed extent")
-    if path.is_symlink():
-        raise ValueError("protected NOR state must not be a symlink")
-    for original in inputs:
-        if path.resolve() == original.resolve():
-            raise ValueError("protected NOR state collides with an input")
-        if path.exists() and original.exists() and os.path.samefile(path, original):
-            raise ValueError("protected NOR state aliases an input")
+        raise ValueError(f"invalid {label} seed extent")
+    for target in (path, lock_path(path)):
+        if target.is_symlink():
+            raise ValueError(f"{label} state must not be a symlink")
+        for original in inputs:
+            if target.resolve() == original.resolve():
+                raise ValueError(f"{label} state collides with an input")
+            if target.exists() and original.exists() and os.path.samefile(target, original):
+                raise ValueError(f"{label} state aliases an input")
     with exclusive_path_lock(path):
         if path.exists():
             if not path.is_file() or path.stat().st_size != len(seed):
-                raise ValueError("persistent protected NOR size mismatch")
+                raise ValueError(f"persistent {label} size mismatch")
         else:
             atomic_write_bytes(path, seed)
     return path
@@ -1612,17 +1614,22 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                     storage_args.extend(("-global",
                         f"driver=cfi.pflash02,property={prop}{index},value={value}"))
         pflash_unit = 0
+
+        def storage_inputs(state: Path) -> tuple[Path, ...]:
+            inputs = tuple(Path(path).expanduser() for path in (
+                firmware, loader, legacy_primary_state, legacy_secondary_state,
+                legacy_upper_state, legacy_eeprom_state, self.config.nand_image,
+                self.config.secondary_flash_image,
+            ) if path is not None)
+            return inputs + tuple(state.parent / name for name in PERSISTENT_STATE_FILES if name != state.name)
+
         if primary_profile is not None:
             base, size, sector_size, id0, id1 = primary_profile
-            primary_state = ((state_dir / "primary-writable.raw")
-                             if state_dir is not None else
-                             (temporary / "primary-writable.raw"))
-            primary_writable_seed = primary_seed[base:base + size]
-            if primary_state.exists():
-                if primary_state.stat().st_size != size:
-                    raise ValueError("persistent primary NOR size mismatch")
-            else:
-                primary_state.write_bytes(primary_writable_seed)
+            if not 0 <= base < base + size <= len(primary_seed):
+                raise ValueError("primary NOR bank outside loaded flash")
+            primary_state = (state_dir or temporary) / "primary-writable.raw"
+            prepare_protected_nor_state(primary_state, primary_seed[base:base + size],
+                                        storage_inputs(primary_state), "primary NOR")
             page = (primary_regions is not None and probe_profile is not None
                     and device_domain('storage.page_primary').find_page_primary_profile(
                         detector_image, self.config.flash_size) == probe_profile)
@@ -1637,7 +1644,11 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             else:
                 loader_exclude = base, base + size
             pflash_unit += 1
-            if primary_regions is None:
+            if base + size > len(detector_image):
+                self.config.detection_notes.append(
+                    f"writable erased x16 NOR [0x{max(base, len(detector_image)):X}, 0x{base + size:X})"
+                )
+            elif primary_regions is None:
                 self.config.detection_notes.append(
                     "primary x16 NOR writable tail selected from unique "
                     "fsd_amd descriptor/writer/ID linkage"
@@ -1658,13 +1669,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             if len(record_seed) != device_size:
                 raise ValueError("Record x16 NOR seed size mismatch")
             if self.amd_bank_source_profile is not None:
-                inputs = tuple(Path(path) for path in (
-                    firmware, loader, legacy_primary_state, legacy_secondary_state,
-                    legacy_upper_state, legacy_eeprom_state, self.config.nand_image,
-                    self.config.secondary_flash_image,
-                ) if path is not None)
-                inputs += tuple(record_state.parent / name for name in PERSISTENT_STATE_FILES
-                                if name != "record-x16.raw")
+                inputs = storage_inputs(record_state)
                 try:
                     prepare_protected_nor_state(record_state, record_seed, inputs)
                 except Exception:
@@ -1763,12 +1768,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             intel_state = ((state_dir / "intel-x16.raw")
                            if state_dir is not None else
                            (temporary / "intel-x16.raw"))
-            if intel_state.exists():
-                if intel_state.stat().st_size != size:
-                    raise ValueError("persistent Intel x16 NOR size mismatch")
-            else:
-                seed = primary_seed[base:base + size] if sharp_intel is not None else b""
-                intel_state.write_bytes(seed + b"\xff" * (size - len(seed)))
+            seed = primary_seed[base:base + size] if sharp_intel is not None else b"\xff" * size
+            if len(seed) != size:
+                raise ValueError("Intel x16 NOR bank outside loaded flash")
+            prepare_protected_nor_state(intel_state, seed, storage_inputs(intel_state), "Intel x16 NOR")
             fragment, loader_exclude = device_domain('storage.native_projection').intel_fragment(base, size, sector_size, id0, id1, sharp_intel, loader_exclude)
             machine += fragment
             storage_args.extend((
@@ -1777,7 +1780,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             ))
             pflash_unit += 1
             self.config.detection_notes.append(
-                "external direct Intel x16 NOR selected from unique "
+                "Intel x16 NOR selected from unique "
                 "probe/caller/ordered-descriptor linkage"
             )
         if amd_profile is not None:
@@ -2008,12 +2011,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 profile = self.boot_status_nor_profile
                 nor_state = ((state_dir / 'boot-status-nor.raw') if state_dir is not None
                              else temporary / 'boot-status-nor.raw')
-                inputs = tuple(Path(path) for path in (
-                    firmware, loader, legacy_primary_state, legacy_secondary_state,
-                    legacy_upper_state, legacy_eeprom_state, self.config.nand_image,
-                    self.config.secondary_flash_image) if path is not None)
-                inputs += tuple(nor_state.parent / name for name in PERSISTENT_STATE_FILES
-                                if name != 'boot-status-nor.raw')
+                inputs = storage_inputs(nor_state)
                 base, size = profile['address'], profile['size']
                 prepare_protected_nor_state(nor_state, primary_seed[base:base + size], inputs)
                 machine += f',boot-status-nor=on,boot-status-nor-base=0x{base:x}'
@@ -2038,13 +2036,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 profile = self.protected_nor_source_profile
                 nor_state = ((state_dir / "protected-nor.raw") if state_dir is not None
                              else temporary / "protected-nor.raw")
-                inputs = tuple(Path(path) for path in (
-                    firmware, loader, legacy_primary_state, legacy_secondary_state,
-                    legacy_upper_state, legacy_eeprom_state, self.config.nand_image,
-                    self.config.secondary_flash_image,
-                ) if path is not None)
-                inputs += tuple(nor_state.parent / name for name in PERSISTENT_STATE_FILES
-                                if name != "protected-nor.raw")
+                inputs = storage_inputs(nor_state)
                 prepare_protected_nor_state(
                     nor_state, primary_seed[profile["address"]:profile["address"] + profile["size"]], inputs)
                 machine += "," + nor_property
@@ -2088,11 +2080,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             raw_nand_state = ((state_dir / "nand-main.raw")
                               if state_dir is not None else
                               (temporary / "nand-main.raw"))
-            if raw_nand_state.exists():
-                if raw_nand_state.stat().st_size != data_size:
-                    raise ValueError("persistent raw NAND main size mismatch")
-            else:
-                raw_nand_state.write_bytes(b"\xff" * data_size)
+            prepare_protected_nor_state(raw_nand_state, self.decoder.nand_main_seed(data_size, page_size),
+                                        storage_inputs(raw_nand_state), "raw NAND main")
             machine += device_domain('storage.native_projection').raw_nand_fragment(data, address, command, data_size, page_size, pages_per_block, bus_width, middle_nand_ready)
             storage_args.extend((
                 "-drive",

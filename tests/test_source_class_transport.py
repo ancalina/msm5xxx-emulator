@@ -351,6 +351,11 @@ class SourceClassTransportTests(unittest.TestCase):
             with self.assertRaises(ValueError):prepare_protected_nor_state(alias,seed,(original,))
             symlink=base/'link.raw';symlink.symlink_to(original)
             with self.assertRaises(ValueError):prepare_protected_nor_state(symlink,seed,(original,))
+            lock=base/'primary-writable.raw.lock'
+            os.link(original,lock)
+            with self.assertRaises(ValueError):
+                prepare_protected_nor_state(base/'primary-writable.raw',seed,(original,), "primary NOR")
+            self.assertFalse((base/'primary-writable.raw').exists())
             self.assertEqual(original.read_bytes(),seed)
             with self.assertRaises(ValueError):prepare_protected_nor_state(base/'empty.raw',b'',(original,))
             self.assertFalse((base/'empty.raw').exists())
