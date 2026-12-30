@@ -97,6 +97,34 @@ A 42/43 window initializer with matching 16,384-pixel FIFO clear establishes
 before publishing that port, so an unframed boot clear cannot select a raw
 protocol or displace the panel's later rectangle updates.
 
+## DMD and MA2 launch decisions
+
+At revision `83f640e2`, the loader can change the in-memory boot copy of
+the DMD download routine or the MA2 FIFO wait. To count these changes,
+inspect the final patch selections in `qemu/transport.py` after resolving
+overlaps and immediately before copying the bytes. A mapped DMD programming
+port takes precedence over the legacy download patch. If both patches would
+write the same byte, the loader drops the MA2 patch.
+
+An audit of 830 images found identical selections in default and virtual
+network modes. Each row counts images once per mode.
+
+| Routine | Earlier detector count | Current candidates reaching selection | Boot copies changed |
+|---|---:|---:|---:|
+| DMD download | 148 | 158 | 29 |
+| MA2 FIFO wait | 7 | 9 | 9 |
+
+Of the 129 DMD candidates left unchanged, 37 used programming ports,
+64 had a different entry signature and 28 failed the remaining legacy
+loader checks. No MA2 patch was dropped for overlap. The two sets of
+changed boot copies were disjoint.
+
+In each mode, 53 images failed before selection. The loader found no ARM
+exception vector table in 37 images and rejected 16 board input mappings
+that overlapped existing MMIO. Six of the earlier DMD candidates were in
+this group. The counts describe launch decisions only. They do not show
+whether the guest executed a changed routine.
+
 ## Current representative gate
 
 `handset idle` means entry into the firmware's statically identified idle
