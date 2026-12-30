@@ -6,7 +6,7 @@ static void msm5xxx_poc_gpio_status_edge_irq(MSM5xxxPOCMachineState *s,
 /* split-source-end: 9d906a772cd67371 */
 
 static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_matrix_wire_read_site(MSM5xxxPOCMachineState *s, uint32_t pc);
+
 /* split-source: 316abee7c5e0b7b2 */
 
 
@@ -909,19 +909,6 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
     if (s->matrix_input_wires && !offset && (size == 1 || size == 2)) {
         uint16_t value;
 
-        if (s->matrix_input_wire_pc_site_count) {
-            if (size != 2 || !qemu_in_vcpu_thread() ||
-                cpu != CPU(s->cpu) || !cpu->running ||
-                !cpu->neg.can_do_io) {
-                return backing;
-            }
-            pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-            /* shortcut: shared-pad layouts gate scanner reads while reset pin
-             * direction is unknown, upgrade when code proves that transition. */
-            if (!msm5xxx_poc_matrix_wire_read_site(s, pc)) {
-                return backing;
-            }
-        }
         /* Physical row latches drive the sense plane at every reader. */
         if (!msm5xxx_poc_matrix_wire_sense(s, backing, &value)) {
             s->matrix_input_rejections++;
@@ -2731,90 +2718,3 @@ void msm5xxx_poc_set_gpio_input_edge_irq(Object *obj, const char *value,
     s->gpio_input_edge_irq_enabled = true;
 }
 /* split-source-end: 1699ac80b095ee14 */
-/* split-source: 416970d53b4ca15b */
-
-
-
-
-
-static bool msm5xxx_poc_matrix_wire_read_site(MSM5xxxPOCMachineState *s, uint32_t pc)
-{
-    if (!s->matrix_input_wire_pc_site_count) {
-        return true;
-    }
-    for (unsigned i = 0; i < s->matrix_input_wire_pc_site_count; i++) {
-        if (s->matrix_input_wire_pc_sites[i] == pc) {
-            return true;
-        }
-    }
-    return false;
-}
-/* split-source-end: 416970d53b4ca15b */
-/* split-source: 4e286f54e2e0aaa3 */
-
-
-
-
-
-char *msm5xxx_poc_get_matrix_halfword_wire_sites(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    GString *value;
-
-    (void)errp;
-    if (!s->matrix_input_wire_pc_site_count) {
-        return g_strdup("");
-    }
-    value = g_string_new(NULL);
-    for (unsigned i = 0; i < s->matrix_input_wire_pc_site_count; i++) {
-        g_string_append_printf(value, "%s%x", i ? ":" : "",
-                               s->matrix_input_wire_pc_sites[i]);
-    }
-    return g_string_free(value, false);
-}
-/* split-source-end: 4e286f54e2e0aaa3 */
-/* split-source: b833dbe369939a8a */
-
-
-
-
-
-void msm5xxx_poc_set_matrix_halfword_wire_sites(Object *obj, const char *value, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    g_auto(GStrv) fields = NULL;
-    uint32_t parsed[8];
-    unsigned count;
-
-    if (s->cpu || s->matrix_input_wire_pc_site_count || !value || !*value) {
-        goto invalid;
-    }
-    fields = g_strsplit(value, ":", -1);
-    count = g_strv_length(fields);
-    if (count < 2 || count > ARRAY_SIZE(parsed)) {
-        goto invalid;
-    }
-    for (unsigned i = 0; i < count; i++) {
-        const char *end;
-        uint64_t site;
-
-        if (!fields[i][0] || !g_ascii_isxdigit(fields[i][0]) ||
-            qemu_strtou64(fields[i], &end, 16, &site) < 0 || *end ||
-            site > UINT32_MAX || (site & 1)) {
-            goto invalid;
-        }
-        for (unsigned prior = 0; prior < i; prior++) {
-            if (parsed[prior] == site) {
-                goto invalid;
-            }
-        }
-        parsed[i] = site;
-    }
-    memcpy(s->matrix_input_wire_pc_sites, parsed,
-           count * sizeof(parsed[0]));
-    s->matrix_input_wire_pc_site_count = count;
-    return;
-invalid:
-    error_setg(errp, "matrix-halfword-wire-sites requires unique aligned scanner PCs");
-}
-/* split-source-end: b833dbe369939a8a */

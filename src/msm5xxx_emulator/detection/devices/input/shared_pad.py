@@ -1,4 +1,6 @@
 """Code evidence for a keypad scanner sharing GPIO pads with reset reads."""
+import struct
+
 from capstone import arm as a
 
 from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
@@ -16,16 +18,19 @@ def _zero_register_copy(instruction, registers):
                  and operands[-1].imm == 0))
 
 
-def _shared_pad_scanner_sites(profile):
-    sites = set()
-    for source in (profile, *profile.get("source_sites", ())):
-        if not isinstance(source, dict):
-            continue
-        for key in ("presence_site", "sense_site"):
-            site = source.get(key)
-            if type(site) is int:
-                sites.add(site & ~1)
-    return tuple(sorted(sites))
+def _shared_pad_registers(image, profile):
+    """Resolve data and output-enable pairs in the reset-copied GPIO table."""
+    source = profile["descriptor_source"]
+    sense = profile["sense_address"]
+    controls = []
+    for offset, port in zip((0, 0x10), profile["row_ports"]):
+        data, _, control = struct.unpack_from("<3I", image, source + offset)
+        if not port or data != port or control != port + 12:
+            return None
+        controls.append(control)
+    if sense != controls[0]:
+        return None
+    return [sense, *controls]
 
 
 def _reset_sense_compare(facts, site, value_register):

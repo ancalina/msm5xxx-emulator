@@ -1376,8 +1376,6 @@ struct MSM5xxxPOCMachineState {
     uint32_t matrix_input_wire_port[3];
     uint32_t matrix_input_wire_control[3];
     uint32_t matrix_input_wire_sense_override;
-    uint32_t matrix_input_wire_pc_sites[8];
-    unsigned matrix_input_wire_pc_site_count;
     uint16_t matrix_input_wire_mask[3];
     uint8_t matrix_input_wire_row_map[8];
     bool matrix_input_wire_row_map_enabled;
@@ -2577,8 +2575,6 @@ void msm5xxx_poc_get_dc0_board_adc_value(Object *obj, Visitor *v,
                                                  void *opaque, Error **errp);
 char *msm5xxx_poc_get_dinor_part(Object *obj, Error **errp);
 void msm5xxx_poc_set_dinor_part(Object *obj, const char *value, Error **errp);
-char *msm5xxx_poc_get_matrix_halfword_wire_sites(Object *obj, Error **errp);
-void msm5xxx_poc_set_matrix_halfword_wire_sites(Object *obj, const char *value, Error **errp);
 bool msm5xxx_poc_get_searcher_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
                                              Error **errp);

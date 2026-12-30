@@ -309,7 +309,7 @@ def select_inputs(self, detector_image, legacy_keypad, machine, experimental_dis
             self.matrix_input_profile = profile
             note = "GPIO keypad: numeric contacts and physical row wires derived from each scan path"
             if profile.get("shared_pad_reset_read_sites"):
-                note += "; shared-pad reset read retains scanner-site gating"
+                note += "; shared pads follow row output enables"
             self.config.detection_notes.append(note)
     if self.matrix_input_profile is None and direct is None:
         property_value, profile = encoded_ports_property(detector_image, self.config,
@@ -518,12 +518,12 @@ def validate_loaded_status(loaded, board_status, seven_row_status, *, matrix=Non
         if current is None or any(matrix.get(key) != value for key, value in current.items()):
             raise ValueError('loaded column scanner source mismatch')
     if isinstance(matrix, dict) and any(matrix.get(key) is not None
-                                      for key in ("scan_status", "keyemu_mappings")):
+                                      for key in ("scan_status", "keyemu_mappings", "shared_pad_reset_read_sites")):
         _, current = sparse_row_property(loaded, config)
         fields = ("grammar", "descriptor", "presence_site", "sense_site", "source_sites",
                   "row_ports", "row_masks", "row_wire_order", "event_codes",
                   "scan_status", "keyemu_mappings", "shared_pad_reset_read_sites",
-                  "matrix_wire_pc_sites")
+                  "wire_registers")
         if current is None or any(current.get(key) != matrix.get(key) for key in fields):
             raise ValueError('loaded sparse-row status source mismatch')
 
