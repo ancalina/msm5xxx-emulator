@@ -493,7 +493,9 @@ def encoded_ports_property(image, config, *, status_descriptor_claimed=False):
         ram_base=rb, ram_size=rs, flash_size=flash)
     mapped_source = (copy.source_address(profile["descriptor"], 0x38)
                      if copy is not None else None)
-    if copy is None or mapped_source not in profile["descriptor_sources"]:
+    if (copy is None or mapped_source not in profile["descriptor_sources"]
+            or struct.unpack_from("<I", image, mapped_source + 0x08)[0] != 0x0300072C
+            or struct.unpack_from("<I", image, mapped_source + 0x28)[0] != 0x03000734):
         return None, None
     profile["descriptor_source"] = mapped_source
     profile["dependencies"] = sorted(set(profile["dependencies"]) |

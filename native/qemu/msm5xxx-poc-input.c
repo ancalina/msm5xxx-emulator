@@ -680,8 +680,7 @@ static bool msm5xxx_poc_matrix_encoded_read_gate(
 
 
 static uint16_t msm5xxx_poc_encoded_port_value(
-    MSM5xxxPOCMachineState *s, uint32_t pc, uint16_t backing,
-    uint32_t descriptor_row, uint32_t descriptor_sense)
+    MSM5xxxPOCMachineState *s, uint32_t pc, uint16_t backing)
 {
     /* shortcut: descriptor read sites do not prove selector writes; upgrade
      * when code evidence binds row GPIO ports and masks. */
@@ -699,27 +698,37 @@ static uint16_t msm5xxx_poc_encoded_port_value(
     if (!s->matrix_input_encoded || (!row_site && !col_site && !aux_site)) {
         return backing;
     }
-    if (descriptor_row != MSM5XXX_POC_MSM_BASE + 0x728 ||
-        descriptor_sense != MSM5XXX_POC_MSM_BASE + 0x72c) {
+    if (msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x24) !=
+            MSM5XXX_POC_MSM_BASE + 0x728 ||
+        msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x34) !=
+            MSM5XXX_POC_MSM_BASE + 0x72c ||
+        msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x28) !=
+            MSM5XXX_POC_MSM_BASE + 0x734 ||
+        msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x08) !=
+            MSM5XXX_POC_MSM_BASE + 0x72c) {
         s->matrix_input_rejections++;
         return backing;
     }
     if (aux_site) {
         return backing | 1U;
     }
+    uint16_t enabled = msm5xxx_poc_halfword_backing_read(
+        s, row_site ? 0x734 : 0x72c, 2);
     if (row_site) {
+        uint16_t mask = s->matrix_input_encoded_aux_site ? 0x0f : 0x0e;
         uint16_t row = s->matrix_input_pressed ?
-            (uint16_t)(s->matrix_input_row & 7) << 1 : 0x0e;
+            ((uint16_t)(s->matrix_input_row & 7) << 1) | 1U : mask;
 
-        /* A separately source-proved active-low contact remains released. */
-        return (backing & ~0x0eU) | row |
-            (s->matrix_input_encoded_aux_site ? 1U : 0);
+        mask &= ~enabled;
+        return (backing & ~mask) | (row & mask);
     }
     if (s->matrix_input_pressed) {
         s->matrix_input_active_reads++;
     }
-    return (backing & ~0x1fU) |
-        (s->matrix_input_pressed ? s->matrix_input_sense : 0x1f);
+    uint16_t mask = 0x1f & ~enabled;
+    uint16_t sense = s->matrix_input_pressed ? s->matrix_input_sense : 0x1f;
+
+    return (backing & ~mask) | (sense & mask);
 }
 /* split-source-end: 23f5119e27c0d02c */
 /* split-source: 31dc37238a148ce0 */
@@ -939,9 +948,7 @@ static uint64_t msm5xxx_poc_matrix_halfword_read(void *opaque, hwaddr offset,
      * the scanner's row stores resolve to concrete output pins. */
     pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
     if (s->matrix_input_encoded) {
-        return msm5xxx_poc_encoded_port_value(s, pc, backing,
-            msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x24),
-            msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x34));
+        return msm5xxx_poc_encoded_port_value(s, pc, backing);
     }
     if (pc != s->matrix_input_presence_site &&
         pc != s->matrix_input_sense_site) {
@@ -997,9 +1004,7 @@ static uint64_t msm5xxx_poc_matrix_encoded_row_read(void *opaque,
         return backing;
     }
     pc = CPU_GET_CLASS(cpu)->get_pc(cpu) & ~1U;
-    return msm5xxx_poc_encoded_port_value(s, pc, backing,
-        msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x24),
-        msm5xxx_poc_guest_u32(s->matrix_input_descriptor + 0x34));
+    return msm5xxx_poc_encoded_port_value(s, pc, backing);
 }
 /* split-source-end: 74e7e9b5d7b4a85c */
 /* split-source: 82b6edfa8da37ffe */
