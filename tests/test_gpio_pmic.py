@@ -51,13 +51,18 @@ def _function(image, start, kind, irq, table):
         code += _h(0x0040) + _h(0x2101) + _h(0x4308)  # (reg << 1) | read
         code += _h(0x0604) + _h(0x0e24)
     pool = start + 0x100
-    code += _literal_load(start + len(code), 0, pool)
-    code += _literal_load(start + len(code), 1, pool + 4)
-    code += _h(0x6802) + _h(0x6011)  # read shadow/table pointer and write the port
-    code += _h(0x680b) + _h(0x600b)  # shadow read/modify/write path
-    code += _h(0x6882 if kind == 'write' else 0x6842)  # direction or input table entry
+    for pin in (16, 9, 10):
+        code += _literal_load(start + len(code), 2, pool + 4)
+        code += _h(0x2301) + _h(0x6811)  # mask = 1, load output shadow
+        code += _h(pin << 6 | 0x1b) + _h(0x4399)
+        code += _literal_load(start + len(code), 0, pool)
+        code += _h(0x6011) + _h(0x6802) + _h(0x6011)
     if kind == 'read':
-        code += _h(0x6882) + _h(0x6011)    # direction register, then MMIO write
+        code += _literal_load(start + len(code), 2, pool + 4)
+        code += _h(0x2301) + _h(0x6851) + _h(0x025b) + _h(0x4319)
+        code += _h(0x6051)  # direction shadow
+        code += _literal_load(start + len(code), 0, pool)
+        code += _h(0x6882) + _h(0x6011)
     # A paired save/restore call route brackets each GPIO transition.
     for _ in range(6):
         code += _bl(start + len(code), irq)
@@ -71,10 +76,11 @@ def _function(image, start, kind, irq, table):
     code += _h(0x029b) + _h(0x3c01)  # clock GPIO10, decrement bit count
     code += _branch_back(start + len(code), loop7)
     if kind == 'read':
+        code += _literal_load(start + len(code), 0, pool)
         code += _h(0x6840) + _h(0x6800) + _h(0x0580)  # sample GPIO9 input
     code += _h(0xbd00)                  # return through the saved PC
     code += bytes(pool - start - len(code))
-    code += struct.pack('<II', table, 0x147ff000)
+    code += struct.pack('<II', table, 0x01001000)
     image[start:start + len(code)] = code
 
 
@@ -119,6 +125,17 @@ class GpioPmicDetectionTests(unittest.TestCase):
                       profile['extra_spans'])
         self.assertIn({'role': 'reader-literal', 'span': [reader + 0x100, 4]},
                       profile['extra_spans'])
+
+    def test_shadow_relocation_requires_matching_masked_updates(self):
+        image, writer, reader = _synthetic_image()
+        changed = bytearray(image)
+        struct.pack_into('<I', changed, writer + 0x104, 0x01002000)
+        self.assertIsNone(find_gpio_pmic_profile(bytes(changed))[0])
+        struct.pack_into('<I', changed, reader + 0x104, 0x01002000)
+        profile, reason = find_gpio_pmic_profile(bytes(changed))
+        self.assertEqual(profile['shadow'], 0x01002000, reason)
+        struct.pack_into('<H', changed, writer + 20, 0x6051)
+        self.assertIsNone(find_gpio_pmic_profile(bytes(changed))[0])
 
     def test_rejects_missing_serial_table_and_read_path(self):
         image, _, _ = _synthetic_image()

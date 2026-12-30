@@ -9,13 +9,12 @@ import re
 
 try:
     from msm5xxx_emulator.detection.facts import CodeAddress, facts_for
-    from capstone.arm import ARM_OP_MEM
+    from capstone.arm import ARM_OP_IMM, ARM_OP_MEM
 except ImportError:
-    CodeAddress = facts_for = ARM_OP_MEM = None
+    CodeAddress = facts_for = ARM_OP_IMM = ARM_OP_MEM = None
 
 _EPILOGUE = (('pop', '{r3}'), ('bx', 'r3'))
 _PORTS = (0x030006E8, 0x03000720, 0x030006F4)
-_SHADOW = 0x147FF000
 _MAX_FUNCTION = 0x600
 
 def _instructions(image: bytes, start: int, limit: int = _MAX_FUNCTION, isa: str = 'thumb'):
@@ -48,12 +47,12 @@ def _literal(image: bytes, insn) -> tuple[int, int] | None:
     literal = facts_for(image).literal(CodeAddress(insn.address, 'thumb'))
     return (literal.pool, literal.value) if literal is not None else None
 
-def _memory_base(insn) -> tuple[str, int] | None:
+def _memory_base(insn) -> tuple[int, int] | None:
     mem = next((operand.mem for operand in insn.operands if operand.type == ARM_OP_MEM and not operand.mem.index), None)
     if mem is None:
         return None
     register = insn.reg_name(mem.base)
-    return (register, mem.disp) if register in {f'r{i}' for i in range(8)} else None
+    return (mem.base, mem.disp) if register in {f'r{i}' for i in range(8)} else None
 
 def _irq_pair_closed(image: bytes, target: int) -> bool:
     if facts_for is None or CodeAddress is None or target < 0 or target + 0x1c > len(image):
@@ -73,6 +72,51 @@ def _irq_pair_closed(image: bytes, target: int) -> bool:
             for i in body) or not any(i.mnemonic == operation for i in body)):
             return False
     return True
+
+def _serial_shadow(body, literals, table, kind):
+    """Match a masked RAM update followed by the same word on the GPIO bus."""
+    shadows = set()
+    pins = set()
+    for i, base in enumerate(body[:-8]):
+        if base.address not in literals:
+            continue
+        one, load, shift, mask, first, second, port, write = body[i+1:i+9]
+        if (one.mnemonic, load.mnemonic, shift.mnemonic, mask.mnemonic) not in (
+                ('movs', 'ldr', 'lsls', 'bics'), ('movs', 'ldr', 'lsls', 'orrs')):
+            continue
+        # The compiler can load the port table on either side of the RAM store.
+        store, pointer = (first, second) if first.mnemonic == 'str' else (second, first)
+        offset = _memory_base(load)
+        if (offset is None or len(shift.operands) != 3
+                or shift.operands[2].type != ARM_OP_IMM):
+            continue
+        bit = shift.operands[2].imm
+        if bit not in (9, 10, 16):
+            continue
+        reg = one.operands[0].reg
+        data = load.operands[0].reg
+        if (offset[0] != base.operands[0].reg or offset[1] not in (0, 4)
+                or one.operands[1].type != ARM_OP_IMM or one.operands[1].imm != 1
+                or len({reg, data, offset[0]}) != 3
+                or shift.operands[0].reg != reg or shift.operands[1].reg != reg
+                or tuple(op.reg for op in mask.operands) != (data, reg)
+                or store.mnemonic != 'str' or store.op_str != load.op_str
+                or literals.get(pointer.address) != table):
+            return None
+        ptr = pointer.operands[0].reg
+        if (ptr == data or (first is pointer and ptr == offset[0])
+                or port.mnemonic != 'ldr' or _memory_base(port) != (ptr, offset[1] * 2)
+                or port.operands[0].reg == data or write.mnemonic != 'str'
+                or write.operands[0].reg != data
+                or _memory_base(write) != (port.operands[0].reg, 0)):
+            return None
+        shadows.add(literals[base.address])
+        pins.add((offset[1], bit))
+    expected = {(0, 9), (0, 10), (0, 16)}
+    if kind == 'read':
+        expected.add((4, 9))
+    return shadows.pop() if len(shadows) == 1 and pins == expected else None
+
 
 def _protocol_function(image: bytes, start: int, kind: str):
     if facts_for is None or CodeAddress is None:
@@ -104,34 +148,14 @@ def _protocol_function(image: bytes, start: int, kind: str):
         literal = _literal(image, insn)
         if literal is not None:
             literals.append((insn.address, *literal))
-    values = {value for _, _, value in literals}
-    tables = []
-    table_registers = set()
-    shadow_registers = set()
-    for literal_use, _, value in literals:
-        use = next(i for i in body if i.address == literal_use)
-        if value % 4 == 0:
-            raw_table = facts.view.read(value, 12, phase='reset', bank='primary')
-            if raw_table is not None and struct.unpack('<3I', raw_table) == _PORTS:
-                tables.append(value)
-                table_registers.add(use.op_str.split(',', 1)[0].strip())
-        if value == _SHADOW:
-            shadow_registers.add(use.op_str.split(',', 1)[0].strip())
-    if _SHADOW not in values or not tables:
+    tables = {value for _, _, value in literals if not value & 3
+              and facts.view.read(value, 12, phase='reset', bank='primary') == struct.pack('<3I', *_PORTS)}
+    if len(tables) != 1:
         return None
-    table_offsets = set()
-    table_entries = {}
-    for insn in body:
-        access = _memory_base(insn) if insn.mnemonic == 'ldr' else None
-        if access is not None and access[0] in table_registers:
-            offset = access[1]
-            table_offsets.add(offset)
-            table_entries.setdefault(offset, set()).add(insn.reg_name(insn.operands[0].reg))
-    if not table_offsets:
-        return None
-    shadow_reads = {base for insn in body if insn.mnemonic == 'ldr' and (access := _memory_base(insn)) and access[0] in shadow_registers for base in (insn.op_str.split(',',
-        1)[0].strip(),)}
-    if not shadow_reads or not any(insn.mnemonic == 'str' and (access := _memory_base(insn)) and access[0] in shadow_registers for insn in body):
+    table = tables.pop()
+    values = {at: value for at, _, value in literals}
+    shadow = _serial_shadow(body, values, table, kind)
+    if shadow is None:
         return None
     calls = []
     for insn in body:
@@ -181,7 +205,9 @@ def _protocol_function(image: bytes, start: int, kind: str):
         sample_path = False
         for index, insn in enumerate(body[:-2]):
             access = _memory_base(insn)
-            if insn.mnemonic != 'ldr' or access is None or access[1] != 4:
+            if (insn.mnemonic != 'ldr' or not index
+                    or values.get(body[index - 1].address) != table
+                    or access != (body[index - 1].operands[0].reg, 4)):
                 continue
             register = insn.op_str.split(',', 1)[0].strip()
             second = body[index + 1]
@@ -192,12 +218,8 @@ def _protocol_function(image: bytes, start: int, kind: str):
                 break
         if not sample_path:
             return None
-        if 8 not in table_entries or not any(insn.mnemonic == 'str' and (access := _memory_base(insn)) and access[0] in table_entries[8] for insn in body):
-            return None
-    elif 0 not in table_entries or not any(insn.mnemonic == 'str' and (access := _memory_base(insn)) and access[0] in table_entries[0] for insn in body):
-        return None
-    return {'start': start, 'end': end, 'body': body, 'literals': literals, 'table': tables[0], 'table_offsets': table_offsets, 'calls': calls, 'irq': helper,
-        'loops': loops}
+    return {'start': start, 'end': end, 'body': body, 'literals': literals, 'table': table,
+            'shadow': shadow, 'calls': calls, 'irq': helper, 'loops': loops}
 
 def _find_functions(image: bytes, kind: str):
     found = []
@@ -245,11 +267,13 @@ def find_gpio_pmic_profile(image: bytes) -> tuple[dict | None, str]:
         return None, 'capstone-unavailable'
     writers = _find_functions(image, 'write')
     readers = _find_functions(image, 'read')
+    if len({item['shadow'] for item in (*writers, *readers)}) > 1:
+        return None, 'serial-shadow-conflict'
     for writer in writers:
         for reader in readers:
             if writer['irq'] != reader['irq'] or writer['table'] != reader['table']:
                 continue
-            if 0 not in writer['table_offsets'] or not {4, 8}.issubset(reader['table_offsets']):
+            if writer['shadow'] != reader['shadow'] or writer['shadow'] & 3:
                 continue
             reader_callers = _candidate_callers(image, reader['start'])
             writer_callers = _candidate_callers(image, writer['start'])
@@ -293,7 +317,7 @@ def find_gpio_pmic_profile(image: bytes) -> tuple[dict | None, str]:
                         extra_spans.append({'role': role + '-literal', 'span':[pool, 4]})
                 evidence.extend([{'role': 'irq-pair', 'span':[writer['irq'], 0x30]}, {'role': 'gpio-port-table', 'span':[writer['table'], 12], 'values': list(_PORTS)},
                     {'role': 'readback-poll', 'span':[poll_start, poll_end - poll_start]}, {'role': 'initializer', 'span':[init_start, init_end - init_start]},])
-                return {'kind': 'gpio-serial-register-readback-v1', 'register_count': 64, 'reset_value': 0, 'write_readback': True, 'evidence': evidence,
+                return {'kind': 'gpio-serial-register-readback-v1', 'shadow': writer['shadow'], 'register_count': 64, 'reset_value': 0, 'write_readback': True, 'evidence': evidence,
                     'extra_spans': extra_spans}, ''
     if not writers:
         return None, 'serial-writer-not-closed'

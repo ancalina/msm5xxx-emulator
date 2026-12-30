@@ -36,10 +36,10 @@ class ExternalMachinePlanTests(unittest.TestCase):
         put32(image, 0x160, 0x180)
         put32(image, 0x180, 0, 0x03000720)
         image = bytes(image)
-        profile, _ = detect_external_bus(image)
+        profile, _ = detect_external_bus(image, ram_base=0x01000000, ram_size=0x800000)
         self.assertFalse(profile["machine_properties"]["gpio-ready-bit21"])
         self.assertFalse(profile["machine_properties"]["experimental-contract-gpio-pmic-serial"])
-        resolution, reason = external_bus_plan(profile, image, None, None)
+        resolution, reason = external_bus_plan(profile, image, 0x01000000, 0x800000)
         self.assertIsNone(reason)
         self.assertEqual(resolution.plan.properties, (("external-cs0a", True),))
         self.assertEqual(set(profile["rejections"]),

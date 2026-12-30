@@ -29,7 +29,8 @@ class GpioPmicSharedFactsTests(unittest.TestCase):
         image = words(0x6861)  # LDR r1, [r4, #4]
         instruction = _instructions(image, 0, 2)[0]
 
-        self.assertEqual(_memory_base(instruction), ('r4', 4))
+        base, offset = _memory_base(instruction)
+        self.assertEqual((instruction.reg_name(base), offset), ('r4', 4))
 
 
 if __name__ == '__main__':
