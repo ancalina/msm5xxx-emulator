@@ -262,5 +262,70 @@ class OutputLineKeypadTests(unittest.TestCase):
             self.assertEqual(polled_halfword_rows.polled_row_property(image, config()), (None, None))
 
 
+SWITCH_CODES = b'\x5b\xaf\x50147*\x80\x52\x8c2580\x00\x55\x54369#\x63\x53\x65\x64\x66\x00\x00'
+
+
+def switch_fixture(codes=SWITCH_CODES, rows=(0, 1, 2, 3), lines=(0, 1, 2, 3, 4, 5, 6), output=polled_halfword_rows.OUTPUT,
+                   pin_descriptor=DESCRIPTOR):
+    """The seven-line scan with one switch case per line."""
+    image = bytearray(0x8000)
+
+    def put(at, code):
+        code = bytes.fromhex(code)
+        image[at:at + len(code)] = code
+
+    def literal(at, value, pool):
+        image[at] = (pool - (at + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+
+    fold, plug, button, end, switch, base = (SCAN, SCAN + 0x90, SCAN + 0x160, SCAN + 0x200, SCAN + 0x2A0, SCAN + 0x2B6)
+    for at, code in ((fold, '00480027406800880421 0140'), (plug, '0048f8b540680025008802231840'), (button, '00484068008840081fd3'),
+                     (end, '0048406b0088102202400048004900 4c18d1')):
+        put(at, code)
+        literal(at, DESCRIPTOR if at == end else pin_descriptor, at + 0x40)
+    put(end + 0x20, '531e022b0ad8007b002800d100e0029b187b002801d0012088705127')
+    put(switch, '0026 00000000 072e00d300e0 01a39b5d5b009f44')
+    for index, line in enumerate(lines):
+        case, mask = base + 0x10 + index * 0x30, 0x7F ^ 1 << line
+        image[switch + 20 + index] = (case - base) // 2
+        put(case, f'00000000004a7f23918b1b029943{mask:02x}231b0219439183918b126911800028')
+        literal(case + 4, DESCRIPTOR, SCAN + 0x600 + index * 4)
+    lookup = base + 0x160
+    put(lookup, '004a506b00880007000f0f2810d00049085cc300181a1c394018875d')
+    literal(lookup, DESCRIPTOR, SCAN + 0x620)
+    literal(lookup + 14, TABLE + 0x1C, SCAN + 0x624)
+    image[TABLE:TABLE + 28] = codes
+    for row, sense in zip(rows, (14, 13, 11, 7)):
+        image[TABLE + 0x1C + sense] = row
+    for offset, value in ((0, output), (4, output), (8, 0x0300072C), (0x10, 0x03000724), (0x14, 0x03000724), (0x18, 0x03000730),
+                          (0x20, 0x03000728), (0x24, 0x03000728), (0x28, 0x03000734), (0x34, 0x0300072C)):
+        struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
+    struct.pack_into('<5I', image, 0x5000, INITIALISER, 0x01000000, 0x200, 0x01000200, 0x1000)
+    return bytes(image)
+
+
+class SwitchLineKeypadTests(unittest.TestCase):
+    def test_property_and_key_positions(self):
+        value, profile = polled_halfword_rows.polled_row_property(switch_fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000724:7f00:0:0,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000720:7:7')
+        self.assertEqual((profile['rows'], profile['fold_mask'], profile['sideband_input']['event']), (7, 4, 0x51))
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            return tuple(matrix_input_command(profile, event_projection._matrix_input_position(host, bit, None), True)[1:])
+        self.assertEqual([packet(bit) for bit in (11, 19, 21, 0, 1, 10, 24)],
+                         [(1, 3, 14), (1, 5, 11), (1, 6, 13), (1, 0, 14), (1, 0, 7), (1, 1, 11), (1, 0, 13)])  # 1, 9, 0, menu, up, volume up, camera
+
+    def test_rejects_open_evidence(self):
+        good = switch_fixture()
+        for name, image in {
+                'line driven twice': switch_fixture(lines=(0, 1, 2, 3, 4, 5, 5)), 'other order': switch_fixture(lines=(1, 0, 2, 3, 4, 5, 6)),
+                'repeated digit': switch_fixture(codes=b'1' + SWITCH_CODES[1:]), 'repeated row': switch_fixture(rows=(0, 1, 2, 2)),
+                'other contact port': switch_fixture(output=0x03000724), 'other pins': switch_fixture(pin_descriptor=DESCRIPTOR + 4),
+                'no table': good[:TABLE], 'cut switch': good[:SCAN + 0x2C0]}.items():
+            with self.subTest(name):
+                self.assertEqual(polled_halfword_rows.polled_row_property(image, config()), (None, None))
+
+
 if __name__ == '__main__':
     unittest.main()
