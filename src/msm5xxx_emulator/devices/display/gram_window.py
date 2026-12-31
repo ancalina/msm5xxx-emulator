@@ -7,7 +7,8 @@ class GramWindow:
 
     The window registers hold end<<8 | start and the counter y<<8 | x.  Entry
     mode bit 3 steps the counter down a column first; bits 4 and 5 select the
-    increment direction of x and y.  The counter survives a new index write.
+    increment direction of x and y.  Bit 9 writes whole groups of four columns,
+    whose pixels outside the window are padding.  The counter survives a new index write.
     """
     geometry_source = 'runtime:gram-window'
     protocol = 'gram-window-rgb565'
@@ -43,14 +44,17 @@ class GramWindow:
             return True, None
         x0, x1 = self.registers[0x16] & 0xFF, self.registers[0x16] >> 8
         y0, y1 = self.registers[0x17] & 0xFF, self.registers[0x17] >> 8
+        mode = self.registers[0x05]
+        inside = x0 <= self.x <= x1
+        if mode & 0x200:
+            x0, x1 = x0 & ~3, x1 | 3
         if not (x0 <= self.x <= x1 < self.columns and y0 <= self.y <= y1 < self.rows):
             return True, None
-        if self.x < self.width and self.y < self.height:
+        if inside and self.x < self.width and self.y < self.height:
             red, green, blue = value >> 11, value >> 5 & 63, value & 31
             offset = 3 * (self.y * self.width + self.x)
             self.rgb[offset:offset + 3] = bytes((red << 3 | red >> 2, green << 2 | green >> 4, blue << 3 | blue >> 2))
             self.dirty = True
-        mode = self.registers[0x05]
         right, down = mode & 0x10, mode & 0x20
         x, x_wrapped = (self.x + 1, self.x == x1) if right else (self.x - 1, self.x == x0)
         y, y_wrapped = (self.y + 1, self.y == y1) if down else (self.y - 1, self.y == y0)
