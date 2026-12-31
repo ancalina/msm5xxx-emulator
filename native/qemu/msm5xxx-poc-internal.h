@@ -2448,4 +2448,13 @@ bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
                                             Error **errp);
 
+/* standalone block API */
+void msm5xxx_poc_mdsp_reset(void *opaque);
+void msm5xxx_poc_mdsp_init(MachineState *machine,
+                           MSM5xxxPOCMachineState *s);
+char *msm5xxx_poc_get_mdsp_master(Object *obj, Error **errp);
+void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
+                                 Error **errp);
+void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s);
+
 #endif
