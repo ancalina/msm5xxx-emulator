@@ -215,6 +215,9 @@ def find_serial_rf_synth(image):
             if _gpio_table(image, table) and selector is not None:
                 writers.append((entry, table, True, selector))
         at += 2
+    if not writers:
+        from .rf_synth_indirect import find_indirect_serial_rf_synth
+        return find_indirect_serial_rf_synth(image, readers[0])
     if len(writers) != 1:
         return None
     writer, table, compact, selector = writers[0]
