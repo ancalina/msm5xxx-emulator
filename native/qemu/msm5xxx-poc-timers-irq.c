@@ -941,22 +941,6 @@ void msm5xxx_poc_set_rex_byte_armed_c80(Object *obj, const char *value, Error **
 }
 /* split-source-end: 95bf6ec0faeb548b */
 
-/* Preserve the previous native entry-point names while using the generic route. */
-static char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp)
-    __attribute__((unused));
-static char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp)
-{
-    return msm5xxx_poc_get_rex_byte_armed_c80(obj, errp);
-}
-
-static void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value,
-                                       Error **errp) __attribute__((unused));
-static void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value,
-                                       Error **errp)
-{
-    msm5xxx_poc_set_rex_byte_armed_c80(obj, value, errp);
-}
-
 /* split-source: abeddc2523c37255 */
 
 

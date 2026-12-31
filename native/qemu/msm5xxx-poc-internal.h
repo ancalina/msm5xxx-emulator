@@ -1872,7 +1872,6 @@ uint32_t msm5xxx_poc_guest_u32(hwaddr address);
 void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_rex_irq_tick(void *opaque);
 uint16_t msm5xxx_poc_fold_gpio_ack(uint16_t backing, uint16_t value);
-extern const MemoryRegionOps msm5xxx_poc_sv130_arm_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_copied_arm_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_irq_ops;
 extern const MemoryRegionOps msm5xxx_poc_rex_irq_arm_ops;
