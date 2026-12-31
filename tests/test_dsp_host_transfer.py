@@ -98,20 +98,16 @@ class DspHostTransferTests(unittest.TestCase):
         self.assertEqual(dsp_host_transfer_property(image),
                          "dsp-host-transfer=3412000:1000:0:0:0:0")
 
-    def test_links_demod_upload_readback_and_status_response(self):
+    def test_dmd_word_download_is_not_merged_into_audio_dsp_profile(self):
         profile = find_dsp_host_transfer(bytes(_demod_fixture()))
         self.assertEqual(profile, {
             "audio_base": 0x03412000,
             "word_count": 0x1000,
-            "demod_base": 0x03302000,
-            "readback_base": 0x03750010,
-            "status_address": 0x0375000C,
-            "status_value": 0x60,
         })
         image = bytes(_demod_fixture())
         config = type("Config", (), {"flash_size": len(image),
                                       "detection_notes": []})()
-        prop = "dsp-host-transfer=3412000:1000:3302000:3750010:375000c:60"
+        prop = "dsp-host-transfer=3412000:1000:0:0:0:0"
         self.assertIn(prop, machine_properties(image, config))
         self.assertTrue(any("4,096-word image" in note
                             for note in config.detection_notes))

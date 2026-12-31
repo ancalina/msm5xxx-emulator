@@ -90,54 +90,8 @@ def _audio_loader(facts, entry: int) -> int | None:
     return base
 
 
-def _demod_loader(facts, entry: int) -> tuple[int, int, int, int] | None:
-    """Return the data, readback, status ports and status response after readback links close."""
-    prologue = ((0x00, "push", "{r4,r5,r6,r7,lr}"),
-                (0x02, "movs", "r7,#0"),
-                (0x04, "movs", "r4,#0"),
-                (0x06, "movs", "r5,#1"))
-    if any(not _matches(facts, entry + delta, name, operands)
-           for delta, name, operands in prologue):
-        return None
-    literal = facts.thumb_literal_value
-    status_source = literal(entry + 0x16, 1)
-    demod_base = literal(entry + 0x30, 1)
-    data_base = literal(entry + 0x44, 0)
-    readback_base = literal(entry + 0x94, 7)
-    if (demod_base is None or data_base != demod_base or
-            status_source != demod_base + 0x10 or readback_base is None or
-            not _MSM[0] <= demod_base <= _MSM[1] - 0x20 or
-            not _MSM[0] <= readback_base <= _MSM[1] - 0x20 or
-            demod_base & 3 or readback_base & 3):
-        return None
-    helper = facts.thumb_call_target(entry + 0x1C)
-    if (helper is None or facts.thumb_call_target(entry + 0xA0) != helper or
-            literal(helper + 2, 0) is None):
-        return None
-    helper_status = literal(helper + 2, 0)
-    if (helper_status + 12 + 4 != readback_base or
-            not _matches(facts, helper + 6, "ldrb", "r0,[r0,#0xc]") or
-            not _matches(facts, entry + 0x1A, "strb", "r0,[r1,#0xc]") or
-            not _matches(facts, entry + 0x32, "strh", "r0,[r1,#0xc]") or
-            not _matches(facts, entry + 0x52, "strh", "r2,[r0,#0x10]") or
-            not _matches(facts, entry + 0x58, "strh", "r1,[r0,#0x10]") or
-            not _matches(facts, entry + 0x96, "movs", "r0,#0xe") or
-            not _matches(facts, entry + 0x98, "strb", "r0,[r7,#8]") or
-            not _matches(facts, entry + 0x9A, "movs", "r0,#0") or
-            not _matches(facts, entry + 0x9C, "strb", "r0,[r7,#0xc]") or
-            not _matches(facts, entry + 0x9E, "ldrb", "r0,[r7,#8]") or
-            not _matches(facts, entry + 0xBC, "ldrh", "r6,[r7,#8]") or
-            not _matches(facts, entry + 0xC2, "cmp", "r3,r6") or
-            _branch_target(facts, entry + 0xCC, "bgt") != entry + 0xB8):
-        return None
-    if (not _matches(facts, entry + 0x20, "movs", "r3,#3") or
-            not _matches(facts, entry + 0x22, "lsls", "r3,r3,#0xd")):
-        return None
-    return demod_base, readback_base, helper_status + 12, (3 << 13) >> 8
-
-
 def find_dsp_host_transfer(image: bytes, *, code_limit: int | None = None) -> dict[str, int] | None:
-    """Locate called upload loops and derive their ports from linked code and literals."""
+    """Locate the called audio DSP image upload loop and derive its host port."""
     if not isinstance(image, bytes):
         return None
     limit = len(image) if code_limit is None else min(len(image), code_limit)
@@ -145,7 +99,6 @@ def find_dsp_host_transfer(image: bytes, *, code_limit: int | None = None) -> di
         return None
     facts = facts_for(image[:limit])
     profiles = set()
-    demod_profiles = set()
     entries = {target for _, target in facts.call_candidates("thumb")
                if 0 <= target < limit}
     for at in entries:
@@ -155,16 +108,7 @@ def find_dsp_host_transfer(image: bytes, *, code_limit: int | None = None) -> di
     if len(profiles) != 1:
         return None
     audio_base = profiles.pop()
-    for at in entries:
-        profile = _demod_loader(facts, at)
-        if profile is not None:
-            demod_profiles.add(profile)
-    result = {"audio_base": audio_base, "word_count": _WORD_COUNT}
-    if len(demod_profiles) == 1:
-        demod_base, readback_base, status_address, status_value = demod_profiles.pop()
-        result.update(demod_base=demod_base, readback_base=readback_base,
-                      status_address=status_address, status_value=status_value)
-    return result
+    return {"audio_base": audio_base, "word_count": _WORD_COUNT}
 
 
 def dsp_host_transfer_property(image: bytes) -> str | None:
