@@ -52,4 +52,6 @@ def find_gram_window(image: bytes) -> dict[str, object] | None:
             continue
         found.append({"width": width, "height": height, "columns": columns, "rows": rows, "command_port": command, "data_port": data,
             "spans": [(start, entry + 0x6A + 8 - start), (store, 4)]})
+    from .inline_gram_writer import find_inline_gram_windows
+    found.extend(find_inline_gram_windows(image))
     return found[0] if len(found) == 1 else None

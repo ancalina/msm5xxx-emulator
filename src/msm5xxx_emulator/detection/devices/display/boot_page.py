@@ -151,6 +151,9 @@ def find_boot_page_profile(image: bytes):
     from msm5xxx_emulator.detection.devices.display.boot_page_indirect import find_indirect_boot_page_profile
     indirect, reason = find_indirect_boot_page_profile(image)
     if indirect is not None:return indirect, reason
+    from msm5xxx_emulator.detection.devices.display.inline_boot_page import find_inline_boot_page_profile
+    inline, reason = find_inline_boot_page_profile(image)
+    if inline is not None:return inline, reason
     from msm5xxx_emulator.detection.devices.display.byte_boot_page import find_byte_boot_page_profile
     byte, reason = find_byte_boot_page_profile(image)
     return (byte, reason) if byte is not None else (None, 'boot-page-source-unclosed')

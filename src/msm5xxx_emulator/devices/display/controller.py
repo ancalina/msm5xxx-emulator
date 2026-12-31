@@ -125,6 +125,14 @@ class DisplayControllerMixin:
             if (cursor_panel is not None and cursor_panel.qualified
                     and cursor_panel.rejection is None):
                 return cursor_panel.width, cursor_panel.height, cursor_panel.frame
+            page = getattr(self, "_lcd_b0_source_page", None)
+            snapshot = getattr(page, "scanout_snapshot", None)
+            if (callable(snapshot) and getattr(page, "owns_primary", False)
+                    and getattr(self.config, "display_geometry_source", None) == getattr(page, "geometry_source", None)
+                    and (self.config.width, self.config.height) == (page.width, page.height)):
+                candidate = snapshot()
+                if isinstance(candidate, bytes) and len(candidate) == page.width * page.height * 3:
+                    return page.width, page.height, candidate
             width, height = self.config.width, self.config.height
             frame = self.display_frame
         # The lock makes this invariant unconditional; retain the guard as a
@@ -1257,7 +1265,11 @@ class DisplayControllerMixin:
                 return
         page = self._lcd_b0_source_page
         if page:
-            consumed, frame = page.write(address, size, value)
+            if callable(getattr(page, "scanout_snapshot", None)):
+                with self._display_lock:
+                    consumed, frame = page.write(address, size, value)
+            else:
+                consumed, frame = page.write(address, size, value)
             if frame is not None:
                 if (observer and getattr(page, 'owns_primary', False)
                         and getattr(self.config, 'display_geometry_source', '') == 'runtime:packed-window2'
