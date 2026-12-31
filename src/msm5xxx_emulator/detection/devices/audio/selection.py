@@ -15,13 +15,16 @@ def ma2_eligible(audio, config, *, upper_nor_present=False):
             or audio.get('family') != 'ma2' or audio.get('grammar') != 'ma2-command-v1'):
         return False
     source_bound = audio.get('source_class') in (
-        'banked-register-port-v1', 'shifted-paired-port-command-v1', 'cached-index-port-command-v1')
+        'banked-register-port-v1', 'shifted-paired-port-command-v1',
+        'cached-index-port-command-v1', 'linked-bank-port-v1')
     if not source_bound:
         return config.ma2_silent_boot_address is not None or audio.get('base') == 42467328
     # A source-qualified banked transport does not require a boot-wait patch.
     base = audio.get('base')
     return not (upper_nor_present or config.load_address != 0
-        or type(base) is not int or audio.get('data_offset') != 2
+        or type(base) is not int or audio.get('data_offset') not in (2, 4)
+        or (audio.get('data_offset') == 4 and
+            audio.get('source_class') != 'linked-bank-port-v1')
         or base < config.flash_size
         or base < config.ram_base + config.ram_size and base + 3 > config.ram_base
         or any(not 0 <= at <= config.flash_size - size for at, size in audio.get('nor_dependencies', ()))

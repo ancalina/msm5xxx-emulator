@@ -464,7 +464,6 @@ static void msm5xxx_poc_boot_legacy_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_boot_legacy_map_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_standalone_boot_events_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_signal_memory_reset(void *opaque) { assert(false); }
-static void msm5xxx_poc_mdsp_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_protected_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_a80_reset(void *opaque) { assert(false); }
 static void msm5xxx_poc_watchdog_reset(void *opaque) { assert(false); }

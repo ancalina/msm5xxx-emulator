@@ -1,7 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-#include "msm5xxx-poc-internal.h"
-
 /* split-source: bbbe0536c01de81c */
 
 
@@ -46,51 +44,7 @@ static void msm5xxx_poc_set_mdocplus(Object *obj, const char *value,
     s->mdocplus_enabled = true;
 }
 /* split-source-end: 8b31bc018ac61fb2 */
-/* split-source: 7a8082ce2661a527 */
-
-
-static char *msm5xxx_poc_get_companion_link(Object *obj, Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-
-    if (!s->companion_base) {
-        return g_strdup("");
-    }
-    return g_strdup_printf("%x:%x", s->companion_status, s->companion_base);
-}
-/* split-source-end: 7a8082ce2661a527 */
-/* split-source: ff5d3d601a2a2522 */
-
-
-static void msm5xxx_poc_set_companion_link(Object *obj, const char *value,
-                                           Error **errp)
-{
-    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
-    const char *end;
-    uint64_t status;
-    uint64_t base;
-
-    if (s->cpu) {
-        error_setg(errp, "companion-link is immutable after initialization");
-        return;
-    }
-    if (!g_ascii_isxdigit(*value) ||
-        qemu_strtou64(value, &end, 16, &status) < 0 || *end != ':' ||
-        !g_ascii_isxdigit(end[1]) ||
-        qemu_strtou64(end + 1, &end, 16, &base) < 0 || *end ||
-        status < MSM5XXX_POC_MSM_BASE || status > MSM5XXX_POC_MSM_BASE + 0xfff ||
-        base < MSM5XXX_POC_LCD_APERTURE_BASE || base >= MSM5XXX_POC_MSM_BASE ||
-        (base & (MSM5XXX_POC_LCD_SIZE - 1))) {
-        error_setg(errp, "companion-link requires hex STATUS:BASE with STATUS "
-                   "in the MSM block and BASE at a display window");
-        return;
-    }
-    s->companion_status = status;
-    s->companion_base = base;
-}
-/* split-source-end: ff5d3d601a2a2522 */
-/* split-source: aeada90cb86805a2 */
-
+/* split-source: c8ecb411e007f3c7 */
 
 static char *msm5xxx_poc_get_signal_memory(Object *obj, Error **errp)
 {
@@ -105,7 +59,7 @@ static char *msm5xxx_poc_get_signal_memory(Object *obj, Error **errp)
     }
     return g_string_free(value, false);
 }
-/* split-source-end: aeada90cb86805a2 */
+/* split-source-end: c8ecb411e007f3c7 */
 /* split-source: e7392c49581eb74f */
 
 
@@ -745,7 +699,7 @@ static char *get_verification_accesses(Object *obj, Error **errp)
                            s->lcd_reads[3], s->lcd_writes[3]);
 }
 /* split-source-end: 0a30ad74b11dc4ec */
-/* split-source: de0e9e8ffc0be462 */
+/* split-source: f9f13b35cbc7b964 */
 
 
 void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
@@ -925,8 +879,6 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
     object_class_property_add(oc, "boot-wake-input", "uint32",
         msm5xxx_poc_get_boot_wake_input, msm5xxx_poc_set_boot_wake_input,
         NULL, NULL);
-    object_class_property_add_str(oc, "mdsp-master",
-        msm5xxx_poc_get_mdsp_master, msm5xxx_poc_set_mdsp_master);
     object_class_property_add_str(oc, "signal-memory",
         msm5xxx_poc_get_signal_memory, msm5xxx_poc_set_signal_memory);
     object_class_property_set_description(oc, "external-ram-base",
@@ -1563,4 +1515,4 @@ void msm5xxx_poc_machine_class_init(ObjectClass *oc, const void *data)
         }
     }
 }
-/* split-source-end: de0e9e8ffc0be462 */
+/* split-source-end: f9f13b35cbc7b964 */

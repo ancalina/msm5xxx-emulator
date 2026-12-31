@@ -20,6 +20,19 @@ def mask_c(text):
     return re.sub(pattern, lambda m: re.sub(r'[^\n]', ' ', m[0]), text, flags=re.S)
 
 
+def _canonical_c(text):
+    """Ignore comments and spacing while preserving string and character literals."""
+    pattern = r'/\*.*?\*/|//[^\n]*|("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|\s+)'
+
+    def keep(match):
+        value = match.group(1)
+        if value is None:
+            return ''
+        return value if value[:1] in ('"', "'") else ' '
+
+    return re.sub(pattern, keep, text, flags=re.S).strip()
+
+
 def definitions(text):
     masked = mask_c(text)
     start = pos = 0
@@ -83,7 +96,15 @@ def owner(name):
     # Accessors stay beside their device; generic configuration lives in machine.
     accessor = bool(re.match(r'(get|set)_', name))
     name = re.sub(r'^(get|set)_', '', name)
+    if name == 'chip_layout_class_init':
+        return 'properties'
     groups = (
+        ('dsp-port', r'dsp_port|mdsp'),
+        ('qdsp', r'qdsp|dsp_audio_port'),
+        ('chip-layout', r'chip_layout'),
+        ('open-bus', r'open_bus'),
+        ('serial-bus', r'chip_i2c'),
+        ('companion', r'companion'),
         ('input', r'^gpio_(accessory|status_edge_irq|input_edge_irq)'),
         ('gpio-eeprom', r'24lcxx|eeprom|gpio|board_status|board_revision'),
         ('input', r'matrix|input|encoded|contact|keysense|halfword|low5|row734|loop_|kp_'),
@@ -118,12 +139,47 @@ def shared_linkage(raw):
 def split(text):
     # shortcut: known declaration macros only; add an explicit rule before splitting new macros.
     originals = list(definitions(text))
+    unique = []
+    function_bodies = {}
+    for kind, raw in originals:
+        if kind != 'function':
+            unique.append((kind, raw))
+            continue
+        masked = mask_c(raw)
+        signature = masked[:masked.index('{')]
+        match = re.search(r'\b(\w+)\s*\(', signature)
+        if not match:
+            raise ValueError(signature)
+        name = match[1]
+        body = re.sub(r'^static\s+', '', _canonical_c(raw), count=1)
+        previous = function_bodies.get(name)
+        if previous is not None:
+            if previous != body:
+                raise ValueError(f'conflicting duplicate function: {name}')
+            continue
+        function_bodies[name] = body
+        unique.append((kind, raw))
+    originals = unique
+    layout_macro = next((item for item in originals
+                         if item[0] == 'header' and re.match(
+                             r'\s*#\s*define\s+CHIP_LAYOUT_BLOCK_PROP\b',
+                             mask_c(item[1]))), None)
+    if layout_macro:
+        originals.remove(layout_macro)
+        first_use = next((i for i, (kind, raw) in enumerate(originals)
+                          if kind == 'declaration' and
+                          mask_c(raw).strip().startswith('CHIP_LAYOUT_BLOCK_PROP(')),
+                         None)
+        if first_use is not None:
+            originals.insert(first_use, layout_macro)
     for kind, raw in originals:
         if kind == 'header' and re.search(r'^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b', mask_c(raw), re.M):
             raise ValueError('conditional top-level preprocessing requires an explicit owner rule')
     units = []
     header = []
+    macro_header = []
     external_declarations = []
+    early_definitions = set()
     for kind, raw in originals:
         clean = mask_c(raw).strip()
         if not clean:
@@ -131,6 +187,9 @@ def split(text):
             continue
         if kind == 'header' and re.match(r'#\s*(define|undef)\s+(EXTERNAL_U32_PROPERTY|EXTERNAL_BOOL_PROPERTY|MA_HW_PATH_PROPERTY|CHIP_LAYOUT_BLOCK_PROP)\b', clean):
             units.append(['properties', '', raw, '', False])
+            continue
+        if kind == 'header' and re.match(r'#\s*define\b', clean):
+            macro_header.append(raw)
             continue
         if kind == 'header' and re.match(r'#\s*undef\b', clean):
             raise ValueError('unsupported top-level undef: ' + clean)
@@ -148,21 +207,35 @@ def split(text):
             units.append(['properties', '', raw, '', False])
         elif clean.startswith('type_init('):
             units.append(['machine', '', raw, '', False])
+        elif clean.startswith('MSM5XXX_POC_BLOCK('):
+            match = re.fullmatch(r'MSM5XXX_POC_BLOCK\s*\(\s*(\w+)\s*\)', clean)
+            if not match:
+                raise ValueError('unrecognized block registration: ' + clean)
+            units.append([owner(match[1]), '', raw, '', False])
         elif '(' in clean and '=' not in clean and clean.endswith(';'):
             # Old forward declarations are generated below with final linkage.
             match = re.search(r'\b(msm5xxx_poc_\w+)\s*\(', mask_c(clean))
             if match:
                 external_declarations.append((match[1], raw))
             continue
+        elif clean.endswith(';') and '(' not in clean and '=' not in clean:
+            match = re.search(r'\b(\w+)\s*(?:\[[^]]*\]\s*)?;\s*$', clean)
+            if not match:
+                raise ValueError(f'unrecognized top-level declaration: {clean[:100]}')
+            name = match[1]
+            group = owner(name)
+            early_definitions.add((group, name))
+            units.append([group, name, raw, '', False])
         else:
             match = re.search(r'\b(\w+)\s*(?:\[[^]]*\]\s*)?=', clean)
             if not match:
                 raise ValueError(f'unrecognized top-level declaration: {clean[:100]}')
             name = match[1]
-            units.append([owner(name), name, raw, '', False])
+            group = owner(name)
+            units.append([group, name, raw, '', False])
     defined_names = {name for _, name, _, _, function in units if function and name}
-    header.extend(raw if raw.endswith('\n') else raw + '\n'
-                  for name, raw in external_declarations if name not in defined_names)
+    function_static = {name: bool(re.match(r'\s*static\b', mask_c(raw)))
+                       for _, name, raw, _, function in units if function and name}
     by_owner = defaultdict(str)
     for group, name, raw, signature, function in units:
         by_owner[group] += mask_c(raw)
@@ -175,6 +248,7 @@ def split(text):
         prior_references[group].update(re.findall(r'\b\w+\b', mask_c(raw)))
     prototypes = []
     files = defaultdict(list)
+    early = defaultdict(list)
     forwards = defaultdict(list)
     for group, name, raw, signature, function in units:
         external = name and any(name in names for other, names in references.items() if other != group)
@@ -194,19 +268,48 @@ def split(text):
         elif external:
             masked = mask_c(raw)
             first = next(i for i, c in enumerate(masked) if not c.isspace())
-            declaration = raw[first:masked.index('=')].strip()
+            stop = masked.index('=') if '=' in masked else len(masked)
+            declaration = raw[first:stop].strip().rstrip(';').rstrip()
             # An incomplete extern array is valid; the original initializer stays.
             prototypes.append('extern ' + declaration + ';\n')
-        files[group].append(raw)
-    result = {'msm5xxx-poc-internal.h': '#ifndef MSM5XXX_POC_INTERNAL_H\n#define MSM5XXX_POC_INTERNAL_H\n' + ''.join(header) + '\n/* Shared declarations. */\n' + ''.join(prototypes) + '\n#endif\n'}
+        if (group, name) in early_definitions:
+            early[group].append(raw)
+        else:
+            files[group].append(raw)
+    prototype_names = {match.group(1) for raw in prototypes
+                       if (match := re.search(r'\b(msm5xxx_poc_\w+)\s*\(', mask_c(raw)))}
+    for name, raw in external_declarations:
+        public = name.startswith('msm5xxx_poc_') and not re.match(
+            r'\s*static\b', mask_c(raw)) and not function_static.get(name, False)
+        if (name not in defined_names or public) and name not in prototype_names:
+            if (name in defined_names and public and
+                    '/* standalone block API */' not in raw):
+                header.append('/* standalone block API */\n')
+            header.append(raw if raw.endswith('\n') else raw + '\n')
+            prototype_names.add(name)
+    includes = [raw for raw in header if mask_c(raw).strip().startswith('#include')]
+    other_header = [raw for raw in header if not mask_c(raw).strip().startswith('#include')]
+    forward_types = []
+    other_types = []
+    for raw in other_header:
+        clean = mask_c(raw).strip()
+        if re.fullmatch(r'typedef\s+(?:struct|union|enum)\s+\w+\s+\w+\s*;', clean):
+            forward_types.append(raw)
+        else:
+            other_types.append(raw)
+    header_text = ''.join(includes + macro_header + forward_types + other_types)
+    result = {'msm5xxx-poc-internal.h': '#ifndef MSM5XXX_POC_INTERNAL_H\n#define MSM5XXX_POC_INTERNAL_H\n' + header_text + '\n/* Shared declarations. */\n' + ''.join(prototypes) + '\n#endif\n'}
     files['machine']
     for group, chunks in sorted(files.items()):
         filename = 'msm5xxx-poc.c' if group == 'machine' else f'msm5xxx-poc-{group}.c'
         # Prototypes precede all definitions, including mutually recursive ones.
-        result[filename] = '#include "msm5xxx-poc-internal.h"\n\n' + ''.join(forwards[group]) + ''.join(chunks) + '\n'
+        result[filename] = ('#include "msm5xxx-poc-internal.h"\n\n' +
+                            ''.join(forwards[group]) + ''.join(early[group]) +
+                            ''.join(chunks) + '\n')
     # Record source regions, not body copies: harnesses can recover original declaration
     # order/linkage while reading the actual generated translation units.
     spans = []
+    occupied = defaultdict(list)
     for kind, raw in originals:
         if not raw.strip():
             spans.append(raw)
@@ -217,8 +320,14 @@ def split(text):
         found = None
         for filename, content in result.items():
             at = content.find(candidate)
-            if at >= 0:
-                found = [filename, at, len(candidate), restore]
+            while at >= 0:
+                end = at + len(candidate)
+                if all(end <= start or at >= stop for start, stop in occupied[filename]):
+                    found = [filename, at, len(candidate), restore]
+                    occupied[filename].append((at, end))
+                    break
+                at = content.find(candidate, at + 1)
+            if found is not None:
                 break
         if found is None:
             # Original forward declarations are metadata, never definitions.

@@ -134,6 +134,148 @@ def _transport_clusters(image: bytes) -> list[dict[str, object]]:
             })
     return result
 
+def _linked_wide_audio_transport(image: bytes, clusters):
+    """Bind a wide index/data pair to its page, status and FIFO consumers."""
+    from capstone import arm as a
+    from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue, facts_for
+    from . import struct
+
+    def wide_shape(cluster):
+        sites = cluster["sites"]
+        if len(sites) != 6:
+            return False
+        stride = sites[1]["port_offset"]
+        return stride == 4 and [(site["port_offset"], site["kind"]) for site in sites] == [
+            (0, "write"), (stride, "write"), (0, "write"),
+            (stride, "write"), (0, "write"), (stride, "read")]
+
+    wide_clusters = [cluster for cluster in clusters if wide_shape(cluster)]
+    if not wide_clusters:
+        return None
+    facts = facts_for(image)
+    arg = SymbolicValue.arg
+    const = SymbolicValue.const
+    arguments = {a.ARM_REG_R0: arg(0), a.ARM_REG_R1: arg(1), a.ARM_REG_R2: arg(2)}
+    found = []
+
+    def ports(body):
+        return [(use.instruction.address, use.address, use.operation, use.width)
+                for use in body.accesses if _MMIO_MIN <= use.address < _MMIO_MAX]
+
+    def shadow_writes(body):
+        return {use.address for use in body.accesses if use.operation == "write"
+                and use.width == 1 and 0x01000000 <= use.address < 0x02000000}
+
+    def body(entry):
+        result = facts.function(CodeAddress(entry), budget=96, symbolic_registers=arguments)
+        return result if result.complete and not result.unresolved and not result.truncated else None
+
+    def owners(site):
+        for entry in range(max(0, site - 64), site + 1, 2):
+            if struct.unpack_from("<H", image, entry)[0] & 0xff00 != 0xb500:
+                continue
+            result = body(entry)
+            if result is not None and CodeAddress(site) in result.instructions:
+                yield result
+
+    for cluster in wide_clusters:
+        base = cluster["base"]
+        sites = cluster["sites"]
+        stride = sites[1]["port_offset"]
+        pairs = []
+        for left, right in zip(sites[::2], sites[1::2]):
+            expected = [(site["offset"], base + site["port_offset"], site["kind"], 1)
+                        for site in (left, right)]
+            matches = [owner for owner in owners(left["offset"]) if ports(owner) == expected]
+            if len(matches) != 1:
+                break
+            pairs.append(matches[0])
+        if len(pairs) != 3 or len({owner.entry for owner in pairs}) != 3:
+            continue
+        writer, block, reader = pairs
+        if writer.back_edges or reader.back_edges or not any(
+                target <= sites[3]["offset"] <= branch for branch, target in block.back_edges):
+            continue
+        if any(not any(use.instruction.address == site["offset"] and use.value == arg(0)
+                       for use in owner.symbolic_accesses)
+               for owner, site in zip(pairs, sites[::2])):
+            continue
+        if not any(use.instruction.address == sites[1]["offset"] and use.value == arg(1)
+                   for use in writer.symbolic_accesses):
+            continue
+        value = facts.register_value(reader, reader.instructions[-1], a.ARM_REG_R0)
+        if value is None or value.kind != "load" or value.site != CodeAddress(sites[-1]["offset"]):
+            continue
+        shadows = set.intersection(*(shadow_writes(owner) for owner in pairs))
+        if len(shadows) != 1:
+            continue
+        shadow = shadows.pop()
+        bit = SymbolicValue("op", "lsr", (
+            SymbolicValue("op", "lsl", (arg(0), const(31))), const(31)))
+        functions = []
+        for entry in range(max(0, cluster["end"] - 2), min(len(image) - 1, cluster["end"] + 0x200), 2):
+            if struct.unpack_from("<H", image, entry)[0] & 0xff00 != 0xb500:
+                continue
+            result = body(entry)
+            if result is not None:
+                functions.append(result)
+        pages = [owner for owner in functions if len(owner.calls) == 1
+                 and owner.calls[0][1] == writer.entry
+                 and facts.register_value(owner, owner.calls[0][0], a.ARM_REG_R0) == const(15)
+                 and facts.register_value(owner, owner.calls[0][0], a.ARM_REG_R1) == bit
+                 and shadow - 1 in shadow_writes(owner)]
+        if len(pages) != 1:
+            continue
+        page = pages[0]
+        statuses = {}
+        for owner in functions:
+            if [target for _, target in owner.calls] != [page.entry, reader.entry, reader.entry]:
+                continue
+            values = [facts.register_value(owner, site, a.ARM_REG_R0) for site, _ in owner.calls]
+            for first in (8, 11):
+                if values == [const(0), const(first), const(first + 1)]:
+                    statuses.setdefault(first, []).append(owner)
+        if set(statuses) != {8, 11} or any(len(group) != 1 for group in statuses.values()):
+            continue
+
+        functions = [*pairs, page, *(group[0] for group in statuses.values())]
+        writes = [site["offset"] for site in sites[::2]]
+        restores = []
+        for other in clusters:
+            if other is cluster or other["base"] != base:
+                continue
+            for site in other["sites"]:
+                if site["port_offset"] not in (0, stride):
+                    continue
+                if (site["port_offset"], site["kind"]) != (0, "write"):
+                    restores.append(None)
+                    continue
+                matches = [owner for owner in owners(site["offset"])
+                    if ports(owner) == [(site["offset"], base, "write", 1)]
+                    and [target for _, target in owner.calls] == [page.entry]
+                    and shadow in shadow_writes(owner)
+                    and {shadow + 1, shadow + 2} <= {use.address for use in owner.accesses
+                        if use.operation == "read" and use.width == 1}]
+                restores.append(matches[0] if len(matches) == 1 else None)
+        if len(restores) > 1 or None in restores:
+            continue
+        if restores:
+            functions.append(restores[0])
+            writes.append(ports(restores[0])[0][0])
+        deps = {(site.address, facts.decode(site).size)
+                for owner in functions for site in owner.instructions}
+        deps.update((literal.pool, 4) for owner in functions for literal in owner.literals)
+        found.append({"family": "ma2", "grammar": "ma2-command-v1",
+            "source_class": "linked-bank-port-v1", "static_status": "accepted",
+            "reject_reason": None, "base": base, "data_offset": stride,
+            "begin": cluster["begin"], "end": cluster["end"],
+            "sites": {"write_0": writes, f"write_{stride}": [sites[1]["offset"], sites[3]["offset"]],
+                      f"read_{stride}": [sites[5]["offset"]]},
+            "block_write_offsets": [sites[3]["offset"]],
+            "nor_dependencies": sorted(deps), "ram_dependencies": [[shadow - 1, 4]],
+            **({"index_restore_site": writes[-1]} if restores else {})})
+    return found[0] if len(found) == 1 else None
+
 def _command_status_candidates(image: bytes) -> list[dict[str, object]]:
     """Recognize the closed four-wrapper command/status/data call shape."""
     from . import _THUMB_BL, _transport_clusters, defaultdict, facts_for, struct

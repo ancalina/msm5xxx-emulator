@@ -309,19 +309,11 @@
 #define TYPE_MSM5XXX_POC_MACHINE MACHINE_TYPE_NAME("msm5xxx-poc")
 
 /* split-source-end: 60f9ae2197626dbc */
-/* split-source: 6e797e5cd0afeab7 */
-OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxxPOCMachineState, MSM5XXX_POC_MACHINE)
-
-/* split-source-end: 6e797e5cd0afeab7 */
 /* split-source: 2246c032729c2167 */
 
 #define TYPE_MSM5XXX_24LCXX "msm5xxx-24lcxx"
 
 /* split-source-end: 2246c032729c2167 */
-/* split-source: e8bb8b275ea281f0 */
-OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
-
-/* split-source-end: e8bb8b275ea281f0 */
 /* split-source: 49b17d31c5c8f127 */
 
 #define MSM5XXX_POC_MMIO_BASE 0x10000000
@@ -709,6 +701,50 @@ OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
 #define MSM5XXX_POC_RAW_NAND_DRIVE "msm5xxx-raw-nand-main"
 
 /* split-source-end: f399bea4bb33f98e */
+/* split-source: a859b31dd343fe63 */
+
+
+#define MSM5XXX_SMALL_NAND_WINDOW UINT32_C(0x200000)
+
+/* split-source-end: a859b31dd343fe63 */
+/* split-source: 8f5e08d934f7b584 */
+
+
+/* shortcut: source-compatible virtual 16KiB/page32 class; physical part/timing
+ * remain uncalibrated until independently measured. */
+#define MSM5XXX_SPI_NV_BASE 0x03000660u
+
+/* split-source-end: 8f5e08d934f7b584 */
+/* split-source: a6318586afa4c0d7 */
+#define MSM5XXX_SPI_NV_WINDOW 0x20u
+
+/* split-source-end: a6318586afa4c0d7 */
+/* split-source: 02bb9ed281b738ad */
+#define MSM5XXX_SPI_NV_CAPACITY 0x4000u
+
+/* split-source-end: 02bb9ed281b738ad */
+/* split-source: f804fd9e626e3ee7 */
+
+
+
+
+#define DMD5500_COMPLETION_NS 5000000
+
+/* split-source-end: f804fd9e626e3ee7 */
+/* split-source: 0834f1060b68d02a */
+
+
+#define MSM5XXX_POC_INTERNAL_H
+
+/* split-source-end: 0834f1060b68d02a */
+/* split-source: 6e797e5cd0afeab7 */
+OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxxPOCMachineState, MSM5XXX_POC_MACHINE)
+
+/* split-source-end: 6e797e5cd0afeab7 */
+/* split-source: e8bb8b275ea281f0 */
+OBJECT_DECLARE_SIMPLE_TYPE(MSM5xxx24LCxxState, MSM5XXX_24LCXX)
+
+/* split-source-end: e8bb8b275ea281f0 */
 /* split-source: 87e58df9b288bada */
 
 struct MSM5xxx24LCxxState {
@@ -787,6 +823,26 @@ typedef struct {
     uint64_t writes[4];
 } MSM5xxxPOCRegisterAccess;
 /* split-source-end: 1bf6c89d8e8a38ca */
+/* split-source: f2aed5c0ad445f6c */
+
+
+typedef struct MSM5xxxPOCDspPort {
+    uint32_t mailbox, response, irq_mask, pending;
+    bool held, uploaded;
+    MemoryRegion regions[4];
+    struct { MSM5xxxPOCMachineState *machine; unsigned index; } context[4];
+    uint8_t backing[4][0x4000];
+    uint32_t host_audio_base, host_demod_base, host_readback_base;
+    uint32_t host_status_address;
+    uint16_t host_audio_address, host_audio_words[0x1000];
+    uint16_t host_demod_address, host_demod_words[0x1000];
+    uint16_t host_readback_address;
+    uint8_t host_demod_status, host_readback_mode, host_status_value;
+    MemoryRegion host_audio_region, host_demod_region;
+    MemoryRegion host_readback_region, host_status_region;
+    bool legacy_held, legacy_program, legacy_data, legacy_ready;
+} MSM5xxxPOCDspPort;
+/* split-source-end: f2aed5c0ad445f6c */
 /* split-source: 2f8ef67fec2961e9 */
 
 
@@ -824,7 +880,7 @@ typedef enum MSM5xxxPOCNORBootLayout {
     MSM5XXX_POC_NOR_BOOT_DUAL,
 } MSM5xxxPOCNORBootLayout;
 /* split-source-end: b30e2f695e8bdcc0 */
-/* split-source: 95637512dd32a679 */
+/* split-source: 5bfbbf8aa0b8adef */
 
 struct MSM5xxxPOCMachineState {
     MachineState parent_obj;
@@ -849,11 +905,8 @@ struct MSM5xxxPOCMachineState {
         uint8_t received;
         bool full, rejected, start, done;
     } boot_sbi_channel[2];
-    uint32_t mdsp_mailbox, mdsp_response, mdsp_irq_mask, mdsp_pending;
-    bool mdsp_held, mdsp_uploaded, boot_events_irq_level;
-    MemoryRegion mdsp_regions[4];
-    struct { MSM5xxxPOCMachineState *machine; unsigned index; } mdsp_context[4];
-    uint8_t mdsp_backing[4][0x4000];
+    MSM5xxxPOCDspPort dsp_port;
+    bool boot_events_irq_level;
     uint32_t boot_nand_size, boot_nand_word, boot_nand_identity, boot_nand_peripherals;
     uint32_t boot_nand_data_port, boot_nand_lcd_id, boot_nand_byte_marker;
     bool a80_timer_enabled, a80_irq_level;
@@ -883,8 +936,7 @@ struct MSM5xxxPOCMachineState {
     QEMUTimer *boot_legacy_deadline;
     QEMUTimer *boot_legacy_key_deadline;
     uint32_t boot_legacy_sbi[0x108 / 4];
-    bool boot_legacy_key_armed, boot_legacy_dsp_held;
-    bool boot_legacy_dsp_program, boot_legacy_dsp_data, boot_legacy_dsp_ready;
+    bool boot_legacy_key_armed;
     uint32_t boot_legacy_compare, boot_legacy_sleep_state;
     bool boot_legacy_compare_ready, boot_legacy_sleep_ready[2];
     MemoryRegion byte_dcs_region[2];
@@ -1658,7 +1710,7 @@ struct MSM5xxxPOCMachineState {
     bool dinor_part_enabled;
 
 };
-/* split-source-end: 95637512dd32a679 */
+/* split-source-end: 5bfbbf8aa0b8adef */
 /* split-source: f59cb72b52c07ddf */
 
 
@@ -1692,28 +1744,6 @@ enum {
     MSM5XXX_SEARCH2_REJECT_CONTROL,
 };
 /* split-source-end: b98a6228b4743ffb */
-/* split-source: a859b31dd343fe63 */
-
-
-#define MSM5XXX_SMALL_NAND_WINDOW UINT32_C(0x200000)
-
-/* split-source-end: a859b31dd343fe63 */
-/* split-source: 8f5e08d934f7b584 */
-
-
-/* shortcut: source-compatible virtual 16KiB/page32 class; physical part/timing
- * remain uncalibrated until independently measured. */
-#define MSM5XXX_SPI_NV_BASE 0x03000660u
-
-/* split-source-end: 8f5e08d934f7b584 */
-/* split-source: a6318586afa4c0d7 */
-#define MSM5XXX_SPI_NV_WINDOW 0x20u
-
-/* split-source-end: a6318586afa4c0d7 */
-/* split-source: 02bb9ed281b738ad */
-#define MSM5XXX_SPI_NV_CAPACITY 0x4000u
-
-/* split-source-end: 02bb9ed281b738ad */
 /* split-source: 8f4b756a79f98b12 */
 
 
@@ -1727,20 +1757,6 @@ typedef struct PmicPins {
 enum { LEGACY_DSP_DATA = 6, LEGACY_DSP_SHARED = 12,
        LEGACY_DSP_CONTROL = 13, LEGACY_DSP_PROGRAM = 14 };
 /* split-source-end: e84a19956d89fe48 */
-/* split-source: f804fd9e626e3ee7 */
-
-
-
-
-#define DMD5500_COMPLETION_NS 5000000
-
-/* split-source-end: f804fd9e626e3ee7 */
-/* split-source: 0834f1060b68d02a */
-
-
-#define MSM5XXX_POC_INTERNAL_H
-
-/* split-source-end: 0834f1060b68d02a */
 /* split-source: 35ea2d60c9be7b79 */
 
 
@@ -1757,167 +1773,7 @@ typedef bool (*MSM5xxxPadPinReadFn)(void *opaque);
 typedef void (*MSM5xxxPadPinSyncFn)(void *opaque, uint64_t now_ns);
 /* split-source-end: 430132db9a3ba4d6 */
 
-
-
-/* Shared declarations. */
-extern const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS];
-extern const TypeInfo msm5xxx_24lcxx_typeinfo;
-uint64_t msm5xxx_poc_backing_read(const uint8_t *backing,
-                                         hwaddr offset, unsigned size);
-void msm5xxx_poc_backing_write(uint8_t *backing, hwaddr offset,
-                                      uint64_t value, unsigned size);
-bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,
-                                          uint8_t kind, uint8_t size,
-                                          uint32_t address, uint32_t value,
-                                          uint32_t auxiliary);
-gboolean msm5xxx_poc_input_stream_flush(void *unused,
-                                                GIOCondition condition,
-                                                void *opaque);
-void msm5xxx_poc_board_status_stream_write(MSM5xxxPOCMachineState *s,
-                                                bool peer);
-void msm5xxx_poc_audio_stream_status(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_audio_pcm_telemetry(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_lcd_trace_flush(void *opaque);
-int msm5xxx_poc_host_input_can_read(void *opaque);
-void msm5xxx_poc_host_input_read(void *opaque, const uint8_t *buf,
-                                         int size);
-void msm5xxx_poc_uart_console_reset(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_uart_console_ops;
-char *msm5xxx_poc_get_uart_console(Object *obj, Error **errp);
-void msm5xxx_poc_set_uart_console(Object *obj, const char *value,
-                                        Error **errp);
-char *msm5xxx_poc_get_uart_halfword_console(Object *obj, Error **errp);
-void msm5xxx_poc_set_uart_halfword_console(Object *obj,
-                                                 const char *value,
-                                                 Error **errp);
-char *msm5xxx_poc_get_uart_console_status(Object *obj, Error **errp);
-bool msm5xxx_poc_watchdog_valid(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_watchdog_expire(void *opaque);
-void msm5xxx_poc_watchdog_reset(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_watchdog_ops;
-extern const MemoryRegionOps msm5xxx_poc_board_revision_ops;
-void msm5xxx_poc_board_status_input_write(void *opaque, hwaddr offset,
-                                                  uint64_t value,
-                                                  unsigned size);
-extern const MemoryRegionOps msm5xxx_poc_board_status_input_ops;
-bool msm5xxx_poc_board_status_peer_eeprom_shared(MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_board_status_peer_ops;
-uint8_t msm5xxx_poc_ma2_fifo_flags(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_ma2_irq_update(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_ma3_gpio_irq_rex_profile_valid(
-    bool c80, bool copied, uint32_t status, uint32_t enable, uint16_t mask,
-    uint32_t vector, uint32_t wrapper, uint32_t handler_slot,
-    uint32_t handler, uint32_t handler_size, uint32_t callback_slot,
-    uint32_t callback, uint8_t banks);
-void msm5xxx_poc_ma3_gpio_irq_update(MSM5xxxPOCMachineState *s);
-uint64_t msm5xxx_poc_ma3_gpio_irq_read(MSM5xxxPOCMachineState *s,
-                                               hwaddr offset, unsigned size);
-void msm5xxx_poc_ma3_gpio_irq_write(MSM5xxxPOCMachineState *s,
-                                            hwaddr offset, uint64_t value,
-                                            unsigned size);
-void msm5xxx_poc_ma5_irq_update(MSM5xxxPOCMachineState *s);
-uint64_t msm5xxx_poc_ma5_irq_read(MSM5xxxPOCMachineState *s,
-                                        hwaddr offset, unsigned size);
-void msm5xxx_poc_ma5_irq_write(MSM5xxxPOCMachineState *s,
-                                     hwaddr offset, uint64_t value, unsigned size);
-extern const MemoryRegionOps msm5xxx_poc_ma5_trigger_ops;
-extern const MemoryRegionOps msm5xxx_poc_gpio_accessory_ops;
-extern const MemoryRegionOps msm5xxx_poc_board_status_halfword_ops;
-uint64_t msm5xxx_poc_halfword_backing_read(MSM5xxxPOCMachineState *s,
-                                                 hwaddr offset, unsigned size);
-uint32_t msm5xxx_poc_matrix_wire_registers(uint32_t port0,
-                                                   uint32_t port1);
-void msm5xxx_poc_matrix_wire_complete_rows(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_matrix_wire_third_port_valid(
-    const MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_matrix_wire_board_shared(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_matrix_wire_registers_valid(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
-                                   uint16_t backing, uint16_t *result);
-extern const MemoryRegionOps msm5xxx_poc_matrix_halfword_ops;
-extern const MemoryRegionOps msm5xxx_poc_matrix_encoded_row_ops;
-bool msm5xxx_poc_matrix_gpio_conflict(MSM5xxxPOCMachineState *s);
-uint64_t msm5xxx_poc_matrix_gpio_read(void *opaque, hwaddr offset,
-                                            unsigned size);
-extern const MemoryRegionOps msm5xxx_poc_matrix_input_ops;
-bool msm5xxx_poc_matrix_external_word_address(uint32_t address);
-extern const MemoryRegionOps msm5xxx_poc_matrix_external_ops;
-void msm5xxx_poc_audio_backend_callback(void *opaque, int available);
-void msm5xxx_poc_audio_pcm_cancel_watch(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_audio_verification_flush(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_ma_hw_translation_log(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_ma2_audio_tick(void *opaque);
-bool msm5xxx_poc_ma5_pcm_emit(void *opaque, uint64_t first_frame,
-                                     const int16_t *stereo, size_t frames);
-void msm5xxx_poc_ma5_audio_tick(void *opaque);
-void msm5xxx_poc_ma3_audio_tick(void *opaque);
-MemTxResult msm5xxx_poc_audio_opaque_read(
-    void *opaque, hwaddr offset, uint64_t *value, unsigned size,
-    MemTxAttrs attrs);
-MemTxResult msm5xxx_poc_audio_opaque_write(
-    void *opaque, hwaddr offset, uint64_t value, unsigned size,
-    MemTxAttrs attrs);
-extern const MemoryRegionOps msm5xxx_poc_audio_opaque_ops;
-extern const MemoryRegionOps msm5xxx_poc_audio_ram_overlap_ops;
-bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
-                                          hwaddr offset, uint64_t value,
-                                          unsigned size);
-bool msm5xxx_poc_audio_read_owned(MSM5xxxPOCMachineState *s,
-                                         hwaddr offset, unsigned size,
-                                         uint64_t *value);
-extern const MemoryRegionOps msm5xxx_poc_ma2_window_ops;
-bool msm5xxx_poc_arm_b_target(uint32_t word, uint32_t address,
-                                    uint32_t *target);
-uint32_t msm5xxx_poc_guest_u32(hwaddr address);
-void msm5xxx_poc_rex_irq_schedule(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_rex_irq_tick(void *opaque);
-uint16_t msm5xxx_poc_fold_gpio_ack(uint16_t backing, uint16_t value);
-extern const MemoryRegionOps msm5xxx_poc_rex_copied_arm_ops;
-extern const MemoryRegionOps msm5xxx_poc_rex_irq_ops;
-extern const MemoryRegionOps msm5xxx_poc_rex_irq_arm_ops;
-void msm5xxx_poc_eeprom_gpio_update(MSM5xxxPOCMachineState *s);
-uint64_t msm5xxx_poc_eeprom_gpio_read(void *opaque, hwaddr offset,
-                                             unsigned size);
-void msm5xxx_poc_eeprom_gpio_write(void *opaque, hwaddr offset,
-                                          uint64_t value, unsigned size);
-extern const MemoryRegionOps msm5xxx_poc_eeprom_gpio_ops;
-void msm5xxx_poc_legacy_search_complete(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_legacy_search_ops;
-extern const MemoryRegionOps msm5xxx_poc_legacy_pn_ops;
-extern const MemoryRegionOps msm5xxx_poc_legacy_finger_ops;
-extern const MemoryRegionOps msm5xxx_poc_legacy_finger_status_ops;
-bool msm5xxx_poc_radio_irq_gate(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_search2_complete(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_search2_ops;
-bool msm5xxx_poc_thumb_literal(MSM5xxxPOCMachineState *s,
-                                       uint32_t pc, unsigned reg, uint32_t value);
-void msm5xxx_poc_search1_complete(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_search1_ops;
-extern const MemoryRegionOps msm5xxx_poc_fingers_ops;
-extern const MemoryRegionOps msm5xxx_poc_finger_status_ops;
-bool msm5xxx_poc_decoder_bl(MSM5xxxPOCMachineState *s,
-                                   uint32_t pc, uint32_t *target);
-bool msm5xxx_poc_decoder_sync_gate(MSM5xxxPOCMachineState *s,
-                                         uint32_t *roll_mask);
-void msm5xxx_poc_traffic_service_clear(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_traffic_service_addresses(MSM5xxxPOCMachineState *s);
-bool msm5xxx_poc_access_response_layout(MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_tx_init_cancel(MSM5xxxPOCMachineState *s);
-extern const MemoryRegionOps msm5xxx_poc_tx_fifo_ops;
-void msm5xxx_poc_tx_init_fire(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_tone_ops;
-void msm5xxx_poc_tone_tick(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_combiner_position_ops;
-void msm5xxx_poc_decoder_register_access_record(MSM5xxxPOCMachineState *s,
-                                                hwaddr address, unsigned size,
-                                                bool write);
-extern const MemoryRegionOps msm5xxx_poc_decoder_register_ops;
-void msm5xxx_poc_decoder_init_complete(void *opaque);
-extern const MemoryRegionOps msm5xxx_poc_decoder_init_ops;
-bool msm5xxx_poc_legacy_low24_gate(MSM5xxxPOCMachineState *s,
-                                          uint32_t entry, uint32_t *descriptor);
-bool msm5xxx_poc_legacy_fifo_copy_gate(MSM5xxxPOCMachineState *s,
-                                            uint32_t entry);/* split-source: 8d4476d64a4de786 */
+/* split-source: 8d4476d64a4de786 */
 
 
 uint64_t msm5xxx_poc_gpio_pad_merge(MSM5xxxPOCMachineState *s, hwaddr address,
@@ -2172,6 +2028,11 @@ void msm5xxx_poc_small_nand_arm(MSM5xxxPOCMachineState *s);
 void msm5xxx_poc_small_nand_reset(void *opaque);
 void msm5xxx_poc_small_nand_init(MachineState *machine,
                                        MSM5xxxPOCMachineState *s, Error **errp);
+void msm5xxx_poc_companion_init(MachineState *machine,
+                                       MSM5xxxPOCMachineState *s, Error **errp);
+char *msm5xxx_poc_get_companion_link(Object *obj, Error **errp);
+void msm5xxx_poc_set_companion_link(Object *obj, const char *value,
+                                           Error **errp);
 char *msm5xxx_poc_get_small_nand_state(Object *obj, Error **errp);
 char *msm5xxx_poc_get_small_nand(Object *obj, Error **errp);
 void msm5xxx_poc_set_small_nand(Object *obj, const char *value,
@@ -2267,17 +2128,18 @@ void msm5xxx_poc_boot_legacy_init(MachineState *machine,
 void msm5xxx_poc_boot_legacy_map_reset(void *opaque);
 void msm5xxx_poc_boot_legacy_map_init(MachineState *machine,
                                              MSM5xxxPOCMachineState *s);
-void msm5xxx_poc_mdsp_reset(void *opaque);
-void msm5xxx_poc_mdsp_init(MachineState *machine,
-                                  MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_dsp_port_legacy_write(
+    MSM5xxxPOCMachineState *s, unsigned index, hwaddr offset,
+    uint64_t value, unsigned size);
+bool msm5xxx_poc_dsp_port_enabled(const MSM5xxxPOCMachineState *s);
+uint32_t msm5xxx_poc_dsp_port_irq_mask(const MSM5xxxPOCMachineState *s);
+uint32_t msm5xxx_poc_dsp_port_pending(const MSM5xxxPOCMachineState *s);
+void msm5xxx_poc_dsp_port_ack(MSM5xxxPOCMachineState *s, uint32_t bits);
 extern const MemoryRegionOps msm5xxx_poc_boot_events_ops;
 extern const MemoryRegionOps msm5xxx_poc_boot_presence_ops;
 extern const MemoryRegionOps msm5xxx_poc_boot_lcd_ops;
 extern const MemoryRegionOps msm5xxx_poc_boot_video_ops;
 void msm5xxx_poc_boot_nand_reset(void *opaque);
-char *msm5xxx_poc_get_mdsp_master(Object *obj, Error **errp);
-void msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,
-                                        Error **errp);
 char *msm5xxx_poc_get_boot_control_windows(Object *obj, Error **errp);
 void msm5xxx_poc_set_boot_control_windows(Object *obj, const char *value,
                                           Error **errp);
@@ -2585,7 +2447,5 @@ void msm5xxx_poc_set_searcher_register_model(Object *obj, bool value,
 bool msm5xxx_poc_get_decoder_register_model(Object *obj, Error **errp);
 void msm5xxx_poc_set_decoder_register_model(Object *obj, bool value,
                                             Error **errp);
-
-void msm5xxx_poc_a80_sync(MSM5xxxPOCMachineState *s);
 
 #endif

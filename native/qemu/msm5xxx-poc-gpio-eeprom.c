@@ -2,10 +2,6 @@
 
 static void msm5xxx_poc_gpio728_raster_select_update(
     MSM5xxxPOCMachineState *s);
-#include "msm5xxx-poc-internal.h"
-
-static void msm5xxx_poc_gpio728_raster_select_update(
-    MSM5xxxPOCMachineState *s);
 /* split-source: 8d3abd672833ca1d */
 
 
@@ -168,8 +164,6 @@ static void msm5xxx_24lcxx_class_init(ObjectClass *oc, const void *data)
     isc->recv = msm5xxx_24lcxx_recv;
 }
 /* split-source-end: 89ee193a6035ca19 */
-#include "msm5xxx-poc-internal.h"
-
 /* split-source: 64ff0b1a7b42cb7e */
 
 
@@ -180,7 +174,7 @@ const TypeInfo msm5xxx_24lcxx_typeinfo = {
     .class_init = msm5xxx_24lcxx_class_init,
 };
 /* split-source-end: 64ff0b1a7b42cb7e */
-#include "msm5xxx-poc-internal.h"/* split-source: ef409cb1ec4da6e4 */
+/* split-source: ef409cb1ec4da6e4 */
 
 
 /* Independent physical input: never occupies the held-key slot. */

@@ -1,28 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-#include "msm5xxx-poc-internal.h"
-
-static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
-                                           const char *reason);
-static MemTxResult msm5xxx_poc_uart_console_forward(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t *value,
-    unsigned size, MemTxAttrs attrs, bool write);
-static MemTxResult msm5xxx_poc_uart_console_mirror(
-    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value,
-    unsigned size, MemTxAttrs attrs);
-static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s);
-static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offset,
-                                                uint64_t *value, unsigned size,
-                                                MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_console_write_fixed(void *opaque, hwaddr offset,
-                                                 uint64_t value, unsigned size,
-                                                 MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
-                                                uint64_t *value, unsigned size,
-                                                MemTxAttrs attrs);
-static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
-                                                 uint64_t value, unsigned size,
-                                                 MemTxAttrs attrs);
 /* split-source: 1eafeec9a10ec7a3 */
 
 
@@ -503,6 +480,33 @@ const MemoryRegionOps msm5xxx_poc_external_uart_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 1 },
 };
 /* split-source-end: 2aa28da1456d222c */
+
+#include "msm5xxx-poc-internal.h"
+
+
+
+/* restored base-only split source sections */
+static void msm5xxx_poc_uart_console_reject(MSM5xxxPOCMachineState *s,
+                                           const char *reason);
+static MemTxResult msm5xxx_poc_uart_console_forward(
+    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t *value,
+    unsigned size, MemTxAttrs attrs, bool write);
+static MemTxResult msm5xxx_poc_uart_console_mirror(
+    MSM5xxxPOCMachineState *s, hwaddr offset, uint64_t value,
+    unsigned size, MemTxAttrs attrs);
+static uint8_t msm5xxx_poc_uart_console_isr(MSM5xxxPOCMachineState *s);
+static MemTxResult msm5xxx_poc_uart_console_read_fixed(void *opaque, hwaddr offset,
+                                                uint64_t *value, unsigned size,
+                                                MemTxAttrs attrs);
+static MemTxResult msm5xxx_poc_uart_console_write_fixed(void *opaque, hwaddr offset,
+                                                 uint64_t value, unsigned size,
+                                                 MemTxAttrs attrs);
+static MemTxResult msm5xxx_poc_uart_console_read(void *opaque, hwaddr offset,
+                                                uint64_t *value, unsigned size,
+                                                MemTxAttrs attrs);
+static MemTxResult msm5xxx_poc_uart_console_write(void *opaque, hwaddr offset,
+                                                 uint64_t value, unsigned size,
+                                                 MemTxAttrs attrs);
 
 
 /* One independently clocked UART selected by the detected chip layout. */

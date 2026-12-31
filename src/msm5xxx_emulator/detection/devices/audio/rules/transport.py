@@ -79,7 +79,20 @@ def find_audio_transport(image: bytes) -> dict[str, object]:
     from .cached_index_ma2 import find_cached_index_ma2
     from .shifted_ma2 import find_shifted_ma2
     from .turnaround import find_turnaround_byte_port
+    from . import _transport_clusters
+    from .accesses import _linked_wide_audio_transport
+    image = bytes(image) if isinstance(image, bytearray) else image
     original = _find_audio_transport(image)
     if original.get("static_status") in ("accepted", "candidate"):
         return original
-    return find_shifted_ma2(image) or find_cached_index_ma2(image) or find_turnaround_byte_port(image) or original
+    prior = find_shifted_ma2(image) or find_cached_index_ma2(image) or find_turnaround_byte_port(image)
+    if prior is not None:
+        return prior
+    if (original.get("static_status") == "not-detected" or
+            (original.get("family") == "ma2" and
+             original.get("static_status") == "rejected" and
+             original.get("reject_reason") == "transport-none")):
+        linked = _linked_wide_audio_transport(image, _transport_clusters(image))
+        if linked is not None:
+            return linked
+    return original

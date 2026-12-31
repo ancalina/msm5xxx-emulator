@@ -1,7 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-#include "msm5xxx-poc-internal.h"
-
 /* split-source: aee11dcd725818b6 */
 
 
@@ -89,7 +87,6 @@ static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
     msm5xxx_poc_watchdog_pulse(s, value);
 }
 /* split-source-end: 6100b247f6a84f1a */
-#include "msm5xxx-poc-internal.h"
 /* split-source: e4144a942d8785d2 */
 
 
@@ -387,6 +384,52 @@ static void msm5xxx_poc_rex_irq_arm_write(void *opaque, hwaddr offset,
     }
 }
 /* split-source-end: 7fcf4bd44493c29c */
+/* split-source: 75be0c3cb98aa47c */
+
+
+static uint64_t msm5xxx_poc_byte_timer_arm_read(void *opaque, hwaddr offset,
+                                            unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    return msm5xxx_poc_backing_read(memory_region_get_ram_ptr(&s->msm),
+                                   0x7a0 + offset, size);
+}
+/* split-source-end: 75be0c3cb98aa47c */
+/* split-source: 5796c8fbe36ca028 */
+
+
+static void msm5xxx_poc_byte_timer_arm_write(void *opaque, hwaddr offset,
+                                         uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    msm5xxx_poc_backing_write(memory_region_get_ram_ptr(&s->msm),
+                             0x7a0 + offset, value, size);
+    memory_region_set_dirty(&s->msm, 0x7a0 + offset, size);
+    if (offset || size != 1) {
+        return;
+    }
+    if ((uint8_t)value != 2) {
+        s->rex_irq_armed = false;
+        timer_del(s->rex_irq_timer);
+        return;
+    }
+    s->rex_irq_armed = true;
+    s->rex_irq_next = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                      s->rex_irq_interval;
+    msm5xxx_poc_rex_irq_schedule(s);
+}
+/* split-source-end: 5796c8fbe36ca028 */
+/* split-source: d4a63d88ec131b75 */
+
+
+const MemoryRegionOps msm5xxx_poc_byte_timer_arm_ops = {
+    .read = msm5xxx_poc_byte_timer_arm_read,
+    .write = msm5xxx_poc_byte_timer_arm_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+    .impl = { .min_access_size = 1, .max_access_size = 4, .unaligned = true },
+};
+/* split-source-end: d4a63d88ec131b75 */
 /* split-source: b32c04b311f8b0bd */
 
 
@@ -667,12 +710,12 @@ const MemoryRegionOps msm5xxx_poc_legacy_combiner_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 2,
 };
 /* split-source-end: 454484efd7892026 */
-/* split-source: 03966d1be6d985d5 */
+/* split-source: ac4f4864c4eefcee */
 
 
 void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s)
 {
-    uint32_t pending = s->mdsp_pending |
+    uint32_t pending = msm5xxx_poc_dsp_port_pending(s) |
         (s->boot_rex_pending ? UINT32_C(0x40000000) : 0);
     s->boot_events_irq_level = (pending & msm5xxx_poc_backing_read(
         s->boot_events_backing, 0x914, 4)) ||
@@ -681,7 +724,7 @@ void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s)
     qemu_set_irq(s->cpu_irq, s->irq_level || s->rex_irq_level ||
                  s->a80_irq_level || s->boot_events_irq_level);
 }
-/* split-source-end: 03966d1be6d985d5 */
+/* split-source-end: ac4f4864c4eefcee */
 /* split-source: 64f6aeb10425fb64 */
 
 
@@ -940,7 +983,6 @@ void msm5xxx_poc_set_rex_byte_armed_c80(Object *obj, const char *value, Error **
     s->rex_irq_byte_armed = true;
 }
 /* split-source-end: 95bf6ec0faeb548b */
-
 /* split-source: abeddc2523c37255 */
 
 

@@ -51,9 +51,6 @@ gboolean msm5xxx_poc_input_stream_flush(void *unused,
     return G_SOURCE_REMOVE;
 }
 /* split-source-end: 316abee7c5e0b7b2 */
-
-static void msm5xxx_poc_matrix_key_irq(MSM5xxxPOCMachineState *s);
-static bool msm5xxx_poc_matrix_wire_read_site(MSM5xxxPOCMachineState *s, uint32_t pc);
 /* split-source: 17c45e20ea95d187 */
 
 

@@ -1,5 +1,191 @@
 #include "msm5xxx-poc-internal.h"
 
+/* split-source: f58711441e54e8e7 */
+
+
+static uint64_t msm5xxx_poc_companion_status_read(void *opaque, hwaddr offset,
+                                                  unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    return msm5xxx_companion_status(&s->companion);
+}
+/* split-source-end: f58711441e54e8e7 */
+/* split-source: edb58c1984f9ae40 */
+
+
+static void msm5xxx_poc_companion_status_write(void *opaque, hwaddr offset,
+                                               uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    msm5xxx_companion_lines(&s->companion, value);
+}
+/* split-source-end: edb58c1984f9ae40 */
+/* split-source: 66fa186a8f0db0f1 */
+
+
+static const MemoryRegionOps msm5xxx_poc_companion_status_ops = {
+    .read = msm5xxx_poc_companion_status_read,
+    .write = msm5xxx_poc_companion_status_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = {
+        .min_access_size = 1,
+        .max_access_size = 1,
+    },
+};
+/* split-source-end: 66fa186a8f0db0f1 */
+/* split-source: 8dab4bb8e5b20ac4 */
+
+
+static uint64_t msm5xxx_poc_companion_lane_read(void *opaque, hwaddr offset,
+                                                unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    if (offset + MSM5XXX_COMPANION_LANE != MSM5XXX_COMPANION_RECEIVE) {
+        return 0;
+    }
+    return (uint64_t)msm5xxx_companion_receive(&s->companion) << 8;
+}
+/* split-source-end: 8dab4bb8e5b20ac4 */
+/* split-source: a9dbd1b7fe6d2185 */
+
+
+static void msm5xxx_poc_companion_lane_write(void *opaque, hwaddr offset,
+                                             uint64_t value, unsigned size)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+    uint32_t port = offset + MSM5XXX_COMPANION_LANE;
+
+    if (port == MSM5XXX_COMPANION_TRANSMIT) {
+        msm5xxx_companion_transmit(&s->companion, value >> 8);
+    }
+    /* The panel decoder needs the commands in order with the pixel bytes. */
+    msm5xxx_poc_lcd_trace_write(s, s->companion_base + port, value, size);
+}
+/* split-source-end: a9dbd1b7fe6d2185 */
+/* split-source: 32c24a923262ff36 */
+
+
+static const MemoryRegionOps msm5xxx_poc_companion_lane_ops = {
+    .read = msm5xxx_poc_companion_lane_read,
+    .write = msm5xxx_poc_companion_lane_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .valid = {
+        .min_access_size = 2,
+        .max_access_size = 2,
+    },
+    .impl = {
+        .min_access_size = 2,
+        .max_access_size = 2,
+    },
+};
+/* split-source-end: 32c24a923262ff36 */
+/* split-source: 5ff5141569b4fb21 */
+
+
+static void msm5xxx_poc_companion_reset(void *opaque)
+{
+    MSM5xxxPOCMachineState *s = opaque;
+
+    msm5xxx_companion_reset(&s->companion);
+}
+/* split-source-end: 5ff5141569b4fb21 */
+/* split-source: c48c0514748d81b0 */
+
+
+void msm5xxx_poc_companion_init(MachineState *machine,
+                                       MSM5xxxPOCMachineState *s, Error **errp)
+{
+    MemoryRegionSection status;
+    MemoryRegionSection lane;
+    uint32_t lane_base = s->companion_base + MSM5XXX_COMPANION_LANE;
+    bool free = false;
+    unsigned i;
+
+    if (!s->companion_base) {
+        return;
+    }
+    status = memory_region_find(get_system_memory(), s->companion_status, 1);
+    lane = memory_region_find(get_system_memory(), lane_base,
+                              MSM5XXX_COMPANION_LANE_BYTES);
+    /* Pixel bytes outside the lane keep the display window's write trace. */
+    for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
+        free |= status.mr == &s->msm && lane.mr == &s->lcd[i] &&
+                int128_eq(lane.size,
+                          int128_make64(MSM5XXX_COMPANION_LANE_BYTES));
+    }
+    memory_region_unref(status.mr);
+    memory_region_unref(lane.mr);
+    if (!free) {
+        error_setg(errp, "companion-link overlaps an existing route");
+        return;
+    }
+    memory_region_init_io(&s->companion_status_io, OBJECT(machine),
+                          &msm5xxx_poc_companion_status_ops, s,
+                          "msm5xxx-poc.companion-status", 1);
+    memory_region_add_subregion_overlap(get_system_memory(),
+                                        s->companion_status,
+                                        &s->companion_status_io, 1);
+    memory_region_init_io(&s->companion_lane_io, OBJECT(machine),
+                          &msm5xxx_poc_companion_lane_ops, s,
+                          "msm5xxx-poc.companion-lane",
+                          MSM5XXX_COMPANION_LANE_BYTES);
+    memory_region_add_subregion_overlap(get_system_memory(), lane_base,
+                                        &s->companion_lane_io, 1);
+    qemu_register_reset(msm5xxx_poc_companion_reset, s);
+}
+/* split-source-end: c48c0514748d81b0 */
+/* split-source: 951e4466287f7c76 */
+
+
+char *msm5xxx_poc_get_companion_link(Object *obj, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (!s->companion_base) {
+        return g_strdup("");
+    }
+    return g_strdup_printf("%x:%x", s->companion_status, s->companion_base);
+}
+/* split-source-end: 951e4466287f7c76 */
+/* split-source: 3b27cc9edd5b0020 */
+
+
+void msm5xxx_poc_set_companion_link(Object *obj, const char *value,
+                                           Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+    const char *end;
+    uint64_t status;
+    uint64_t base;
+
+    if (s->cpu) {
+        error_setg(errp, "companion-link is immutable after initialization");
+        return;
+    }
+    if (!g_ascii_isxdigit(*value) ||
+        qemu_strtou64(value, &end, 16, &status) < 0 || *end != ':' ||
+        !g_ascii_isxdigit(end[1]) ||
+        qemu_strtou64(end + 1, &end, 16, &base) < 0 || *end ||
+        status < MSM5XXX_POC_MSM_BASE || status > MSM5XXX_POC_MSM_BASE + 0xfff ||
+        base < MSM5XXX_POC_LCD_APERTURE_BASE || base >= MSM5XXX_POC_MSM_BASE ||
+        (base & (MSM5XXX_POC_LCD_SIZE - 1))) {
+        error_setg(errp, "companion-link requires hex STATUS:BASE with STATUS "
+                   "in the MSM block and BASE at a display window");
+        return;
+    }
+    s->companion_status = status;
+    s->companion_base = base;
+}
+/* split-source-end: 3b27cc9edd5b0020 */
+
+#include "msm5xxx-poc-internal.h"
+
+
+
+/* restored base-only split source sections */
 /*
  * Companion processor found by external_bus/companion.py: shared memory, its
  * gate port and the two display ports on the same chip select. The uploaded
