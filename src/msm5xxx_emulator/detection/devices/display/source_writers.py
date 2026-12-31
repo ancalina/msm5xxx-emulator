@@ -32,6 +32,7 @@ from .padded_gray_writer import find_padded_gray_writer
 from .register_window_writer import has_register_window_writer, register_window_geometry
 from .companion_window import find_companion_window
 from .format_window import find_format_window
+from .latch_window import find_latch_window
 from .companion_writer import find_companion_panel
 from .split_window_writer import find_split_window
 from .index_window_writer import find_index_window
@@ -150,17 +151,17 @@ def _companion_window(original, loaded, cfg):
         claims=tuple(ResourceClaim('address', 'source-display-writer', port, port + 4) for port in ports))
 
 
-def _format_window(original, loaded, cfg):
-    """Admit the byte-wide window panel with its selected pixel format."""
-    panel = find_format_window(original)
+def _format_window(original, loaded, cfg, name='format', find=find_format_window, size=4):
+    """Admit a window panel, byte-wide or behind a select latch, with its selected pixel format."""
+    panel = find(original)
     if not _matches_panel(panel, original, loaded, cfg):
         return None
     geometry = tuple(panel[key] for key in ('width', 'height', 'port', 'x_origin'))
-    evidence = Evidence('display-writer', ('format-window', *geometry),
+    evidence = Evidence('display-writer', (f'{name}-window', *geometry),
                         tuple(start for start, _ in panel['spans']), 'linkage')
     return Capability('source-display-writer', (evidence.name,), (evidence,),
-        parameters=(('format_window', geometry),),
-        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + 4),))
+        parameters=((f'{name}_window', geometry),),
+        claims=(ResourceClaim('address', 'source-display-writer', panel['port'], panel['port'] + size),))
 
 
 def _mode_page_window(original, loaded, cfg):
@@ -231,7 +232,8 @@ def _decision(ctx):
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
     companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
                  or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)
-                 or _mode_page_window(original, loaded, cfg)) if layout else None
+                 or _mode_page_window(original, loaded, cfg)
+                 or _format_window(original, loaded, cfg, 'latch', find_latch_window, 6)) if layout else None
     if companion is not None:
         return companion
     inline_window = bind_inline_window43(original, loaded, cfg, _matches_panel) if layout else None
