@@ -1,5 +1,6 @@
 #include "msm5xxx-poc-internal.h"
 
+
 /* split-source: cb8cbce1930adf03 */
 
 
@@ -229,143 +230,6 @@ static void msm5xxx_poc_mdocplus_init(MachineState *machine,
     qemu_register_reset(msm5xxx_poc_mdocplus_reset, s);
 }
 /* split-source-end: 538942395dcefca3 */
-/* split-source: f58711441e54e8e7 */
-
-
-static uint64_t msm5xxx_poc_companion_status_read(void *opaque, hwaddr offset,
-                                                  unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    return msm5xxx_companion_status(&s->companion);
-}
-/* split-source-end: f58711441e54e8e7 */
-/* split-source: edb58c1984f9ae40 */
-
-
-static void msm5xxx_poc_companion_status_write(void *opaque, hwaddr offset,
-                                               uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    msm5xxx_companion_lines(&s->companion, value);
-}
-/* split-source-end: edb58c1984f9ae40 */
-/* split-source: 66fa186a8f0db0f1 */
-
-
-static const MemoryRegionOps msm5xxx_poc_companion_status_ops = {
-    .read = msm5xxx_poc_companion_status_read,
-    .write = msm5xxx_poc_companion_status_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .impl = {
-        .min_access_size = 1,
-        .max_access_size = 1,
-    },
-};
-/* split-source-end: 66fa186a8f0db0f1 */
-/* split-source: 8dab4bb8e5b20ac4 */
-
-
-static uint64_t msm5xxx_poc_companion_lane_read(void *opaque, hwaddr offset,
-                                                unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    if (offset + MSM5XXX_COMPANION_LANE != MSM5XXX_COMPANION_RECEIVE) {
-        return 0;
-    }
-    return (uint64_t)msm5xxx_companion_receive(&s->companion) << 8;
-}
-/* split-source-end: 8dab4bb8e5b20ac4 */
-/* split-source: a9dbd1b7fe6d2185 */
-
-
-static void msm5xxx_poc_companion_lane_write(void *opaque, hwaddr offset,
-                                             uint64_t value, unsigned size)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-    uint32_t port = offset + MSM5XXX_COMPANION_LANE;
-
-    if (port == MSM5XXX_COMPANION_TRANSMIT) {
-        msm5xxx_companion_transmit(&s->companion, value >> 8);
-    }
-    /* The panel decoder needs the commands in order with the pixel bytes. */
-    msm5xxx_poc_lcd_trace_write(s, s->companion_base + port, value, size);
-}
-/* split-source-end: a9dbd1b7fe6d2185 */
-/* split-source: 32c24a923262ff36 */
-
-
-static const MemoryRegionOps msm5xxx_poc_companion_lane_ops = {
-    .read = msm5xxx_poc_companion_lane_read,
-    .write = msm5xxx_poc_companion_lane_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid = {
-        .min_access_size = 2,
-        .max_access_size = 2,
-    },
-    .impl = {
-        .min_access_size = 2,
-        .max_access_size = 2,
-    },
-};
-/* split-source-end: 32c24a923262ff36 */
-/* split-source: 5ff5141569b4fb21 */
-
-
-static void msm5xxx_poc_companion_reset(void *opaque)
-{
-    MSM5xxxPOCMachineState *s = opaque;
-
-    msm5xxx_companion_reset(&s->companion);
-}
-/* split-source-end: 5ff5141569b4fb21 */
-/* split-source: 13b9da86744f1b96 */
-
-
-static void msm5xxx_poc_companion_init(MachineState *machine,
-                                       MSM5xxxPOCMachineState *s, Error **errp)
-{
-    MemoryRegionSection status;
-    MemoryRegionSection lane;
-    uint32_t lane_base = s->companion_base + MSM5XXX_COMPANION_LANE;
-    bool free = false;
-    unsigned i;
-
-    if (!s->companion_base) {
-        return;
-    }
-    status = memory_region_find(get_system_memory(), s->companion_status, 1);
-    lane = memory_region_find(get_system_memory(), lane_base,
-                              MSM5XXX_COMPANION_LANE_BYTES);
-    /* Pixel bytes outside the lane keep the display window's write trace. */
-    for (i = 0; i < MSM5XXX_POC_LCD_PORTS; i++) {
-        free |= status.mr == &s->msm && lane.mr == &s->lcd[i] &&
-                int128_eq(lane.size,
-                          int128_make64(MSM5XXX_COMPANION_LANE_BYTES));
-    }
-    memory_region_unref(status.mr);
-    memory_region_unref(lane.mr);
-    if (!free) {
-        error_setg(errp, "companion-link overlaps an existing route");
-        return;
-    }
-    memory_region_init_io(&s->companion_status_io, OBJECT(machine),
-                          &msm5xxx_poc_companion_status_ops, s,
-                          "msm5xxx-poc.companion-status", 1);
-    memory_region_add_subregion_overlap(get_system_memory(),
-                                        s->companion_status,
-                                        &s->companion_status_io, 1);
-    memory_region_init_io(&s->companion_lane_io, OBJECT(machine),
-                          &msm5xxx_poc_companion_lane_ops, s,
-                          "msm5xxx-poc.companion-lane",
-                          MSM5XXX_COMPANION_LANE_BYTES);
-    memory_region_add_subregion_overlap(get_system_memory(), lane_base,
-                                        &s->companion_lane_io, 1);
-    qemu_register_reset(msm5xxx_poc_companion_reset, s);
-}
-/* split-source-end: 13b9da86744f1b96 */
 /* split-source: 18f1c4458b2a6750 */
 
 
@@ -761,7 +625,7 @@ static const MemoryRegionOps msm5xxx_poc_boot_output_32_ops = {
     .impl = { .min_access_size = 4, .max_access_size = 4 },
 };
 /* split-source-end: 702f5eb9af35fea0 */
-/* split-source: 3008db8cd71c7132 */
+/* split-source: a8081421e92b13b3 */
 
 
 static uint64_t msm5xxx_poc_boot_events_read(void *opaque, hwaddr offset,
@@ -808,10 +672,11 @@ static uint64_t msm5xxx_poc_boot_events_read(void *opaque, hwaddr offset,
             value = 0xe0;
         } else if (s->boot_legacy_clock && at == 0x75f) {
             value = 0x10; /* Power-on reason. */
-        } else if ((s->mdsp_mailbox || s->boot_rex_timer) && at >= 0x94c && at < 0x950) {
-            uint32_t owned = s->mdsp_irq_mask |
+        } else if ((msm5xxx_poc_dsp_port_enabled(s) || s->boot_rex_timer) &&
+                   at >= 0x94c && at < 0x950) {
+            uint32_t owned = msm5xxx_poc_dsp_port_irq_mask(s) |
                 (s->boot_rex_timer ? UINT32_C(0x40000000) : 0);
-            uint32_t pending = s->mdsp_pending |
+            uint32_t pending = msm5xxx_poc_dsp_port_pending(s) |
                 (s->boot_rex_pending ? UINT32_C(0x40000000) : 0);
             value = (value & ~(owned >> (8 * (at - 0x94c)))) |
                     (pending >> (8 * (at - 0x94c)));
@@ -831,8 +696,8 @@ static uint64_t msm5xxx_poc_boot_events_read(void *opaque, hwaddr offset,
     }
     return result;
 }
-/* split-source-end: 3008db8cd71c7132 */
-/* split-source: ef54ebea9dccfb79 */
+/* split-source-end: a8081421e92b13b3 */
+/* split-source: cc67dfd191038b38 */
 
 
 static void msm5xxx_poc_boot_events_write(void *opaque, hwaddr offset,
@@ -851,9 +716,10 @@ static void msm5xxx_poc_boot_events_write(void *opaque, hwaddr offset,
 
         hwaddr acknowledge = s->boot_nand_word ? 0x904 : 0xc84;
 
-        if ((s->mdsp_mailbox || s->boot_rex_timer) && at >= 0x900 && at < 0x904) {
+        if ((msm5xxx_poc_dsp_port_enabled(s) || s->boot_rex_timer) &&
+            at >= 0x900 && at < 0x904) {
             uint32_t acknowledge_bits = (uint32_t)byte << (8 * (at - 0x900));
-            s->mdsp_pending &= ~acknowledge_bits;
+            msm5xxx_poc_dsp_port_ack(s, acknowledge_bits);
             if (acknowledge_bits & UINT32_C(0x40000000)) {
                 s->boot_rex_pending = false;
             }
@@ -906,11 +772,12 @@ static void msm5xxx_poc_boot_events_write(void *opaque, hwaddr offset,
         timer_mod(s->boot_legacy_key_deadline,
                   qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + 300000000);
     }
-    if (s->mdsp_mailbox || s->boot_rex_timer || s->boot_legacy_clock) {
+    if (msm5xxx_poc_dsp_port_enabled(s) || s->boot_rex_timer ||
+        s->boot_legacy_clock) {
         msm5xxx_poc_boot_events_irq(s);
     }
 }
-/* split-source-end: ef54ebea9dccfb79 */
+/* split-source-end: cc67dfd191038b38 */
 /* split-source: c37f4989c0f8eeef */
 
 
@@ -1368,7 +1235,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: a143a7556083c1a6 */
+/* split-source: 797fdcb3aae7c70e */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -2461,7 +2328,6 @@ void msm5xxx_poc_init(MachineState *machine)
         }
     }
 
-    msm5xxx_poc_mdsp_init(machine, s);
     {
         const struct { hwaddr base; uint64_t size; bool enabled; } windows[] = {
             { 0x09000000, 0x1000, s->external_cs09_enabled },
@@ -4253,7 +4119,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: a143a7556083c1a6 */
+/* split-source-end: 797fdcb3aae7c70e */
 /* split-source: 3fae46f08cdfd10b */
 
 
@@ -4279,7 +4145,7 @@ static void msm5xxx_poc_instance_init(Object *obj)
     msm5xxx_fingers_reset(&s->fingers);
 }
 /* split-source-end: 3fae46f08cdfd10b */
-/* split-source: c96302328746f39a */
+/* split-source: 93d9418547448401 */
 
 
 static void msm5xxx_poc_instance_finalize(Object *obj)
@@ -4322,9 +4188,6 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     g_free(s->ma7_hw_so);
     g_free(s->ma7_hw_fallback_so);
     g_free(s->ma7_ma5_rom);
-    if (s->mdsp_mailbox && s->signal_memory_realized) {
-        qemu_unregister_reset(msm5xxx_poc_mdsp_reset, s);
-    }
     if (s->boot_ebi_config) {
         msm5xxx_boot_control_cleanup(&s->boot_ebi_control);
     }
@@ -4445,7 +4308,7 @@ static void msm5xxx_poc_instance_finalize(Object *obj)
     g_free(s->decoder_traffic_frame_description);
     g_free(s->traffic_service_description);
 }
-/* split-source-end: c96302328746f39a */
+/* split-source-end: 93d9418547448401 */
 /* split-source: b244bb8e73aa474c */
 
 

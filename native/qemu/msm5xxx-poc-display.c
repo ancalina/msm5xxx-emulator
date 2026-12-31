@@ -2,7 +2,6 @@
 
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size);
-#include "msm5xxx-poc-internal.h"
 
 static uint64_t msm5xxx_poc_dc0_read(void *opaque, hwaddr offset,
                                      unsigned size);
@@ -13,7 +12,7 @@ const hwaddr msm5xxx_poc_lcd_bases[MSM5XXX_POC_LCD_PORTS] = {
     0x02000000, 0x02800000, 0x02c00000, 0x02200000,
 };
 /* split-source-end: 0d2ecc01b0c3107b */
-#include "msm5xxx-poc-internal.h"/* split-source: 29cec4c302d84066 */
+/* split-source: 29cec4c302d84066 */
 
 
 bool msm5xxx_poc_lcd_stream_append(MSM5xxxPOCMachineState *s,

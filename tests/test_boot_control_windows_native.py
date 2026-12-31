@@ -76,6 +76,18 @@ static void msm5xxx_boot_nand_irq_ack(MSM5xxxBootNand *nand, uint32_t mask) {
 }
 static void timer_del(void *timer) { (void)timer; }
 static void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s) { (void)s; }
+static bool msm5xxx_poc_dsp_port_enabled(const MSM5xxxPOCMachineState *s) {
+    (void)s; return false;
+}
+static uint32_t msm5xxx_poc_dsp_port_irq_mask(const MSM5xxxPOCMachineState *s) {
+    (void)s; return 0;
+}
+static uint32_t msm5xxx_poc_dsp_port_pending(const MSM5xxxPOCMachineState *s) {
+    (void)s; return 0;
+}
+static void msm5xxx_poc_dsp_port_ack(MSM5xxxPOCMachineState *s, uint32_t bits) {
+    (void)s; (void)bits;
+}
 #define QEMU_CLOCK_VIRTUAL 0
 static int64_t qemu_clock_get_ns(int clock) { (void)clock; return 0; }
 static void timer_mod(void *timer, int64_t deadline) { (void)timer; (void)deadline; }

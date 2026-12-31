@@ -1,5 +1,6 @@
 #include "msm5xxx-poc-internal.h"
 
+
 /* split-source: 89d8ffd645d81313 */
 /* The page-program part answers its ID at the chip base as well as in the
  * file system window, which has its own pflash device.
@@ -47,8 +48,6 @@ void msm5xxx_poc_page_nor_reset(void *opaque)
     memory_region_rom_device_set_romd(&s->nor, true);
 }
 /* split-source-end: a8f533040c2f05d1 */
-#include "msm5xxx-poc-internal.h"
-
 /* split-source: edc8f8e8255671fe */
 
 

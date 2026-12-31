@@ -3460,7 +3460,7 @@ char *msm5xxx_poc_get_audio_aperture(Object *obj, Error **errp)
         g_strdup("");
 }
 /* split-source-end: a7709f6df8bfcb7f */
-/* split-source: e81901a1674da86b */
+/* split-source: 17fc551436093b93 */
 
 
 void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
@@ -3480,9 +3480,12 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     ma3 = tagged && !strcmp(family, "ma3");
     ma5 = tagged && !strcmp(family, "ma5");
     opaque = tagged && !strcmp(family, "opaque");
-    ma2_valid = ma2 && data_offset == 2 &&
-                ((base >= 0x00800000 && base <= 0x00ffff00) ||
-                 (base >= 0x02001000 && base <= 0x02ffff00));
+    ma2_valid = ma2 &&
+                ((data_offset == 2 &&
+                  ((base >= 0x00800000 && base <= 0x00ffff00) ||
+                   (base >= 0x02001000 && base <= 0x02ffff00))) ||
+                 (data_offset == 4 && base >= 0x02001000 &&
+                  base <= 0x02ffff00));
     /* New apertures require the explicit experimental device at realize. */
     ma5_valid = ma5 && base >= 0x02001000 && base <= 0x02ffff00 &&
                 (data_offset == 2 || data_offset == 4 || data_offset == 8 ||
@@ -3494,8 +3497,8 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
                    data_offset == 2;
     if (!ma2_valid && !ma3_valid && !ma5_valid && !opaque_valid) {
         error_setg(errp,
-                   "audio-aperture must be LCD-BASE:2[:ma2] or "
-                   "02840000:2:ma5 or 02880000..02ffff00:2:opaque");
+                   "audio-aperture has an unsupported base, stride, or family; "
+                   "supported families are ma2, ma3, ma5, and opaque");
         return;
     }
     s->audio_base = base;
@@ -3506,7 +3509,7 @@ void msm5xxx_poc_set_audio_aperture(Object *obj, const char *value,
     s->audio_enabled = true;
     s->audio_sites_enabled = true;
 }
-/* split-source-end: e81901a1674da86b */
+/* split-source-end: 17fc551436093b93 */
 /* split-source: dbdefbf06ff7cda7 */
 
 

@@ -156,6 +156,7 @@ class TestMA2CAudioCore(unittest.TestCase):
         setter = setter[:setter.index("\nstatic ", 1)]
         self.assertIn("ma2_valid =", setter)
         self.assertIn("data_offset == 2", setter)
+        self.assertIn("data_offset == 4", setter)
         self.assertIn('object_class_property_add_str(oc, "audio-aperture"',
                       source)
         self.assertNotIn('"audio-sites"', source)
@@ -202,6 +203,13 @@ class TestMA2CAudioCore(unittest.TestCase):
                        s.audio_sites_enabled);
                 assert(s.audio_base == 0x02012000 &&
                        s.audio_data_offset == 2);
+
+                memset(&s, 0, sizeof(s));
+                error = NULL;
+                msm5xxx_poc_set_audio_aperture(
+                    &s, "02012000:4:ma2", &error);
+                assert(!error && s.audio_enabled && s.audio_ma2 &&
+                       s.audio_data_offset == 4);
 
                 memset(&s, 0, sizeof(s));
                 error = NULL;

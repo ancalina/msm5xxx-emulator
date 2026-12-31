@@ -1,6 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-#include "msm5xxx-poc-internal.h"
 
 /* split-source: f17561f5a92e0c54 */
 
@@ -179,8 +178,6 @@ static void msm5xxx_poc_sbi_write(void *opaque, hwaddr offset,
     }
 }
 /* split-source-end: ee37a4dc6f2c2ad1 */
-#include "msm5xxx-poc-internal.h"
-
 /* split-source: 92e273b806a5d66f */
 
 

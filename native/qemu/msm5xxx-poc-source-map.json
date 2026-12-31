@@ -901,6 +901,11 @@
   ],
   [
     "msm5xxx-poc-internal.h",
+    "f2aed5c0ad445f6c",
+    ""
+  ],
+  [
+    "msm5xxx-poc-internal.h",
     "2f8ef67fec2961e9",
     ""
   ],
@@ -916,7 +921,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "6fe4055b674191de",
+    "7d991f73239cebbf",
     ""
   ],
   [
@@ -3061,54 +3066,54 @@
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "f58711441e54e8e7",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "edb58c1984f9ae40",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "66fa186a8f0db0f1",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "8dab4bb8e5b20ac4",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "a9dbd1b7fe6d2185",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "32c24a923262ff36",
     ""
   ],
   [
-    "msm5xxx-poc.c",
+    "msm5xxx-poc-companion.c",
     "5ff5141569b4fb21",
     ""
   ],
   [
-    "msm5xxx-poc.c",
-    "13b9da86744f1b96",
-    ""
+    "msm5xxx-poc-companion.c",
+    "c48c0514748d81b0",
+    "static "
   ],
   [
-    "msm5xxx-poc-properties.c",
-    "7a8082ce2661a527",
-    ""
+    "msm5xxx-poc-companion.c",
+    "951e4466287f7c76",
+    "static "
   ],
   [
-    "msm5xxx-poc-properties.c",
-    "ff5d3d601a2a2522",
-    ""
+    "msm5xxx-poc-companion.c",
+    "3b27cc9edd5b0020",
+    "static "
   ],
   [
     "msm5xxx-poc-flash.c",
@@ -3782,18 +3787,18 @@
     ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "df9fddd378232b22",
+    "msm5xxx-poc-dsp-port.c",
+    "e28d2640a419027a",
     ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "ce0c22d5dbc923a9",
+    "msm5xxx-poc-dsp-port.c",
+    "f3a25fe3dcaf1a60",
     ""
   ],
   [
     "msm5xxx-poc-timers-irq.c",
-    "03966d1be6d985d5",
+    "ac4f4864c4eefcee",
     "static "
   ],
   [
@@ -3868,7 +3873,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "fee7adffc10fcc33",
+    "634b3a3565d7037b",
     ""
   ],
   [
@@ -3878,7 +3883,7 @@
   ],
   [
     "msm5xxx-poc-radio-dsp.c",
-    "b67103eb1634f79a",
+    "8ee8588361d8d5b5",
     "static "
   ],
   [
@@ -3887,29 +3892,134 @@
     "static "
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "9313681a1e164597",
+    "msm5xxx-poc-dsp-port.c",
+    "b07274200aada7ee",
     ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "e28aa9d4843e55b6",
+    "msm5xxx-poc-dsp-port.c",
+    "fcb41116a115bb8f",
     ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "ea9e3b6dd6b971a8",
+    "msm5xxx-poc-dsp-port.c",
+    "256c81acc9f80849",
     ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "c2592e395dad9acd",
+    "msm5xxx-poc-dsp-port.c",
+    "7d65a66f153c1434",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "c3f2e43d3505ca1b",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "cdab20479366a88e",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "26370e5187e322aa",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "83f8f87a8e6a69f9",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "8d78caeb218c9010",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "4451bc7dcce73058",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "4e767423349cd5de",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "3305de0899878caa",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "8c6a8f4ad31f7fa9",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "3a56f789da8cb647",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "28f572a15c8dbd70",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "04b3a7ff4e12dc4b",
     "static "
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "4aa91fff7cde84b1",
-    "static "
+    "msm5xxx-poc-dsp-port.c",
+    "56055de0eee51c31",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "a081dc88c3064ea6",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "1f61abc2d1ee6e25",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "269414b7481c8244",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "1e163e06474fa3de",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "f5b33c227bde5b34",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "8fef4eb2a26d5341",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "35fb904b3b5d64c3",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "33d38964407f445a",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "01be2c6956b8b778",
+    ""
   ],
   [
     "msm5xxx-poc.c",
@@ -3933,12 +4043,12 @@
   ],
   [
     "msm5xxx-poc.c",
-    "3008db8cd71c7132",
+    "a8081421e92b13b3",
     ""
   ],
   [
     "msm5xxx-poc.c",
-    "ef54ebea9dccfb79",
+    "cc67dfd191038b38",
     ""
   ],
   [
@@ -4037,18 +4147,28 @@
     "static "
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "84f9a1067c295e41",
-    "static "
+    "msm5xxx-poc-dsp-port.c",
+    "307c1613fc783ece",
+    ""
   ],
   [
-    "msm5xxx-poc-radio-dsp.c",
-    "5eb78c584c8b35ee",
-    "static "
+    "msm5xxx-poc-dsp-port.c",
+    "5bceacf4c784a99d",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "cd9b3690325c25a6",
+    ""
+  ],
+  [
+    "msm5xxx-poc-dsp-port.c",
+    "6b1bf27cb6693826",
+    ""
   ],
   [
     "msm5xxx-poc-properties.c",
-    "aeada90cb86805a2",
+    "c8ecb411e007f3c7",
     ""
   ],
   [
@@ -4498,7 +4618,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "a143a7556083c1a6",
+    "797fdcb3aae7c70e",
     "static "
   ],
   [
@@ -4893,7 +5013,7 @@
   ],
   [
     "msm5xxx-poc-audio.c",
-    "e81901a1674da86b",
+    "17fc551436093b93",
     "static "
   ],
   [
@@ -5513,12 +5633,12 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "2d3fc26dcc081ac8",
+    "d8270e40d9c23b0e",
     ""
   ],
   [
     "msm5xxx-poc.c",
-    "c96302328746f39a",
+    "93d9418547448401",
     ""
   ],
   [
@@ -5819,8 +5939,7 @@
   "\n\nvoid msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s);",
   "\n\nvoid msm5xxx_poc_boot_legacy_init(MachineState *machine,\n                                         MSM5xxxPOCMachineState *s);",
   "\n\nvoid msm5xxx_poc_boot_legacy_map_init(MachineState *machine,\n                                             MSM5xxxPOCMachineState *s);",
-  "\n\nvoid msm5xxx_poc_mdsp_init(MachineState *machine,\n                                  MSM5xxxPOCMachineState *s);",
-  "\n\nvoid msm5xxx_poc_set_mdsp_master(Object *obj, const char *value,\n                                        Error **errp);",
+  "\n\n\nvoid msm5xxx_poc_set_dsp_port(Object *obj, const char *value,\n                                        Error **errp);",
   "\n\nvoid msm5xxx_poc_set_boot_control_windows(Object *obj, const char *value,\n                                          Error **errp);",
   "\n\nvoid msm5xxx_poc_boot_nand_init(MachineState *machine,\n                                       MSM5xxxPOCMachineState *s);",
   "\n\nvoid msm5xxx_poc_set_ma5_byte_ns(Object *obj, const char *value,\n                                       Error **errp);",

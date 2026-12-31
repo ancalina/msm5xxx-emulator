@@ -63,6 +63,15 @@ class LayoutTests(unittest.TestCase):
         self.assertIn('EXTERNAL_BOOL_PROPERTY(boot_status_nor, boot_status_nor)',
                       split(text)['msm5xxx-poc-properties.c'])
 
+    def test_dsp_port_and_vocoder_blocks_keep_separate_owners(self):
+        self.assertEqual(owner('msm5xxx_poc_dsp_port_write'), 'dsp-port')
+        self.assertEqual(owner('msm5xxx_poc_qdsp_write'), 'qdsp')
+        self.assertEqual(owner('msm5xxx_poc_dmd_program_reset'), 'display')
+        files = split('static MSM5xxxPOCBlock dsp_port_block = { 0 };\n'
+                      'MSM5XXX_POC_BLOCK(dsp_port_block)\n')
+        self.assertIn('MSM5XXX_POC_BLOCK(dsp_port_block)',
+                      files['msm5xxx-poc-dsp-port.c'])
+
     def test_existing_external_function_keeps_local_static(self):
         files = split('int msm5xxx_poc_uart_read(void) { static int calls; return ++calls; }\n'
                       'int msm5xxx_poc_lcd_read(void) { return msm5xxx_poc_uart_read(); }\n')

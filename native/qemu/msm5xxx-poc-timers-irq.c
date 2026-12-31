@@ -1,6 +1,5 @@
 #include "msm5xxx-poc-internal.h"
 
-#include "msm5xxx-poc-internal.h"
 
 /* split-source: aee11dcd725818b6 */
 
@@ -89,7 +88,6 @@ static void msm5xxx_poc_watchdog_write(void *opaque, hwaddr offset,
     msm5xxx_poc_watchdog_pulse(s, value);
 }
 /* split-source-end: 6100b247f6a84f1a */
-#include "msm5xxx-poc-internal.h"
 /* split-source: e4144a942d8785d2 */
 
 
@@ -657,12 +655,12 @@ const MemoryRegionOps msm5xxx_poc_legacy_combiner_ops = {
     .impl.min_access_size = 1, .impl.max_access_size = 2,
 };
 /* split-source-end: 454484efd7892026 */
-/* split-source: 03966d1be6d985d5 */
+/* split-source: ac4f4864c4eefcee */
 
 
 void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s)
 {
-    uint32_t pending = s->mdsp_pending |
+    uint32_t pending = msm5xxx_poc_dsp_port_pending(s) |
         (s->boot_rex_pending ? UINT32_C(0x40000000) : 0);
     s->boot_events_irq_level = (pending & msm5xxx_poc_backing_read(
         s->boot_events_backing, 0x914, 4)) ||
@@ -671,7 +669,7 @@ void msm5xxx_poc_boot_events_irq(MSM5xxxPOCMachineState *s)
     qemu_set_irq(s->cpu_irq, s->irq_level || s->rex_irq_level ||
                  s->a80_irq_level || s->boot_events_irq_level);
 }
-/* split-source-end: 03966d1be6d985d5 */
+/* split-source-end: ac4f4864c4eefcee */
 /* split-source: 64f6aeb10425fb64 */
 
 

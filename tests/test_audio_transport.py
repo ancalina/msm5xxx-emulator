@@ -536,6 +536,125 @@ class AudioTransportTests(unittest.TestCase):
             "marker-ambiguous",
         )
 
+    def test_wide_index_data_location_requires_linked_owners(self) -> None:
+        from capstone import arm as a
+        from msm5xxx_emulator.detection.facts import CodeAddress, SymbolicValue
+        from msm5xxx_emulator.detection.devices.audio.transport_projection import qemu_audio_aperture
+
+        base = 0x02400000
+        sites = (0x104, 0x124, 0x144, 0x164, 0x184, 0x1A4)
+        image = bytearray(b"\xff" * 0x500)
+        for site, port, kind in zip(
+                sites, (0, 4, 0, 4, 0, 4),
+                ("write", "write", "write", "write", "write", "read")):
+            _access(image, site - 4, base, port, kind)
+
+        def owner(entry, instructions, accesses=(), symbolic=(), calls=(), back_edges=()):
+            return SimpleNamespace(
+                entry=CodeAddress(entry),
+                instructions=tuple(CodeAddress(at.address if isinstance(at, CodeAddress)
+                                                else at) for at in instructions),
+                accesses=tuple(accesses), symbolic_accesses=tuple(symbolic),
+                calls=tuple(calls), back_edges=tuple(back_edges), literals=(),
+                complete=True, unresolved=(), truncated=False,
+            )
+
+        def access(at, address, operation):
+            return SimpleNamespace(instruction=CodeAddress(at), address=address,
+                                   operation=operation, width=1)
+
+        def symbolic(at, value):
+            return SimpleNamespace(instruction=CodeAddress(at), value=value)
+
+        entries = (0xF8, 0x138, 0x178, 0x1B0, 0x1D0, 0x1F0)
+        for entry in entries:
+            struct.pack_into("<H", image, entry, 0xB500)
+        shadow = 0x01001000
+        arg0, arg1 = SymbolicValue.arg(0), SymbolicValue.arg(1)
+        writer = owner(entries[0], (entries[0], sites[0], sites[1]),
+            (access(sites[0], base, "write"), access(sites[1], base + 4, "write"),
+             access(0x128, shadow, "write")),
+            (symbolic(sites[0], arg0), symbolic(sites[1], arg1)))
+        block = owner(entries[1], (entries[1], sites[2], sites[3]),
+            (access(sites[2], base, "write"), access(sites[3], base + 4, "write"),
+             access(0x168, shadow, "write")),
+            (symbolic(sites[2], arg0),), back_edges=((0x16A, sites[3]),))
+        reader = owner(entries[2], (entries[2], sites[4], sites[5]),
+            (access(sites[4], base, "write"), access(sites[5], base + 4, "read"),
+             access(0x1A8, shadow, "write")), (symbolic(sites[4], arg0),))
+        page_call = CodeAddress(0x1B2)
+        page = owner(entries[3], (entries[3], page_call),
+            (access(0x1B4, shadow - 1, "write"),),
+            calls=((page_call, writer.entry),))
+        status8_calls = (CodeAddress(0x1D2), CodeAddress(0x1D4), CodeAddress(0x1D6))
+        status8 = owner(entries[4], (entries[4], *status8_calls), calls=tuple(zip(
+            status8_calls, (page.entry, reader.entry, reader.entry))))
+        status11_calls = (CodeAddress(0x1F2), CodeAddress(0x1F4), CodeAddress(0x1F6))
+        status11 = owner(entries[5], (entries[5], *status11_calls), calls=tuple(zip(
+            status11_calls, (page.entry, reader.entry, reader.entry))))
+        owners = {item.entry.address: item for item in
+                  (writer, block, reader, page, status8, status11)}
+        const = SymbolicValue.const
+        bit = SymbolicValue("op", "lsr", (
+            SymbolicValue("op", "lsl", (arg0, const(31))), const(31)))
+        values = {
+            (entries[3], page_call.address, a.ARM_REG_R0): const(15),
+            (entries[3], page_call.address, a.ARM_REG_R1): bit,
+        }
+        for calls, entry, first in ((status8_calls, entries[4], 8),
+                                    (status11_calls, entries[5], 11)):
+            for call, value in zip(calls, (0, first, first + 1)):
+                values[(entry, call.address, a.ARM_REG_R0)] = const(value)
+        reader_data = SymbolicValue("load", site=CodeAddress(sites[5]), width=1)
+
+        class Facts:
+            valid_reader = True
+
+            def function(self, entry, **kwargs):
+                return owners.get(entry.address)
+
+            def register_value(self, function, use, register):
+                if function is reader and not self.valid_reader:
+                    return None
+                return values.get((function.entry.address, use.address, register),
+                                  reader_data if function is reader and register == a.ARM_REG_R0
+                                  and use == reader.instructions[-1] else None)
+
+            def decode(self, site):
+                return SimpleNamespace(size=2)
+
+        facts = Facts()
+        with patch("msm5xxx_emulator.detection.facts.facts_for", return_value=facts):
+            detected = find_audio_transport(bytes(image))
+            self.assertEqual(
+                (detected["static_status"], detected["source_class"],
+                 detected["base"], detected["data_offset"]),
+                ("accepted", "linked-bank-port-v1", base, 4),
+            )
+            marked = bytearray(image)
+            marked[0x400:0x409] = b"ma2main.c"
+            detected = find_audio_transport(bytes(marked))
+            self.assertEqual(
+                (detected["static_status"], detected["source_class"],
+                 detected["base"], detected["data_offset"]),
+                ("accepted", "linked-bank-port-v1", base, 4),
+            )
+            marked[0x410:0x419] = b"ma3main.c"
+            self.assertEqual(find_audio_transport(bytes(marked))["reject_reason"],
+                             "marker-ambiguous")
+            config = SimpleNamespace(
+                load_address=0, flash_size=0x00800000,
+                ram_base=0x01000000, ram_size=0x01000000,
+                tone_generator=None,
+            )
+            self.assertEqual(qemu_audio_aperture(detected),
+                             "audio-aperture=2400000:4:ma2")
+            self.assertTrue(ma2_eligible(detected, config))
+            self.assertFalse(ma2_eligible(detected, config, upper_nor_present=True))
+            facts.valid_reader = False
+            self.assertNotEqual(find_audio_transport(bytes(image))["static_status"],
+                                "accepted")
+
     def test_experimental_ma5_readback_requires_closed_relocated_graph(self) -> None:
         for relocation in (0, 0x100, 0x1000):
             with self.subTest(relocation=relocation):
