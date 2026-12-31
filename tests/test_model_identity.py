@@ -383,7 +383,7 @@ class BrowserModelIdentityTests(unittest.TestCase):
     def test_verified_getter_and_provisional_browser_conflicts(self):
         strong = fixture(0x3000)
         record = b'BRAND\0X123\0MSM5000\0m_MobileType: BRAND-X123;FW'
-        for getter, verified in ((browser_fixture, 'CDM-1234/T10'),
+        for getter, verified in ((browser_fixture, 'QRS-1234/T10'),
                                  (adr_browser_fixture, None)):
             for constructor, expected in ((True, None), (False, 'BRAND-X123')):
                 with self.subTest(getter=getter.__name__, expected=expected):
