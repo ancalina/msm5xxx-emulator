@@ -60,7 +60,7 @@ static int msm5xxx_poc_lcd_trace_drain(MSM5xxxPOCMachineState *s)
     return written;
 }
 /* split-source-end: 7f14d00518eb6b72 */
-/* split-source: 959d5e8d89af614f */
+/* split-source: 70157ea37c37c077 */
 
 
 void msm5xxx_poc_lcd_trace_flush(void *opaque)
@@ -70,6 +70,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
     uint64_t instructions = icount_get_raw();
     int written;
 
+    msm5xxx_poc_milestones_sample(s, cc->get_pc(CPU(s->cpu)));
     msm5xxx_poc_audio_stream_status(s);
     msm5xxx_poc_lcd_stream_append(
         s, MSM5XXX_POC_LCD_STREAM_TELEMETRY, 0,
@@ -87,7 +88,7 @@ void msm5xxx_poc_lcd_trace_flush(void *opaque)
     timer_mod(s->lcd_trace_timer,
               qemu_clock_get_ms(QEMU_CLOCK_VIRTUAL) + 33);
 }
-/* split-source-end: 959d5e8d89af614f */
+/* split-source-end: 70157ea37c37c077 */
 /* split-source: b4017342e486ec5f */
 
 
@@ -149,7 +150,7 @@ const MemoryRegionOps msm5xxx_poc_dc0_ops = {
     .impl.max_access_size = 2,
 };
 /* split-source-end: e3b702893085e9b6 */
-/* split-source: 3ee8f8dbec95ba8a */
+/* split-source: 2054072f47a86f2d */
 
 
 void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
@@ -160,6 +161,7 @@ void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
     uint8_t record[MSM5XXX_POC_LCD_TRACE_RECORD_SIZE] = { 0 };
     uint32_t caller_lr = 0;
 
+    msm5xxx_poc_milestones_lcd_write(s, address, value, size);
     if (!s->lcd_trace_enabled && !s->lcd_trace_buffer) {
         return;
     }
@@ -189,7 +191,7 @@ void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
     }
     s->lcd_trace_count++;
 }
-/* split-source-end: 3ee8f8dbec95ba8a */
+/* split-source-end: 2054072f47a86f2d */
 /* split-source: a8f3320f408fce03 */
 
 

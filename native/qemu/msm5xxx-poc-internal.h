@@ -1981,6 +1981,11 @@ extern const MemoryRegionOps msm5xxx_poc_dc0_ops;
 void msm5xxx_poc_lcd_trace_write(MSM5xxxPOCMachineState *s,
                                         hwaddr address, uint64_t value,
                                         unsigned size);
+void msm5xxx_poc_milestones_sample(MSM5xxxPOCMachineState *s,
+                                    uint32_t pc);
+void msm5xxx_poc_milestones_lcd_write(MSM5xxxPOCMachineState *s,
+                                       hwaddr address, uint64_t value,
+                                       unsigned size);
 void msm5xxx_poc_raw_nand_controller_reset(
     MSM5xxxPOCMachineState *s);
 uint64_t msm5xxx_poc_raw_nand_ready_read(
