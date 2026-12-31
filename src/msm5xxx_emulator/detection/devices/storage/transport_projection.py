@@ -3,6 +3,7 @@ from __future__ import annotations
 from msm5xxx_emulator.core.board_inputs import BoardStatusInput, board_properties
 from .sharp_board_status import find_sharp_board_status_profile
 from msm5xxx_emulator.detection.contracts import fields_match
+from msm5xxx_emulator.detection.facts import source_prefix
 from msm5xxx_emulator.detection.startup_sdram import reset_copy_ram_profile
 from msm5xxx_emulator.detection.devices.storage.spi_nv import find_spi_nv_profile
 from msm5xxx_emulator.detection.devices.storage.small_page_nand import small_page_nand_profile
@@ -178,8 +179,12 @@ def qemu_amd_bank_profile(original: bytes, loaded: bytes, config: object, *, nor
         return None, "amd-bank-source-layout-unverified"
     args = (config.load_address, config.flash_size, config.ram_base, config.ram_size)
     from msm5xxx_emulator.detection.devices.storage.efs_nor import find_inline_efs_nor_profile
-    profile, reason = find_amd_bank_profile(original[:limit], *args)
-    inline, inline_reason = find_inline_efs_nor_profile(original[:limit], *args)
+    profile, reason = find_amd_bank_profile(source_prefix(original,limit), *args)
+    inline, inline_reason = find_inline_efs_nor_profile(source_prefix(original,limit), *args)
+    if profile is None and isinstance(reason,str) and any(word in reason for word in ('ambiguous','conflict')):
+        return None, reason
+    if profile is None and inline is None and inline_reason is not None:
+        return None, inline_reason
     if profile is not None and inline is not None:
         return None, "amd-bank-inline-efs-owner-conflict"
     finder = find_amd_bank_profile
@@ -193,11 +198,17 @@ def qemu_amd_bank_profile(original: bytes, loaded: bytes, config: object, *, nor
         if fixed is not None and fixed == find_fixed_ram_amd_profile(loaded, *args_fixed):
             return fixed, None
     if profile is None:
+        from msm5xxx_emulator.detection.devices.storage.copied_word_amd import find_copied_word_amd_profile
+        copied = find_copied_word_amd_profile(source_prefix(original,limit), *args)
+        if copied is not None:
+            profile, reason = copied, None
+            finder = lambda image, *params: (find_copied_word_amd_profile(image, *params), None)
+    if profile is None:
         return None, reason
     if nor_claimed:
         return None, "amd-bank-owner-conflict"
     try:
-        if (profile['signature'] not in ('thumb-copy-selected-amd-x16-bank-v1', 'inline-copy-selected-efs-amd-x16-v1') or profile['admission'] !=
+        if (profile['signature'] not in ('thumb-copy-selected-amd-x16-bank-v1', 'inline-copy-selected-efs-amd-x16-v1', 'copied-word-amd-x16-bank-v1') or profile['admission'] !=
             'temporary-evidence-gated'):
             return None, "amd-bank-contract-unclosed"
         base, size, sector = (profile[k] for k in ('base', 'size', 'sector_size'))
@@ -205,7 +216,14 @@ def qemu_amd_bank_profile(original: bytes, loaded: bytes, config: object, *, nor
             sector < 0x1000 or sector & (sector - 1) or base % sector or size % sector or profile['backing_size'] != 1 << (size - 1).bit_length() or not 0 <=
             profile['id0'] <= 0xffff or not 0 <= profile['id1'] <= 0xffff):
             return None, "amd-bank-geometry-unclosed"
+        if profile['signature'] == 'copied-word-amd-x16-bank-v1' and original[base:base+size] != loaded[base:base+size]:
+            return None, "amd-bank-loaded-backing-mismatch"
         guards = profile['guard_intervals']
+        if profile['signature'] == 'copied-word-amd-x16-bank-v1':
+            from msm5xxx_emulator.detection.devices.storage.copied_word_amd import supplied_intervals
+            required = [(base,base+size),*guards]
+            if not all(supplied_intervals(image,required) for image in (original,loaded)):
+                return None, 'amd-bank-source-hole'
         if not qemu_loaded_source_matches({'code_intervals': guards}, original, loaded):
             return None, "amd-bank-loaded-source-mismatch"
         if any(max(start, base) < min(end, base + size) for start, end in guards):

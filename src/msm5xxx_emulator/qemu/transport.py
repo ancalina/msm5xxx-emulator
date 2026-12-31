@@ -1061,12 +1061,14 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
         revision_property, revision_reject = qemu_board_revision_property(
             self.config
         )
+        dual_revision_source = False
         find_legacy_six_row_keypad = device_domain('input.legacy_keypad').find_legacy_six_row_keypad
         legacy_keypad = find_legacy_six_row_keypad(detector_image)
         if revision_property is None and revision_reject is None:
             revision_property = qemu_legacy_board_revision_property(
                 detector_image, self.config.flash_size, legacy_keypad)
             if revision_property is not None:
+                dual_revision_source = True
                 self.config.detection_notes.append("source-qualified board revision 0x60")
         if revision_property is not None:
             machine += f",{revision_property}"
@@ -1294,6 +1296,7 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.config.upper_flash_address, self.config.secondary_flash_address,
                 self.config.native_nand_profile, self.config.nand_image)),
         )
+        dmd_source_family = '5100' if dmd5100_property is not None else None
         if dmd5100_property is None:
             dmd5100_property, dual_reject = qemu_dmd5000_property(
                 detector_image, primary_seed, self.config,
@@ -1309,6 +1312,8 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
             )
             if dual_reject is not None:
                 dmd5100_reject = dual_reject
+            if dmd5100_property is not None:
+                dmd_source_family = 'dual'
         self.dmd5100_program_property = dmd5100_property
         self.dmd5100_program_reject = dmd5100_reject
         if dmd5100_property is not None:
@@ -1595,6 +1600,21 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                 self.config.secondary_flash_image, self.config.upper_flash_address,
             )),
         )
+        if (self.amd_bank_source_profile is not None and
+                self.amd_bank_source_profile.get('signature') == 'copied-word-amd-x16-bank-v1'):
+            families = (dmd_source_family,) if dmd_source_family is not None else ()
+            # The legacy revision bridge additionally requires independent
+            # bus/input evidence; the DMD upload witness alone cannot protect
+            # those sources against a writable NOR partition.
+            if dual_revision_source:
+                self.amd_bank_source_profile = None
+                self.amd_bank_reject_reason = 'amd-bank-legacy-revision-source-unclosed'
+            elif families and not device_domain('dmd.coexistence').dmd_source_disjoint_from_nor(
+                    detector_image, primary_seed, self.amd_bank_source_profile, families):
+                # The DMD path has already been projected; keep it and decline
+                # only the later writable bank when its immutable witness is unclosed.
+                self.amd_bank_source_profile = None
+                self.amd_bank_reject_reason = 'amd-bank-dmd-source-overlap-or-unclosed'
         (record_profile, amd_profile, legacy_nv_profile, legacy_nv_properties, native_ram_size,) = device_domain('storage.selection').select_overlay(self, detector_image, primary_seed, direct_protocol_conflict, upper_nor_present, profile_reject, primary_profile, probe_profile, record_profile, mapped_primary_profile, intel_profile, amd_profile, catalog_profile, ram_reserved, upper_x16_profile, dmd5100_property)
         loader = temporary / "primary.raw"
         loader.write_bytes(primary_seed)

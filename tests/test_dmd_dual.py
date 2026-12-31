@@ -139,10 +139,13 @@ def _image(*, short=False, wrong_port=None, wrong_count=False,
     return bytes(image), (entry, descriptor, payloads, completion)
 
 
-def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True):
+def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True,
+                   short_tail=False, displaced_failure=False):
     """The same transfer with SUBS-derived ports and descriptors in low registers."""
     entry, caller, descriptor, payloads = 0x100, 0x500, 0x5000, (0x1000, 0x3000)
     image = bytearray(0x7000)
+    tail_size = 370 if short_tail else 376
+    first_failure, second_failure = (354, 364) if short_tail else (360, 370)
     struct.pack_into('<H', image, entry, 0xB5F0)
     values = {'completion': 0x01000000, 'descriptor0': descriptor, 'descriptor1': descriptor + 8}
     for index, (off, register, role) in enumerate(_SHIFTED_ROLES):
@@ -155,9 +158,10 @@ def _shifted_image(*, strobe=48, unlock=0x610, rewind=12, revision=True):
             0x8E: 0x2001, 0x90: _strb(0, 1, 12), 0x9C: 0x200E, 0x9E: _strb(0, 6, 8),
             0xA0: 0x2000, 0xA2: _strb(0, 6, 12), 0xF2: 0x2000, 0xF4: _strb(0, 6, rewind),
             0x14E: 0x2000, 0x150: _strb(0, 6, 8), 0xC0: _ldrh(0, 6, 8), 0xE0: _ldrh(0, 6, 8),
-            0x11A: _ldrh(0, 6, 12), 0x13C: _ldrh(0, 6, 12), 374: 0xBDF0}.items():
+            0x11A: _ldrh(0, 6, 12), 0x13C: _ldrh(0, 6, 12), tail_size - 2: 0xBDF0}.items():
         struct.pack_into('<H', image, entry + off, word)
-    targets = {14: 0x600, 150: 0x610, 360: 0xA00, 370: 0xA10, 54: 0x900, 136: 0x900,
+    targets = {14: 0x600, 150: 0x610, first_failure: 0xA00,
+               second_failure - (2 if displaced_failure else 0): 0xA10, 54: 0x900, 136: 0x900,
                **dict.fromkeys((28, 58, 166, 252), 0x800)}
     for off, target in targets.items():
         image[entry + off:entry + off + 4] = _bl(entry + off, target)
@@ -194,6 +198,43 @@ class DmdDualProtocolTests(unittest.TestCase):
         for options in ({'strobe': 52}, {'unlock': 0x600}, {'rewind': 8}):
             with self.subTest(options=options):
                 self.assertIsNone(find_dmd5000_profile(_shifted_image(**options)))
+
+    def test_shifted_tail_layout_requires_only_its_actual_supplied_extent(self):
+        entry = 0x100
+        for short_tail, size in ((True, 370), (False, 376)):
+            image = _shifted_image(short_tail=short_tail)
+            expected = find_dmd5000_profile(image)
+            self.assertIsNotNone(expected)
+            for hole, valid in ((entry + size, True), (entry + size - 2, False)):
+                with self.subTest(size=size, hole=hole), fact_scope():
+                    # All dependencies beyond the narrow hole remain supplied.
+                    view = ImageView.sparse(((0, image[:hole]), (hole+2, image[hole+2:])))
+                    bind_facts(image, view)
+                    self.assertEqual(find_dmd5000_profile(image), expected if valid else None)
+                    witness = find_dmd5000_profile(image, source_witness=True)
+                    self.assertEqual(witness is not None, valid)
+
+    def test_shortened_diagnostic_tail_preserves_shifted_protocol(self):
+        image = _shifted_image(short_tail=True)
+        profile = find_dmd5000_profile(image)
+        self.assertEqual(profile, find_dmd5000_profile(_shifted_image()))
+        self.assertIsNotNone(profile)
+        self.assertEqual(board_revision_property(image, len(image), {}, bus_qualified=True),
+                         board_revision_property(_shifted_image(), len(image), {}, bus_qualified=True))
+        self.assertIsNone(find_dmd5000_profile(_shifted_image(short_tail=True, displaced_failure=True)))
+        config = SimpleNamespace(load_address=0, image_offset=0, entry=0,
+            flash_size=len(image), ram_base=0x01000000, ram_size=0x100000,
+            image_kind='firmware', ram_bootstrap_profile=None,
+            missing_overlays=(), ram_image_size=0, board_status_input=None,
+            key_register=None, uart_console=None)
+        self.assertEqual(qemu_property(image, image, config),
+                         ('dmd-programming-ports=on,dmd-programming-readback-760=on', None))
+        config.missing_overlays = ({'size': 16},)
+        self.assertEqual(qemu_property(image, image, config),
+                         (None, 'dmd5000-loaded-source-or-memory-owner-unclosed'))
+        for options in ({'strobe': 52}, {'unlock': 0x600}, {'rewind': 8}):
+            with self.subTest(options=options):
+                self.assertIsNone(find_dmd5000_profile(_shifted_image(short_tail=True, **options)))
 
     def test_dual_descriptors_bind_source_footprint_without_payload_hashes(self):
         image, (entry, descriptor, payloads, completion) = _image()
