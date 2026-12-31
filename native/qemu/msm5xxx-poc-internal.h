@@ -759,6 +759,8 @@ typedef struct MSM5xxxPOCLCDPort {
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     unsigned index;
+    MemoryRegion *target; /* region below the port, found on first use */
+    hwaddr target_offset;
 } MSM5xxxPOCDMDProgramPort;
 /* split-source-end: da43e0e2a2cfd18d */
 /* split-source: 1c08a9778c680fdd */
@@ -994,6 +996,7 @@ struct MSM5xxxPOCMachineState {
     uint16_t primary_x16_nor_id0;
     uint16_t primary_x16_nor_id1;
     bool primary_x16_page_program;
+    bool primary_x16_cfi01;
     bool primary_x16_write_while_suspended;
     bool record_x16_nor_enabled;
     uint32_t record_x16_nor_base;
@@ -1417,7 +1420,8 @@ struct MSM5xxxPOCMachineState {
     uint64_t matrix_input_rejections;
     uint32_t audio_irq_route[10];
     bool audio_irq_configured;
-    bool audio_irq_byte_count;
+    /* 0: count in byte 1, slot mask in bytes 2-3; 1: count in byte 0; 2: like 0, no mask. */
+    uint8_t audio_irq_state_layout;
     bool audio_irq_asserted;
     uint32_t audio_irq_gate_status;
     uint32_t audio_irq_assertions;

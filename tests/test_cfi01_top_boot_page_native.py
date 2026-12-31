@@ -76,6 +76,40 @@ class TopBootPageNorNativeTests(unittest.TestCase):
                 process.kill()
                 process.communicate()
 
+    def test_word_program_without_pages(self):
+        with tempfile.TemporaryDirectory(prefix='top-boot-word-') as directory:
+            media = Path(directory) / 'nor.raw'
+            media.write_bytes(b'\xff' * 0x100000)
+            process = subprocess.Popen(
+                [os.environ['MSM5XXX_BOOT_PAGE_QEMU'], '-display', 'none', '-monitor', 'none',
+                 '-serial', 'none', '-m', '16M', '-M',
+                 'msm5xxx-poc,memory-profile=800000:1000000:17ffffc,'
+                 'primary-x16-nor=cfi01:700000:100000:10000:1c:1234:f:10000:8:2000',
+                 '-drive', f'file={media.as_posix()},if=pflash,format=raw,unit=0', '-qtest', 'stdio'],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+            try:
+                def access(command):
+                    process.stdin.write(command + '\n')
+                    process.stdin.flush()
+                    reply = process.stdout.readline().split()
+                    self.assertEqual(reply[:1], ['OK'], command)
+                    return int(reply[1], 0) if len(reply) > 1 else None
+
+                def write(offset, *values):
+                    for value in values:
+                        access(f'writew {0x700000 + offset:#x} {value:#x}')
+
+                write(0, 0x90)
+                self.assertEqual(access('readw 0x700002'), 0x1234)
+                write(0xe000, 0x60, 0xd0, 0x40, 0x5a5a)
+                write(0xf0000, 0x60, 0xd0, 0x40, 0x1234, 0xff)
+                self.assertEqual([access('readw 0x70e000'), access('readw 0x7f0000')], [0x5a5a, 0x1234])
+                write(0, 0x20, 0xd0, 0xff)
+                self.assertEqual([access('readw 0x70e000'), access('readw 0x7f0000')], [0xffff, 0x1234])
+            finally:
+                process.kill()
+                process.communicate()
+
 
 if __name__ == '__main__':
     unittest.main()

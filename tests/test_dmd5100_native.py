@@ -60,6 +60,7 @@ class DMDPortNativeTests(unittest.TestCase):
         self.assertIsNotNone(phases)
         harness = r'''
 #include <assert.h>
+#include <stddef.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -78,7 +79,12 @@ typedef struct MSM5xxxPOCMachineState MSM5xxxPOCMachineState;
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     unsigned index;
+    MemoryRegion *target;
+    hwaddr target_offset;
 } MSM5xxxPOCDMDProgramPort;
+typedef unsigned MemOp;
+#define MO_LE 0
+typedef struct { MemoryRegion *mr; hwaddr offset_within_region; uint64_t size; } MemoryRegionSection;
 typedef struct {
     MSM5xxxPOCMachineState *machine;
     bool moved;
@@ -134,6 +140,42 @@ static MemTxResult address_space_read(void *space, hwaddr address,
     memcpy(bytes, backing + address - 0x03000000, size);
     return MEMTX_OK;
 }
+/* The first page is device registers, the rest is RAM. */
+static MemoryRegion below[2];
+static unsigned finds, dispatches;
+static int get_system_memory(void) { return 0; }
+static uint64_t int128_get64(uint64_t value) { return value; }
+static MemOp size_memop(unsigned size) { return size; }
+static void memory_region_unref(MemoryRegion *region) { (void)region; }
+static MemoryRegionSection memory_region_find(int space, hwaddr address, uint64_t size) {
+    (void)space; finds++;
+    for (unsigned n = 0; n < ARRAY_SIZE(active->dmd_program_region); n++)
+        assert(!active->dmd_program_region[n].enabled);
+    return (MemoryRegionSection){&below[address >= 0x03000400], address - 0x03000000, size};
+}
+static bool memory_region_is_ram(MemoryRegion *region) { return region == &below[1]; }
+static uint8_t *memory_region_get_ram_ptr(MemoryRegion *region) { (void)region; return backing; }
+static void memory_region_set_dirty(MemoryRegion *region, hwaddr offset, unsigned size) {
+    (void)region; (void)offset; (void)size;
+}
+static void stn_le_p(uint8_t *bytes, unsigned size, uint64_t value) {
+    msm5xxx_poc_backing_write(bytes, 0, value, size);
+}
+static uint64_t ldn_le_p(const uint8_t *bytes, unsigned size) {
+    return msm5xxx_poc_backing_read(bytes, 0, size);
+}
+static MemTxResult memory_region_dispatch_write(MemoryRegion *region, hwaddr offset, uint64_t value,
+                                                MemOp op, MemTxAttrs attrs) {
+    (void)attrs; assert(region == &below[0]); dispatches++;
+    msm5xxx_poc_backing_write(backing, offset, value, op);
+    return MEMTX_OK;
+}
+static MemTxResult memory_region_dispatch_read(MemoryRegion *region, hwaddr offset, uint64_t *value,
+                                               MemOp op, MemTxAttrs attrs) {
+    (void)attrs; assert(region == &below[0]); dispatches++;
+    *value = msm5xxx_poc_backing_read(backing, offset, op);
+    return MEMTX_OK;
+}
 static int64_t qemu_clock_get_ns(int clock) {
     assert(clock == QEMU_CLOCK_VIRTUAL);
     return virtual_now;
@@ -150,7 +192,7 @@ static void check_upload(unsigned reset_width) {
     state.dmd_programming_mapped = true;
     state.dmd_program_words = words;
     active = &state;
-    for (unsigned n = 0; n < 5; n++) port[n] = (MSM5xxxPOCDMDProgramPort){&state, n};
+    for (unsigned n = 0; n < 5; n++) port[n] = (MSM5xxxPOCDMDProgramPort){&state, n, NULL, 0};
     msm5xxx_poc_dmd_program_reset(&state);
     assert(msm5xxx_poc_dmd_program_port_address(&state, 0) == 0x0300004c);
     assert(msm5xxx_poc_dmd_program_port_address(&state, 3) == 0x030007e8);
@@ -185,6 +227,24 @@ static void check_upload(unsigned reset_width) {
         assert(value == 0x1100 + 2 * n);
     }
     assert(state.dmd_program_phase == DMD_PROGRAM_DONE);
+    /* Each port looks below itself once; later accesses reach the same bytes. */
+    finds = dispatches = 0;
+    for (unsigned n = 0; n < 5; n++) {
+        hwaddr address = msm5xxx_poc_dmd_program_port_address(&state, n);
+        port[n] = (MSM5xxxPOCDMDProgramPort){&state, n, NULL, 0};
+        for (unsigned round = 1; round <= 3; round++) {
+            value = 0x1230 + round;
+            assert(msm5xxx_poc_dmd_program_forward(&port[n], 0, &value, 2,
+                                                    (MemTxAttrs){0}, true) == MEMTX_OK);
+            assert(msm5xxx_poc_backing_read(backing, address - 0x03000000, 2) == value);
+            value = 0;
+            assert(msm5xxx_poc_dmd_program_forward(&port[n], 0, &value, 2,
+                                                    (MemTxAttrs){0}, false) == MEMTX_OK);
+            assert(value == 0x1230 + round);
+        }
+        assert(finds == n + 1);
+    }
+    assert(dispatches && dispatches < 25);
 }
 
 int main(void) {

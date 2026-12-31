@@ -42,7 +42,8 @@ typedef struct {
     uint32_t audio_irq_route[10], ram_base, ram_size, audio_base;
     uint32_t audio_irq_gate_status, audio_irq_assertions;
     uint32_t rex_irq_status_address, rex_irq_enable_address;
-    bool audio_irq_configured, audio_irq_byte_count, audio_ma2, audio_ma5, audio_enabled, rex_irq_c80;
+    uint8_t audio_irq_state_layout;
+    bool audio_irq_configured, audio_ma2, audio_ma5, audio_enabled, rex_irq_c80;
     bool audio_stream_rejected, audio_irq_asserted;
     unsigned rex_irq_bank_count, audio_core_lock;
     uint16_t audio_command_pending_count[4], rex_irq_pending[2];
@@ -60,6 +61,12 @@ static uint32_t msm5xxx_poc_guest_u32(uint32_t address) {
 }
 static void qemu_mutex_lock(unsigned *p) { assert(!*p); ++*p; }
 static void qemu_mutex_unlock(unsigned *p) { assert(*p == 1); --*p; }
+static bool chip_active;
+static uint16_t chip_level;
+static bool msm5xxx_poc_chip_irq_active(void) { return chip_active; }
+static void msm5xxx_poc_chip_irq_set_level(unsigned bank, uint16_t mask, bool level) {
+    assert(bank == 1); chip_level = level ? mask : 0;
+}
 static void msm5xxx_poc_rex_irq_update(MSM5xxxPOCMachineState *s) { (void)s; }
 static void msm5xxx_poc_audio_pcm_cancel_watch(MSM5xxxPOCMachineState *s) { (void)s; }
 ''' + '\n'.join(functions) + r'''
@@ -92,11 +99,11 @@ int main(void) {
     s.audio_command_pending_count[0]=0; memory[20]=0;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.rex_irq_pending[1]==4);
     assert(s.audio_irq_gate_status==3);
-    memory[20]=0x3001; s.audio_irq_byte_count=true; memory[17]=0x10001;
+    memory[20]=0x3001; s.audio_irq_state_layout=1; memory[17]=0x10001;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.audio_irq_gate_status==4);
     memory[17]=0x10100;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.audio_irq_gate_status==3);
-    s.audio_irq_byte_count=false; memory[5]=0;
+    s.audio_irq_state_layout=0; memory[5]=0;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.audio_irq_gate_status==2);
     memory[5]=0x2001; s.ma2_audio.fm_irq_ctrl=0x10;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.rex_irq_pending[1]==4);
@@ -113,6 +120,12 @@ int main(void) {
     s.ma2_audio.fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE]=1;
     msm5xxx_poc_ma2_irq_update(&s); assert(s.rex_irq_pending[1]==4);
     s.ma2_audio.fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE]=0;
+    /* Layout 2 has no slot mask, and an on-chip controller takes the level. */
+    chip_active=true; s.audio_irq_state_layout=2; memory[17]=0xffff0100;
+    msm5xxx_poc_ma2_irq_update(&s); assert(chip_level==2 && s.rex_irq_pending[1]==4);
+    memory[17]=0xffff0000;
+    msm5xxx_poc_ma2_irq_update(&s); assert(!chip_level && s.audio_irq_gate_status==3);
+    chip_active=false; s.audio_irq_state_layout=0; memory[17]=0x10100;
     /* Exercise the actual owned-read branch, including pre-START occupancy.
      * These are current provisional semantics, not physical status evidence. */
     s.cpu=&test_cpu;

@@ -77,9 +77,11 @@ def _find_audio_transport(image: bytes) -> dict[str, object]:
 
 def find_audio_transport(image: bytes) -> dict[str, object]:
     from .cached_index_ma2 import find_cached_index_ma2
+    from .saved_index_ma2 import find_saved_index_ma2
     from .shifted_ma2 import find_shifted_ma2
     from .turnaround import find_turnaround_byte_port
     original = _find_audio_transport(image)
     if original.get("static_status") in ("accepted", "candidate"):
         return original
-    return find_shifted_ma2(image) or find_cached_index_ma2(image) or find_turnaround_byte_port(image) or original
+    return (find_shifted_ma2(image) or find_cached_index_ma2(image) or find_saved_index_ma2(image)
+            or find_turnaround_byte_port(image) or original)

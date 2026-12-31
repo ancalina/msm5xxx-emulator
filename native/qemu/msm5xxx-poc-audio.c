@@ -162,12 +162,13 @@ static bool msm5xxx_poc_ma2_irq_gate(MSM5xxxPOCMachineState *s)
     }
     s->audio_irq_gate_status = 3;
     state = msm5xxx_poc_guest_u32(r[7] + 4);
-    unsigned count = s->audio_irq_byte_count ? state & 0xff : (state >> 8) & 0xff;
-    if (count < 1 || count > 4 || (state >> 16) & ~0xfu) {
+    unsigned count = s->audio_irq_state_layout == 1 ? state & 0xff : (state >> 8) & 0xff;
+    uint32_t slots = s->audio_irq_state_layout == 2 ? 0xfu : state >> 16;
+    if (count < 1 || count > 4 || slots & ~0xfu) {
         return false;
     }
     for (i = 0; i < 4; i++) {
-        if ((state & (1u << (16 + i))) &&
+        if ((slots & (1u << i)) &&
             msm5xxx_poc_guest_u32(r[8] + i * 4) == (r[9] | 1)) {
             s->audio_irq_gate_status = 4;
             return true;
@@ -221,6 +222,12 @@ void msm5xxx_poc_ma2_irq_update(MSM5xxxPOCMachineState *s)
                ((s->ma2_audio.adpcm_irq_ctrl & 0x20u) &&
                 (s->ma2_audio.gend_status & 0x20u)))));
     qemu_mutex_unlock(&s->audio_core_lock);
+    if (msm5xxx_poc_chip_irq_active()) {
+        s->audio_irq_assertions += level && !s->audio_irq_asserted;
+        s->audio_irq_asserted = level;
+        msm5xxx_poc_chip_irq_set_level(1, mask, level);
+        return;
+    }
     if (level) {
         s->rex_irq_pending[1] |= mask;
         if (!s->audio_irq_asserted) {
@@ -3521,8 +3528,8 @@ char *msm5xxx_poc_get_audio_irq_route(Object *obj, Error **errp)
             g_string_append_printf(text, "%s%x", i ? ":" : "", s->audio_irq_route[i]);
         }
     }
-    if (s->audio_irq_configured && s->audio_irq_byte_count) {
-        g_string_append(text, ":1");
+    if (s->audio_irq_configured && s->audio_irq_state_layout) {
+        g_string_append_printf(text, ":%u", s->audio_irq_state_layout);
     }
     return g_string_free(text, false);
 }
@@ -3563,12 +3570,12 @@ void msm5xxx_poc_set_audio_irq_route(Object *obj, const char *value,
         error_setg(errp, "audio-irq-route outside supported descriptor class");
         return;
     }
-    if (count == 11 && strcmp(parts[10], "1")) {
+    if (count == 11 && strcmp(parts[10], "1") && strcmp(parts[10], "2")) {
         error_setg(errp, "unsupported audio-irq-route profile");
         return;
     }
     memcpy(s->audio_irq_route, r, sizeof(r));
-    s->audio_irq_byte_count = count == 11;
+    s->audio_irq_state_layout = count == 11 ? parts[10][0] - '0' : 0;
     s->audio_irq_configured = true;
 }
 /* split-source-end: 917e4faa9f9f8fd0 */

@@ -16,7 +16,7 @@ _NO_KEY = 0x12D
 _FOLD, _EAR_PLUG, _EAR_BUTTON = 8, 4, 0x20
 # Host tokens. The digits follow the firmware's own code order; the others are
 # named by what the running firmware does with them.
-_DIGITS = dict(zip(range(_NO_KEY + 1, _NO_KEY + 13), b"0123456789*#"))
+DIGIT_CODES = dict(zip(range(_NO_KEY + 1, _NO_KEY + 13), b"0123456789*#"))
 _CLEAR, _OK, _LEFT, _RIGHT, _UP, _DOWN, _SEND = 0x13A, 0x13C, 0x13D, 0x13E, 0x13F, 0x140, 0x158
 _HANDSET = {_CLEAR: 0x52, _SEND: 0x50, _OK: 0x53, _UP: 0x63, _DOWN: 0x64, _LEFT: 0x65, _RIGHT: 0x66}
 # UI key numbers: menu shares the left key, which opens it from the idle screen.
@@ -82,7 +82,7 @@ _SHARED_FOLD_READ = re.compile(rb"(.)\x49\xb0\xb5\x49\x68\x01\x20\x09\x88\x09\x0
 _JACK_READ = re.compile(rb"(.)\x4a\xf0\xb5\x52\x68\x01\x20\x12\x88\x01\x1c\xd2\x09\x00\xd3\x00\x21", re.S)
 
 
-def _column_senses(image, row_of):
+def column_senses(image, row_of):
     senses = sorted((15 ^ 1 << bit for bit in range(4)), key=lambda sense: image[row_of + sense])
     return senses if [image[row_of + sense] for sense in senses] == [0, 1, 2, 3] else None
 
@@ -110,6 +110,14 @@ _BYTE_LOOKUP = re.compile(rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x4
 _OUTPUT_PINS = (re.compile(rb"(.)\x49\x01\x20\x49\x69\x09\x88\x09\x0b\x00\xd3\x00\x20", re.S),
                 re.compile(rb"\x61\x6a\x01\x20\x09\x88\x89\x08\x00\xd3\x00\x20()", re.S),
                 re.compile(rb"(.)\x49\x01\x20\x49\x6a\x09\x88\x09\x09\x00\xd2\x00\x20", re.S))
+
+
+def host_events(codes) -> tuple[list[int], dict[int, int]]:
+    """Host tokens of the table's contacts, and the UI keys that have one."""
+    named = {**DIGIT_CODES, **_HANDSET}
+    # A repeated code keeps its name on the first contact.
+    events = [named[code] if code in named and code not in codes[:i] else 0x80 | i for i, code in enumerate(codes)]
+    return events, _KEYS if all(code in codes for code in _HANDSET) else {}
 
 
 def _drives_low(image: bytes, entry: int, facts) -> bool:
@@ -142,13 +150,13 @@ def find_polled_keypad(image: bytes) -> dict | None:
         source = _descriptor_source(image, descriptor, ((0x08, SENSE), (0x10, PORT), (0x14, PORT), (0x20, LINES), (0x34, SENSE)))
         if source is None:
             continue
-        senses = _column_senses(image, row_of)
+        senses = column_senses(image, row_of)
         if senses is None:
             continue
         table = row_of - 0x30
         codes = struct.unpack_from("<24H", image, table)
         # One entry per contact, grouped by sense row as the host expects.
-        if any(codes.count(code) != 1 for code in _DIGITS):
+        if any(codes.count(code) != 1 for code in DIGIT_CODES):
             continue
         found.append({"codes": codes, "senses": senses,
                       "dependencies": ((fold.start(), lookup.end() - fold.start()), (table, 0x40), (source, 0x38), (helper, 0x40))})
@@ -175,7 +183,7 @@ def find_shared_port_keypad(image: bytes) -> dict | None:
                 or [facts.thumb_literal_value(match.start(), register) for match, register in zip(readers, (1, 2))] != [descriptor] * 2):
             continue
         source = _descriptor_source(image, descriptor, ((0, OUTPUT), (4, OUTPUT), (8, SENSE), (0x20, LINES), (0x34, SENSE)))
-        senses = _column_senses(image, row_of)
+        senses = column_senses(image, row_of)
         codes = image[row_of - 0x18:row_of]
         if (source is None or senses is None
                 or len(set(codes)) != 24 or not set(b"0123456789*#") <= set(codes)):
@@ -211,7 +219,7 @@ def _output_keypad(image: bytes) -> dict | None:
         return None
     provenance = _descriptor_mmio_provenance(image, descriptor)
     source = provenance["source"] if provenance is not None else None
-    senses = _column_senses(image, row_of)
+    senses = column_senses(image, row_of)
     codes = image[row_of - 0x18:row_of]
     if (source is None or any(struct.unpack_from("<I", image, source + offset)[0] != address for offset, address in
                               ((0x00, OUTPUT), (0x14, PORT), (0x24, LINES), (0x34, SENSE)))
@@ -232,11 +240,7 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     if (keypad := find_polled_keypad(image)) is not None:
         ports, masks = [LINES, PORT], [0x1F, 0x4000]
         board, levels = PORT, _FOLD | _EAR_PLUG | _EAR_BUTTON
-        codes = keypad["codes"]
-        named = {**_DIGITS, **_HANDSET}
-        # A repeated code keeps its name on the first contact.
-        events = [named[code] if code in named and code not in codes[:i] else 0x80 | i for i, code in enumerate(codes)]
-        keys = _KEYS if all(code in codes for code in _HANDSET) else {}
+        events, keys = host_events(keypad["codes"])
     elif (keypad := find_shared_port_keypad(image)) is not None:
         ports, masks = [LINES, OUTPUT], [0x1F, _SHARED_LINE]
         board, levels = OUTPUT, _VOLUME_DOWN | _VOLUME_UP | _SIDE_THIRD | _FOLD | _JACK

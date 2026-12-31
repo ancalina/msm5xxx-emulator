@@ -1303,7 +1303,41 @@ static MemTxResult msm5xxx_poc_dmd_program_forward(
         offset > UINT64_MAX - address) {
         return MEMTX_ERROR;
     }
+    if (port->target && !(offset & (size - 1))) {
+        MemOp op = size_memop(size) | MO_LE;
+
+        if (memory_region_is_ram(port->target)) {
+            uint8_t *data = (uint8_t *)memory_region_get_ram_ptr(port->target) +
+                            port->target_offset + offset;
+
+            if (write) {
+                stn_le_p(data, size, *value);
+                memory_region_set_dirty(port->target,
+                                        port->target_offset + offset, size);
+            } else {
+                *value = ldn_le_p(data, size);
+            }
+            return MEMTX_OK;
+        }
+        return write ?
+            memory_region_dispatch_write(port->target,
+                port->target_offset + offset, *value, op, attrs) :
+            memory_region_dispatch_read(port->target,
+                port->target_offset + offset, value, op, attrs);
+    }
     msm5xxx_poc_dmd_program_regions(port->machine, true);
+    if (!port->target) {
+        MemoryRegionSection section = memory_region_find(
+            get_system_memory(), address - offset, 4);
+
+        /* Hiding the ports takes milliseconds, so do it once per port. */
+        if (section.mr && int128_get64(section.size) == 4) {
+            port->target = section.mr;
+            port->target_offset = section.offset_within_region;
+        } else {
+            memory_region_unref(section.mr);
+        }
+    }
     if (write) {
         msm5xxx_poc_backing_write(bytes, 0, *value, size);
         result = address_space_write(&address_space_memory, address, attrs,

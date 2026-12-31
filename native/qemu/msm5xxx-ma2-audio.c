@@ -1409,17 +1409,18 @@ ma2_apply_fm_control(MSM5xxxMA2FMChannel *channel,
     case 0x3u:
         return ma2_short_modulation(event->control_value,
                                     &channel->modulation);
+    /* These are seven-bit fields; phones do send bit 7 set. */
     case 0x4u:
-        channel->pitch_bend = event->control_value;
+        channel->pitch_bend = event->control_value & 0x7fu;
         return true;
     case 0x7u:
-        channel->volume = event->control_value;
+        channel->volume = event->control_value & 0x7fu;
         return true;
     case 0xau:
-        channel->pan = event->control_value;
+        channel->pan = event->control_value & 0x7fu;
         return true;
     case 0xbu:
-        channel->expression = event->control_value;
+        channel->expression = event->control_value & 0x7fu;
         return true;
     default:
         return false;
@@ -1477,11 +1478,12 @@ ma2_apply_fm_event(MSM5xxxMA2Audio *audio,
     case MSM5XXX_MA2_COMPACT_NOP:
         break;
     case MSM5XXX_MA2_COMPACT_NOTE:
-        if (!channel->voice_slot_valid) {
-            handled = false;
-            break;
-        }
         if (!ma2_find_fm_voice(audio, channel->program, &voice_slot)) {
+            /* A loaded instrument plays by its program number alone. */
+            if (!channel->voice_slot_valid) {
+                handled = false;
+                break;
+            }
             /* Keep note/gate timing for the generic synth fallback. The
              * unresolved instrument must not reuse a previous exact timbre. */
             voice_slot = MSM5XXX_MA2_FM_VOICE_COUNT;
