@@ -29,8 +29,13 @@ class DesktopEntryTests(unittest.TestCase):
                     desktop.write_text('[Desktop Entry]\nType=Application\nName=Test\nExec=/usr/bin/env '+module.quoted(str(executable))+'\n')
                     GioUnix.DesktopAppInfo.new_from_filename(str(desktop)).launch([],None)
                     deadline=time.monotonic()+3
-                    while not result.exists() and time.monotonic()<deadline: time.sleep(.02)
-                    self.assertEqual(result.read_text(),str(executable))
+                    actual=None
+                    while time.monotonic()<deadline:
+                        if result.exists():
+                            actual=result.read_text()
+                            if actual==str(executable): break
+                        time.sleep(.02)
+                    self.assertEqual(actual,str(executable))
                     result.unlink()
 
 
