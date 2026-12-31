@@ -7,7 +7,7 @@ The guest keeps its own GPIO scanning, debounce, ring writes and UI dispatch.
 from msm5xxx_emulator.detection.facts import facts_for
 from msm5xxx_emulator.detection.fact_bodies import match_thumb_shape
 from msm5xxx_emulator.detection.signatures import find_all
-from .distributed7 import _CLEAR, _DEQUEUE, _TIMER
+from .distributed7 import _CLEAR, _DEQUEUE, _TIMER, switch_row_values
 
 _HEAD = (970, 'a94b9b6eb7a2ba7e4d233df6837405ab2d1f58918f49049d5e9371b53535a4c3', (8, 12, 22, 32, 216, 220, 254, 290, 320, 324, 350, 354, 384, 414, 418, 444, 448, 478, 508, 512, 538, 542, 572, 598, 602, 632, 636, 666, 692, 696, 726, 730, 760, 786, 790, 816, 820, 848, 878, 882, 908, 912, 938), (6, 38, 46, 48, 86, 96, 102, 120, 136, 168, 200, 224, 294, 310, 328, 340, 358, 370, 388, 404, 422, 434, 452, 464, 482, 498, 516, 528, 546, 558, 576, 588, 606, 622, 640, 652, 670, 682, 700, 716, 734, 746, 764, 776, 794, 806, 824, 836, 852, 868, 886, 898, 916, 928, 942, 954))
 _TAIL = (244, '8349c2baf59f972e604ff995085df9c31775587cffb3c123961eca34321e3fe3', (12, 20, 76, 198, 222, 232), (24, 32, 38, 48, 64, 82, 126, 164, 220, 228, 230))
@@ -60,42 +60,11 @@ def find_compact_seven_row_profiles(image):
             continue
         # Decode each full protected GPIO group; masks and branches also remain
         # in the normalized body fingerprint. Relocated owners are checked here.
-        row_values = []
-        consistent = True
-        for off in (0x122, 0x180, 0x1de, 0x23c, 0x29a, 0x2f8, 0x350):
-            cursor, row = start + off, []
-            for port, mask, shadow in zip((12, 8, 4), (0x66, 6, 0x80), (cl[6], cl[34], cl[60])):
-                if (facts.thumb_call_target(cursor) != lock or
-                    facts.thumb_literal_value(cursor + 4, 2) != shadow or
-                    image[cursor+6:cursor+10] != bytes((mask, 0x23, 0x11, 0x78))):
-                    consistent = False
-                    break
-                cursor += 10
-                op = int.from_bytes(image[cursor:cursor+2], 'little')
-                if op == 0x4319:
-                    value = mask
-                    cursor += 2
-                elif op == 0x4399:
-                    value = 0
-                    cursor += 2
-                    if image[cursor+1] == 0x23:
-                        value = image[cursor]
-                        cursor += 4
-                else:
-                    consistent = False
-                    break
-                if (facts.thumb_literal_value(cursor+4, 2) != base + 0x30 or
-                    image[cursor:cursor+4] != bytes.fromhex('11701178') or
-                    image[cursor+6:cursor+10] != bytes((0x30, 0x3a, 0x11, 0x70 | (port >> 2)))):
-                    consistent = False
-                    break
-                row.append(value)
-                cursor += 18
-            if not consistent:
-                break
-            row_values.append(row)
-        if not consistent or len({tuple(row) for row in row_values}) != 7:
+        cases = [start + off for off in (0x122, 0x180, 0x1de, 0x23c, 0x29a, 0x2f8, 0x350)]
+        decoded = switch_row_values(image, cases)
+        if decoded is None or decoded[1:] != ((cl[6], cl[34], cl[60]), lock):
             continue
+        row_values = decoded[0]
         dequeues = [p-2 for p in find_all(image, bytes.fromhex('50781178884201d100207047'))
                     if p >= 2 and match_thumb_shape(image, p-2, _DEQUEUE) is not None
                     and facts.thumb_literal_value(p-2, 2) == ring]
