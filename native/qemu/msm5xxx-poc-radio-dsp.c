@@ -4789,8 +4789,6 @@ void msm5xxx_poc_set_rex_irq(Object *obj, const char *value,
 char *msm5xxx_poc_get_rex_static_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_static_c80(Object *obj, const char *value,
                                             Error **errp);
-char *msm5xxx_poc_get_rex_sv130(Object *obj, Error **errp);
-void msm5xxx_poc_set_rex_sv130(Object *obj, const char *value, Error **errp);
 char *msm5xxx_poc_get_rex_copied_c80(Object *obj, Error **errp);
 void msm5xxx_poc_set_rex_copied_c80(Object *obj, const char *value,
                                           Error **errp);

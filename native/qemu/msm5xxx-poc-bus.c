@@ -105,25 +105,6 @@ const MemoryRegionOps msm5xxx_poc_byte_timer_arm_ops = {
 };
 /* split-source-end: d4a63d88ec131b75 */
 
-/* Keep the earlier native entry-point names as wrappers around the generic route. */
-static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
-                                            unsigned size)
-    __attribute__((unused));
-static uint64_t msm5xxx_poc_sv130_arm_read(void *opaque, hwaddr offset,
-                                            unsigned size)
-{
-    return msm5xxx_poc_byte_timer_arm_read(opaque, offset, size);
-}
-
-static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size)
-    __attribute__((unused));
-static void msm5xxx_poc_sv130_arm_write(void *opaque, hwaddr offset,
-                                         uint64_t value, unsigned size)
-{
-    msm5xxx_poc_byte_timer_arm_write(opaque, offset, value, size);
-}
-
 /* split-source: c22cf1a951d8415d */
 
 
