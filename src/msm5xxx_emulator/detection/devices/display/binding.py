@@ -65,7 +65,21 @@ def _canonical_patch(original, loaded, cfg, allowed_patch):
 
 def bind_source(kind, original, loaded, cfg, *, ram_claimed=False, allowed_patch=None):
     """Return a captured protocol only after its loader and ownership checks."""
-    failures = _layout_failures(original, loaded, cfg, ram_claimed, canonical=kind != 'rgb565')
+    # The inline page grammar proves its own computed external LCD ports. Its
+    # monochrome bus contract is independent of the chipset-name classifier;
+    # retain every loader/ownership check, and relax only this grammar's label
+    # restriction. Older source templates keep their previous admission scope.
+    page_match = None
+    inline_page = False
+    if kind == 'boot_page' and getattr(cfg, 'chipset', None) not in ('MSM5100', 'MSM5105'):
+        # Bind the exception to the selected profile, not to the existence
+        # of an unrelated inline proof. The general finder preserves the
+        # older direct/indirect templates' priority and chipset restrictions.
+        page_match = boot_page.find_boot_page_profile(original)
+        selected = page_match[0]
+        inline_page = selected is not None and selected.get('inline_page_grammar') is True
+    failures = _layout_failures(original, loaded, cfg, ram_claimed,
+        chipset=not inline_page, canonical=kind != 'rgb565')
     if failures:
         reason = 'source-layout-unverified'
         if kind == 'boot_page':
@@ -79,7 +93,7 @@ def bind_source(kind, original, loaded, cfg, *, ram_claimed=False, allowed_patch
             return None, reason
     if kind == 'boot_page':
         finder = boot_page.find_boot_page_profile
-        profile, reason = finder(original)
+        profile, reason = page_match if page_match is not None else finder(original)
         if profile is None:
             return None, reason
         byte = (profile.get('signature') == 'source-byte-boot-page128-v1' and profile.get('access_width') == 1 and (profile.get('clear_pages'), profile.get('planes'))

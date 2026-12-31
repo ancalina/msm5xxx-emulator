@@ -13,6 +13,7 @@ from .source_packed12_writer import find_source_packed12
 from .window51_writer import find_window51
 from .window_fifo import find_fifo_pair, fifo_claims
 from .window43_writer import find_window43
+from .inline_window43_capability import bind_inline_window43
 from .mode_window_writer import find_mode_window
 from .mode_page_window import MAIN_PORT, MODE_PORT, SUB_PORT, find_mode_page_window
 from .byte_window43 import find_byte_window43, find_linear_window43, find_selector_window43
@@ -233,6 +234,9 @@ def _decision(ctx):
                  or _mode_page_window(original, loaded, cfg)) if layout else None
     if companion is not None:
         return companion
+    inline_window = bind_inline_window43(original, loaded, cfg, _matches_panel) if layout else None
+    if inline_window is not None:
+        return inline_window
     gram_window = _gram_window(original, loaded, cfg) if layout else None
     if gram_window is not None:
         return gram_window

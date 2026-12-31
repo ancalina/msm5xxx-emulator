@@ -38,7 +38,8 @@ _SHIFTED_EVENTS = ((0x01A, 'write', _PORTS[2], 1, 0), (0x034, 'write', _PORTS[0]
 # size, calls (lock, 4 ID reads, 2 strobes, unlock, 2 failure reports), strobe helper calls, literals, events, native layout
 _LAYOUTS = (*((size, (14, (28, 56, 160, 256), (52, 130), 144, calls[8:]), (10, 38, 42, 62),
                (*_LITERAL_ROLES, (374 if size == 382 else 380, 1, 'descriptor_end')), _EVENTS, 0) for size, calls in _CALL_LAYOUTS),
-            (376, (14, (28, 58, 166, 252), (54, 136), 150, (360, 370)), (10, 44, 48, 68), _SHIFTED_ROLES, _SHIFTED_EVENTS, 1))
+            *((size, (14, (28, 58, 166, 252), (54, 136), 150, failure_calls), (10, 44, 48, 68), _SHIFTED_ROLES, _SHIFTED_EVENTS, 1)
+              for size, failure_calls in ((376, (360, 370)), (370, (354, 364)))))
 
 def _const(value):
     return (value.value if getattr(value, 'kind', None) == 'const' and type(value.value) is int else value if type(value) is int else None)
@@ -60,8 +61,8 @@ def _descriptor_mode_write(facts, function, entry, mode):
         covered.update(region.instructions)
     return not any(target in covered and target not in starts and source not in covered for source, target in function.control_edges)
 
-def _candidate(facts, image, entry):
-    if entry <= 0 or entry > 0x02000000 - 0x184 or not facts.view.covers(entry, 382):
+def _candidate(facts, image, entry, *, source_witness=False):
+    if entry <= 0 or entry & 1 or entry + 2 > 0x02000000 or not facts.view.covers(entry, 2):
         return None
     start = CodeAddress(entry, 'thumb')
     first = facts.decode(start)
@@ -87,6 +88,8 @@ def _candidate(facts, image, entry):
     if layout is None:
         return None
     size, (lock, readers, strobes, unlock, _), helper_calls, literal_roles, events, native_layout = layout
+    if entry + size > 0x02000000 or not facts.view.covers(entry, size):
+        return None
     for off, reg, role in literal_roles:
         expected = {'completion': completion, 'descriptor0': descriptor, 'descriptor1': descriptor + 8, 'descriptor_end': descriptor + 16}.get(role, role)
         if _literal(facts, entry, off, reg) != expected:
@@ -100,8 +103,6 @@ def _candidate(facts, image, entry):
     nested = {site.address - strobe.address: target for site, target in helper.calls}
     if (not helper.complete or helper.truncated or helper.unresolved
         or nested != dict(zip(helper_calls, (call_map[lock], call_map[unlock]) * 2))):
-        return None
-    if not facts.view.covers(entry, size):
         return None
     if descriptor & 3 or payload0 & 1 or payload1 & 1:
         return None
@@ -131,9 +132,34 @@ def _candidate(facts, image, entry):
     callers = [at for at, target in facts.call_candidates('thumb') if target == entry]
     if len(callers) != 1:
         return None
-    return {'completion': completion, 'entry': entry, 'descriptors': (descriptor, descriptor + 8), 'payloads': (payload0, payload1), 'pairs': count0 // 2, **({'layout': native_layout} if native_layout else {})}
+    profile = {'completion': completion, 'entry': entry, 'descriptors': (descriptor, descriptor + 8),
+               'payloads': (payload0, payload1), 'pairs': count0 // 2,
+               **({'layout': native_layout} if native_layout else {})}
+    if source_witness:
+        # The exact spans consumed by this admission, not just the profile
+        # values: guest payloads are deliberately not part of profile identity.
+        guarded = set(spans)
+        guarded.add((callers[0], callers[0] + 4))
+        for target in call_map.values():
+            guarded.add((target.address, target.address + 2))
+        for routine in (function, helper, reader_fn):
+            for site in routine.instructions:
+                ins = facts.decode(site)
+                if ins is None:
+                    return None
+                guarded.add((site.address, site.address + ins.size))
+            guarded.update((literal.pool, literal.pool + 4) for literal in routine.literals)
+        for off, _, _ in literal_roles:
+            literal = facts.literal(CodeAddress(entry + off, 'thumb'))
+            if literal is None:
+                return None
+            guarded.add((literal.pool, literal.pool + 4))
+        if any(not 0 <= a < b <= len(image) for a, b in guarded):
+            return None
+        profile['source_intervals'] = tuple(sorted(guarded))
+    return profile
 
-def find_dmd5000_profile(image: bytes) -> dict | None:
+def find_dmd5000_profile(image: bytes, *, source_witness=False) -> dict | None:
     """Find a unique dual-descriptor source footprint; payload bytes are guest data."""
     if not isinstance(image, bytes):
         return None
@@ -146,6 +172,10 @@ def find_dmd5000_profile(image: bytes) -> dict | None:
     found = [profile for entry in sorted(candidates) if (profile := _candidate(facts, image, entry)) is not None]
     if len(found) != 1:
         return None
+    if source_witness:
+        # The optional witness must not turn an ambiguous ordinary admission
+        # into a unique one by filtering out an unclosed witness.
+        return _candidate(facts, image, found[0]['entry'], source_witness=True)
     return found[0]
 
 def capability(profile: dict) -> Capability:

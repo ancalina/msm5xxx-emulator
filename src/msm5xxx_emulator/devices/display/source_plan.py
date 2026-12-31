@@ -9,6 +9,7 @@ from .row565 import Row565
 from .source_cursor import SourcePackedCursor
 from .source_packed12 import SourcePacked12
 from .window51 import FifoWindows, Window51
+from .inline_window43 import InlineWindow43
 from .dcs_window import DcsWindow
 from .mode_window import ModeWindow
 from .mode_page_window import ModePageWindow
@@ -65,6 +66,8 @@ def apply_source_plan(decoder, plan):
         geometry = choices['fifo_windows']
         displays = device_domain('display.window_fifo').fifo_displays(geometry)
         decoder._lcd_b0_source_page = FifoWindows(displays, *geometry[-2:])
+    elif choices.get('inline_window43'):
+        decoder._lcd_b0_source_page = InlineWindow43(*choices['inline_window43'])
     elif choices.get('window51'):
         decoder._lcd_b0_source_page = Window51(*choices['window51'])
     elif choices.get('dcs_window'):
