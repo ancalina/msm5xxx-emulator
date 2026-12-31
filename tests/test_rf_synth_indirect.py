@@ -1,6 +1,8 @@
 """Synthetic tests of the indirect serial source proof; no firmware fixture."""
 import struct
 import unittest
+from types import SimpleNamespace
+from unittest.mock import DEFAULT, patch
 
 from msm5xxx_emulator.detection.devices.baseband import rf_synth_indirect as model
 from msm5xxx_emulator.detection.devices.baseband.rf_serial_copy import (
@@ -112,6 +114,42 @@ def copy_fixture(shift=0):
 
 
 class IndirectRFSynthTests(unittest.TestCase):
+    def test_public_finder_accepts_a_copied_callback(self):
+        data, slot, selector, descriptor, _copy, table, _src = copy_fixture()
+        reader, writer = 0x20, 0x3500
+        half(data, writer + 0x2c, 0x2101, 22 << 6 | 1 << 3 | 1)
+
+        def writer_probe(_image, at, _guards):
+            if at != writer:
+                raise _Unclosed('unexpected synthetic writer')
+            return selector, descriptor, table
+
+        with patch.multiple(
+                model, _body=DEFAULT, _edges=DEFAULT, _fn=DEFAULT, _decode=DEFAULT,
+                _program_owner=DEFAULT, _writer=DEFAULT, _routing=DEFAULT,
+                _task_registration=DEFAULT, _closed_call_owner=DEFAULT,
+                _slot_references=DEFAULT, _direct_slot_overlap=DEFAULT,
+                facts_for=DEFAULT) as stubs, \
+             patch('msm5xxx_emulator.detection.devices.baseband.rf_synth._literal',
+                   return_value=0x03000720), \
+             patch('msm5xxx_emulator.detection.devices.baseband.rf_synth._selector_linkage',
+                   return_value=(0x900, 0x920, 0x940, (0x960,))), \
+             patch.object(model, 'copied_callback', wraps=copied_callback) as callback:
+            stubs['_decode'].return_value = [SimpleNamespace(mnemonic='blt')]
+            stubs['_program_owner'].return_value = (slot, 0x800, 0x100)
+            stubs['_writer'].side_effect = writer_probe
+            stubs['_routing'].return_value = (0x880, 0x8a0)
+            stubs['facts_for'].return_value = SimpleNamespace(
+                call_candidates=lambda _isa: ())
+
+            profile = model.find_indirect_serial_rf_synth(bytes(data), reader)
+
+        self.assertIsNotNone(profile)
+        self.assertEqual(profile['consumer'], reader)
+        self.assertEqual(profile['writer'], writer)
+        self.assertEqual(profile['signature'], 'indirect-same-port-serial-v1')
+        callback.assert_called_once()
+
     def test_copied_pointer_and_reset_mutations(self):
         for shift in (0,0x80):
             img,slot,selector,desc,copy,table,src=copy_fixture(shift)
