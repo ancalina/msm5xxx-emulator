@@ -1,4 +1,4 @@
-"""Primary NOR extent from a reset-linked boot and download descriptor class.
+"""Primary NOR extent from boot, download and checksum consumers.
 
 Hashes cover reviewed functions and descriptors, never a complete firmware.
 The extent is a virtual source requirement, not physical flash identification.
@@ -6,6 +6,36 @@ The extent is a virtual source requirement, not physical flash identification.
 from __future__ import annotations
 import hashlib
 import struct
+
+from ...compact_image import _checksum_plan
+from ...facts import facts_for
+from ...layout_queries import interval_gaps
+from ...startup_word_copy import thumb_word_copy_rows
+
+
+def missing_nor_ranges(image: bytes, ram_base: int):
+    """Unsupplied portions of ranges read by NOR checksum and startup loops."""
+    limit = min(ram_base, 0x02000000)
+    view = facts_for(image).view
+    if limit <= 0 or view.covers(0, limit, phase='reset', bank='primary'):
+        return
+    reads = set()
+    plan = _checksum_plan(image)
+    if plan is not None and plan[0][-1][1] <= limit:
+        reads.update((start, end, "checksum") for start, end in plan[0])
+    for row, src, dst, size in thumb_word_copy_rows(image, source_limit=limit):
+        if (src >= row + 12 and size <= 0x200000 and
+                (0x03800000 <= dst < dst + size <= 0x03A00000 or
+                 ram_base <= dst < dst + size <= min(ram_base + 0x800000, 0x02000000))):
+            reads.add((src, src + size, "startup copy"))
+    if not reads:
+        return
+    supplied = [(m.guest_base, m.guest_base + m.size) for m in view.mappings
+                if m.phase == 'reset' and m.bank == 'primary']
+    for start, end, role in sorted(reads):
+        for lo, hi in interval_gaps(start, end, supplied):
+            yield lo, hi, role
+
 
 _SPANS = ((0, 32, '6aa584893eeb93c81de5ed9c77084b03fba81e53134f043105c2d2ba8fcdd6b2'), (4688, 4816,
     '280b935f4ca1cb912e34f92ef04eb49c85dbfb3ccf52871d1969e2cdbc580ee0'), (8192, 8216, '43205c0f8cb5d28b14eb5eb457a54e51bea3e7610610ecbe7035d47e7b93eb7d'), (13940,

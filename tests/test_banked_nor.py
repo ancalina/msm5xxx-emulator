@@ -107,6 +107,8 @@ class BankedNorTests(unittest.TestCase):
         notes = []
         base, size, _, _ = capture_layout(firmware(), None, "MSM5000", 0, None, None, "firmware", notes)
         self.assertEqual((base, size), (0x1800000, 0x800000))
+        self.assertIn("bank driver maps missing NOR [0x1000000, 0x1800000)", notes)
+        self.assertIn("bank driver maps missing NOR [0x2000000, 0x2800000)", notes)
         base, _, _, _ = capture_layout(firmware(), None, "MSM5000", 0, 0x1000000, None, "firmware", notes)
         self.assertEqual(base, 0x1000000)
 

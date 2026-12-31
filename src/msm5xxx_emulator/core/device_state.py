@@ -348,7 +348,10 @@ class DeviceStateMixin:
                 seed = Path(config.secondary_flash_image).read_bytes()
                 if len(seed) > config.secondary_flash_size:
                     raise ValueError("secondary flash image is larger than configured size")
-                seed += b"\xff" * (config.secondary_flash_size - len(seed))
+                if len(seed) < config.secondary_flash_size:
+                    config.detection_notes.append(
+                        f"missing secondary NOR [0x{secondary_base + len(seed):X}, 0x{secondary_end:X}) starts erased")
+                    seed = seed.ljust(config.secondary_flash_size, b"\xff")
             elif config.secondary_flash_image_offset is not None:
                 start = config.secondary_flash_image_offset
                 seed = available[start:start + config.secondary_flash_size]
@@ -438,13 +441,13 @@ class DeviceStateMixin:
                          *register_ranges[:index]]
             for other_start, other_end, other_label in conflicts:
                 if max(start, other_start) < min(end, other_end):
-                    # The explicit boot-key bit refines the stable board
+                    # A source-closed boot contact refines the stable board
                     # strap byte; its other bits retain their seeded values.
                     if (label == "board status input"
                             and other_label == "stable MSM MMIO"
                             and start == other_start == 0x0300072C
                             and end == other_end == start + 1
-                            and config.board_status_input.mask in (1, 4, 0x10)):
+                            and config.board_status_input.mask in (1, 2, 4, 0x10)):
                         from msm5xxx_emulator.detection.registry import device_domain
                         detect_input = device_domain('input.rules').find_board_status_input
                         if detect_input(available[:config.flash_size]) == config.board_status_input:
@@ -673,6 +676,12 @@ class DeviceStateMixin:
                 supplied = Path(config.nand_image).read_bytes()
                 self.nand_image = self._normalise_nand(supplied, nand_backing_size,
                                                        "NAND image")
+                stride = (self.nand_raw_page_size if len(supplied) % self.nand_raw_page_size == 0
+                          else config.nand_page_size)
+                rows = len(supplied) // stride
+                if rows < self.nand_page_count:
+                    config.detection_notes.append(
+                        f"missing NAND rows [{rows}, {self.nand_page_count}) start erased")
             else:
                 self.nand_image = bytearray(b"\xff" * nand_backing_size)
         self.nand_original = bytes(self.nand_image)

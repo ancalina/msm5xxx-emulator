@@ -40,6 +40,30 @@ coverage remains experimental.
 No detector uses a firmware filename or model-name branch. Device properties
 come from firmware signatures, call shapes, consumers, and runtime readback.
 
+## Partial flash dumps
+
+Detection notes list missing address ranges referenced by recognized startup
+copy loops, checksum loops and flash drivers. The first address is included
+and the end address is excluded. A validated read past the supplied bytes
+can extend the NOR map up to the next supported capacity below RAM. The
+loader fills missing bytes with `0xFF` and keeps them out of the supplied
+code used for detection. Erased flash cannot restore missing code or assets.
+
+A linked page-program descriptor supplies the sector layout for a writable
+top-boot bank. When a block-unlock driver walks two IDs with identical
+uniform sectors, bounds and callbacks, the virtual bank reports the first
+supported ID. An unlock-bypass writer and erase routine can identify a
+missing bank between checksum ranges. Without its sector table, the emulator
+uses virtual 64 KiB sectors and reports an unknown device ID. Blank banks
+start erased so the guest can format them.
+
+Select the boot image first. Use the secondary flash and NAND image settings
+for separate parts on supported boards. The emulator keeps the supplied
+prefix of each bank. Timed NAND input must contain complete main/OOB pages.
+Missing rows start erased. A main-only bridge uses the data area of each
+page. Saved device state is separate from the input files. A storage-only
+dump does not identify its boot image.
+
 ## External RAM boot devices
 
 The queued SBI bridge at `0x03000a00` is admitted by complete initialization,

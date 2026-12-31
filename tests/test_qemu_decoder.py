@@ -166,6 +166,31 @@ class QemuDecoderTests(unittest.TestCase):
             self.assertEqual(decoder.config.rex_tick_ms, 5)
             self.assertEqual(decoder.config.rex_irq_status_address, route['status'])
 
+    def test_partial_companions_have_independent_erased_tails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = self.config(directory)
+            secondary, nand = Path(directory, 'second'), Path(directory, 'pages')
+            secondary.write_bytes(b'bank')
+            nand.write_bytes(b'A' * 256 + b'B' * 16 + b'C' * 256 + b'D' * 16)
+            config.secondary_flash_address, config.secondary_flash_size = 0x800000, 0x1000
+            config.secondary_flash_image, config.nand_image = str(secondary), str(nand)
+            config.nand_enabled = True
+            config.nand_data_size, config.nand_page_size = 1024, 256
+            config.nand_spare_size, config.nand_pages_per_block = 16, 2
+            decoder = self.decoder(config)
+            self.assertEqual(decoder.flash.read(0x3000, 2), b'\xff\xff')
+            self.assertEqual(decoder.secondary_flash.read(0, 6), b'bank\xff\xff')
+            self.assertEqual(decoder.nand_main_seed(1024, 256), b'A' * 256 + b'C' * 256 + b'\xff' * 512)
+            self.assertEqual(decoder.nand_image[256:272], b'B' * 16)
+            with self.assertRaisesRegex(ValueError, 'geometry'):
+                decoder.nand_main_seed(1024, 512)
+            decoder._nand_program_bytes(544, b'\x00')
+            self.assertEqual(decoder.nand_image[544], 0)
+            decoder._nand_erase_bytes(544, 1088)
+            self.assertEqual(decoder.nand_image[544], 0xff)
+            self.assertEqual(secondary.read_bytes(), b'bank')
+            self.assertEqual(nand.stat().st_size, 544)
+
     def test_storage_close_save_and_native_nand_ownership(self):
         for native in (False, True):
             with self.subTest(native=native), tempfile.TemporaryDirectory() as directory:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from . import transport
 
@@ -25,10 +26,20 @@ class TransportStorage:
         self._native_nand_lock = lock
         if supplied:
             with Path(supplied).expanduser().open("rb") as source:
+                supplied_size = os.fstat(source.fileno()).st_size
                 seed = source.read(transport.native_nand_state.RAW_BYTES + 1)
-            if len(seed) != transport.native_nand_state.RAW_BYTES:
-                raise ValueError("timed NAND requires exact full main/OOB bytes")
+                if len(seed) != supplied_size:
+                    raise ValueError("timed NAND input size changed or exceeds capacity")
+            capacity = transport.native_nand_state.RAW_BYTES
+            page = self.config.nand_page_size + self.config.nand_spare_size
+            if not 0 < len(seed) <= capacity or len(seed) % page:
+                raise ValueError("timed NAND requires complete main/OOB pages within capacity")
             self.native_nand_status = "supplied-full-raw"
+            if len(seed) < capacity:
+                self.native_nand_status = "supplied-partial-raw"
+                self.config.detection_notes.append(
+                    f"missing NAND main/OOB rows [{len(seed) // page}, {capacity // page}) start erased")
+                seed = seed.ljust(capacity, b"\xff")
         else:
             seed = b"\xff" * transport.native_nand_state.RAW_BYTES
             self.native_nand_status = "virtual-erased"

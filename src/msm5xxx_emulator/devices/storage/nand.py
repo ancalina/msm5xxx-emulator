@@ -31,6 +31,16 @@ class NandMixin:
         raise ValueError(f"{label} size/geometry mismatch: got 0x{len(payload):X}, "
                          f"expected 0x{expected:X}")
 
+    def nand_main_seed(self, capacity: int, page_size: int) -> bytes:
+        """Project supplied raw pages onto a code-selected main-only bus."""
+        if not self.config.nand_image:
+            return b"\xff" * capacity
+        if (page_size != self.config.nand_page_size or capacity != self.config.nand_data_size
+                or len(self.nand_original) != capacity // page_size * self.nand_raw_page_size):
+            raise ValueError("NAND image conflicts with main-area geometry")
+        return b"".join(self.nand_original[offset:offset + page_size]
+                        for offset in range(0, len(self.nand_original), self.nand_raw_page_size))
+
     def _nand_metadata(self) -> dict[str, object]:
         return {
             "format": 1,

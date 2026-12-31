@@ -60,6 +60,4 @@ def has_boot_dual_nor(image: bytes) -> bool:
 def low_boot_secondary_seed(image: bytes) -> bytes:
     """Copy the source-linked contiguous second bank, or an erased bank."""
     size = 0x01000000
-    if len(image) >= 2 * size:
-        return image[size:2 * size]
-    return b'\xff' * size
+    return image[size:2 * size].ljust(size, b'\xff')

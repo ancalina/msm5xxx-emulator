@@ -1,4 +1,4 @@
-"""Selected Intel-command EFS partitions with explicit Sharp PCR setup.
+"""Selected Intel-command EFS partitions including Sharp PCR setup.
 
 Compiler contracts cover each complete selected driver body. Geometry comes
 from the selected descriptor and its relocated singleton table, rather than a
@@ -7,6 +7,8 @@ model name or an assumed whole-chip capacity. Captured EFS bytes stay intact.
 
 from __future__ import annotations
 from msm5xxx_emulator.detection.facts import facts_for
+from msm5xxx_emulator.detection.startup_layouts import StartupLayoutError, layouts
+from msm5xxx_emulator.detection.storage_facts import parse_x16_descriptor, uniform_sector_size
 import re
 import struct
 import hashlib
@@ -166,9 +168,93 @@ def sharp_boot_block_profile(image: bytes, flash_size: int) -> dict | None:
             return None
     return dict(signature="sharp-boot-block-x16-v1", geometry=(base, size, 0x2000, 0xB0, 0xE1), probe=probe, descriptor=desc)
 
+# Selector clears the chip base and calls the ID reader before dispatching
+# through the selected entry. Both IDs must describe the same writable bank.
+_INTEL_SELECT = re.compile(rb'\xb0\xb5.\x4d\x00\x24.\x4f\x2c\x60\x00\x20\x38\x60', re.S)
+
+
+def partial_intel_bank(image: bytes, limit: int):
+    """Resolve an absent uniform x16 bank through the relocated part list."""
+    if len(image) >= limit:
+        return None
+    callers = [m.start() for m in _INTEL_SELECT.finditer(image) if not m.start() & 1]
+    if len(callers) != 1:
+        return None
+    caller = callers[0]
+    facts = facts_for(image)
+    base = facts.thumb_literal_value(caller + 2, 5)
+    active = facts.thumb_literal_value(caller + 6, 7)
+    probe = facts.thumb_call_target(caller + 14)
+    if (not base or not active or (base | active) & 3 or base == active or
+            not 0x1000000 <= min(base, active) <= max(base, active) < 0x2000000 or
+            probe is None or not 0 <= probe <= len(image) - 0x54 or
+            image[caller + 18:caller + 22] != bytes.fromhex('38600028') or
+            facts.thumb_literal_value(probe + 4, 1) != base or
+            image[probe + 6:probe + 14] != bytes.fromhex('0069096840004718') or
+            image[probe + 22:probe + 40] != bytes.fromhex('90213980398800ab198079885980ff213980')):
+        return None
+    # The ID walk adds a byte displacement before comparing halfwords +4/+6.
+    anchor = facts.thumb_literal_value(probe, 0)
+    table = facts.thumb_literal_value(probe + 48, 0)
+    offset = image[probe + 56]
+    if (not anchor or not table or (anchor | table | offset) & 3 or
+            image[probe + 57:probe + 82] != bytes.fromhex(
+                '318b889a4204d100ab5a88c9888a4203d0043001680029f0d1')):
+        return None
+    try:
+        sources = {src + table - dst for _, src, dst, size, _ in layouts(image)
+                   if dst <= table <= dst + size - 12}
+    except StartupLayoutError:
+        return None
+    if len(sources) != 1:
+        return None
+    first, second, stop = struct.unpack_from('<3I', image, sources.pop())
+    if stop or not first or not second or first == second or first + offset != anchor:
+        return None
+    descriptor = first + offset + 4
+    if any(p & 3 or p + offset + 48 > len(image) for p in (first, second)):
+        return None
+    # Check all sector lengths and all callback pointers for both entries.
+    if (image[first + 4:descriptor] != image[second + 4:second + offset + 4] or
+            image[descriptor + 4:descriptor + 44] != image[second + offset + 8:second + offset + 48]):
+        return None
+    count = struct.unpack_from('<I', image, first + 4)[0]
+    if count == 0 or 4 + count * 4 != offset:
+        return None
+    sector = uniform_sector_size(struct.unpack_from(f'<{count}I', image, first + 8), minimum=4096)
+    part = parse_x16_descriptor(image, descriptor, callback_count=6)
+    other_vendor, other_id = struct.unpack_from('<2H', image, second + offset + 4)
+    if (part is None or other_vendor != part.manufacturer or
+            other_id in (0, 0xffff, part.device)):
+        return None
+    start, size = part.base_words * 2, part.usable_words * 2
+    if (not sector or start < 0x400000 or start % sector or sector * count != size or
+            not len(image) <= start < start + size <= limit or
+            part.reserved or part.mode != 1 or part.manufacturer in (0, 0xffff) or part.device in (0, 0xffff) or
+            any(not p & 1 or p >= len(image) for p in part.callbacks)):
+        return None
+    init, _, program, erase, _, _ = (p - 1 for p in part.callbacks)
+    # Block unlock (60/D0), word program (40/data) and erase (20/D0)
+    # must all reference the selector's two globals and the same start field.
+    for routine, a, reg, b, field in ((init, 10, 2, 12, 16), (program, 2, 6, 56, 58),
+                                      (erase, 48, 0, 64, 52)):
+        if (facts.thumb_literal_value(routine + a, reg) != active or
+                facts.thumb_literal_value(routine + b, 1) != base or
+                image[routine + field:routine + field + 4] != bytes((offset, 0x30, 0, 0x69))):
+            return None
+    if (image[init + 28:init + 40] != bytes.fromhex('d0276024ff250de004800780') or
+            image[program + 96:program + 104] != bytes.fromhex('4023038001800688') or
+            image[erase + 72:erase + 80] != bytes.fromhex('20210180d0220280')):
+        return None
+    return start, size, sector, part.manufacturer, part.device
+
+
 def find_sharp_intel_profile(image: bytes, flash_size: int, ram_base: int, ram_size: int) -> dict | None:
     if not 0 < len(image) <= flash_size <= ram_base < ram_base + ram_size <= 0x2000000:
         return None
+    bank = partial_intel_bank(image, flash_size)
+    if bank is not None:
+        return {"signature": "uniform-x16-block-unlock", "geometry": bank}
     legacy = legacy_sharp_pcr_profile(image, flash_size)
     if legacy is not None:
         return legacy
