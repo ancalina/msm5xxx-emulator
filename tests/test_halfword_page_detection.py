@@ -63,7 +63,52 @@ def fixture(independent=False):
     return image
 
 
+def page_loop_fixture():
+    """A setup that blanks and starts the panel, and a refresh with one loop per page and column."""
+    image = bytearray(0x400)
+    def put(at, *words):
+        struct.pack_into('<' + 'H' * len(words), image, at, *words)
+        return at + 2 * len(words)
+    def bl(at, target):
+        delta = target - at - 4
+        return put(at, 0xf000 | (delta >> 12 & 0x7ff), 0xf800 | (delta >> 1 & 0x7ff))
+    put(0x20, 0x2105, 0x05c9, 0x8008, 0x4770)
+    put(0x30, 0x2105, 0x05c9, 0x8048, 0x4770)
+    at = put(0x100, 0xb580)
+    for value in (0xae, 0x40, 0xa1, 0x10, 0, 0xa6, 0xa2, 0xc0, 0x2c, 0x2e, 0x2f, 0x26, 0x81, 0x23):
+        at = bl(put(at, 0x2000 | value), 0x20)
+    put(bl(at, 0x200), 0xbd80)
+    at = put(0x200, 0xb5f0, 0x2610, 0xe027)
+    at = bl(put(at, 0x0638, 0x0e00, 0x30b0), 0x20)
+    at = bl(put(at, 0x6920, 0x3004, 0x1100, 0x4330), 0x20)
+    at = bl(put(at, 0x6920, 0x3004, 0x0700, 0x0f00), 0x20)
+    at = put(at, 0x6920, 0x0402, 0x0c12, 0xe00a)
+    at = bl(put(at, 0x8ba9, 0x1c38, 0x4348, 0x6b29, 0x1840, 0x5c80), 0x30)
+    put(at, 0x3201, 0x0412, 0x0c12, 0x6960, 0x4282, 0xdc01, 0x2a60, 0xdbf0,
+        0x3701, 0x043f, 0x0c3f, 0x69e0, 0x4287, 0xdc01, 0x2f08, 0xdbd4, 0xbdf0)
+    return image
+
+
 class HalfwordPageDetectionTests(unittest.TestCase):
+    def test_page_loop_form(self):
+        image = page_loop_fixture()
+        self.assertEqual(find_halfword_page_secondary(bytes(image)), 0x02800000)
+        refresh = image.index(struct.pack('<H', 0x5c80))
+        broken = {
+            'high column command': (0x202, 0x2620), 'page command': (0x20a, 0x30a0),
+            'data through the command leaf': (refresh + 4, 0xf800 | (0x20 - refresh - 6 >> 1 & 0x7ff)),
+            'columns': (image.index(struct.pack('<H', 0x2a60)), 0x2a80),
+            'pages': (image.index(struct.pack('<H', 0x2f08)), 0x2f10),
+            'panel never starts': (image.index(struct.pack('<H', 0x202f)), 0x2028),
+        }
+        for name, (at, word) in broken.items():
+            with self.subTest(name):
+                changed = image.copy()
+                struct.pack_into('<H', changed, at, word)
+                self.assertIsNone(find_halfword_page_secondary(bytes(changed)))
+        for size in range(0, image.index(struct.pack('<H', 0xdbd4)), 5):
+            self.assertIsNone(find_halfword_page_secondary(bytes(image[:size])))
+
     def test_two_relocated_dirty_layouts_and_broken_links(self):
         for independent in (False, True):
             image = fixture(independent)
