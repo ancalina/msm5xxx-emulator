@@ -5,6 +5,7 @@ import unittest
 
 from msm5xxx_emulator.core.config import BoardStatusInput
 from msm5xxx_emulator.detection.devices.input import event_projection, polled_halfword_rows
+from msm5xxx_emulator.detection.devices.input.descriptor import DESCRIPTOR_MMIO_ROLES
 from msm5xxx_emulator.detection.devices.input.transport_projection import matrix_input_command, sideband_input_command
 from msm5xxx_emulator.qemu.transport import TransportInput
 from test_startup_word_copy import LOOP, PLAIN
@@ -82,6 +83,46 @@ def shared_port_fixture(codes=b'\xf4369#\x0aR2580\xf5P147*\xf3\xf6TU\xf1\xf2\x09
     return bytes(image)
 
 
+def pin_fixture(codes=b'\x88P147*\x89\x8d2580\x8f\x91369#\x92\x90[TUR', fold_level_descriptor=DESCRIPTOR,
+                lines=polled_halfword_rows.LINES):
+    """The byte-coded scan with line 0 on one pin and lines 1 to 5 on another port."""
+    image = bytearray(fixture())
+    image[SCAN:SCAN + 0x300] = bytes(0x300)
+    at = {}
+    code = bytearray()
+    def add(text, name=None):
+        at[name] = SCAN + len(code)
+        code.extend(bytes.fromhex(text))
+    add('004d0027686b008810231840012600280 1d15127 6de0'.replace(' ', ''), 'scan')
+    add('044ca079002805d068690088c00b01d28627 61e000000000'.replace(' ', ''))
+    add('686b00880007000f0f28')
+    add('01d158e0')
+    add('a98d49094901621e331c93401a06120e1f23d2431a401143a985a98d2a6a1180')
+    add('00000000a9893143a981a9892a681180')
+    add('00000000a98d1f231943a985a98d2a6a1180')
+    add('00000000a98949084900a981a9892a681180')
+    add('00000000')
+    add('686b00880007000f0f2807d0', 'lookup')
+    add('00490623085c18395843401807 5d04e001342406240e062c'.replace(' ', ''), 'table')
+    add('0000' if len(code) % 4 else '')
+    add('00490127486800884009 00d30027'.replace(' ', ''), 'plug')
+    add('0000')
+    add('00490120496909884 90a00d20020'.replace(' ', ''), 'fold')
+    image[SCAN:SCAN + len(code)] = code
+    table = 0x3100
+    for pool, (name, value) in enumerate((('scan', DESCRIPTOR), ('table', table + 0x18), ('plug', DESCRIPTOR),
+                                          ('fold', fold_level_descriptor))):
+        pool = SCAN + 0x280 + 4 * pool
+        image[at[name]] = (pool - (at[name] + 4 & ~3)) // 4
+        struct.pack_into('<I', image, pool, value)
+    image[table:table + 0x28] = codes + bytes((0, 1, 0, 2, 0, 1, 0, 3, 0, 1, 0, 2, 0, 1, 0, 4))
+    for offset, value in {**DESCRIPTOR_MMIO_ROLES, 0: polled_halfword_rows.OUTPUT, 4: polled_halfword_rows.OUTPUT,
+                          0x20: lines}.items():
+        struct.pack_into('<I', image, INITIALISER + 0x100 + offset, value)
+    struct.pack_into('<5I', image, 0x5100, INITIALISER, 0x01000000, 0x200, 0x01000200, 0x100)
+    return bytes(image)
+
+
 def config(**changes):
     return SimpleNamespace(**{'load_address': 0, 'board_status_input': None, **changes})
 
@@ -133,6 +174,29 @@ class PolledHalfwordKeypadTests(unittest.TestCase):
                          [(1, 1, 11), (1, 4, 13), (1, 0, 11), (1, 5, 11), (1, 5, 11), (1, 0, 7)])
         self.assertIsNone(packet(8))
         self.assertIsNotNone(event_projection._sideband_input_producer(host, 7, None))
+
+    def test_scan_whose_first_line_is_one_pin(self):
+        value, profile = polled_halfword_rows.polled_row_property(pin_fixture(), config())
+        self.assertEqual(value, 'matrix-halfword-wires=3000728:1f:3000720:1:54321,matrix-contact-input=300072c:10:10,'
+                                'board-status-input=3000725:41:41,board-status-input-peer=3000720:10:10')
+        self.assertEqual(profile['fold_mask'], 1)
+        self.assertEqual(profile['row_wire_order'], [5, 0, 1, 2, 3, 4])
+        host = SimpleNamespace(matrix_input_profile=profile, matrix_input_sideband_producer=None)
+        def packet(bit):
+            position = event_projection._matrix_input_position(host, bit, None)
+            return tuple(matrix_input_command(profile, position, True)[1:]) if position else None
+        self.assertEqual([packet(bit) for bit in (4, 6, 11, 0)], [(1, 0, 14), (1, 0, 13), (1, 2, 14), (1, 2, 7)])
+        _, unnamed = polled_halfword_rows.polled_row_property(pin_fixture(codes=b'\x87P147*\x89\x8d2580\x8f\x91369#\x92\x90[TUR'), config())
+        self.assertEqual(unnamed['handset_key_events'], {})
+
+    def test_rejects_open_pin_line_evidence(self):
+        good = pin_fixture()
+        broken = bytearray(good)
+        broken[SCAN + good[SCAN:].index(bytes.fromhex('49084900'))] ^= 1
+        for image in (pin_fixture(codes=b'\x88P147*\x89\x8d2580\x8f\x913699\x92\x90[TUR'),
+                      pin_fixture(fold_level_descriptor=DESCRIPTOR + 4), pin_fixture(lines=0x03000734),
+                      bytes(broken), good[:SCAN + 0x60], good[:SCAN + 0x100], good[:0x3110], good[:0x4F00], b''):
+            self.assertIsNone(polled_halfword_rows._pin_keypad(image))
 
     def test_rejects_open_shared_port_evidence(self):
         good = shared_port_fixture()

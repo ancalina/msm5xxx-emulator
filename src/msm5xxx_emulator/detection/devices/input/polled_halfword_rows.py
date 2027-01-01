@@ -29,6 +29,10 @@ _BYTE_KEYS = {0: 0xF3, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0xF1, 5: 0xF6, 6: 0xF2, 9: 
 # Host key bits of the scan that drives its lines on port[0]: menu, up, clear, send,
 # left, OK, right, volume down, down, volume up.
 _OUTPUT_KEYS = {0: 0x5A, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x8A, 5: 0x53, 6: 0x8B, 8: 0x89, 9: 0x55, 10: 0x88}
+# UI key numbers of the scan whose first line is one pin, named by what the running
+# firmware does with them. The shortcuts are web, voice memo, calendar and lock.
+_PIN_KEYS = {0: 0x5B, 1: 0x54, 2: 0x52, 3: 0x50, 4: 0x88, 5: 0x90, 6: 0x89, 9: 0x55,
+             23: 0x8D, 24: 0x8F, 25: 0x92, 26: 0x91}
 
 # fold level = port[0x14] bit 3 (posts 0x1F6 / 0x1F7 after a change)
 _FOLD_READ = re.compile(rb"(.)\x4c\xff\x27\x61\x69\x2e\x37\x09\x88\x01\x20\x09\x09\x00\xd2\x00\x20", re.S)
@@ -110,6 +114,57 @@ _BYTE_LOOKUP = re.compile(rb"\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28.\xd0(.)\x4
 _OUTPUT_PINS = (re.compile(rb"(.)\x49\x01\x20\x49\x69\x09\x88\x09\x0b\x00\xd3\x00\x20", re.S),
                 re.compile(rb"\x61\x6a\x01\x20\x09\x88\x89\x08\x00\xd3\x00\x20()", re.S),
                 re.compile(rb"(.)\x49\x01\x20\x49\x6a\x09\x88\x09\x09\x00\xd2\x00\x20", re.S))
+
+
+# end key = port[0x34] bit 4, low; ear-mic button = port[0x14] bit 14, low once a plug is in;
+# port[0x34] bits 0-3 are the rows. Line 0 is port[0] bit 0, line n > 0 is port[0x20] bit n - 1.
+_PIN_SCAN = re.compile(
+    rb"(.)\x4d\x00\x27\x68\x6b\x00\x88\x10\x23\x18\x40\x01\x26\x00\x28.\xd1.\x27.\xe0"
+    rb".{0,8}?\x68\x69\x00\x88\xc0\x0b.\xd2.\x27.\xe0.{0,8}?\x68\x6b\x00\x88\x00\x07\x00\x0f\x0f\x28", re.S)
+_PIN_STORE = re.compile(rb"\xa9\x81\xa9\x89\x2a\x68\x11\x80", re.S)  # shadow[0xc] -> *port[0]
+_PIN_UPDATES = (
+    # shadow[0x2c] low five bits = ~(1 << (line - 1)), then line 0 high
+    (re.compile(rb"\xa9\x8d\x49\x09\x49\x01\x62\x1e\x33\x1c\x93\x40\x1a\x06\x12\x0e\x1f\x23\xd2\x43\x1a\x40\x11\x43", re.S),
+     re.compile(re.escape(_LINE_STORE))),
+    (re.compile(rb"\xa9\x89\x31\x43", re.S), _PIN_STORE),
+    # all five high, then line 0 low
+    (re.compile(rb"\xa9\x8d\x1f\x23\x19\x43", re.S), re.compile(re.escape(_LINE_STORE))),
+    (re.compile(rb"\xa9\x89\x49\x08\x49\x00", re.S), _PIN_STORE))
+# ear-mic plug = port[4] bit 4 low; fold open = port[0x14] bit 8
+_PIN_READS = (re.compile(rb"(.)\x49\x01\x27\x48\x68\x00\x88\x40\x09\x00\xd3\x00\x27", re.S),
+              re.compile(rb"(.)\x49\x01\x20\x49\x69\x09\x88\x49\x0a\x00\xd2\x00\x20", re.S))
+
+
+def _pin_keypad(image: bytes) -> dict | None:
+    """Read the scan whose first line is one pin beside five port[0x20] lines."""
+    literal = facts_for(image).thumb_literal_value
+    found = []
+    for scan in _PIN_SCAN.finditer(image):
+        at, descriptor = scan.end(), literal(scan.start(), 5)
+        for update, store in _PIN_UPDATES:
+            match = update.search(image, at, at + 0x60)
+            if match is None or match.start() & 1 or not store.match(image, match.end()):
+                break
+            at = match.end() + 8
+        else:
+            lookup = _BYTE_LOOKUP.search(image, at, at + 0x40)
+            reads = [pattern.search(image, at, at + 0x400) for pattern in _PIN_READS]
+            if scan.start() & 1 or lookup is None or lookup.start() & 1 or None in reads or descriptor is None or descriptor & 3:
+                continue
+            row_of = literal(lookup.start(1), 1)
+            provenance = _descriptor_mmio_provenance(image, descriptor)
+            if (row_of is None or not 0x18 <= row_of <= len(image) - 16 or provenance is None
+                    or any(read.start() & 1 or literal(read.start(), 1) != descriptor for read in reads)):
+                continue
+            source, senses, codes = provenance["source"], _column_senses(image, row_of), image[row_of - 0x18:row_of]
+            if (senses is None or any(codes.count(code) != 1 for code in b"0123456789*#")
+                    or any(struct.unpack_from("<I", image, source + offset)[0] != address for offset, address in
+                           ((0x00, OUTPUT), (0x04, OUTPUT), (0x14, PORT), (0x20, LINES), (0x34, SENSE)))):
+                continue
+            found.append({"codes": codes, "senses": senses,
+                          "dependencies": ((scan.start(), lookup.end() - scan.start()), (row_of - 0x18, 0x28), (source, 0x38),
+                                           *((read.start(), len(read[0])) for read in reads))})
+    return found[0] if len(found) == 1 else None
 
 
 def _drives_low(image: bytes, entry: int, facts) -> bool:
@@ -228,7 +283,7 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     if (not isinstance(image, bytes) or getattr(config, "load_address", None) != 0
             or getattr(config, "board_status_input", None) is not None):
         return None, None
-    order, peer, side = None, [], {}
+    order, peer, side, fold_mask = None, [], {}, _FOLD
     if (keypad := find_polled_keypad(image)) is not None:
         ports, masks = [LINES, PORT], [0x1F, 0x4000]
         board, levels = PORT, _FOLD | _EAR_PLUG | _EAR_BUTTON
@@ -251,6 +306,13 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
         codes = keypad["codes"]
         events = [code if code and codes.count(code) == 1 else 0x80 | i for i, code in enumerate(codes)]
         keys = _OUTPUT_KEYS if all(codes.count(code) == 1 for code in _OUTPUT_KEYS.values()) else {}
+    elif (keypad := _pin_keypad(image)) is not None:
+        ports, masks, order = [LINES, OUTPUT], [0x1F, 1], [5, 0, 1, 2, 3, 4]
+        # Fold open and the released ear-mic button; no plug on the other port.
+        board, levels, fold_mask = PORT + 1, 0x41, 1
+        peer = [BoardStatusInput(OUTPUT, 0x10, 0x10, "status", "pin-line scanner")]
+        events = list(keypad["codes"])
+        keys = _PIN_KEYS if set(_PIN_KEYS.values()) <= set(events) else {}
     else:
         return None, None
     wires = qemu_halfword_wire_property(ports, masks, row_wire_order=order)
@@ -259,7 +321,7 @@ def polled_row_property(image: bytes, config) -> tuple[str | None, dict | None]:
     value = ",".join((wires, qemu_matrix_contact_property(SENSE), *board_properties(pins)))
     profile = {"grammar": GRAMMAR, "rows": 6, "columns": 4, "single_key_column_sense": keypad["senses"], "no_key": 15,
                "sense_address": SENSE, "register_width": 2, "row_wire_order": order or list(range(6)),
-               "event_codes": events, "fold_mask": _FOLD, "board_pins": (board, levels, levels),
+               "event_codes": events, "fold_mask": fold_mask, "board_pins": (board, levels, levels),
                "handset_key_events": keys,
                "sideband_input": {"register": SENSE, "register_width": 1, "mask": 0x10, "polarity": "active-low", "event": 0x51},
                "dependencies": keypad["dependencies"]}
