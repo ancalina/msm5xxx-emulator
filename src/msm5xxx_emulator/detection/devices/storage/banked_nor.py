@@ -12,6 +12,7 @@ import struct
 from ...facts import facts_for
 from ...signatures import find_all
 from .device_bank_nor import find_device_bank_nor
+from .sector_table_nor import find_sector_table_nor
 from .upper_nor import _UPPER_X16_ERASE_COMMAND, _UPPER_X16_MAPPER_PREFIX
 
 RAM_BASE = 0x01800000
@@ -125,9 +126,9 @@ def find_banked_nor(image):
 
 
 def _device_chips(image):
-    """The same chip list for drivers that take each chip address from a RAM table."""
+    """The same chip list for drivers that take each chip address from a RAM or sector table."""
     return tuple(dict(zip(("base", "size", "data", "id0", "id1"), chip))
-                 for chip in find_device_bank_nor(image) or ()) or None
+                 for chip in find_device_bank_nor(image) or ()) or find_sector_table_nor(image)
 
 
 def standalone_upper(profile, banked_data):
