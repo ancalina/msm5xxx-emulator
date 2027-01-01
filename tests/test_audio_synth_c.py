@@ -585,6 +585,44 @@ int main(void) {
             )
             subprocess.run([str(binary)], check=True)
 
+    def test_frames_keep_one_offset_from_absolute_time(self):
+        """Sample streams are mixed in by absolute frame; a moving offset drops or doubles one."""
+        native = Path(__file__).resolve().parents[1] / "native" / "qemu"
+        harness = r"""
+#include <assert.h>
+#include "msm5xxx-audio-synth.h"
+int main(void)
+{
+    static MSM5xxxAudioSynth synth;
+    static int16_t pcm[MSM5XXX_AUDIO_MAX_FRAMES][2];
+    for (uint64_t start = 0; start < 3000000000u; start += 123456789u) {
+        uint64_t now = start, first = now * 44100u / 1000000000u;
+        msm5xxx_audio_synth_init(&synth);
+        synth.external_active = true;
+        assert(msm5xxx_audio_synth_advance(&synth, now));
+        for (unsigned i = 0; i < 2000; i++) {
+            now += 1000u + i * 7919u % 90000u;
+            assert(msm5xxx_audio_synth_advance(&synth, now));
+            assert(now * 44100u / 1000000000u - synth.generated_frame == first);
+            if (synth.ring_count) {
+                msm5xxx_audio_synth_read(&synth, pcm, synth.ring_count,
+                                         NULL, NULL, NULL);
+            }
+        }
+    }
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            source, binary = Path(directory) / "test.c", Path(directory) / "test"
+            source.write_text(harness)
+            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(native), str(source),
+                            str(native / "msm5xxx-audio-synth.c"),
+                            str(native / "msm5xxx-ma5-waveform.c"),
+                            "-lm", "-o", str(binary)], check=True, timeout=30)
+            subprocess.run([str(binary)], check=True, timeout=10)
+
 
 if __name__ == "__main__":
     unittest.main()

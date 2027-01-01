@@ -704,6 +704,9 @@ msm5xxx_audio_synth_advance(MSM5xxxAudioSynth *synth, uint64_t timestamp_ns)
     if (!synth->clock_initialized) {
         synth->clock_initialized = true;
         synth->clock_ns = timestamp_ns;
+        /* Round like absolute time, so external streams keep one frame offset. */
+        synth->clock_remainder = timestamp_ns % 1000000000u *
+                                 MSM5XXX_AUDIO_SAMPLE_RATE % 1000000000u;
         return true;
     }
     if (timestamp_ns < synth->clock_ns) {
