@@ -39,6 +39,7 @@ from .page_clock_writer import find_page_clock_panel
 from .gram_window_writer import find_gram_window
 from .linear_gram_writer import find_linear_gram
 from .paired_window import COMMAND, DATA, find_paired_window
+from .videocore import videocore_capability
 
 
 _INDEXED44_PORTS = ((0x18000000, 0x18000010), (0x28000000, 0x28000100),
@@ -231,7 +232,7 @@ def _decision(ctx):
               and getattr(cfg, 'ram_bootstrap_profile', None) is None)
     companion = (_companion(original, loaded, cfg) or _companion_window(original, loaded, cfg)
                  or _paired_window(original, loaded, cfg) or _format_window(original, loaded, cfg)
-                 or _mode_page_window(original, loaded, cfg)) if layout else None
+                 or _mode_page_window(original, loaded, cfg) or videocore_capability(original, loaded, cfg, _matches_panel)) if layout else None
     if companion is not None:
         return companion
     inline_window = bind_inline_window43(original, loaded, cfg, _matches_panel) if layout else None
@@ -516,7 +517,7 @@ def machine_properties(plan):
                     port, port + 1) for port in (0x40000000, 0x401e0004))):
             raise ValueError('unsupported byte DCS display contract')
         return ',byte-dcs-lcd=on'
-    if dict(choice.parameters).keys() & {'companion', 'companion_window', 'paired_window'}:
+    if dict(choice.parameters).keys() & {'companion', 'companion_window', 'paired_window', 'videocore'}:
         (name, value), = choice.properties
         return f',{name}={value}'
     panel = dict(choice.parameters).get('indexed44')
