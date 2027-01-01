@@ -111,7 +111,38 @@ def _thumb_fill(image: bytes) -> dict[str, int] | None:
     return {"port": port, "width": width, "height": height, "data_offset": 2, "left": left, "flipped": True}
 
 
+_BL = rb"[\x00-\xff][\xf0-\xf7][\x00-\xff][\xf8-\xff]"
+# register(0x21, row << 8); index(0x22); then pixel(*source++) until the column and row counts are reached
+_RASTER = re.compile(rb"\x21\x20(" + _BL + rb")\x22\x20(" + _BL + rb")[\x00-\xff]{4,24}?(" + _BL
+                     + rb")\x01([\x30-\x37])([\x08-\x80])([\x28-\x2f])[\x00-\xff]\xdb"
+                     + rb"\x01([\x30-\x37])([\x08-\x80])([\x28-\x2f])[\x00-\xff]\xdb")
+
+
+def _halfword_raster(image: bytes) -> dict[str, int] | None:
+    """Return the panel that one whole-screen copy fills through halfword stores of single bytes."""
+    facts, panels = facts_for(image), set()
+    for match in _RASTER.finditer(image):
+        column, row = (match[at][0] & 7 for at in (4, 7))
+        if match.start() & 1 or column == row or match[6][0] & 7 != column or match[9][0] & 7 != row:
+            continue
+        sent = []
+        for group in (1, 2, 3):
+            target = facts.thumb_call_target(match.start(group))
+            leaf = facts.function(CodeAddress(target, "thumb"), budget=32) if target is not None else None
+            sent.append([] if leaf is None or not leaf.complete else
+                        [use.address for use in leaf.accesses if use.operation == "write" and use.width == 2])
+        register, index, pixel = sent
+        # Each value goes out high byte first: two index stores, then two data stores.
+        if (len(index) == 2 and index[0] == index[1] and pixel == [index[0] + 2] * 2 and register == index + pixel
+                and 0x02000000 <= index[0] < 0x03000000 and not index[0] & 0xFFF):
+            panels.add((index[0], match[5][0], match[8][0]))
+    if len(panels) != 1:
+        return None
+    port, width, height = panels.pop()
+    return {"port": port, "width": width, "height": height, "data_offset": 2}
+
+
 def find_indexed_sub565(image: bytes) -> dict[str, int] | None:
     """Return the arguments of the sub panel model, or None unless exactly one panel is proven."""
     port = find_indexed_sub565_port(image)
-    return _thumb_fill(image) if port is None else {"port": port}
+    return _thumb_fill(image) or _halfword_raster(image) if port is None else {"port": port}
