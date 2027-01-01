@@ -74,6 +74,9 @@
 #define MSM5XXX_MA2_FM_OPERATOR_COUNT 4u
 #define MSM5XXX_MA2_FM_DECODED_VOICE_SIZE 78u
 #define MSM5XXX_MA2_FM_WAVE_SAMPLES 1024u
+/* shortcut: half scale keeps layered notes from clipping; upgrade with
+ * calibrated gain measurements. */
+#define MSM5XXX_MA2_SYNTH_VELOCITY 64u
 
 typedef enum MSM5xxxMA2Fifo {
     MSM5XXX_MA2_FIFO_FM0 = 0,
@@ -297,6 +300,7 @@ typedef struct MSM5xxxMA2Audio {
 
     MSM5xxxMA2SequenceState sequence[MSM5XXX_MA2_SEQUENCE_COUNT];
     MSM5xxxMA2GateState fm_gate[MSM5XXX_MA2_FM_GATE_COUNT];
+    uint8_t fm_gate_next;
     MSM5xxxMA2GateState adpcm_gate;
     MSM5xxxMA2FMVoice fm_voice[MSM5XXX_MA2_FM_VOICE_COUNT];
     MSM5xxxMA2FMChannel fm_channel[MSM5XXX_MA2_FM_CHANNEL_COUNT];

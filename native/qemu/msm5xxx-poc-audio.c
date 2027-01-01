@@ -1244,7 +1244,7 @@ static bool msm5xxx_poc_ma2_synth_output(MSM5xxxPOCMachineState *s,
     event.voice_id = output->voice_id;
     event.channel = output->channel;
     event.note = output->note;
-    event.velocity = 127u;
+    event.velocity = MSM5XXX_MA2_SYNTH_VELOCITY;
     event.volume = channel->volume;
     event.pan = channel->pan;
     event.expression = channel->expression;
@@ -1309,7 +1309,8 @@ static bool msm5xxx_poc_ma2_direct_update(MSM5xxxPOCMachineState *s,
     const MSM5xxxMA2FMChannel *ch = &s->ma2_audio.fm_channel[number];
     MSM5xxxAudioEvent event = {
         .voice_id = MSM5XXX_MA2_FM_GATE_COUNT + 1u + number,
-        .channel = number, .note = 0, .velocity = 127,
+        .channel = number, .note = 0,
+        .velocity = MSM5XXX_MA2_SYNTH_VELOCITY,
         .volume = ch->volume, .pan = ch->pan,
         .expression = ch->expression, .pitch_bend = ch->pitch_bend,
     };
@@ -2361,7 +2362,6 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
                                           unsigned size)
 {
     CPUState *cpu = current_cpu;
-    CPUClass *cc;
     uint32_t pc = 0;
     bool in_vcpu;
     bool accepted = false;
@@ -2378,8 +2378,8 @@ bool msm5xxx_poc_audio_write_owned(MSM5xxxPOCMachineState *s,
     if (!in_vcpu) {
         return false;
     }
-    cc = CPU_GET_CLASS(cpu);
-    pc = cc->get_pc(cpu) & ~1U;
+    /* The mirror accepts only known store sites, so name the store itself. */
+    (void)msm5xxx_poc_mmio_access_pc(s, &pc);
     if (s->audio_ma5) {
         msm5xxx_ma_hw_bus(s->ma_hw, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
                            offset, size, value, true);

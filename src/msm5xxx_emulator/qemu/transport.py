@@ -2522,7 +2522,10 @@ class Transport(TransportDiagnostics, TransportInput, TransportStorage):
                           if desktop_audio_driver == "coreaudio" else
                           f"{desktop_audio_driver},id=msm5xxx,"
                           + ("in.voices=0," if desktop_audio_driver == "dsound" else "")
-                          + "out.buffer-length=40000"))
+                          # A stalled host wraps the DirectSound ring; the lost
+                          # time piles up until the synth skips ahead.
+                          + ("out.buffer-length=120000" if desktop_audio_driver == "dsound"
+                             else "out.buffer-length=40000")))
                         if desktop_audio_driver is not None else ()
                     ),
                     "-chardev",

@@ -617,7 +617,7 @@ class QEMUAudioTransportTests(unittest.TestCase):
                   ).read_text(encoding="utf-8")
         self.assertIn("u%2$d/o%3$d/e%4$d/l%5$d", korean)
         self.assertIn('"coreaudio,id=msm5xxx"', source)
-        self.assertIn('"out.buffer-length=40000"', source)
+        self.assertIn('("out.buffer-length=120000" if desktop_audio_driver == "dsound"', source)
         self.assertIn('"in.voices=0," if desktop_audio_driver == "dsound"', source)
         stage = (NATIVE / 'stage_qemu_source.sh').read_text()
         self.assertIn('patch -p1 -d "$OUTPUT" < "$DSOUND_PATCH"', stage)

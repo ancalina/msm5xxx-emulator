@@ -378,6 +378,22 @@ int main(void) {
     ma2_clear_fifo(&a,MSM5XXX_MA2_FIFO_FM0);
     assert(!a.fm_gate[0].active && !a.fm_channel[0].key_on);
     assert(a.fm_gate[1].active && a.fm_channel[4].key_on);
+    /* Back-to-back notes take a new voice, so the last release survives. */
+    msm5xxx_ma2_reset(&a);
+    for(unsigned i=0;i<33;i++) {
+        uint8_t id; MSM5xxxMA2GateState *g=ma2_alloc_gate(&a,&id);
+        assert(g==&a.fm_gate[i%32] && id==i%32+1);
+    }
+    a.fm_gate[1].active=true;
+    { uint8_t id; assert(ma2_alloc_gate(&a,&id)==&a.fm_gate[2] && id==3); }
+    /* Among duplicates the matching bank wins, then the lowest slot. */
+    for(unsigned i=2;i<5;i++) {
+        a.fm_voice[i].valid=true; a.fm_voice[i].program=11; a.fm_voice[i].bank=i;
+    }
+    { uint8_t slot=9;
+      assert(ma2_find_fm_voice(&a,3,11,&slot) && slot==3);
+      assert(ma2_find_fm_voice(&a,0,11,&slot) && slot==2);
+      assert(!ma2_find_fm_voice(&a,0,12,&slot)); }
     return 0;
 }
 """
@@ -725,6 +741,30 @@ int main(void) {
                 assert(msm5xxx_ma2_fifo_occupancy(
                     &audio, MSM5XXX_MA2_FIFO_ADPCM_WAVE) == 0u);
 
+                /* Point 5 asks for data one 48-byte step earlier than point 4. */
+                assert(msm5xxx_ma2_index_write(&audio,
+                                               MSM5XXX_MA2_ADPCM_IRQ_CTRL));
+                assert(msm5xxx_ma2_data_write(&audio, 0x45u));
+                assert(msm5xxx_ma2_index_write(&audio,
+                                               MSM5XXX_MA2_ADPCM_WAVE_DATA));
+                for (i = 0u; i < 240u; ++i) {
+                    assert(msm5xxx_ma2_wave_status(&audio) & 1u);
+                    assert(msm5xxx_ma2_data_write(&audio, (uint8_t)i));
+                }
+                assert(msm5xxx_ma2_wave_status(&audio) & 1u);
+                assert(msm5xxx_ma2_data_write(&audio, 0u));
+                assert(!(msm5xxx_ma2_wave_status(&audio) & 1u));
+
+                /* A driver that repeats its list unasked loses what does not fit. */
+                assert(msm5xxx_ma2_index_write(&audio,
+                                               MSM5XXX_MA2_ADPCM_SEQ_DATA));
+                for (i = 0u; i < 40u; ++i) {
+                    assert(msm5xxx_ma2_data_write(&audio, (uint8_t)i));
+                }
+                assert(!msm5xxx_ma2_rejected(&audio));
+                assert(msm5xxx_ma2_fifo_occupancy(
+                    &audio, MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE) == 32u);
+
                 /* End flags can be acknowledged independently. */
                 audio.gend_status = 0x30u;
                 assert(msm5xxx_ma2_index_write(&audio,
@@ -983,6 +1023,19 @@ int main(void) {
                     &audio, 4000000u, &output));
                 assert(output.kind == MSM5XXX_MA2_OUTPUT_NONE);
 
+                /* An uploaded voice plays on a channel left at its reset assignment. */
+                msm5xxx_ma2_reset(&audio);
+                audio.fm_voice[2].valid = true;
+                write_stream(&audio, MSM5XXX_MA2_FM_DATA0,
+                             unresolved_fm + 10u, sizeof(unresolved_fm) - 10u);
+                write_register(&audio, MSM5XXX_MA2_PAGE_REG1,
+                               MSM5XXX_MA2_CONTROL, MSM5XXX_MA2_FM_START);
+                assert(msm5xxx_ma2_scheduler_step(&audio, 0u, &output));
+                assert(output.kind == MSM5XXX_MA2_OUTPUT_EVENT);
+                assert(output.unhandled_reason == MSM5XXX_MA2_UNHANDLED_NONE);
+                assert(audio.fm_channel[0].key_on);
+                assert(audio.fm_channel[0].active_voice_slot == 2u);
+
                 /* Assigned but absent instrument keeps approximate note/gate. */
                 msm5xxx_ma2_reset(&audio);
                 write_register(&audio, MSM5XXX_MA2_PAGE_REG1,
@@ -1012,7 +1065,8 @@ int main(void) {
                 assert(!audio.fm_channel[0].key_on);
                 assert(!audio.fm_gate[0].active);
 
-                /* Unique programs resolve across raw banks; duplicates fail closed. */
+                /* Programs resolve across raw banks; among duplicates the
+                 * matching bank wins. */
                 {
                     static const uint8_t banks[] = {3u, 0u, 128u};
                     static const uint8_t programs[] = {61u, 60u, 40u};
@@ -1026,7 +1080,7 @@ int main(void) {
                             0u, 1u, 1u,
                             0u, 0u, 0u, 0u,
                         };
-                        bool miss = scenario >= 6u;
+                        bool miss = scenario == 7u;
 
                         msm5xxx_ma2_reset(&audio);
                         for (slot = 0u; slot < 3u; slot++) {
@@ -1034,7 +1088,7 @@ int main(void) {
                             audio.fm_voice[slot].bank = banks[slot];
                             audio.fm_voice[slot].program = programs[slot];
                         }
-                        /* An invalid duplicate must not make a unique program ambiguous. */
+                        /* An invalid duplicate is ignored. */
                         audio.fm_voice[3].program = stream[7];
                         if (scenario == 6u) {
                             audio.fm_voice[3].valid = true;

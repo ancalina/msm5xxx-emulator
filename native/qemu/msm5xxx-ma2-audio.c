@@ -108,6 +108,11 @@ ma2_fifo_push(MSM5xxxMA2Audio *audio, MSM5xxxMA2Fifo fifo, uint8_t value)
         return false;
     }
     if ((size_t)audio->fifo_count[fifo] >= capacity) {
+        if (fifo == MSM5XXX_MA2_FIFO_ADPCM_SEQUENCE) {
+            /* shortcut: a shipped driver repeats this list without reading the
+             * FIFO state, so the excess is lost; confirm with a hardware capture. */
+            return true;
+        }
         ma2_reject(audio, MSM5XXX_MA2_REJECT_FIFO_FULL);
         return false;
     }
@@ -161,6 +166,7 @@ msm5xxx_ma2_reset(MSM5xxxMA2Audio *audio)
     audio->fm_state_unhandled = 0u;
     audio->scheduler_now_ns = 0u;
     audio->scheduler_clock_initialized = false;
+    audio->fm_gate_next = 0u;
     audio->rejected = false;
     audio->reject_reason = MSM5XXX_MA2_REJECT_NONE;
 
@@ -264,7 +270,7 @@ ma2_valid_adpcm_irq(uint8_t value)
     uint8_t wave_point = (uint8_t)(value & 0x07u);
 
     return (sequence_point == 0u || sequence_point == 0x10u) &&
-           (wave_point == 0u || wave_point == 4u);
+           (wave_point == 0u || wave_point == 4u || wave_point == 5u);
 }
 
 static bool
@@ -539,7 +545,8 @@ ma2_fm_flags(const MSM5xxxMA2Audio *audio)
 uint8_t msm5xxx_ma2_wave_status(const MSM5xxxMA2Audio *audio)
 {
     unsigned count = audio->fifo_count[MSM5XXX_MA2_FIFO_ADPCM_WAVE];
-    unsigned threshold = (audio->adpcm_irq_ctrl & 7u) == 4u ? 192u : 0u;
+    /* shortcut: point 5 follows the 48-byte step of point 4; upgrade with a hardware capture. */
+    unsigned threshold = (audio->adpcm_irq_ctrl & 7u) * 48u;
     return (count == 0 ? 4u : 0u) |
            (count == MSM5XXX_MA2_ADPCM_WAVE_CAPACITY ? 2u : 0u) |
            (count <= threshold ? 1u : 0u);
@@ -1028,10 +1035,14 @@ ma2_shift_sequence(MSM5xxxMA2Audio *audio, size_t stream, uint64_t delta)
 static MSM5xxxMA2GateState *
 ma2_alloc_gate(MSM5xxxMA2Audio *audio, uint8_t *voice_id)
 {
-    size_t index;
+    size_t step;
 
-    for (index = 0u; index < MSM5XXX_MA2_FM_GATE_COUNT; index++) {
+    /* Take turns, so a new note does not cut the release of the last one. */
+    for (step = 0u; step < MSM5XXX_MA2_FM_GATE_COUNT; step++) {
+        size_t index = (audio->fm_gate_next + step) % MSM5XXX_MA2_FM_GATE_COUNT;
+
         if (!audio->fm_gate[index].active) {
+            audio->fm_gate_next = (uint8_t)((index + 1u) % MSM5XXX_MA2_FM_GATE_COUNT);
             *voice_id = (uint8_t)(index + 1u);
             return &audio->fm_gate[index];
         }
@@ -1443,21 +1454,24 @@ ma2_fm_note_number(const MSM5xxxMA2FMChannel *channel,
 }
 
 static bool
-ma2_find_fm_voice(const MSM5xxxMA2Audio *audio, uint8_t program,
-                  uint8_t *slot)
+ma2_find_fm_voice(const MSM5xxxMA2Audio *audio, uint8_t bank,
+                  uint8_t program, uint8_t *slot)
 {
     size_t index;
     bool found = false;
 
-    /* Select only unambiguous programs; unknown duplicate priority falls back. */
+    /* shortcut: a driver uploads each song from slot 0 up, so a duplicate in a
+     * later slot is a leftover; confirm the chip's priority on hardware. */
     for (index = 0u; index < MSM5XXX_MA2_FM_VOICE_COUNT; index++) {
         const MSM5xxxMA2FMVoice *voice = &audio->fm_voice[index];
 
         if (voice->valid && voice->program == program) {
-            if (found) {
-                return false;
+            if (!found || voice->bank == bank) {
+                *slot = (uint8_t)index;
             }
-            *slot = (uint8_t)index;
+            if (voice->bank == bank) {
+                return true;
+            }
             found = true;
         }
     }
@@ -1477,11 +1491,14 @@ ma2_apply_fm_event(MSM5xxxMA2Audio *audio,
     case MSM5XXX_MA2_COMPACT_NOP:
         break;
     case MSM5XXX_MA2_COMPACT_NOTE:
-        if (!channel->voice_slot_valid) {
-            handled = false;
-            break;
-        }
-        if (!ma2_find_fm_voice(audio, channel->program, &voice_slot)) {
+        if (!ma2_find_fm_voice(audio, channel->bank, channel->program,
+                               &voice_slot)) {
+            /* A driver that leaves the assignment registers at reset still
+             * names an uploaded voice; without either the note is a Nop. */
+            if (!channel->voice_slot_valid) {
+                handled = false;
+                break;
+            }
             /* Keep note/gate timing for the generic synth fallback. The
              * unresolved instrument must not reuse a previous exact timbre. */
             voice_slot = MSM5XXX_MA2_FM_VOICE_COUNT;
