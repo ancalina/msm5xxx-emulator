@@ -49,6 +49,10 @@ typedef struct {
  int eeprom_sda;
  bitbang_i2c_interface eeprom_i2c;
 } MSM5xxxPOCMachineState;
+static uint32_t pad_address, pad_mask, pad_level;
+static uint64_t msm5xxx_poc_gpio_pad_merge(MSM5xxxPOCMachineState *s, hwaddr address, uint64_t value, unsigned size) {
+ (void)s; (void)size; return address==pad_address ? (value&~(uint64_t)pad_mask)|pad_level : value;
+}
 static bool external_sda, lines[2];
 static unsigned calls;
 static int bitbang_i2c_set(bitbang_i2c_interface *bus,unsigned pin,bool value) {
@@ -117,6 +121,12 @@ int main(void) {
  s.board_status_input_descriptor=1; /* Guest-address contacts stay with their own owner. */
  assert(!(msm5xxx_poc_eeprom_gpio_read(&s,0,4)&0x100000));
  s.board_status_peer_address=0;
+ /* A NAND ready pin in this bank stays live and is not latched. */
+ s.eeprom_gpio_backing[8]=0; pad_address=0x3000728; pad_mask=1; pad_level=1;
+ assert(msm5xxx_poc_eeprom_gpio_read(&s,8,2)&1);
+ pad_level=0; s.eeprom_gpio_backing[8]=1;
+ assert(!(msm5xxx_poc_eeprom_gpio_read(&s,8,2)&1) && s.eeprom_gpio_backing[8]==1);
+ pad_address=0;
  s.eeprom_i2c.state=STOPPED;
  s.eeprom_sda=0;
  assert(msm5xxx_poc_eeprom_gpio_read(&s,8,1)==s.eeprom_gpio_backing[8]);
