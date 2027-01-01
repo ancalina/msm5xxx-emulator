@@ -93,7 +93,38 @@ def later_fixture(stop_code=7, mode_state=3, start_target=0x4E0, leave_target=0x
     return bytes(data)
 
 
+def copied_fixture(config_state=1, reset_descriptor=0x600, stop_send=0x240, dtmf_send=0x240, dtmf_code=0x302):
+    """Constant commands copied to the stack by a helper, codec start and stop, and a tone pair command."""
+    data = bytearray(fixture()) + bytes(0x100)
+    for at, size in ((0x200, 0x40), (0x3C0, 0x40), (0x460, 0x40)):
+        data[at:at + size] = bytes(size)
+    for at, mask in ((0x200, qdsp._COPIED_RESET), (0x3C0, qdsp._COPIED_IDLE), (0x460, qdsp._COPIED_POLL_CONFIG),
+                     (0x4E0, qdsp._START), (0x520, qdsp._ENTER), (0x550, qdsp._LEAVE), (0x5A0, qdsp._COPIED_STOP),
+                     (0x700, qdsp._COPIED_RESET), (0x740, qdsp._DTMF)):
+        place(data, at, mask)
+    data[0x46E] = config_state
+    struct.pack_into('<2H', data, 0x690, 2, 7)
+    literal(data, 0x202, reset_descriptor, 0x220)
+    literal(data, 0x702, 0x620, 0x720)  # another DSP's reset function
+    literal(data, 0x3C2, 0x680, 0x3FC)
+    literal(data, 0x5A2, 0x690, 0x5BC)
+    literal(data, 0x748, dtmf_code, 0x76C)
+    for site, target in ((0x462, 0x1C0), (0x3C0 + 0x2C, 0x240), (0x4E0 + 0x14, 0x240), (0x530, 0x4E0),
+                         (0x552, 0x1C0), (0x550 + 0x1C, 0x5A0), (0x5B0, stop_send), (0x740 + 0x22, dtmf_send)):
+        bl(data, site, target)
+    return bytes(data)
+
+
 class QdspDetectorTests(unittest.TestCase):
+    def test_copied_command_layout_and_tone_command(self):
+        base = 'qdsp-vocoder=3078000:1a1f50c:2d2:32a:ffff:301=1;100=3;2=ffff;7=1'
+        self.assertEqual(qdsp.qdsp_vocoder_property(copied_fixture()), base + ',qdsp-dtmf=0x302')
+        for image in (copied_fixture(dtmf_send=0x1C0), copied_fixture(dtmf_code=0), copied_fixture(dtmf_code=7),
+                      copied_fixture(dtmf_code=0x10000)):
+            self.assertEqual(qdsp.qdsp_vocoder_property(image), base)
+        for image in (copied_fixture(config_state=3), copied_fixture(reset_descriptor=0x620), copied_fixture(stop_send=0x1C0)):
+            self.assertIsNone(qdsp.find_qdsp_vocoder(image))
+
     def test_later_layout_uses_its_start_and_stop_commands(self):
         self.assertEqual(qdsp.qdsp_vocoder_property(later_fixture()),
                          'qdsp-vocoder=3078000:1a1f50c:2d2:32a:ffff:301=1;100=3;2=ffff;7=1')
@@ -152,12 +183,31 @@ class QdspNativeTests(unittest.TestCase):
 #include <string.h>
 #include <stdio.h>
 #include <ctype.h>
+#include <math.h>
+#include "msm5xxx-audio-synth.h"
+#define G_PI 3.14159265358979323846
+#define MIN(a, b) ((a) < (b) ? (a) : (b))
+#define MAX(a, b) ((a) > (b) ? (a) : (b))
+#define QEMU_CLOCK_VIRTUAL 0
+typedef struct { uint64_t due; } QEMUTimer;
+typedef struct { int unused; } QemuMutex;
+static uint64_t now_ns;
+static unsigned ticks;
+static uint64_t qemu_clock_get_ns(int clock) { (void)clock; return now_ns; }
+static void timer_mod_ns(QEMUTimer *timer, uint64_t due) { timer->due = due; }
+static void timer_del(QEMUTimer *timer) { timer->due = 0; }
+static void qemu_mutex_lock(QemuMutex *lock) { (void)lock; }
+static void qemu_mutex_unlock(QemuMutex *lock) { (void)lock; }
+static void msm5xxx_poc_ma3_audio_tick(void *opaque) { (void)opaque; ticks++; }
 typedef uint64_t hwaddr;
 typedef struct { int unused; } Object;
 typedef struct { int unused; } Error;
 typedef struct { int unused; } MemoryRegion;
 typedef struct {
     void *cpu;
+    bool audio_ma3, audio_pcm_enabled, audio_synth_lock_initialized;
+    QemuMutex audio_synth_lock;
+    MSM5xxxAudioSynth audio_synth;
 } MSM5xxxPOCMachineState;
 #define MSM5XXX_POC_MACHINE(obj) ((MSM5xxxPOCMachineState *)(obj))
 #define g_ascii_isxdigit(c) isxdigit((unsigned char)(c))
@@ -186,6 +236,7 @@ static int qemu_strtoul(const char *text, const char **end, int base, unsigned l
 }
 ''' + state + '\n'.join(function(name) for name in (
             'msm5xxx_poc_backing_read', 'msm5xxx_poc_backing_write', 'msm5xxx_poc_qdsp_variable', 'msm5xxx_poc_qdsp_set_state',
+            'msm5xxx_poc_qdsp_dtmf_step', 'msm5xxx_poc_qdsp_dtmf_set', 'msm5xxx_poc_qdsp_dtmf_stop', 'msm5xxx_poc_qdsp_dtmf',
             'msm5xxx_poc_qdsp_read', 'msm5xxx_poc_qdsp_write', 'msm5xxx_poc_qdsp_reset', 'msm5xxx_poc_set_qdsp_vocoder')) + r'''
 enum { STATE = 0x03061F86, FLAG = 0x03062000 };
 static void put32(hwaddr a, uint32_t v) { uint8_t *p = at(a); p[0] = v; p[1] = v >> 8; p[2] = v >> 16; p[3] = v >> 24; }
@@ -199,6 +250,64 @@ static bool parse(const char *text) {
     msm5xxx_poc_set_qdsp_vocoder((Object *)&machine, text, &err);
     assert(err ? !q->enabled : q->enabled);
     return !err;
+}
+static QEMUTimer dtmf_timer;
+static void tone(unsigned low, unsigned high, unsigned length, unsigned gain) {
+    const unsigned words[5] = {high, low, length, 0x1000, gain};
+    for (unsigned i = 0; i < 5; i++) { set_half(FLAG + 0x100 + 2 * i, words[i]); }
+    set_half(FLAG, 0x302);
+    msm5xxx_poc_qdsp_write(q, 2, 1, 2);
+    assert(half(FLAG) == 0);
+}
+/* Amplitude of one frequency in the next 100 ms. */
+static double heard(double hz) {
+    static int16_t pcm[441][2];
+    double c = 0, s = 0;
+    for (unsigned n = 0; n < 10; n++) {
+        now_ns += 10000000u;
+        assert(msm5xxx_audio_synth_advance(&machine.audio_synth, now_ns));
+        assert(msm5xxx_audio_synth_read(&machine.audio_synth, pcm, 441, NULL, NULL, NULL) == 441);
+        for (unsigned i = 0; i < 441; i++) {
+            double w = 2 * G_PI * hz * (n * 441 + i) / 44100;
+            c += pcm[i][0] * cos(w); s += pcm[i][0] * sin(w);
+        }
+    }
+    return 2 * sqrt(c * c + s * s) / 4410;
+}
+static void check_tones(void) {
+    machine.audio_ma3 = machine.audio_pcm_enabled = machine.audio_synth_lock_initialized = true;
+    msm5xxx_audio_synth_init(&machine.audio_synth);
+    q->machine = &machine; q->dtmf_timer = &dtmf_timer; q->dtmf_command = 0x302;
+    assert(msm5xxx_audio_synth_advance(&machine.audio_synth, now_ns));
+    /* 697 and 1209 Hz at a quarter of full scale, centred: half on each side. */
+    tone(0x36a6, 0x253f, 42, 0x1000);
+    assert(ticks == 1 && dtmf_timer.due == now_ns + UINT64_C(210000000));
+    heard(697);
+    assert(fabs(heard(697) - 4096) < 120 && fabs(heard(1209) - 4096) < 120 && heard(941) < 80);
+    /* A command without a length stops it, and so does the timer. */
+    tone(0, 0, 0, 0);
+    heard(697);
+    assert(!dtmf_timer.due && heard(697) < 1 && !msm5xxx_audio_synth_active(&machine.audio_synth));
+    tone(0x36a6, 0x253f, 42, 0x1000);
+    msm5xxx_poc_qdsp_dtmf_stop(&machine);
+    heard(697);
+    assert(!msm5xxx_audio_synth_active(&machine.audio_synth));
+    /* One tone, then no gain, then a coefficient past a cosine and an oversized gain. */
+    tone(0x36a6, 0, 42, 0x1000);
+    heard(697);
+    assert(heard(697) > 3900 && heard(1209) < 80);
+    tone(0x36a6, 0x253f, 42, 0);
+    heard(697);
+    assert(heard(697) < 1);
+    tone(0x7fff, 0x8000, 42, 0xffff);
+    heard(697);
+    tone(0, 0, 0, 0);
+    /* Without the melody chip's output nothing is played. */
+    ticks = 0;
+    machine.audio_ma3 = false;
+    tone(0x36a6, 0x253f, 42, 0x1000);
+    assert(!ticks);
+    q->dtmf_command = 0;
 }
 int main(void) {
     const char *bad[] = {"", "3078000:1a1f50c:2d2:32a:ffff:", "3078004:1a1f50c:2d2:32a:ffff:301=1",
@@ -220,7 +329,9 @@ int main(void) {
     assert(parse("3078000:1a1f50c:0:1:ffff:301=1;5=3;2=ffff"));
     /* Table at 0x1a1f50c: entries at +0x14, three variables, the last unmapped. */
     put32(0x01A1F510, 0x01A1F520); put32(0x01A1F514, 3);
-    put32(0x01A1F520, STATE); put32(0x01A1F524, FLAG); put32(0x01A1F528, 0xFFFFF);
+    put32(0x01A1F520, FLAG + 0x100); put32(0x01A1F524, FLAG); put32(0x01A1F528, 0xFFFFF);
+    check_tones();
+    put32(0x01A1F520, STATE);
     set_half(STATE, 0x1234);
     /* Only a release from hold starts the DSP. */
     msm5xxx_poc_qdsp_write(q, 0, 0, 2);
@@ -264,7 +375,8 @@ int main(void) {
             path = Path(temp)
             (path / 'check.c').write_text(harness)
             subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
-                            str(path / 'check.c'), '-o', str(path / 'check')], check=True, timeout=30)
+                            '-I', str(repo / 'native/qemu'), str(path / 'check.c'), str(repo / 'native/qemu/msm5xxx-audio-synth.c'),
+                            str(repo / 'native/qemu/msm5xxx-ma5-waveform.c'), '-lm', '-o', str(path / 'check')], check=True, timeout=30)
             result = subprocess.run([str(path / 'check')], capture_output=True, text=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('PASS', result.stdout)

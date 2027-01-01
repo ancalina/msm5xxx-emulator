@@ -6,7 +6,7 @@
  * ARM left in the flag variable. Variables are resolved through the firmware's
  * own index table each time. The DSP program is not executed: the model gives
  * the states the vocoder waits for after reset release and after commands.
- * shortcut: mailbox replies only, add DSP execution for voice samples.
+ * shortcut: mailbox replies and DTMF only, add DSP execution for voice samples.
  */
 typedef struct MSM5xxxPOCQdsp {
     bool enabled;
@@ -17,6 +17,9 @@ typedef struct MSM5xxxPOCQdsp {
     uint32_t reset_state;
     uint32_t command[4][2];
     unsigned command_count;
+    uint32_t dtmf_command;
+    QEMUTimer *dtmf_timer;
+    MSM5xxxPOCMachineState *machine;
     uint8_t regs[8];
     MemoryRegion region;
 } MSM5xxxPOCQdsp;
@@ -57,6 +60,95 @@ static void msm5xxx_poc_qdsp_set_state(MSM5xxxPOCQdsp *q, uint32_t state)
     }
 }
 
+/* Phase step of a tone given as Q14 cos(2 pi f / 8000), the DSP's own form. */
+static uint32_t msm5xxx_poc_qdsp_dtmf_step(int16_t coefficient)
+{
+    double cosine = MAX(-1.0, MIN(1.0, coefficient / 16384.0));
+
+    return (uint32_t)(acos(cosine) / (2.0 * G_PI) * 8000.0 /
+                      MSM5XXX_AUDIO_SAMPLE_RATE * 4294967296.0 + 0.5);
+}
+
+/*
+ * Play or stop the tone pair through the melody chip's synthesizer.
+ * shortcut: MA-3 phones only, add the other chips' outputs when one needs it.
+ */
+static void msm5xxx_poc_qdsp_dtmf_set(MSM5xxxPOCMachineState *s,
+                                      const uint32_t step[2], unsigned gain)
+{
+    uint64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+    unsigned level = lround(127.0 * sqrt(MIN(gain, 16384u) / 16384.0));
+    unsigned i, op;
+
+    if (!s->audio_ma3 || !s->audio_pcm_enabled ||
+        !s->audio_synth_lock_initialized) {
+        return;
+    }
+    qemu_mutex_lock(&s->audio_synth_lock);
+    now = MAX(now, s->audio_synth.clock_ns);
+    for (i = 0; i < 2; i++) {
+        MSM5xxxAudioEvent event = {
+            .kind = step[i] && level ? MSM5XXX_AUDIO_EVENT_NOTE_ON :
+                                       MSM5XXX_AUDIO_EVENT_NOTE_OFF,
+            /* The chip's own voices and channels stay below these. */
+            .voice_id = 254u + i, .channel = 31u,
+            .velocity = level, .volume = level, .expression = 127u,
+            .pan = 64u, .pitch_bend = 64u, .direct_phase_step = step[i],
+            /* Two equal sine carriers, averaged: one pure tone. */
+            .timbre_valid = true, .timbre_operator_feedback_valid = true,
+            .timbre_algorithm = 1u, .timbre_operator_count = 2u,
+        };
+
+        for (op = 0; op < 2; op++) {
+            event.timbre_multiplier[op] = 1u;
+            event.timbre_attack_step[op] = UINT32_C(0x80000000) / 64u;
+            event.timbre_decay_factor[op] = UINT32_C(1) << 30;
+            event.timbre_sustain_factor[op] = UINT32_C(1) << 30;
+            event.timbre_release_factor[op] = UINT32_C(63) << 24;
+        }
+        msm5xxx_audio_synth_event(&s->audio_synth, now, &event);
+    }
+    qemu_mutex_unlock(&s->audio_synth_lock);
+    msm5xxx_poc_ma3_audio_tick(s);
+}
+
+static void msm5xxx_poc_qdsp_dtmf_stop(void *opaque)
+{
+    static const uint32_t silent[2];
+
+    msm5xxx_poc_qdsp_dtmf_set(opaque, silent, 0);
+}
+
+/* Parameters: two tones, length in 5 ms units, transmit and receive gain. */
+static void msm5xxx_poc_qdsp_dtmf(MSM5xxxPOCQdsp *q)
+{
+    uint32_t step[2] = {0};
+    uint16_t word[5];
+    hwaddr buffer;
+    unsigned i;
+
+    /* The command buffer is the variable before the flag. */
+    if (!q->flag_index ||
+        !msm5xxx_poc_qdsp_variable(q, q->flag_index - 1, &buffer)) {
+        return;
+    }
+    for (i = 0; i < 5; i++) {
+        word[i] = address_space_lduw_le(&address_space_memory, buffer + 2 * i,
+                                        MEMTXATTRS_UNSPECIFIED, NULL);
+    }
+    if (!word[2]) {
+        timer_del(q->dtmf_timer);
+        msm5xxx_poc_qdsp_dtmf_stop(q->machine);
+        return;
+    }
+    for (i = 0; i < 2; i++) {
+        step[i] = word[i] ? msm5xxx_poc_qdsp_dtmf_step(word[i]) : 0;
+    }
+    msm5xxx_poc_qdsp_dtmf_set(q->machine, step, word[4]);
+    timer_mod_ns(q->dtmf_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) +
+                                word[2] * UINT64_C(5000000));
+}
+
 static uint64_t msm5xxx_poc_qdsp_read(void *opaque, hwaddr offset,
                                       unsigned size)
 {
@@ -95,6 +187,9 @@ static void msm5xxx_poc_qdsp_write(void *opaque, hwaddr offset,
                                  MEMTXATTRS_UNSPECIFIED, NULL);
     if (!code) {
         return;
+    }
+    if (code == q->dtmf_command) {
+        msm5xxx_poc_qdsp_dtmf(q);
     }
     for (i = 0; i < q->command_count; i++) {
         if (q->command[i][0] == code) {
@@ -219,6 +314,11 @@ static void msm5xxx_poc_qdsp_class_init(ObjectClass *oc)
     object_class_property_set_description(
         oc, "qdsp-vocoder",
         "QDSP vocoder reset release and command acknowledgement");
+    object_class_property_add_uint32_ptr(oc, "qdsp-dtmf",
+                                         &msm5xxx_poc_qdsp.dtmf_command,
+                                         OBJ_PROP_FLAG_READWRITE);
+    object_class_property_set_description(
+        oc, "qdsp-dtmf", "QDSP vocoder command that plays a tone pair");
 }
 
 static void msm5xxx_poc_qdsp_init(MSM5xxxPOCMachineState *s)
@@ -228,6 +328,9 @@ static void msm5xxx_poc_qdsp_init(MSM5xxxPOCMachineState *s)
     if (!q->enabled) {
         return;
     }
+    q->machine = s;
+    q->dtmf_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL,
+                                 msm5xxx_poc_qdsp_dtmf_stop, s);
     memory_region_init_io(&q->region, OBJECT(s), &msm5xxx_poc_qdsp_ops, q,
                           "msm5xxx-poc.qdsp-vocoder", sizeof(q->regs));
     memory_region_add_subregion_overlap(get_system_memory(), q->control,
@@ -237,6 +340,9 @@ static void msm5xxx_poc_qdsp_init(MSM5xxxPOCMachineState *s)
 static void msm5xxx_poc_qdsp_reset(MSM5xxxPOCMachineState *s)
 {
     (void)s;
+    if (msm5xxx_poc_qdsp.dtmf_timer) {
+        timer_del(msm5xxx_poc_qdsp.dtmf_timer);
+    }
     memset(msm5xxx_poc_qdsp.regs, 0, sizeof(msm5xxx_poc_qdsp.regs));
 }
 
