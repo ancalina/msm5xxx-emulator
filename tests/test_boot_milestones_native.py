@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 
-class BootStageMapNativeTests(unittest.TestCase):
+class BootMilestonesNativeTests(unittest.TestCase):
     def test_stage_counters_and_external_ram_bulk_threshold(self):
         repo = Path(__file__).resolve().parents[1]
         source = (repo / 'native/qemu/msm5xxx-poc-milestones.c').read_text()
