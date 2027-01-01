@@ -43,6 +43,7 @@ typedef struct {
     uint32_t matrix_input_sense, matrix_input_sideband_mask;
     uint32_t matrix_input_active_reads, matrix_input_rejections;
     uint16_t matrix_input_wire_mask[3];
+    bool matrix_input_wire_decoder;
     bool matrix_contact_input_enabled;
     uint32_t matrix_contact_input_address, matrix_contact_input_mask;
     uint8_t matrix_input_wire_row_map[8];

@@ -894,6 +894,12 @@ class DeviceStateMixin:
                 from ..devices.display.gray_pair_window import GrayPairWindow
                 self._lcd_secondary_panel = GrayPairWindow(*gray)
                 self._lcd_secondary_reason = "gray-pair-awaiting-frame"
+        if self._lcd_secondary_panel is None:
+            window = device_domain('display.bytepair_window').find_bytepair_window(self.image)
+            if window is not None:
+                from ..devices.display.bytepair_window import BytePairWindow
+                self._lcd_secondary_panel = BytePairWindow(*window)
+                self._lcd_secondary_reason = "bytepair-window-awaiting-frame"
         indexed_cursor = find_indexed_byte_panel(self.image)
         self._lcd_indexed_byte_panel = (
             IndexedBytePanel(indexed_cursor) if indexed_cursor is not None else None)

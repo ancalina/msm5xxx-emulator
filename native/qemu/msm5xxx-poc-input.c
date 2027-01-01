@@ -555,6 +555,10 @@ void msm5xxx_poc_matrix_wire_complete_rows(MSM5xxxPOCMachineState *s)
     if (s->matrix_input_gpio) {
         return;
     }
+    if (s->matrix_input_wire_decoder && s->matrix_input_wires) {
+        s->matrix_input_rows = (1U << s->matrix_input_rows) - 1;
+        return;
+    }
     for (remaining = s->matrix_input_wire_mask[2]; remaining;
          remaining &= remaining - 1) {
         s->matrix_input_rows++;
@@ -838,6 +842,17 @@ bool msm5xxx_poc_matrix_wire_sense(MSM5xxxPOCMachineState *s,
                 s, msm5xxx_poc_matrix_wire_control_register(s, port));
 
             value = ~(value & ~drive);
+        }
+        if (s->matrix_input_wire_decoder) {
+            /* shortcut: the decoder raises only the line whose number is on
+             * the select pins, upgrade when the part is identified. */
+            if (s->matrix_input_pressed &&
+                s->matrix_input_row != MSM5XXX_POC_HOST_INPUT_SIDEBAND_ROW &&
+                (value & mask) !=
+                    (s->matrix_input_row + 1U) * (mask & -(unsigned)mask)) {
+                *result = (backing & ~sense_mask) | s->matrix_input_sense;
+            }
+            continue;
         }
         for (unsigned bit = 1; bit <= 0x8000; bit <<= 1) {
             if (mask & bit) {
@@ -2205,6 +2220,22 @@ void msm5xxx_poc_set_matrix_third_port(Object *obj, const char *value,
     s->matrix_input_wire_mask[2] = mask;
 }
 /* split-source-end: 477813e4799b606e */
+bool msm5xxx_poc_get_matrix_line_decoder(Object *obj, Error **errp)
+{
+    return MSM5XXX_POC_MACHINE(obj)->matrix_input_wire_decoder;
+}
+
+void msm5xxx_poc_set_matrix_line_decoder(Object *obj, bool value, Error **errp)
+{
+    MSM5xxxPOCMachineState *s = MSM5XXX_POC_MACHINE(obj);
+
+    if (s->cpu || s->matrix_input_wire_decoder) {
+        error_setg(errp, "matrix-line-decoder can only be set once before start");
+        return;
+    }
+    s->matrix_input_wire_decoder = value;
+}
+
 /* split-source: 4879c12b34c09f31 */
 
 
