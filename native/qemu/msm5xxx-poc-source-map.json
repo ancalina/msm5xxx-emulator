@@ -921,7 +921,7 @@
   ],
   [
     "msm5xxx-poc-internal.h",
-    "5bfbbf8aa0b8adef",
+    "9b2243d609605ef0",
     ""
   ],
   [
@@ -1457,7 +1457,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "23f5119e27c0d02c",
+    "3af95411e916904e",
     ""
   ],
   [
@@ -1487,7 +1487,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "1b1dd590e4bb4d85",
+    "1165a0db1e59890c",
     ""
   ],
   [
@@ -1497,7 +1497,7 @@
   ],
   [
     "msm5xxx-poc-input.c",
-    "74e7e9b5d7b4a85c",
+    "c5aeeed77f546d2a",
     ""
   ],
   [
@@ -4648,7 +4648,7 @@
   ],
   [
     "msm5xxx-poc.c",
-    "0718ac02053a111d",
+    "aa938baa5aa1f3f5",
     "static "
   ],
   [
@@ -5663,7 +5663,7 @@
   ],
   [
     "msm5xxx-poc-properties.c",
-    "f9f13b35cbc7b964",
+    "f7b4ec7f16fc237d",
     ""
   ],
   [
@@ -5864,21 +5864,6 @@
   [
     "msm5xxx-poc-gpio-eeprom.c",
     "6233ac505097d8c6",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "416970d53b4ca15b",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "4e286f54e2e0aaa3",
-    ""
-  ],
-  [
-    "msm5xxx-poc-input.c",
-    "b833dbe369939a8a",
     ""
   ],
   [

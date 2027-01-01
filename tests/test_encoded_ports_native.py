@@ -53,6 +53,12 @@ static CPUState other_cpu;
 static CPUState *current_cpu = &active_cpu;
 static bool vcpu_thread = true;
 static unsigned last_write_offset;
+static uint32_t descriptor[14] = {
+    [2] = 0x0300072c, [9] = 0x03000728, [10] = 0x03000734,
+    [13] = 0x0300072c
+};
+static uint32_t msm5xxx_poc_guest_u32(uint32_t address)
+{ assert(!(address & 3) && address < sizeof(descriptor)); return descriptor[address / 4]; }
 static uint64_t msm5xxx_poc_halfword_backing_read(
     MSM5xxxPOCMachineState *s, uint32_t offset, unsigned size)
 { (void)s; assert(size == 2); return backing[offset] | backing[offset + 1] << 8; }
@@ -87,6 +93,7 @@ int main(void)
     active_cpu.running = true;
     active_cpu.neg.can_do_io = true;
     active_cpu.env.thumb = true;
+    backing[0x72c] = 0; backing[0x72d] = 0;
     assert(msm5xxx_poc_matrix_encoded_read_gate(&s, 0, 2));
     active_cpu.env.thumb = false;
     assert(!msm5xxx_poc_matrix_encoded_read_gate(&s, 0, 2));
@@ -98,17 +105,17 @@ int main(void)
             s.matrix_input_row = (rawcode >> 5) & 7;
             s.matrix_input_sense = rawcode & 31;
             uint16_t got_row = msm5xxx_poc_encoded_port_value(
-                &s, 0x100, row_backing, 0x03000728, 0x0300072c);
+                &s, 0x100, row_backing);
             uint16_t got_col = msm5xxx_poc_encoded_port_value(
-                &s, 0x200, col_backing, 0x03000728, 0x0300072c);
+                &s, 0x200, col_backing);
             uint16_t alias_row = msm5xxx_poc_encoded_port_value(
-                &s, 0x102, row_backing, 0x03000728, 0x0300072c);
+                &s, 0x102, row_backing);
             uint16_t alias_col = msm5xxx_poc_encoded_port_value(
-                &s, 0x202, col_backing, 0x03000728, 0x0300072c);
+                &s, 0x202, col_backing);
             assert(got_row == ((row_backing & ~0x0eU) | (row << 1)));
             assert(alias_row == got_row);
             assert(msm5xxx_poc_encoded_port_value(&s, 0x100,
-                row_backing & ~1U, 0x03000728, 0x0300072c) ==
+                row_backing & ~1U) ==
                 ((row_backing & ~0x0fU) | (row << 1)));
             assert((got_row & 1) == (row_backing & 1));
             assert(got_col == ((col_backing & ~0x1fU) | sense));
@@ -117,26 +124,29 @@ int main(void)
             assert((got_col & ~0x1fU) == (col_backing & ~0x1fU));
             s.matrix_input_encoded_aux_site = 0x300;
             uint16_t released_row = msm5xxx_poc_encoded_port_value(
-                &s, 0x100, row_backing & ~1U, 0x03000728, 0x0300072c);
+                &s, 0x100, row_backing & ~1U);
             assert(released_row == ((row_backing & ~0x0fU) | (row << 1) | 1U));
             assert(msm5xxx_poc_encoded_port_value(&s, 0x102,
-                row_backing & ~1U, 0x03000728, 0x0300072c) == released_row);
+                row_backing & ~1U) == released_row);
             assert(msm5xxx_poc_encoded_port_value(&s, 0x300,
-                row_backing & ~1U, 0x03000728, 0x0300072c) == (row_backing | 1U));
+                row_backing & ~1U) == (row_backing | 1U));
             assert(msm5xxx_poc_encoded_port_value(&s, 0x200,
-                col_backing, 0x03000728, 0x0300072c) == got_col);
+                col_backing) == got_col);
             s.matrix_input_encoded_aux_site = 0;
         }
     }
     s.matrix_input_pressed = false;
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x100, row_backing,
-        0x03000728, 0x0300072c) == ((row_backing & ~0x0eU) | 0x0e));
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x102, row_backing,
-        0x03000728, 0x0300072c) == ((row_backing & ~0x0eU) | 0x0e));
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x204, col_backing,
-        0x03000728, 0x0300072c) == ((col_backing & ~0x1fU) | 0x1f));
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x202, col_backing,
-        0x03000728, 0x0300072c) == ((col_backing & ~0x1fU) | 0x1f));
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x100, row_backing) == ((row_backing & ~0x0eU) | 0x0e));
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x102, row_backing) == ((row_backing & ~0x0eU) | 0x0e));
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x204, col_backing) == ((col_backing & ~0x1fU) | 0x1f));
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x202, col_backing) == ((col_backing & ~0x1fU) | 0x1f));
+    s.matrix_input_encoded_aux_site = 0x300;
+    backing[0x734] = 0x05;
+    backing[0x72c] = 0x18;
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x100, 0) == 0x0a);
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x200, 0) == 7);
+    backing[0x734] = 0;
+    backing[0x72c] = 0;
     s = make_matrix();
     s.matrix_input_encoded_aliases = false;
     s.matrix_input_encoded_row_site2 = 0;
@@ -145,24 +155,23 @@ int main(void)
     s.matrix_input_pressed = true;
     s.matrix_input_row = 3;
     assert(msm5xxx_poc_encoded_port_value(&s, 0x100,
-        row_backing & ~1U, 0x03000728, 0x0300072c) ==
+        row_backing & ~1U) ==
         ((row_backing & ~0x0fU) | 6U | 1U));
     assert(msm5xxx_poc_encoded_port_value(&s, 0x300,
-        row_backing & ~1U, 0x03000728, 0x0300072c) == (row_backing | 1U));
+        row_backing & ~1U) == (row_backing | 1U));
     s = make_matrix();
     unsigned rejected = s.matrix_input_rejections;
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x206, col_backing,
-        0x03000728, 0x0300072c) == col_backing);
+    assert(msm5xxx_poc_encoded_port_value(&s, 0x206, col_backing) == col_backing);
     assert(s.matrix_input_rejections == rejected);
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x100, row_backing,
-        0x03000724, 0x0300072c) == row_backing);
-    assert(s.matrix_input_rejections == ++rejected);
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x200, col_backing,
-        0x03000728, 0x03000728) == col_backing);
-    assert(s.matrix_input_rejections == ++rejected);
-    assert(msm5xxx_poc_encoded_port_value(&s, 0x102, row_backing,
-        0x03000724, 0x0300072c) == row_backing);
-    assert(s.matrix_input_rejections == ++rejected);
+    const unsigned pointer_fields[] = {2, 9, 10, 13};
+    for (unsigned i = 0; i < ARRAY_SIZE(pointer_fields); i++) {
+        descriptor[pointer_fields[i]] ^= 4;
+        assert(msm5xxx_poc_encoded_port_value(&s, 0x100, row_backing) == row_backing);
+        assert(msm5xxx_poc_encoded_port_value(&s, 0x200, col_backing) == col_backing);
+        descriptor[pointer_fields[i]] ^= 4;
+        rejected += 2;
+        assert(s.matrix_input_rejections == rejected);
+    }
 
     assert(msm5xxx_poc_matrix_encoded_read_gate(&s, 0, 2));
     assert(!msm5xxx_poc_matrix_encoded_read_gate(&s, 1, 2));

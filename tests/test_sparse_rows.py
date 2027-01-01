@@ -22,7 +22,7 @@ from msm5xxx_emulator.detection.devices.input.startup_copy import (
     reset_linked_input_copy,
 )
 from msm5xxx_emulator.detection.devices.input.shared_pad import (
-    _shared_pad_scanner_sites,
+    _shared_pad_registers,
 )
 from msm5xxx_emulator.detection.devices.input.row_execution import _row_outputs, _row_clear_helper, _Bits
 from msm5xxx_emulator.detection.devices.input.transport_projection.halfword import (
@@ -541,16 +541,21 @@ def _seven_row_image(*, stack_counter: bool = False,
 
 
 class SparseRowScannerTests(unittest.TestCase):
-    def test_shared_pad_scanner_sites_are_even_and_unique(self):
-        profile = {
-            "presence_site": 0x1201,
-            "sense_site": 0x1204,
-            "source_sites": [{"presence_site": 0x1200,
-                              "sense_site": 0x1205}],
-        }
-        self.assertEqual(_shared_pad_scanner_sites(profile), (0x1200, 0x1204))
+    def test_shared_pad_registers_require_both_direction_links(self):
+        image = bytearray(0x80)
+        profile = {"descriptor_source": 0x20, "sense_address": 0x0300066c,
+                   "row_ports": [0x03000660, 0x03000664]}
+        for offset, port in zip((0x20, 0x30), profile["row_ports"]):
+            struct.pack_into("<3I", image, offset, port, port, port + 12)
+        self.assertEqual(_shared_pad_registers(image, profile),
+                         [0x0300066c, 0x0300066c, 0x03000670])
+        for offset in (0x20, 0x28, 0x30, 0x38):
+            with self.subTest(offset=offset):
+                changed = bytearray(image)
+                changed[offset] ^= 4
+                self.assertIsNone(_shared_pad_registers(changed, profile))
 
-    def test_shared_pad_reset_reader_retains_only_scanner_read_sites(self):
+    def test_shared_pad_reset_reader_requires_chord_comparison(self):
         profile = {
             "row_ports": [0x03000660, 0x03000664],
             "sense_address": 0x0300066c,

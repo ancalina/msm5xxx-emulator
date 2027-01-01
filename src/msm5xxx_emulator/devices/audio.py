@@ -12,7 +12,8 @@ class AudioMixin:
                 or not transport.base <= address
                 <= transport.base + transport.data_offset):
             return False
-        return transport.owns_write(0, address, size)
+        # Native routing already separated shared MA2 bytes from LCD records.
+        return transport.family != "ma2" and transport.owns_write(0, address, size)
 
     def _audio_transport_telemetry(
             self, *, include_events: bool = True) -> dict[str, object]:

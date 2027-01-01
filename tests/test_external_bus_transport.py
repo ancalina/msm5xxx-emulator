@@ -140,19 +140,28 @@ class ExternalBusTransportTests(unittest.TestCase):
                 (None, "memory-context-mismatch"),
             )
 
+    def test_serial_shadow_and_direction_must_both_fit_ram(self):
+        from test_gpio_pmic import _synthetic_image
+        image, _, _ = _synthetic_image()
+        for size in (0x1000, 0x1004, 0x1008):
+            with self.subTest(size=size):
+                plan, _ = detect_external_bus(image, ram_base=0x01000000, ram_size=size)
+                self.assertEqual('gpio_pmic_serial' in (plan or {}).get('capabilities', {}),
+                                 size == 0x1008)
+
     def test_serial_plan_is_exported_and_all_referents_are_guarded(self) -> None:
         from test_gpio_pmic import _synthetic_image
         image, _writer, _reader = _synthetic_image()
-        plan, reason = detect_external_bus(image)
+        plan, reason = detect_external_bus(image, ram_base=0x01000000, ram_size=0x800000)
         self.assertEqual(reason, "accepted")
         prop = "experimental-contract-gpio-pmic-serial"
         self.assertTrue(plan["machine_properties"][prop])
-        wire, reason = qemu_external_bus_property(plan, image, None, None)
+        wire, reason = qemu_external_bus_property(plan, image, 0x01000000, 0x800000)
         self.assertIsNone(reason)
         self.assertIn(prop + "=on", wire)
         invalid = copy.deepcopy(plan)
         invalid["capabilities"]["gpio_pmic_serial"]["parameters"]["ports"][0] += 4
-        self.assertEqual(qemu_external_bus_property(invalid, image, None, None),
+        self.assertEqual(qemu_external_bus_property(invalid, image, 0x01000000, 0x800000),
                          (None, "serial-contract-parameter-mismatch"))
         evidence = plan["capabilities"]["gpio_pmic_serial"]["evidence"]
         roles = {item.get("role") for item in evidence}
@@ -163,7 +172,7 @@ class ExternalBusTransportTests(unittest.TestCase):
             altered = bytearray(image)
             altered[start] ^= 1
             self.assertEqual(qemu_external_bus_property(
-                plan, image, None, None, bytes(altered)),
+                plan, image, 0x01000000, 0x800000, bytes(altered)),
                 (None, "loaded-source-guard-mismatch"))
 
     def test_selector_protocol_requires_its_lcd_binding(self) -> None:

@@ -81,6 +81,12 @@ def _ff_hits(image, role):
 def _ff_overlap(a,b):
     return a[0]<b[1] and b[0]<a[1]
 
+def _ff_valid_ram_test(base, extent, stride, word, half, byte, pulse):
+    return (not base & 3 and extent >= 15 and extent & 15 == 15
+            and _ff_ram(base, extent + 1)
+            and (stride, word, half, byte, pulse) == (16, 0x55aa0f, 0xaa0f, 0x55, 0x03000700))
+
+
 def _ff_ram(address,size):
     return 0x01000000<=address and size>0 and address+size<=0x01800000
 
@@ -113,7 +119,7 @@ def _ff_reset_copy(image):
     _ff_need(not test&3 and test_table>=0 and test+0x150<=len(image) and hashlib.sha256(image[test:test+0x150]).hexdigest()==HIGH_RAM_TEST_SHA256,'ram-test-body')
     fields=struct.unpack_from('<7I',image,test_table)
     base,extent,stride,word,half,byte,watchdog=fields
-    _ff_need(not base&3 and extent>=15 and extent&15==15 and _ff_ram(base,extent+1) and (stride,word,half,byte, watchdog)== (16,0x55aa0f,0xaa0f,0x55,0x03000700),'ram-test-span')
+    _ff_need(_ff_valid_ram_test(*fields), 'ram-test-span')
     test_pools= []
     for off,field in ((0,0),(0x10,8),(0x40,24),(0x6c,4),(0x80,4), (0xf4,12),(0x108,16),(0x11c,20)):
         op=_ff_u32(image,test+off);pool=test+off+8+(op&4095)

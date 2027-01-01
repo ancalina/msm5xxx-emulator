@@ -321,6 +321,14 @@ class SbiBootstrapDetectionTest(unittest.TestCase):
         self.assertEqual(_matches(bytes(first) * 2), (entry, len(first) + entry))
         self.assertEqual(_matches(bytes(first) + bytes(second)), (entry, len(first) + other))
 
+    def test_independent_transactions_retain_both_entry_points(self) -> None:
+        first, entry = self._image('reloaded')
+        for layout in ('reloaded', 'preserved'):
+            with self.subTest(layout=layout):
+                second, other = self._image(layout)
+            self.assertEqual(_matches(bytes(first) + bytes(second)),
+                             (entry, len(first) + other))
+
     def test_preserved_prefix_supplies_registers_and_rejects_odd_alignment(self) -> None:
         self.assertIsNone(_matches(bytes(4)))
         image, entry = self._image('preserved', 0x80)

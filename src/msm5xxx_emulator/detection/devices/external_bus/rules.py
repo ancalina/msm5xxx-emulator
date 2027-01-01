@@ -221,6 +221,10 @@ def detect_external_bus(image: bytes, *, ram_base: int | None = None, ram_size: 
     elif dcs is not None:
         window51 = dcs
     pmic, _ = find_gpio_pmic_profile(image)
+    if pmic is not None and not (
+            type(ram_base) is int and type(ram_size) is int
+            and 0 <= ram_base <= pmic['shadow'] <= ram_base + ram_size - 8 <= 0xfffffff8):
+        pmic = None
     cs0a, _ = detect_external_cs0a(image)
     cs09, _ = detect_external_cs09(image)
     uart, _ = detect_boot_uart(image)

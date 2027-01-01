@@ -195,7 +195,10 @@ class EncodedPortsTests(unittest.TestCase):
         self.assertIsNone(admitted)
 
     def test_admitted_property_includes_both_live_poller_reads(self):
-        image = bytes(0x1000)
+        source = bytearray(0x1000)
+        struct.pack_into("<I", source, 0x208, 0x0300072C)
+        struct.pack_into("<I", source, 0x228, 0x03000734)
+        image = bytes(source)
         profile = {
             "descriptor": 0x01000100,
             "descriptor_sources": [0x200],
@@ -228,6 +231,15 @@ class EncodedPortsTests(unittest.TestCase):
         self.assertIsNotNone(admitted)
         reset_copy.assert_called_once_with(image, ((0x01000100, 0x38),),
             ram_base=0x01000000, ram_size=0x1000, flash_size=len(image))
+
+        for offset in (0x208, 0x228):
+            changed = bytearray(image)
+            changed[offset] ^= 4
+            with (patch("msm5xxx_emulator.detection.devices.input.encoded_ports.find_encoded_port_profiles",
+                        return_value=[profile]),
+                  patch("msm5xxx_emulator.detection.devices.input.encoded_ports.reset_linked_input_copy",
+                        return_value=CopyProof())):
+                self.assertEqual(encoded_ports_property(bytes(changed), config), (None, None))
 
         # Both callback state accesses must fit the actual configured RAM,
         # including the whole word loaded through the control structure.

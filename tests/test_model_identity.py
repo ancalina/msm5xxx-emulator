@@ -379,6 +379,29 @@ class BrowserModelIdentityTests(unittest.TestCase):
         notes=[]
         self.assertEqual(detect_model(bytes(raw),Path('neutral.bin'),chipset='MSM5000',notes=notes),f'BRAND-{part}')
         self.assertIn('model-evidence conflict',notes)
+
+    def test_verified_getter_and_provisional_browser_conflicts(self):
+        strong = fixture(0x3000)
+        record = b'BRAND\0X123\0MSM5000\0m_MobileType: BRAND-X123;FW'
+        for getter, verified in ((browser_fixture, 'QRS-1234/T10'),
+                                 (adr_browser_fixture, None)):
+            for constructor, expected in ((True, None), (False, 'BRAND-X123')):
+                with self.subTest(getter=getter.__name__, expected=expected):
+                    raw, _ = getter()
+                    if constructor:
+                        raw.extend(b'\xff' * (len(strong) - len(raw)))
+                        raw[0x3000:len(strong)] = strong[0x3000:]
+                    else:
+                        raw.extend(record)
+                    image = bytes(raw)
+                    self.assertEqual(verified_embedded_model(image), verified)
+                    notes = []
+                    winner = detect_model(image, Path('neutral.bin'),
+                                          chipset='MSM5000', notes=notes)
+                    # Equally weighted provisional constructors remain ambiguous.
+                    self.assertEqual(winner, verified or expected)
+                    self.assertIn('model-evidence conflict', notes)
+
     def test_raw_record_missing_or_foreign_callee_and_caller_reject(self):
         from msm5xxx_emulator.detection.registry import device_domain
         _browser_product_model = device_domain('identity.model')._browser_product_model

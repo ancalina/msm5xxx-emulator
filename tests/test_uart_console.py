@@ -1038,6 +1038,22 @@ def _complete_probe_clock_fixture(data,s,shift,ffcc):
 
 
 class FiniteProbeConsoleTests(unittest.TestCase):
+    def test_ram_test_covers_both_probe_sequences(self):
+        for cc, extent in ((False, 0x3fffff), (True, 0x1fffff)):
+            with self.subTest(cc=cc):
+                data, sites = probe_fixture(ram_shift=0x10000, ffcc=cc)
+                image = bytearray(data)
+                start = sites['ram']
+                struct.pack_into('<II', image, sites['test'] - 28, start, extent)
+                profile, reason = self.detect(bytes(image))
+                self.assertIsNotNone(profile, reason)
+                self.assertIn([start, start + extent + 1], profile['ram_intervals'])
+                stack = sites['reset'] + 0x6c
+                offset = struct.unpack_from('<I', image, stack)[0] & 0xfff
+                struct.pack_into('<I', image, stack + 8 + offset, start + extent + 5)
+                self.assertIsNone(self.detect(bytes(image))[0])
+
+
     def detect(self,data):return find_uart_console_profile(data,None)
     def test_complete_relocated_graph(self):
         for shift,ram in ((0,0),(0x400,0x10000)):
@@ -1058,7 +1074,7 @@ class FiniteProbeConsoleTests(unittest.TestCase):
         half(s['setup']+0x15e,0xb001);half(s['config']+0x14,0x46c0)
         half(s['copy']+0x34,0x6021);word(s['tables'][0]+4,s['ram'])
         word(s['tables'][0]+16,0x10000000);word(s['tables'][0]+12,s['ram']+0x8000);word(s['sources'][0]+0xb4,0)
-        word(s['reset']+0xb4,0x1a000001);word(s['test']-24,0x7fffff)
+        word(s['reset']+0xb4,0x1a000001);word(s['test']-24,0x80000f)
         word(s['test']+0x20,0xe1a00000);word(s['test']+0x178,0);word(s['sources'][1]+0x578+0x10,0x3000f0c)
         half(s['template'],0);half(s['tx']+2,0x8809);half(s['wrapper']+12,0x46c0)
         for at,value in cases:

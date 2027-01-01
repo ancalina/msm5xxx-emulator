@@ -1234,7 +1234,7 @@ static bool msm5xxx_poc_external_ram_overlaps(MSM5xxxPOCMachineState *s,
            base < ram_end;
 }
 /* split-source-end: 9b707c010328c575 */
-/* split-source: 0718ac02053a111d */
+/* split-source: aa938baa5aa1f3f5 */
 
 
 void msm5xxx_poc_init(MachineState *machine)
@@ -1515,23 +1515,6 @@ void msm5xxx_poc_init(MachineState *machine)
                 s->matrix_input_wire_port[1])) != s->matrix_input_address) {
             error_report("matrix-halfword-wires has invalid register layout");
             exit(EXIT_FAILURE);
-        }
-    }
-    if (s->matrix_input_wire_pc_site_count) {
-        if (!s->matrix_input_wires || s->matrix_input_gpio ||
-            s->matrix_input_wire_pc_site_count >
-                ARRAY_SIZE(s->matrix_input_wire_pc_sites) ||
-            s->primary_nor_size < 2) {
-            error_report("matrix-halfword-wire-sites has no valid matrix scanner");
-            exit(EXIT_FAILURE);
-        }
-        for (unsigned i = 0; i < s->matrix_input_wire_pc_site_count; i++) {
-            if ((s->matrix_input_wire_pc_sites[i] & 1) ||
-                s->matrix_input_wire_pc_sites[i] >
-                    s->primary_nor_size - 2) {
-                error_report("matrix-halfword-wire-sites has invalid code bounds");
-                exit(EXIT_FAILURE);
-            }
         }
     }
     if (s->matrix_input_halfword &&
@@ -4119,7 +4102,7 @@ void msm5xxx_poc_init(MachineState *machine)
     qemu_register_reset(msm5xxx_poc_reset, s);
     msm5xxx_poc_reset(s);
 }
-/* split-source-end: 0718ac02053a111d */
+/* split-source-end: aa938baa5aa1f3f5 */
 /* split-source: 3fae46f08cdfd10b */
 
 

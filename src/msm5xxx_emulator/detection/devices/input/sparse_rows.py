@@ -14,7 +14,7 @@ from .row_execution import _Bits, _region_values, _row_clear_helper, _row_output
 from .sparse_presence import cleared_prefix_presence, nibble_read_sites, presence_for_loop, released_contact
 from .startup_copy import reset_linked_input_copy
 from .transport_projection.contacts import qemu_halfword_wire_property
-from .shared_pad import _shared_pad_reset_read_sites, _shared_pad_scanner_sites
+from .shared_pad import _shared_pad_reset_read_sites, _shared_pad_registers
 
 
 GRAMMAR = "sparse-halfword-six-row-v1"
@@ -500,9 +500,12 @@ def sparse_row_property(image, config, *, status_descriptor_claimed=False):
     reset_reads = _shared_pad_reset_read_sites(image, profile)
     if reset_reads:
         profile["shared_pad_reset_read_sites"] = list(reset_reads)
-        profile["matrix_wire_pc_sites"] = list(_shared_pad_scanner_sites(profile))
-        value += ",matrix-halfword-wire-sites=" + ":".join(
-            f"{site:x}" for site in profile["matrix_wire_pc_sites"])
+        registers = _shared_pad_registers(image, profile)
+        if registers is None:
+            return None, None
+        profile["wire_registers"] = registers
+        value += ",matrix-halfword-wire-registers=" + ":".join(
+            f"{address:x}" for address in registers)
     from .released_contact import append_row_contact_properties
     value = append_row_contact_properties(value, profile, config)
     return value, profile

@@ -982,7 +982,10 @@ class AudioTransportTests(unittest.TestCase):
             [(event["fifo_kind"], event["value"]) for event in fifo],
             [("fm-2", 0xAA), ("fm-2", 0xBB)],
         )
-        self.assertFalse(transport.write(0x104, 0x02080000, 1, 0))
+        self.assertTrue(transport.write(0x104, 0x02080000, 1, 0))
+        self.assertFalse(transport.write(0x100, 0x02080000, 2, 0))
+        self.assertFalse(transport.write(0x100, 0x02080001, 1, 0))
+        self.assertFalse(transport.write(0x102, 0x02080003, 1, 0))
 
 
     def test_ma5_fifo_decodes_register_write_without_readback(self) -> None:
