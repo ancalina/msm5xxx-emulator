@@ -253,7 +253,8 @@ def _find_sparse_row_scanners(image: bytes, config=None, *, alternate=False):
             # the zero-based row counter. The linked helper preserves that
             # counter and its ABI is modeled by _row_outputs.
             compare += 4
-        if _word(image, compare) not in row_bounds:
+        # A register counter may also be tested only by the footer; its zero start is proved below.
+        if _word(image, compare) not in row_bounds and row_slot is not None:
             continue
         if row_slot is None:
             if initial.get(a.ARM_REG_R0 + row, _Bits()).value() != 0:
