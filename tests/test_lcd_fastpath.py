@@ -41,6 +41,62 @@ class LCDFastpathTests(unittest.TestCase):
                            (0x02800002, 1, 0), (0x02000000, 2, 0x15),
                            (0x02800002, 2, 0), (0x02800002, 2, 127)])
 
+    def window_fifo(self, x0, x1, y0, y1, words, port=0x02800000):
+        return ([(port, 2, value) for value in (0x43, x0, x1, 0x42, y0, y1)]
+                + [(port + 4, 2, (word * 2654435761 >> 7) & 0xFFFF or 1) for word in range(words)])
+
+    def fifo_pair(self, source):
+        pair = self.pair()
+        for device in pair:
+            device.config.display_geometry_source = source
+        return pair
+
+    def replay_fifo(self, pair, events):
+        for event in events:
+            for device in pair:
+                device._lcd_write(None, 0, *event[:2], event[2], None)
+            fast, slow = pair
+            for name in ('frame_sequence', 'lcd_port_writes', '_lcd_protocol',
+                         '_lcd_raw_counts', '_lcd_command'):
+                self.assertEqual(getattr(fast, name), getattr(slow, name), name)
+        self.assertEqual(fast._lcd_raw_streams, slow._lcd_raw_streams)
+        self.assertEqual(fast._lcd_raw_frames, slow._lcd_raw_frames)
+        self.assertEqual(fast.framebuffer, slow.framebuffer)
+        self.assertEqual(fast.display_snapshot(), slow.display_snapshot())
+
+    def test_window_fifo_collects_words_and_publishes_identically(self):
+        pair = self.fifo_pair('source-window-fifo-clear')
+        fast = pair[0]
+        self.replay_fifo(pair, self.window_fifo(0, 127, 0, 127, 128 * 128))
+        self.assertTrue(fast._lcd_028_window_fifo_qualified)
+        self.replay_fifo(pair, self.window_fifo(4, 35, 8, 23, 100))
+        self.assertEqual(fast._lcd_fast_write[2], fast._lcd_fast_window_fifo)
+        # Another panel's port, a byte write and telemetry may interrupt a transfer.
+        self.replay_fifo(pair, self.window_fifo(0x11, 0x70, 0x1A, 0x29, 1536, 0x02000000))
+        self.replay_fifo(pair, [(0x02800004, 2, 5), (0x02800004, 1, 6), (0x02800004, 2, 7)])
+        for device in pair:
+            device._lcd_page_flush_current()
+        # Short, exact, overlong and repeated transfers.
+        for words in (512, 511, 512, 513, 1, 1100):
+            self.replay_fifo(pair, self.window_fifo(4, 35, 8, 23, words))
+        self.replay_fifo(pair, self.window_fifo(0, 127, 0, 127, 128 * 128 + 3))
+        self.assertGreater(fast.frame_sequence, 3)
+
+    def test_window_fifo_stays_on_the_full_router_without_proof(self):
+        for source, window in (('source-window-fifo-clear', (0, 128, 0, 15)),
+                               ('source-window-fifo-clear', (9, 8, 0, 15)),
+                               ('runtime:paired-fifo-rgb565', (0, 31, 0, 15))):
+            with self.subTest(source=source, window=window):
+                pair = self.fifo_pair('source-window-fifo-clear')
+                self.replay_fifo(pair, self.window_fifo(0, 127, 0, 127, 128 * 128))
+                for device in pair:
+                    device.config.display_geometry_source = source
+                self.replay_fifo(pair, self.window_fifo(*window, 40))
+                self.assertIsNone(pair[0]._lcd_fast_write)
+        pair = self.fifo_pair('source-window-fifo-clear')
+        self.replay_fifo(pair, self.window_fifo(0, 31, 0, 15, 40))
+        self.assertIsNone(pair[0]._lcd_fast_write)
+
     def test_parallel_register_binding_matches_slow_for_every_opcode(self):
         pair = self.pair()
         for command in (*range(256), 0x100, 0xffff):
