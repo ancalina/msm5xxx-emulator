@@ -93,5 +93,39 @@ class DetectorTest(unittest.TestCase):
             self.assertIsNone(writer.find_gram_window(bytes(fixture()[:length])), length)
 
 
+def row_clear_fixture(width=128, height=160, offset=0x39, window=(127, 159), data=0x02000040):
+    image = bytearray(0x400)
+    clear = struct.pack("<26H", 0xB4B0, 0x2722, 0x2200, 0x2401, 0x0664, 0x1DE3, 0x2521, 0x3300 | offset, 0x8025, 0x0211, 0x8019, 0x8027,
+        0x2100, 0x8018, 0x3101, 0x0609, 0x0E09, 0x2900 | width, 0xDBF9, 0x3201, 0x0612, 0x0E12, 0x2A00 | height, 0xDBEF, 0xBCB0, 0x4770)
+    full = struct.pack("<14HI", 0x2016, 0x2101, 0x0649, 0x8008, 0x2000 | window[0], 0x4A04, 0x0200, 0x8010, 0x2017, 0x8008,
+        0x2000 | window[1], 0x0200, 0x8010, 0x4770, data)
+    image[0x100:0x100 + len(clear)], image[0x200:0x200 + len(full)] = clear, full
+    for at, target in ((0x40, 0x100), (0x44, 0x200)):
+        struct.pack_into("<2H", image, at, 0xF000, 0xF800 | (target - at - 4) >> 1)
+    return image
+
+
+class RowClearTest(unittest.TestCase):
+    def test_clear_and_full_window_give_the_panel(self):
+        panel = writer.find_gram_window(bytes(row_clear_fixture()))
+        self.assertEqual([panel[key] for key in ("width", "height", "columns", "rows", "command_port", "data_port")],
+                         [128, 160, 128, 160, 0x02000000, 0x02000040])
+        panel = writer.find_gram_window(bytes(row_clear_fixture(120, 144, 0x19, (119, 143), 0x02000020)))
+        self.assertEqual((panel["width"], panel["height"], panel["data_port"]), (120, 144, 0x02000020))
+
+    def test_disagreeing_code_is_rejected(self):
+        for name, image in (("window width", row_clear_fixture(window=(126, 159))), ("window height", row_clear_fixture(window=(127, 160))),
+                            ("data port", row_clear_fixture(data=0x02000042)), ("empty clear", row_clear_fixture(width=0))):
+            self.assertIsNone(writer.find_gram_window(bytes(image)), name)
+        image = row_clear_fixture()
+        image[0x40:0x44] = bytes(4)
+        image[0x300:0x310] = writer._VENEER + struct.pack("<I", 0x101)
+        self.assertIsNone(writer.find_gram_window(bytes(image)), "clear is never called")
+        struct.pack_into("<2H", image, 0x40, 0xF000, 0xF800 | (0x300 - 0x44) >> 1)
+        self.assertIsNotNone(writer.find_gram_window(bytes(image)), "clear is called through a veneer")
+        for length in (0, 0x120, 0x210, 0x21C):
+            self.assertIsNone(writer.find_gram_window(bytes(row_clear_fixture()[:length])), length)
+
+
 if __name__ == "__main__":
     unittest.main()
