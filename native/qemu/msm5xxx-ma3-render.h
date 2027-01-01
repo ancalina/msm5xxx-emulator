@@ -18,6 +18,7 @@ typedef enum MSM5xxxMA3RenderReject {
 typedef struct MSM5xxxMA3RenderVoice {
     uint8_t channel;
     uint8_t note;
+    uint32_t phase_step; /* before pitch bend */
     bool active;
 } MSM5xxxMA3RenderVoice;
 
@@ -30,6 +31,15 @@ typedef struct MSM5xxxMA3Renderer {
     uint64_t unsupported_wave_slots;
     uint64_t invalid_pitches;
 } MSM5xxxMA3Renderer;
+
+/* Envelope laws shared with sampled notes: Q30 factor per output frame and
+ * Q31 level where decay turns into sustain. */
+uint32_t msm5xxx_ma3_eg_factor_q30(unsigned setting, unsigned offset);
+uint32_t msm5xxx_ma3_sustain_threshold(unsigned level);
+/* Linear gain, 0-127, of a note or channel volume register (MA-5 law). */
+uint8_t msm5xxx_ma3_volume_gain(uint8_t value);
+/* Q16 frequency factor of a channel's pitch bend registers. */
+uint32_t msm5xxx_ma3_bend_q16(const MSM5xxxMA3Audio *device, unsigned channel);
 
 void msm5xxx_ma3_renderer_init(MSM5xxxMA3Renderer *renderer);
 bool msm5xxx_ma3_renderer_operation(

@@ -44,6 +44,8 @@ typedef struct MSM5xxxAudioEvent {
     uint32_t timbre_decay_threshold[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
     uint32_t timbre_sustain_factor[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
     uint32_t timbre_release_factor[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
+    uint8_t timbre_ignore_key_off; /* one bit per operator */
+    bool control_one_voice; /* CONTROL reaches voice_id only */
     bool timbre_decay_threshold_valid;
     bool timbre_valid;
     bool timbre_operator_feedback_valid;
@@ -70,6 +72,7 @@ typedef struct MSM5xxxAudioVoice {
     uint8_t timbre_operator_feedback[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
     uint8_t timbre_multiplier[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
     uint8_t timbre_level[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];
+    uint8_t timbre_ignore_key_off;
     int32_t timbre_feedback_history[2];
     int32_t timbre_feedback_history_op2[2];
     uint32_t timbre_phase[MSM5XXX_AUDIO_TIMBRE_OPERATOR_COUNT];

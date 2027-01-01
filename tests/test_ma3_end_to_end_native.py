@@ -52,7 +52,7 @@ static void upload_test_patch(MSM5xxxMA3Audio *device, uint64_t timestamp_ns)
 
     /* A synthetic two-operator patch in device RAM, encoded through the
      * immediate host port. No firmware-derived data is used. */
-    patch[0] = 0x80;
+    patch[0] = 0x79; /* centre pan, base octave 1 */
     patch[1] = 0;
     for (op = 0; op < 2; op++) {
         uint8_t *p = patch + 2 + op * 7;
@@ -95,8 +95,8 @@ int main(void)
     write_register(&device, &renderer, &synth, 0, 0x40, 0);
     write_register(&device, &renderer, &synth, 1, 0x00, 0);
     write_register(&device, &renderer, &synth, 2, 0x7c, 0);
-    write_register(&device, &renderer, &synth, 3, 0x08, 0);
-    write_register(&device, &renderer, &synth, 4, 0x33, 0);
+    write_register(&device, &renderer, &synth, 3, 0x24, 0); /* A4 */
+    write_register(&device, &renderer, &synth, 4, 0x59, 0);
     write_register(&device, &renderer, &synth, 144, 0x7c, 0);
     write_register(&device, &renderer, &synth, 160, 0x3c, 0);
     write_register(&device, &renderer, &synth, 350, 0x06, 0);
@@ -125,7 +125,7 @@ int main(void)
     drain_operations(&device, &renderer, &synth);
     assert(renderer.voice[0].active && synth.voice[0].active);
     assert(synth.clock_ns == deadline && synth.late_events == 0);
-    assert(synth.voice[0].note == 93);
+    assert(synth.voice[0].note == 69);
 
     assert(msm5xxx_audio_synth_advance(&synth, 20000000));
     got = msm5xxx_audio_synth_read(&synth, pcm, 441, &epoch, &sequence,
